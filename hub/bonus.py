@@ -204,10 +204,10 @@ def state(platform, game, lang="en-us"):
     price, full = prices(key, finished), prices(key)
     hub = progress._hub(platform, game)
     every = hub.get("bought") or {}
-    bought = {b: t for b, t in every.items() if b in price}
+    bought = {} if edition.PRD else {b: t for b, t in every.items() if b in price}     # (the published edition: nothing bought)
     paid = hub.get("paid") if isinstance(hub.get("paid"), dict) else {}
     cost = lambda b: paid[b] if isinstance(paid.get(b), int) else LEGACY.get(b, full.get(b, 0))    # noqa: E731
-    if "messages" in every and "designer" not in bought:      # (the messages bought: now a part of the Designer)
+    if not edition.PRD and "messages" in every and "designer" not in bought:      # (the messages bought: now a part of the Designer)
         bought["designer"], paid = every["messages"], {**paid, "designer": 0}
     rush = _rush(hub).get("points", 0)
     quiz = _rush(hub, "quiz").get("points", 0)
@@ -677,7 +677,7 @@ def prices(key, finished=False):
 def buy(platform, game, bonus):
     """Buys a bonus with the points left. -> state()."""
     s = state(platform, game)
-    if s is None or bonus not in s["prices"] or (edition.PRD and not bonus.startswith(REVEALED)):
+    if s is None or edition.PRD or bonus not in s["prices"]:     # (the published edition: nothing bought, what is revealed kept by the page)
         raise LookupError(bonus)
     if bonus not in s["bought"] and bonus not in s["free"]:
         if s["left"] < s["prices"][bonus]:
@@ -686,22 +686,6 @@ def buy(platform, game, bonus):
         data["bought"] = {**(data.get("bought") or {}), bonus: round(time.time(), 3)}
         data["paid"] = {**(data.get("paid") if isinstance(data.get("paid"), dict) else {}), bonus: s["prices"][bonus]}
         progress._hub_write(platform, game, data)
-    return state(platform, game)
-
-
-REVEALED = ("ach.", "journal.")            # (the published edition: what is revealed for free, the rest only met)
-
-
-def reveal_all(platform, game):
-    """The published edition: every achievement's content revealed at once. -> state()."""
-    s = state(platform, game)
-    if s is None or not edition.PRD:
-        raise LookupError(game)
-    now, data = round(time.time(), 3), progress._hub(platform, game)
-    hidden = [b for b in s["prices"] if b.startswith("ach.") and b not in s["bought"] and b not in s["free"]]
-    data["bought"] = {**(data.get("bought") or {}), **{b: now for b in hidden}}
-    data["paid"] = {**(data.get("paid") if isinstance(data.get("paid"), dict) else {}), **{b: 0 for b in hidden}}
-    progress._hub_write(platform, game, data)
     return state(platform, game)
 
 

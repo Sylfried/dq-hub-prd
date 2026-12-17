@@ -154,7 +154,7 @@ class Api:
                 platform, game = key.split("/")
                 self.idle()
                 quietly(gallery.models, platform, game, library.settings().get("language") or "en-us")
-                for m in (quietly(gallery._read, platform, game) or ([],))[0]:
+                for m in () if edition.PRD else (quietly(gallery._read, platform, game) or ([],))[0]:     # (the published edition: no actions shown)
                     self.idle()
                     quietly(gallery.picture, platform, game, f"anim.{m['n']}.json")
         for game in gallery.SLIMES:                             # (its window's loading screen, the next time)
@@ -396,7 +396,7 @@ class Api:
         if name == "progress_view":
             with self.lock:
                 return progress.view(**args)
-        if name in ("bonus_buy", "bonus_reset", "bonus_reveal_all", "reveal", "duel_lost", "rush_start", "rush_heal", "rush_end", "quiz_start", "quiz_end"):
+        if name in ("bonus_buy", "bonus_reset", "reveal", "duel_lost", "rush_start", "rush_heal", "rush_end", "quiz_start", "quiz_end"):
             lang = args.pop("lang", "en-us")
             with self.lock:
                 got = getattr(bonus, name.removeprefix("bonus_"))(**args)

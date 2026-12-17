@@ -201,7 +201,12 @@ function glFrame() {
       <div class="glgrid" id="gl-grid"></div><div class="gllock" id="gl-lock" hidden></div>
     </section></div>`;
   // the tab shown open whatever was played, or as it was again (Sylfried, 2026-11-29: that tab only)
-  $("gl-all").onclick = async () => { if (!GL.data) return; await setUnlocked(GL.key, GL.kind, !unlocked(GL.key, GL.kind)); glTabs(); glShow(); };
+  $("gl-all").onclick = async () => {
+    if (!GL.data) return;
+    if (PRD && unlocked(GL.key, GL.kind) && GL_VEILS[GL.kind]) await glVeil(GL_VEILS[GL.kind]);     // (hidden again: those revealed one by one too)
+    else await setUnlocked(GL.key, GL.kind, !unlocked(GL.key, GL.kind));
+    glTabs(); glShow();
+  };
 }
 // The header's platforms: the game's versions (app.js sideVersions), the one shown chosen
 function glHead() { platTabs($("gl-plats"), sideVersions(GL.key), GL.key, (k) => go("#/library/" + k)); glSp(); }
@@ -324,8 +329,8 @@ function glTabs() {
   const all = $("gl-all");
   if (all) {
     const on = unlocked(GL.key, GL.kind);
-    all.hidden = !(GL.seen || GL.bonus) || !GL_UNLOCKS.includes(GL.kind);
-    all.setAttribute("aria-pressed", on); all.textContent = t(on ? "unlock.reset" : "unlock.all");
+    all.hidden = !(GL.seen || GL.bonus) || !GL_UNLOCKS.includes(GL.kind) || (PRD && GL.kind === "quiz");
+    all.setAttribute("aria-pressed", on); all.textContent = t((PRD && GL_PRD_UNLOCK[GL.kind] || ["unlock.all", "unlock.reset"])[+on]);
   }
   glPoints();
   [pin, box].forEach((el) => el.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => {
@@ -579,11 +584,16 @@ function glItems(fresh) {
   const raises = (i) => GL_ITEM_STATS.filter((k) => i[k] != null).map((k) => `${["atk", "def"].includes(k) ? glStatLabel(k) : glItemStat(k)} +${i[k]}`).join(", ");
   const row = (i) => (glItemKnown(i) ? `<button type="button" class="glirow" data-n="${i.n}"><span class="giname">${glItemIcon(i.icon)}<span>${esc(i.name || GL_UNKNOWN)}${raises(i) ? ` <span class="muted small">${esc(raises(i))}</span>` : ""}</span></span>${i.kind === "key" ? "" : `<span class="giprice small">${esc(glItemPrice(i))}</span><span class="giprice small">${esc(i.sell || "--")}</span>`}</button>`
     : `<button type="button" class="glirow unmet" data-n="${i.n}" title="${esc(glBuyHint("item." + i.n, t("gl.item.unmet")))}"><span class="giname">${glItemIcon(i.icon)}<span class="mystery">${GL_UNKNOWN}</span></span>${glTag("item." + i.n)}</button>`);
-  box.innerHTML = `<div class="glilists">` + GL_ITEM_KINDS.filter((k) => its.some((i) => i.kind === k)).map((k) => {
-    const all = its.filter((i) => i.kind === k);
-    return `<section class="glisec panel"><h3 class="glirow"><span>${esc(t("gl.ikind." + k))}<span class="jcount">${all.filter(glItemKnown).length}/${all.length}</span></span>${k === "key" ? "" : ["buy", "sell"].map((x) => `<span class="giprice muted small">${esc(t("gl.item." + x))}</span>`).join("")}</h3>${all.map(row).join("")}</section>`;
+  // (the published edition, Sylfried, 2026-12-17: a grid of two columns, each its number, its icon made bigger, its name)
+  let at = 0;
+  const cell = (i) => (++at, `<button type="button" class="glicell${glItemKnown(i) ? "" : " unmet"}" data-n="${i.n}"${glItemKnown(i) ? "" : ` title="${esc(t("gl.item.unmet"))}"`}><span class="ginum muted small">${at}</span><span class="gipic">${glItemIcon(i.icon)}</span>${
+    glItemKnown(i) ? `<span>${esc(i.name || GL_UNKNOWN)}</span>` : `<span class="mystery">${GL_UNKNOWN}</span>`}</button>`);
+  box.innerHTML = `<div class="${PRD ? "gigrids" : "glilists"}">` + GL_ITEM_KINDS.filter((k) => its.some((i) => i.kind === k)).map((k) => {
+    const all = its.filter((i) => i.kind === k), head = `<span>${esc(t("gl.ikind." + k))}<span class="jcount">${all.filter(glItemKnown).length}/${all.length}</span></span>`;
+    if (PRD) return `<section class="glisec panel"><h3 class="glirow">${head}</h3><div class="gigrid">${all.map(cell).join("")}</div></section>`;
+    return `<section class="glisec panel"><h3 class="glirow">${head}${k === "key" ? "" : ["buy", "sell"].map((x) => `<span class="giprice muted small">${esc(t("gl.item." + x))}</span>`).join("")}</h3>${all.map(row).join("")}</section>`;
   }).join("") + `</div><aside class="gisheet panel" aria-live="polite" hidden></aside>`;
-  const sheet = box.querySelector(".gisheet"), rows = [...box.querySelectorAll("button.glirow:not(.unmet)")];
+  const sheet = box.querySelector(".gisheet"), rows = [...box.querySelectorAll("button.glirow:not(.unmet), button.glicell:not(.unmet)")];
   const show = (b) => {
     GL.item = { key: GL.key, n: +b.dataset.n };
     rows.forEach((x) => x.setAttribute("aria-pressed", x === b));
@@ -591,7 +601,7 @@ function glItems(fresh) {
   };
   rows.forEach((b) => (b.onclick = b.onfocus = () => show(b)));
   if (rows.length) show(rows.find((b) => GL.item && GL.item.key === GL.key && +b.dataset.n === GL.item.n) || rows[0]);
-  box.querySelectorAll(".glirow.unmet").forEach((b) => (b.onclick = () => glBuy("item." + b.dataset.n)));
+  box.querySelectorAll(".glirow.unmet, .glicell.unmet").forEach((b) => (b.onclick = () => glBuy("item." + b.dataset.n)));
   box.scrollTop = fresh ? 0 : top;
   if (fresh) animateIn(box, 0);
 }
@@ -605,20 +615,46 @@ function glBox(m, dark) {                                   // -> [x0, y0, x1, y
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[4 * (y * w + x) + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   return x1 < 0 ? null : [x0, y0, x1, y1];
 }
+// (a monster's size as the game draws it, its first picture's pieces, without loading its texture: [w, h])
+function glExtent(m) {
+  const f = m.frames[0];
+  if (!f.parts) { const r = glBox(m); return r ? [r[2] - r[0] + 1, r[3] - r[1] + 1] : [1, 1]; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [ci, , x, y, sx, sy, rot] of f.parts) {
+    const [, , w, h, mx, my] = m.cells[ci], c = Math.cos(rot), s = Math.sin(rot);
+    for (const [px, py] of [[-mx, -my], [w - mx, -my], [-mx, h - my], [w - mx, h - my]]) {
+      const ax = px * sx, ay = py * sy, X = x + ax * c - ay * s, Y = y + ax * s + ay * c;
+      x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+    }
+  }
+  return x1 > x0 ? [x1 - x0, y1 - y0] : [1, 1];
+}
+// (the monsters drawn at one scale, the biggest filling its frame: a slime smaller than the last boss; Sylfried, 2026-12-17)
+function glBeastScale(w, h) {
+  if (!GL.beastSize || GL.beastSize.key !== GL.key) {
+    const all = GL.data.models.filter((m) => m.kind === "monsters" || m.kind === "forms").map(glExtent);
+    GL.beastSize = { key: GL.key, w: Math.max(...all.map((x) => x[0])), h: Math.max(...all.map((x) => x[1])) };
+  }
+  return Math.min(w / GL.beastSize.w, h / GL.beastSize.h);
+}
 function glBeasts(fresh) {
   const box = $("gl-grid"), list = glList(), top = box.scrollTop;
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
-  // (a row: its number, its picture still, its name; Sylfried, 2026-12-17)
-  const row = (m, i) => (glMet(m) ? `<button type="button" class="glirow" data-i="${i}"><span class="ginum muted small">${i + 1}</span><span class="giname"><canvas class="gimini"></canvas><span>${esc(glName(m))}</span></span></button>`
-    : `<button type="button" class="glirow unmet" data-i="${i}" title="${esc(t("gl.unmet"))}"><span class="ginum muted small">${i + 1}</span><span class="giname"><canvas class="gimini"></canvas><span class="mystery">${GL_UNKNOWN}</span></span></button>`);
-  // (as many columns as the room holds, read left to right then down; Sylfried, 2026-12-17)
-  box.innerHTML = `<section class="glisec gibeasts panel"><h3 class="glirow"><span>${esc(t("gl.monsters"))}<span class="jcount">${list.filter(glMet).length}/${list.length}</span></span></h3>${
-    list.map(row).join("")}</section><aside class="gisheet panel" aria-live="polite" hidden></aside>`;
-  const sheet = box.querySelector(".gisheet"), all = [...box.querySelectorAll("button.glirow")], rows = all.filter((b) => !b.classList.contains("unmet"));
-  const mini = (b) => {                                     // (its picture, its pixels alone, once in sight)
+  const k = glBeastScale(140, 120);
+  // (a grid of two columns, Sylfried, 2026-12-17: its number, its picture still, its name)
+  const cell = (m, i) => (glMet(m) ? `<button type="button" class="glicell" data-i="${i}"><span class="ginum muted small">${i + 1}</span><span class="gipic"><canvas></canvas></span><span>${esc(glName(m))}</span></button>`
+    : `<button type="button" class="glicell unmet" data-i="${i}" title="${esc(t("gl.unmet"))}"><span class="ginum muted small">${i + 1}</span><span class="gipic"><canvas></canvas></span><span class="mystery">${GL_UNKNOWN}</span></button>`);
+  box.innerHTML = `<div class="gigrids"><section class="glisec panel"><h3 class="glirow"><span>${esc(t("gl.monsters"))}<span class="jcount">${list.filter(glMet).length}/${list.length}</span></span></h3><div class="gigrid">${
+    list.map(cell).join("")}</div></section></div><aside class="gisheet panel" aria-live="polite" hidden></aside>`;
+  const sheet = box.querySelector(".gisheet"), all = [...box.querySelectorAll("button.glicell")], rows = all.filter((b) => !b.classList.contains("unmet"));
+  const mini = (b) => {                                     // (its picture, its pixels alone, at the grid's scale, once in sight)
     const m = list[+b.dataset.i], cv = b.querySelector("canvas"), dark = !glMet(m);
-    const go = () => { const r = cv.isConnected && glBox(m, dark); if (!r) return; const img = glImage(glSprite(m), 0, dark); cv.width = r[2] - r[0] + 1; cv.height = r[3] - r[1] + 1; cv.getContext("2d").putImageData(img, -r[0], -r[1]); };
+    const go = () => {
+      const r = cv.isConnected && glBox(m, dark); if (!r) return; const img = glImage(glSprite(m), 0, dark);
+      cv.width = r[2] - r[0] + 1; cv.height = r[3] - r[1] + 1; cv.getContext("2d").putImageData(img, -r[0], -r[1]);
+      cv.style.width = cv.width * k + "px"; cv.style.height = cv.height * k + "px";
+    };
     if (m.atlas && !m._atlas) glAtlases({ models: [m] }).then(go); else go();
   };
   if (GL.sight) GL.sight.disconnect();
@@ -639,9 +675,9 @@ function glBeasts(fresh) {
     const go = () => {                                      // (its pixels alone, made bigger, a margin for its moves)
       const r = cv.isConnected && glBox(f);
       if (!r) return;
-      // (as wide as the sheet, whole pixels; Sylfried, 2026-12-17)
+      // (at the scale of every monster, the biggest as wide as the sheet: a slime smaller than the last boss; Sylfried, 2026-12-17)
       const p = glPlayer(cv, glSprite(f)), w = r[2] - r[0] + 1, h = r[3] - r[1] + 1, pad = Math.ceil(Math.max(w, h) * 0.08);
-      const fit = Math.min((frame.parentNode.clientWidth || 240) / (w + 2 * pad), 300 / (h + 2 * pad)), k = fit >= 2 ? Math.floor(fit) : Math.max(1, fit);
+      const k = glBeastScale((frame.parentNode.clientWidth || 240) * 0.84, 300);
       glPose(p);
       frame.style.width = (w + 2 * pad) * k + "px"; frame.style.height = (h + 2 * pad) * k + "px";
       Object.assign(cv.style, { width: cv.width * k + "px", height: cv.height * k + "px", left: (pad - r[0]) * k + "px", top: (pad - r[1]) * k + "px" });
@@ -754,23 +790,22 @@ const glReached = () => new Set((GL.seen && GL.seen.story) || []);
 // the file shown: an adventure's id, or "free" (its menu; by default the latest save's adventure, Libre without one)
 // (Libre: open once the Dragonlord is defeated, Sylfried, 2026-12-07; until then an adventure's)
 function glFile() {
-  const S = GL.saves, list = S ? S.adventures.filter((a) => a.saves.length) : [], libre = glEnded();
+  const S = GL.saves, list = glLogs(), libre = glEnded();
   const want = GL.source && ((GL.source === "free" && libre) || list.some((a) => a.id === GL.source)) ? GL.source : null;
   const id = want || (S && S.latest && list.some((a) => a.id === S.latest[0]) ? S.latest[0] : !libre && list.length ? list[0].id : "free");
   const adventure = list.find((a) => a.id === id);
   return adventure ? { adventure, save: glLatestOf(adventure) } : null;
 }
-// (the maps' menu, Sylfried, 2026-12-08: the hero's name alone, his journal's number only where two heroes have the same)
-const glMapLog = (a, list) => (a.hero && list.filter((x) => x.hero === a.hero).length < 2 ? glLogName({ ...a, log: 0 }) : glLogName(a));
-// (an adventure's log, its game mode named when it is not the enhanced game's: each mode its saves, Sylfried, 2026-12-02)
-const glLogName = (a) => (!a.hero ? t("gl.fight.log", { n: a.log }) : a.log ? t("gl.source.log", { hero: a.hero, n: a.log }) : a.hero)
-  + (a.mode && a.mode !== "enhanced" ? ` (${playModeName(a.mode)})` : "");
+// (an adventure's log, its game mode named when it is not the enhanced game's: each mode its saves, Sylfried, 2026-12-02; its name
+// alone, 2026-12-17: the adventure logs only, an automatic save shown as the log it comes from, hub/progress.py _dq456_shown)
+const glLogName = (a) => t("gl.fight.log", { n: a.log }) + (a.mode && a.mode !== "enhanced" ? ` (${playModeName(a.mode)})` : "");
+const glLogs = () => (GL.saves ? GL.saves.adventures.filter((a) => a.saves.length && a.log) : []);
 function glFileMenu() {
-  const S = GL.saves, list = S ? S.adventures.filter((a) => a.saves.length) : [], f = glFile();
+  const list = glLogs(), f = glFile();
   const opt = (v, text, on) => `<option value="${esc(v)}"${on ? " selected" : ""}>${esc(text)}</option>`;
   if (!list.length && !glEnded()) return "";
   return `<select class="sel glsave" aria-label="${esc(t("gl.source"))}" title="${esc(t("gl.source"))}">${glEnded() ? opt("free", t("gl.source.free"), !f) : ""}${
-    list.map((a) => opt(a.id, glMapLog(a, list), f && f.adventure.id === a.id)).join("")}</select>`;
+    list.map((a) => opt(a.id, glLogName(a), f && f.adventure.id === a.id)).join("")}</select>`;
 }
 // the events: a file's as its save has them; Libre's made by hand, kept on its map only
 GL.story = new Set();
@@ -1735,7 +1770,7 @@ const glLatestOf = (a) => a.saves.reduce((best, v) => ((v.time || 0) > (best.tim
 // (its hero the most advanced of its saves and savestates, Sylfried, 2026-12-07: his experience the highest, else the latest)
 const glAheadOf = (a) => a.saves.reduce((best, v) => ((v.hero ? v.hero.exp : -1) > (best.hero ? best.hero.exp : -1) ? v : best), glLatestOf(a));
 function glFighterOf() {
-  const S = GL.saves, list = S ? S.adventures.filter((a) => a.saves.length) : [], want = store("hub.gallery.fighter");
+  const S = GL.saves, list = glLogs(), want = store("hub.gallery.fighter");
   const a = list.find((x) => x.id === want) || (S && S.latest && list.find((x) => x.id === S.latest[0])) || list[0];
   return a ? { adventure: a, save: glAheadOf(a) } : null;
 }
@@ -1745,7 +1780,7 @@ function glFighter() {
            hero: (pick && pick.save.hero) || null };
 }
 // the profiles to fight with: the adventures saved
-const glFighters = () => (GL.saves ? GL.saves.adventures.filter((a) => a.saves.length) : []);
+const glFighters = glLogs;
 // over the bestiary (Sylfried, 2026-12-08: one block in the middle): the rush, between some of the monsters met; the battles to buy, until bought
 function glArena() {
   if (PRD) return "";                                       // (the published edition: no battles, no rushes)
@@ -1846,7 +1881,7 @@ function glView(m, from, d) {
       glFight(m);
     };
     const profiles = () => {
-      const list = glFighters(), names = list.map((a) => glMapLog(a, list)), now = glFighterOf();
+      const list = glFighters(), names = list.map((a) => glLogName(a)), now = glFighterOf();
       if (!list.length) return fight(null);
       const w = Math.max(W2, Math.max(...names.map(len)) + 3), h = 2 * list.length + 1, el = glWin("glvwho", BW + 1 + W2 - w, Math.max(0, FY - h), w, h);      // (over Fight)
       el.setAttribute("role", "menu");
@@ -2332,7 +2367,7 @@ function glRushSetup() {
     if (c.length === "endless") c.order = "random";                  // (endless: shuffled, his rule)
     const n = (k) => glRushPool(k).length;
     const list = glFighters(), now = glFighterOf();
-    set.innerHTML = (list.length ? `<span class="strong">${esc(t("gl.fight.hero"))}</span><select class="sel" id="rush-who" aria-label="${esc(t("gl.fight.hero"))}">${list.map((a) => `<option value="${esc(a.id)}"${a === now.adventure ? " selected" : ""}>${esc(glMapLog(a, list))}</option>`).join("")}</select>` : "") +
+    set.innerHTML = (list.length ? `<span class="strong">${esc(t("gl.fight.hero"))}</span><select class="sel" id="rush-who" aria-label="${esc(t("gl.fight.hero"))}">${list.map((a) => `<option value="${esc(a.id)}"${a === now.adventure ? " selected" : ""}>${esc(glLogName(a))}</option>`).join("")}</select>` : "") +
       `<span class="strong">${esc(t("gl.rush.kind"))}</span><div class="opts" role="radiogroup">${GL_RUSH_KINDS.map((k) => opt("kind", k, `${t("gl.rush.kind." + k)} (${n(k)})`, c.kind === k, !n(k))).join("")}</div>
       ${GL.data.battle.scenes ? `<span class="strong">${esc(t("gl.rush.group"))}</span><div class="opts" role="radiogroup">${["one", "normal"].map((k) => opt("group", k, t("gl.rush.group." + k), c.group === k)).join("")}</div>` : ""}
       <span class="strong">${esc(t("gl.rush.order"))}</span><div class="opts" role="radiogroup">${opt("order", "list", t("gl.rush.order.list"), c.order === "list", c.length === "endless")}${opt("order", "random", t("gl.rush.order.random"), c.order === "random")}</div>
@@ -2604,9 +2639,16 @@ function glQuizHome(box, last) {
   };
   const result = last && last.over ? `<section class="panel glqresult"><b>${esc(tx("gl.quiz.result", { good: last.good, n: last.qs.length, points: last.gained, p }))}</b>${
     last.good === last.qs.length ? `<span>${esc(tx("gl.quiz.perfect", { times: glTimes(GL_QUIZ_PERFECT) }))}</span>` : ""}</section>` : "";
-  box.innerHTML = `<div class="glquiz">${result}<p class="muted">${esc(tx("gl.quiz.desc"))}</p><div class="glqcards">${GL_QUIZ_TYPES.map(card).join("")}</div>
+  const was = box.querySelector(".glqcards") ? box.querySelector(".glqcards").scrollLeft : 0;     // (its place kept as a card's options change)
+  box.innerHTML = `<div class="glquiz">${result}<p class="muted">${esc(tx("gl.quiz.desc"))}</p><div class="glqrail"><button type="button" class="btn icon glqnav prev" aria-label="${esc(t("gl.quiz.carousel.prev"))}">‹</button><div class="glqcards">${GL_QUIZ_TYPES.map(card).join("")}</div><button type="button" class="btn icon glqnav next" aria-label="${esc(t("gl.quiz.carousel.next"))}">›</button></div>
     <p class="muted small">${esc(tx("gl.quiz.rules", { gain: GL_QUIZ_GAIN, six: glTimes(GL_QUIZ_CHOICES[6]), nine: glTimes(GL_QUIZ_CHOICES[9]), times: glTimes(GL_QUIZ_PERFECT), p }))}</p>
     <p class="muted small">${esc(tx("gl.quiz.rules.timer", { slow: glTimes(glQuizTimed(GL_QUIZ_TIMER[1])), fast: glTimes(glQuizTimed(GL_QUIZ_TIMER[0])), min: GL_QUIZ_TIMER[0], max: GL_QUIZ_TIMER[1] }))}</p></div>`;
+  // (the carousel, Sylfried, 2026-12-17: the quizzes side by side, its arrows a quiz further)
+  const track = box.querySelector(".glqcards"), [prev, next] = box.querySelectorAll(".glqnav");
+  const ends = () => { prev.disabled = track.scrollLeft < 4; next.disabled = track.scrollLeft + track.clientWidth > track.scrollWidth - 4; };
+  const step = (d) => { const c = track.querySelector(".glqcard"); track.scrollBy({ left: d * (c.offsetWidth + 16) }); };
+  track.scrollTo({ left: was, behavior: "instant" });
+  track.onscroll = ends; prev.onclick = () => step(-1); next.onclick = () => step(1); ends();
   const keep = (type, c) => { o[type] = { ...pick(type), ...c }; store("hub.gallery.quiz", JSON.stringify(o)); glQuizHome(box, last); };
   box.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => keep(b.dataset.t, { choices: +b.dataset.c })));
   box.querySelectorAll("[data-n]").forEach((b) => (b.onclick = () => keep(b.dataset.t, { n: pick(b.dataset.t).n + +b.dataset.n })));
@@ -3218,7 +3260,16 @@ const glBuyLabel = (b) => (PRD ? t("bonus.unveil") : t(/^(ach|journal)\./.test(b
 const glTag = (b) => (GL.bonus && GL.bonus.prices[b] ? `<span class="gltag${GL.bonus.left < GL.bonus.prices[b] ? " short" : ""}">${glIcon(GL_LOCK_ICON, 12)}${esc(GL.bonus.prices[b] + " " + glPointsName())}</span>` : "");
 const glBuyHint = (b, what) => (GL.bonus && GL.bonus.prices[b] ? what + "\n" + glBuyLabel(b) : what);
 const GL_UNLOCKS = ["achievements", "maps", "monsters", "jukebox", "tiles", "journal", "quiz"];
-const glOwned = (b) => GL.peek === b || unlocked(GL.key, GL_TAB_OF[b.split(".")[0]]) || !GL.bonus || !(b in GL.bonus.prices) || !!GL.bonus.bought[b] || (GL.bonus.free || []).includes(b);   // (no price: not for sale, open: DQ IV's tabs)
+// (the published edition, his rule of 2026-12-17: the button of each tab says what it does, and undoes it; what is revealed one
+// by one (an achievement, the journal's next step) kept with the tabs opened, hidden again with them)
+const GL_PRD_UNLOCK = { achievements: ["bonus.unveil.all", "bonus.hide.all"], journal: ["bonus.unveil", "bonus.hide"], maps: ["unlock.free", "unlock.reset"] };
+const GL_VEILS = { achievements: "ach.", journal: "journal." };
+async function glVeil(prefix) {
+  const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, tab = Object.keys(GL_VEILS).find((k) => GL_VEILS[k] === prefix);
+  all[GL.key] = (all[GL.key] || []).filter((x) => x !== tab && !x.startsWith(prefix));
+  await saveSettings({ unlocked: all });
+}
+const glOwned = (b) => GL.peek === b || unlocked(GL.key, GL_TAB_OF[b.split(".")[0]]) || (PRD && unlocked(GL.key, b)) || !GL.bonus || !(b in GL.bonus.prices) || !!GL.bonus.bought[b] || (GL.bonus.free || []).includes(b);   // (no price: not for sale, open: DQ IV's tabs)
 // (a map not explored, an achievement hidden: not named; once bought, named as it is shown: Sylfried, 2026-12-01)
 function glBonusName(b, named) {
   const [kind, n] = b.split("."), D = GL.data || {};
@@ -3286,8 +3337,8 @@ function glReset() {
   const close = box.querySelector("[data-close]"), ok = document.createElement("button");
   ok.type = "button"; ok.className = "btn btn-a danger"; ok.innerHTML = key("A") + esc(t("gl.reset"));
   close.innerHTML = key("B") + esc(t("cancel"));
-  close.after(ok); close.focus(); ok.disabled = true;
-  setTimeout(() => { ok.disabled = false; }, 3000);          // (Sylfried, 2026-12-07: confirmable after 3 seconds, no countdown shown)
+  close.after(ok); close.focus(); ok.disabled = true; ok.classList.add("fillwait");
+  setTimeout(() => { ok.disabled = false; ok.classList.remove("fillwait"); }, 3000);     // (Sylfried, 2026-12-07: confirmable after 3 seconds; 12-17: the button filling meanwhile)
   ok.onclick = async () => {
     box.remove();
     const [platform, game] = GL.key.split("/");
@@ -3323,14 +3374,17 @@ function glAsk(b) {
 }
 async function glBuy(b, then) {
   const B = GL.bonus, price = B.prices[b], name = glBonusName(b), p = glPointsName();
-  if (PRD && !/^(ach|journal)\./.test(b)) return;           // (the published edition: nothing to buy, an achievement or a journal's step revealed at once)
+  if (PRD) {                                                 // (the published edition: nothing to buy, an achievement or a journal's step revealed at once)
+    if (/^(ach|journal)\./.test(b)) { await setUnlocked(GL.key, b, true); if (then) then(); glTabs(); glCards(false); }
+    return;
+  }
   if (B.left < price) { toast(t("bonus.short", { n: price - B.left, p, name }), true); return; }
-  if (!PRD && !(await glAsk(b))) return;
+  if (!(await glAsk(b))) return;
   const [platform, game] = GL.key.split("/");
   try {
     GL.bonus = await api("bonus_buy", { platform, game, lang: LANG, bonus: b });
     if (b === "glossary") store("hub.gallery.glossary", "items");     // (bought: its items first)
-    if (!PRD) toast(t("bonus.bought", { name: glBonusName(b, true) }));
+    toast(t("bonus.bought", { name: glBonusName(b, true) }));
   } catch (e) { toast(e.message, true); return; }
   if (then) then();
   glTabs(); glCards(false);
@@ -3364,23 +3418,18 @@ function glAchievements(fresh) {
       const got = a.done || a.unearned, hidden = !got && !glOwned("ach." + a.id);
       const look = a.done ? "done" : a.unearned ? "free" : hidden ? "hid" : "todo";
       return `<li class="${look === "hid" ? "todo hid" : look}${fresh_ ? " fresh" : ""}"><span class="glachicon">${look === "hid" ? glIcon("M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z", 18) : GL_TROPHY}</span>
-        <span class="glachtext">${hidden ? `<b${PRD ? "" : ` class="mystery"`}>${esc(PRD ? a.name : "???")}</b>${PRD ? `<span class="muted small mystery">???</span>` : ""}<button type="button" class="btn small glbuy" data-b="${esc("ach." + a.id)}">${esc(glBuyLabel("ach." + a.id))}</button>` : `<b>${esc(a.name)}</b><span class="muted small">${esc(a.desc)}</span>`}${bar}</span>
+        <span class="glachtext">${hidden ? `<b${PRD ? "" : ` class="mystery"`}>${esc(PRD ? a.name : "???")}</b><span class="glachrow">${PRD ? `<span class="muted small mystery">???</span>` : ""}<button type="button" class="btn small glbuy" data-b="${esc("ach." + a.id)}">${esc(glBuyLabel("ach." + a.id))}</button></span>` : `<b>${esc(a.name)}</b><span class="muted small">${esc(a.desc)}</span>`}${bar}</span>
         <span class="glachpts"><span class="n">${glPointsIcon()}${a.points} ${esc(p)}</span>${a.done ? `<span class="muted small">${esc(date(a.done))}</span>` : a.unearned ? `<span class="muted small">${esc(t("gl.ach.unearned"))}</span>` : ""}</span>${fresh_ ? newBadge() : ""}</li>`;
     };
   // by section (Sylfried, 2026-12-08: hub/bonus.py "section", the ports' SECTIONS), each with what is done of it
   const name = (s) => { const [k, n] = s.split("_"); return t("gl.ach.s." + k, { n }); };
-  // (the published edition: their names shown, their texts revealed for free, one by one or all at once)
-  const veiled = PRD && B.achievements.some((a) => !(a.done || a.unearned) && !glOwned("ach." + a.id));
-  box.innerHTML = (veiled ? `<div class="glachall"><button type="button" class="btn small glunveil">${esc(t("bonus.unveil.all"))}</button></div>` : "") + [...new Set(B.achievements.map((a) => a.section))].map((s) => {
+  box.innerHTML = [...new Set(B.achievements.map((a) => a.section))].map((s) => {
     const all = B.achievements.filter((a) => a.section === s), shown = all.filter((a) => glShows(a.done || a.unearned));
     return shown.length ? `<section class="glachsec"><h3 class="glgroup">${esc(name(s))}<span class="jcount">${all.filter((a) => a.done).length}/${all.length}</span></h3><ol class="glach">${shown.map(card).join("")}</ol></section>` : "";
   }).join("");
+  box.style.removeProperty("--achh");                       // (every card as tall as the tallest, revealed or not: Sylfried, 2026-12-17)
+  box.style.setProperty("--achh", Math.max(0, ...[...box.querySelectorAll(".glach li")].map((li) => li.offsetHeight)) + "px");
   glShopBind(box);
-  if (box.querySelector(".glunveil")) box.querySelector(".glunveil").onclick = async () => {
-    const [platform, game] = GL.key.split("/");
-    try { GL.bonus = await api("bonus_reveal_all", { platform, game, lang: LANG }); } catch (e) { toast(e.message, true); return; }
-    glCards(false);
-  };
   const unseen = B.achievements.filter((a) => a.done && !viewed.has(a.id)).map((a) => a.id);
   if (unseen.length) {                                       // (seen now: their mark stays until the tab is left)
     const [platform, game] = GL.key.split("/");
@@ -3404,7 +3453,7 @@ function glClock(sec) {
 const glJourText = (k) => { const s = t(`${GL.bonus.journal_texts}.${k}`, GL.bonus.names).replace(/\{b\d{7}#\d+\}/g, "…"); return s[0].toUpperCase() + s.slice(1); };
 async function glJournal(fresh) {
   const box = $("gl-grid"), key = GL.key, want = store("hub.gallery.journal." + key);
-  const list = GL.saves ? GL.saves.adventures.filter((a) => a.saves.length) : [];
+  const list = glLogs();
   let J = GL.bonus.journal;
   if (want && want !== J.adventure && list.some((a) => a.id === want)) {
     const [platform, game] = key.split("/");
@@ -3420,10 +3469,11 @@ async function glJournal(fresh) {
   const menu = list.length > 1 || (list.length && !list.some((a) => a.id === J.adventure))
     ? `<select class="sel gljouradv" aria-label="${esc(t("gl.source"))}" title="${esc(t("gl.source"))}">${list.some((a) => a.id === J.adventure) ? "" : `<option selected disabled>…</option>`}${list.map(opt).join("")}</select>` : "";
   const adv = list.find((a) => a.id === J.adventure);
-  const who = menu ? "" : !J.adventure ? t("gl.journal.none") : adv && adv.hero ? t("gl.journal.of", { hero: adv.hero }) : "";
+  const who = menu ? "" : !J.adventure ? t("gl.journal.none") : adv ? glLogName(adv) : "";
   const step = J.next && "journal." + J.next;
   const next = !J.next ? `<p>${esc(t("gl.journal.end"))}</p>`
-    : glOwned(step) ? `<p class="glstep">${esc(glJourText(J.next + ".do"))}</p>` : glShopBar(step, false, "bonus.journal.step.desc");
+    : glOwned(step) ? `<p class="glstep">${esc(glJourText(J.next + ".do"))}</p>${PRD ? `<button type="button" class="btn small gljourhide">${esc(t("bonus.hide"))}</button>` : ""}`
+    : glShopBar(step, false, "bonus.journal.step.desc");
   const done = J.steps.filter((s) => s.done).sort((a, b) => (b.at || 0) - (a.at || 0));     // (the newest first, the undated last)
   const when = (at) => (at == null ? t("gl.journal.before") : new Date(at * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" }));
   const history = !glOwned("journal") ? glShopBar("journal", false)
@@ -3432,6 +3482,8 @@ async function glJournal(fresh) {
   box.innerHTML = (menu || (who ? `<p class="muted small">${esc(who)}</p>` : "")) +
     `<section class="glsol"><h3>${esc(t("gl.journal.next"))}</h3>${next}</section><section class="glsol"><h3>${esc(t("gl.journal.history"))}</h3>${history}</section>`;
   glShopBind(box);
+  const hide = box.querySelector(".gljourhide");
+  if (hide) hide.onclick = async () => { await glVeil("journal."); glTabs(); glJournal(false); };
   const pick = box.querySelector(".gljouradv");
   if (pick) pick.onchange = () => { store("hub.gallery.journal." + key, pick.value); glJournal(false); };
   if (fresh) animateIn(box, 0);

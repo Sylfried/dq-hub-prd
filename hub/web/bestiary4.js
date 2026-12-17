@@ -173,7 +173,7 @@ function b4Build(m, from, d, old, f, list, shade, room) {
       if (list.length < 2) return fight(list[0] || null);
       const el = document.createElement("div");
       el.className = "b4win b4who"; el.setAttribute("role", "menu");
-      el.innerHTML = list.map((a, i) => `<button type="button" class="b4btn" role="menuitem" data-i="${i}">${esc(glMapLog(a, list))}</button>`).join("");
+      el.innerHTML = list.map((a, i) => `<button type="button" class="b4btn" role="menuitem" data-i="${i}">${esc(glLogName(a))}</button>`).join("");
       $$(".b4fight").after(el);
       el.querySelectorAll("button").forEach((b) => (b.onclick = () => fight(list[+b.dataset.i])));
       el.children[Math.max(0, list.indexOf(now && now.adventure))].focus();

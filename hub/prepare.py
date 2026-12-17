@@ -92,7 +92,7 @@ def pages():
         _line(t("prep.monsters"))
         _quietly(gallery.models, platform, game, lang)
         read = _quietly(gallery._read, platform, game)
-        monsters = read[0] if isinstance(read, tuple) else []
+        monsters = read[0] if isinstance(read, tuple) and not edition.PRD else []     # (the published edition: no actions shown)
         for i, m in enumerate(monsters):
             _line(t("prep.monsters"), i, len(monsters))
             _quietly(gallery.picture, platform, game, f"anim.{m['n']}.json")

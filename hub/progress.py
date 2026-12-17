@@ -121,6 +121,20 @@ def _dq456_logs(game):
     return [(mode, n, f) for mode in BONUS_MODES for n in range(1, 6) for f in [_dq456_saves(game, mode) / f"data{n}.dat"] if f.is_file()]
 
 
+def _dq456_shown(game):
+    """The adventure logs 1 to 3 of a game of the dq456 port as the hub's menus show them (Sylfried, 2026-12-17: the logs only, an
+    automatic save in place of the log whose adventure it holds, not beside it): [(mode, the log's number, the number of the file shown,
+    that file)], the file shown the most recent automatic save (4: suspend, 5: auto-save) of the log's adventure, else the log."""
+    logs = _dq456_logs(game)
+    uid = lambda f: _dq456_uid(str(f), f.stat().st_mtime, game)          # noqa: E731
+    out = []
+    for mode, n, f in logs:
+        if n <= 3:
+            autos = [(k, g) for m, k, g in logs if m == mode and k > 3 and uid(g) is not None and uid(g) == uid(f)]
+            out.append((mode, n, *max(autos, key=lambda x: x[1].stat().st_mtime, default=(n, f))))
+    return out
+
+
 def _dq456_id(mode, n):
     return ("" if mode == "enhanced" else mode + ".") + f"slot{n}"
 
@@ -400,6 +414,8 @@ def last_adventure(platform, game):
     key, logs = f"{platform}/{game}", {}
     if key in DQ456_PROGRESS:
         folders, logs = [_dq456_saves(game, mode) / "rules" for mode in BONUS_MODES], {f: i for i, f in _dq456_rules(game).items()}
+        shown = {_dq456_id(mode, x): _dq456_id(mode, k) for mode, n, k, _ in _dq456_shown(game) for x in (n, k)}
+        logs = {f: shown.get(i, i) for f, i in logs.items()}      # (the log as the menus show it)
     else:
         name = _rom_name(key) if key in GAMES else None
         folders = [DW_DATA / "savestates" / name / "rules"] if name else []
@@ -562,12 +578,13 @@ def saves(platform, game, lang="en-us"):
     `lang`) or none}], latest: [adventure id, save id] of the most recent save, or none}."""
     key = f"{platform}/{game}"
     if key in DQ456_PROGRESS:                                    # (DQ IV-VI: their adventure logs, the port's data<n>.dat; DQ IV: the hub's battles start from one)
-        out = [{"id": _dq456_id(mode, n), "log": n, "mode": mode, "hero": None, "cheated": _dq456_cheated(game, mode, f),
-                "saves": [{"id": f"slot{n}", "time": f.stat().st_mtime, "picture": None, "state": None, "hero": None}]}
-               for mode, n, f in _dq456_logs(game)]
+        shown = _dq456_shown(game)
+        out = [{"id": _dq456_id(mode, k), "log": n, "mode": mode, "hero": None, "cheated": _dq456_cheated(game, mode, f),
+                "saves": [{"id": f"slot{k}", "time": f.stat().st_mtime, "picture": None, "state": None, "hero": None}]}
+               for mode, n, k, f in shown]
         if key == "mobile/dq4":                                  # (its maps: where each party is, hub/maps4.py)
             from . import maps4
-            for a, (mode, n, f) in zip(out, _dq456_logs(game)):
+            for a, (mode, n, k, f) in zip(out, shown):
                 state = a["saves"][0]["state"] = maps4.log(str(f), f.stat().st_mtime)
                 a.update(hero=state["hero"] if state else None, explored=maps4.explored(_rules(platform, game, a["id"]).get("achievements"), state))
         latest = max(out, key=lambda a: a["saves"][0]["time"]) if out else None

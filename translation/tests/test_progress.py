@@ -213,6 +213,16 @@ class BonusTest(unittest.TestCase):
             self.assertIn(key, B.POINTS_NAMES)
         self.assertIsNone(B.state("mobile", "dq7"))
 
+    def test_the_logs_shown(self):
+        """Sylfried, 2026-12-17: the adventure logs alone in the menus, an automatic save (4, 5) in place of the log whose adventure it holds."""
+        folder = self.data / "dq456" / "saves" / "dq4"
+        folder.mkdir(parents=True)
+        for n in (1, 2, 4, 5):
+            (folder / f"data{n}.dat").write_bytes(b"x")
+        uids = {"data1.dat": 7, "data2.dat": 8, "data4.dat": 9, "data5.dat": 8}
+        with mock.patch.object(P, "DQ456_DATA", self.data / "dq456"), mock.patch.object(P, "_dq456_uid", lambda path, mtime, game: uids[Path(path).name]):
+            self.assertEqual([(n, k) for _, n, k, _ in P._dq456_shown("dq4")], [(1, 1), (2, 5)])
+
     def test_dq4_dq5_dq6_the_same_rules(self):
         """Sylfried, 2026-12-07: what DQ IV, V and VI have follows Dragon Warrior's rules: their sounds to buy, free once heard in the enhanced game; the points'
         reset; DQ IV's battles, fought by its port, counted as the hub's are: 10 points a battle lost alone, at most those left then; a cheat used in a log's adventure known."""
@@ -289,11 +299,10 @@ class BonusTest(unittest.TestCase):
             s = B.state("nes", "dq1")
             self.assertFalse(set(B.TABS) & set(s["prices"]) or "journal" in s["prices"], "every tab open")
             self.assertEqual((set(s["prices"].values()), s["spent"], s["earned"], s["left"]), ({0}, 0, s["left"], B.achievements().POINTS["bestiary"]))
-            with self.assertRaises(LookupError):
-                B.buy("nes", "dq1", "enemy.3")                    # (met in the game only)
-            self.assertIn("ach.dragonlord", B.buy("nes", "dq1", "ach.dragonlord")["bought"])
-            self.assertEqual(B.state("nes", "dq1")["spent"], 0)
-            self.assertTrue(all(f"ach.{x['id']}" in B.reveal_all("nes", "dq1")["bought"] or x["done"] for x in s["achievements"]))
+            for b in ("enemy.3", "ach.dragonlord"):               # (met in the game only; revealed by the page)
+                with self.assertRaises(LookupError):
+                    B.buy("nes", "dq1", b)
+            self.assertEqual((s["bought"], s["spent"]), ({}, 0), "bought before: not counted")
             self.assertNotIn("music.5", B.state("nes", "dq1")["free"])
             port.write_text(json.dumps({"achievements": {"bestiary": 2.0, "dragonlord": 3.0}}))
             free = set(B.state("nes", "dq1")["free"])
