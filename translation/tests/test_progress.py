@@ -281,7 +281,7 @@ class BonusTest(unittest.TestCase):
 
     def test_the_published_edition(self):
         """hub/edition.py prd: nothing to spend, every tab open, the achievements' points alone, their texts and the journal's steps
-        revealed for free, what playing opens (the jukebox, the glossary) whole once the game is finished, the quizzes' best scores."""
+        revealed for free, the jukebox whole once the last hidden boss is beaten (the glossary: what was met only), the quizzes' best scores."""
         port = self.data / "port" / "progress.json"
         port.write_text(json.dumps({"achievements": {"bestiary": 2.0}, "facts": {"defeated": [0]}}))
         P._hub_write("nes", "dq1", {"rush": {"points": 50, "fees": 5}, "quiz": {"points": 9}, "bought": {"battles": 1.0}, "paid": {"battles": 100}})
@@ -296,7 +296,9 @@ class BonusTest(unittest.TestCase):
             self.assertTrue(all(f"ach.{x['id']}" in B.reveal_all("nes", "dq1")["bought"] or x["done"] for x in s["achievements"]))
             self.assertNotIn("music.5", B.state("nes", "dq1")["free"])
             port.write_text(json.dumps({"achievements": {"bestiary": 2.0, "dragonlord": 3.0}}))
-            self.assertLessEqual({b for b in s["prices"] if b.startswith(("music.", "enemy.", "item."))}, set(B.state("nes", "dq1")["free"]), "finished: all of them")
+            free = set(B.state("nes", "dq1")["free"])
+            self.assertLessEqual({b for b in s["prices"] if b.startswith(("music.", "sound."))}, free, "the last boss beaten: the jukebox whole")
+            self.assertFalse({b for b in s["prices"] if b.startswith(("enemy.", "item."))} & free, "the glossary: what was met only")
             for good in (3, 5, 4):
                 r = B.quiz_end("nes", "dq1", 5, good, module="sound")
             self.assertEqual(([x[0] for x in r["quiz_scores"]["sound"]], r["left"]), ([B.quiz_points(5, 5), B.quiz_points(5, 4), B.quiz_points(5, 3)], r["earned"]))

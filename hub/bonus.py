@@ -120,6 +120,7 @@ MODULES = {"nes/dq1": PORT / "dw_pc" / "achievements.py", "famicom/dq1": PORT / 
            **{f"mobile/dq{n}": DQ456 / "dq456_pc" / "persistence" / f"achievements{'' if n == 4 else f'_dq{n}'}.py" for n in (4, 5, 6)}}
 FINISHED = "dragonlord"                                    # (the game finished once: the achievements' contents shown)
 FINISHED_OF = {"mobile/dq4": "psaro", "mobile/dq5": "nimzo", "mobile/dq6": "mortamor"}
+ULTIMATE_OF = {"mobile/dq4": "aamon", "mobile/dq5": "estark_5", "mobile/dq6": "nokturnus"}     # (the last hidden boss: the published edition's jukebox whole)
 POINTS_NAMES = {"nes/dq1": "DW1N", "famicom/dq1": "DQ1F", "mobile/dq4": "DQ4M", "mobile/dq5": "DQ5M", "mobile/dq6": "DQ6M"}
 _modules = {}
 
@@ -211,8 +212,9 @@ def state(platform, game, lang="en-us"):
     rush = _rush(hub).get("points", 0)
     quiz = _rush(hub, "quiz").get("points", 0)
     free = _dq456_free(data, facts) if key in DQ456_GAMES else _free(platform, game, set(unlocked) | set(unearned), facts)
-    if finished:                                              # (the game finished once: every map and hidden achievement, Sylfried, 2026-12-08)
-        opened = ("map.", "ach.", "music.", "sound.", "enemy.", "item.", "drop.") if edition.PRD else ("map.", "ach.")     # (the published edition: the jukebox and the glossary whole too)
+    ultimate = ULTIMATE_OF.get(key, FINISHED)
+    opened = (("map.", "ach.") if finished else ()) + (("music.", "sound.") if edition.PRD and (ultimate in unlocked or ultimate in unearned) else ())
+    if opened:                                                # (the game finished once: every map and hidden achievement, Sylfried, 2026-12-08)
         free = list(dict.fromkeys([*free, *(b for b in price if b.startswith(opened))]))
     earned = sum(a.POINTS.get(n, 0) for n in unlocked) + (0 if edition.PRD else rush + quiz)     # (the published edition: the achievements' points alone)
     purchases = [[when, b, cost(b)] for b, when in {**every, **bought}.items() if b in price or b in LEGACY]
