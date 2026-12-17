@@ -1,0 +1,10 @@
+* -text
+*.xlsx binary
+*.zip binary
+*.png binary
+*.exe binary
+*.dll binary
+*.jar binary
+*.dat binary
+*.bat -text
+*.ico binary

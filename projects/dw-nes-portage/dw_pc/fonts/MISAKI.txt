@@ -1,0 +1,13 @@
+misaki_gothic.ttf: Misaki Gothic (美咲ゴシック), TTF version of 2019-02-03, by Num Kadoma (https://littlelimit.net/misaki.htm).
+The Japanese version's menus draw with it the characters its own font lacks (kanji, katakana, signs).
+
+Licence (the font's own, from its archive's misaki.txt):
+
+These fonts are free softwares.
+Unlimited permission is granted to use, copy, and distribute it, with or without modification, either commercially and noncommercially.
+THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY.
+
+これらのフォントはフリー（自由な）ソフトウエアです。
+あらゆる改変の有無に関わらず、また商業的な利用であっても、自由にご利用、複製、再配布することができますが、全て無保証とさせていただきます。
+
+Copyright(C) 2002-2019 Num Kadoma

@@ -1,0 +1,106 @@
+"""Checks of a translation against its source text: the rules of the French patches, applied by the tool.
+
+check(method, source, text, info, measure) -> [(level, code, values)]: level "problem" (the game shows it wrong, or not
+at all) or "potential" (worth a look: it may be right); code names the rule (the hub's texts "chk.<code>" say it to the
+translator, MESSAGES in English); values fill it in. measure: the width check of the text (Project.measure), or None.
+Nothing is ever changed here. A mark of the game used otherwise than in the source, left out, or added where the game
+takes it (a pause, a bubble, a name, a sign) is the translator's choice, never a check (Sylfried, 2026-11-25); a code the
+game cannot fill there is one.
+"""
+import re
+
+_FIELD = re.compile(r"@[0-9abc]?")                      # message fields of DQ IV-VI: @a speaker @b text @c0@ end, @1 label...
+_BRACES = re.compile(r"\{[a-z_]+\}")                    # codes of the Dragon Warrior texts ({hero}, {wait}...)
+_ANY_BRACES = re.compile(r"\{(?![a-z_]+(?:\.\w+)+\|)[^{}\n]*\}")    # (not a game's thing named: {item.06|Erdrick's Sword})
+# Dragon Warrior: the codes the port knows (dw_pc.texts.CODES, {empty}); those any dialog takes; the others the game
+# fills only where it sets them (an enemy, an item, a number...)
+_DW_CODES = {"{indent}", "{blank}", "{s}", "{points}", "{a_enemy}", "{a_item}", "{amount_points}", "{enemy}", "{amount}",
+             "{spell}", "{item}", "{hero}", "{copy}", "{end_sub}", "{wait}", "{nop}", "{empty}"}
+_DW_FREE = {"{wait}", "{hero}", "{indent}", "{blank}"}
+_DW_GROUPS = ({"{amount}", "{amount_points}", "{points}", "{s}"}, {"{enemy}", "{a_enemy}"}, {"{item}", "{a_item}"}, {"{spell}"})
+# (a code of a group the source has works too: "{amount} {points}" for "{amount_points}", "{a_enemy}" for "{enemy}"...)
+
+MESSAGES = {
+    "speaker": "the speaker fields (@a…@b) of the dialog are missing",
+    "end": "the end of message (\\n@c0@) is missing",
+    "variants": "the variants (%X…%Y…%Z) are not closed: each %X needs its %Z",
+    "nbsp_break": "« ; » (line break of a label) after a non-breaking space: nothing is shown",
+    "too_long": "too long: {length} letters for {limit}",
+    "fields": "fields of the source missing: {fields}",
+    "braces": "“{codes}”: the game fills no such name here, it would show as typed",
+    "glued_break": "« ; » (line break of a label) right after a letter: the words will be glued",
+    "typography": "curly apostrophe or ellipsis character: the mobile uses ' and ...",
+    "spaces": "double space, or a space at the end of a line",
+    "unknown_codes": "codes the game does not know, they will be dropped: {codes}",
+    "unfilled": "codes the source does not have, the game may not fill them here: {codes}",
+    "wider": "wider than the English and the official text ({width} for {max}): it may not fit",
+    "room": "wider than its place in the game ({width} for {max}): it overflows",
+    "room_lines": "more lines than its button in the game has ({lines} for {max_lines}): it overflows",
+    "wide_line": "a line with variants is wider than the window ({width} for {max}): the patch does not break it",
+    "same_as_source": "the same as the source text: not translated?",
+    "official_empty": "the official text says nothing where the English does: nothing will show",
+    "chars": "characters the game cannot show here: {chars}",
+}
+
+
+def _dq456(source, text, measure):
+    out = []
+    if source.startswith("@a") and not re.match(r"@a[^@]*@b", text):
+        out.append(("problem", "speaker", {}))
+    if source.endswith("\n@c0@") and not text.endswith("\n@c0@"):
+        out.append(("problem", "end", {}))
+    if text.count("%X") != text.count("%Z") or text.count("%Y") > text.count("%X"):
+        out.append(("problem", "variants", {}))
+    if "\xa0;" in text:
+        out.append(("problem", "nbsp_break", {}))
+    missing = sorted(set(_FIELD.findall(source)) - set(_FIELD.findall(text)) - {"@a", "@b", "@c"})
+    if missing:
+        out.append(("problem", "fields", {"fields": " ".join(missing)}))          # (the fields the game reads: required)
+    left = _ANY_BRACES.findall(text)                    # (a name the workshop did not turn into the game's code)
+    if left:
+        out.append(("problem", "braces", {"codes": " ".join(dict.fromkeys(left))}))
+    if re.search(r"\w;", text) and not re.search(r"\w;", source):
+        out.append(("potential", "glued_break", {}))
+    if "’" in text or "…" in text:
+        out.append(("potential", "typography", {}))
+    if re.search(r"(?<=\S)  +(?=\S)| +\r?\n", text):
+        out.append(("potential", "spaces", {}))
+    if measure and measure.get("over"):
+        out.append(("potential", measure["over"], {"width": measure["width"], "max": measure["max"],
+                                                   "lines": measure.get("lines"), "max_lines": measure.get("max_lines")}))
+    return out
+
+
+def _nes(source, text, info):
+    out = []
+    limit = info.get("limit")
+    if limit and len(text) > limit:
+        out.append(("problem", "too_long", {"length": len(text), "limit": limit}))
+    used = list(dict.fromkeys(_ANY_BRACES.findall(text)))
+    unknown = [c for c in used if c not in _DW_CODES and not re.fullmatch(r"\{[0-9a-f]{2}\}", c)]
+    if unknown:
+        out.append(("problem", "unknown_codes", {"codes": " ".join(unknown)}))
+    free = _DW_FREE if info.get("kind") == "dialog" else set()     # (any dialog takes them: the keyboard offers them)
+    filled = set(free) | {c for g in _DW_GROUPS if any(x in source for x in g) for c in g} | {"{empty}"}
+    unfilled = [c for c in used if c in _DW_CODES and c not in source and c not in filled]
+    if unfilled and info.get("kind") != "article":
+        out.append(("potential", "unfilled", {"codes": " ".join(unfilled)}))
+    if re.search(r"(?<=\S)  +(?=\S)", text):
+        out.append(("potential", "spaces", {}))
+    return out
+
+
+def check(method, source, text, info=None, measure=None):
+    if not text:
+        return []
+    out = _dq456(source or "", text, measure) if method == "official-alignment" else _nes(source or "", text, info or {})
+    if method == "from-scratch" and text == source and re.search(r"[A-Za-z]{3}", text):
+        out.append(("potential", "same_as_source", {}))
+    return out
+
+
+def message(code, values):
+    text = MESSAGES[code]
+    for k, v in values.items():
+        text = text.replace("{" + k + "}", str(v))
+    return text

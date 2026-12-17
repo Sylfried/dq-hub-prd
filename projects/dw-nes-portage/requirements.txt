@@ -1,0 +1,6 @@
+# Python modules of the port, at exact versions (the same as dq456-portage-dev where they overlap).
+numpy==2.5.4
+pillow==13.0.0
+pyglet==2.1.19
+sounddevice==0.5.6
+openpyxl==3.1.5

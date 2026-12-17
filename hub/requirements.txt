@@ -1,0 +1,10 @@
+# The window of the hub (optional: without it, Edge in app mode or the default browser shows the page).
+pywebview==6.2.1
+# The French title screen of the DQ IV-VI patch (optional: without them, the title screen stays in English).
+UnityPy==1.25.4
+Pillow==13.0.0
+numpy==2.5.4
+# The games' fonts in the translation workshop's list (optional: without it, the hub's font).
+fonttools==4.68.0
+# The Excel workbooks of the translation workshop (export, import).
+openpyxl==3.1.5

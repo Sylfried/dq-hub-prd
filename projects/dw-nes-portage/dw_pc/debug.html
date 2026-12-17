@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>DQ debug</title>
+<style>
+body { font: 13px/1.45 system-ui, sans-serif; margin: 0; background: #16181d; color: #dfe3ea; }
+header { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: #20232b; position: sticky; top: 0; flex-wrap: wrap; }
+header b { font-size: 15px; }
+button, input, select { font: inherit; background: #2c313c; color: #dfe3ea; border: 1px solid #444b59; border-radius: 4px; padding: 3px 8px; }
+button:hover { background: #3a4150; cursor: pointer; }
+button.on { background: #3d6b45; }
+nav { display: flex; gap: 2px; padding: 0 12px; background: #20232b; border-bottom: 1px solid #333; flex-wrap: wrap; }
+nav a { padding: 6px 12px; cursor: pointer; color: #9aa3b2; }
+nav a.sel { color: #fff; border-bottom: 2px solid #7fb07f; }
+main { padding: 12px; }
+section { display: none; } section.sel { display: block; }
+h4 { margin: 14px 0 4px; }
+pre, .mono { font-family: Consolas, 'DejaVu Sans Mono', monospace; font-size: 12px; }
+pre { background: #101216; padding: 8px; overflow: auto; max-height: 60vh; }
+.dim { color: #8a93a3; } .warn { color: #ffcf6e; }
+.grid { display: grid; grid-template-columns: max-content max-content; gap: 4px 14px; align-items: center; }
+.row { display: flex; gap: 8px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <b id="title"></b><span id="status" class="mono"></span>
+  <button id="b_pause"></button><button data-step="1">+1</button><button data-step="10">+10</button><button data-step="60">+60</button>
+  <select id="speed"></select><button id="b_report"></button><span id="msg" class="warn"></span>
+</header>
+<nav id="tabs"></nav>
+<main>
+  <section id="t_places"><div class="row"><select id="map"></select> x <input id="x" size="3"> y <input id="y" size="3"><button id="go"></button></div><p class="dim" id="n_places"></p></section>
+  <section id="t_story"><div id="flags"></div></section>
+  <section id="t_fights"><div class="row"><select id="enemy"></select><button id="fight"></button></div><p class="dim" id="n_fights"></p></section>
+  <section id="t_hero"><div class="row"><button id="heal"></button></div><div class="grid" id="hero"></div></section>
+  <section id="t_items"><div class="grid" id="items"></div></section>
+  <section id="t_states"><div class="grid" id="states"></div></section>
+  <section id="t_memory"><div class="row">$ <input id="where" size="6" value="0000"><input id="len" size="5" value="256"><button id="read"></button></div>
+    <div class="row"><input id="bytes" placeholder="00 01 02 ..." size="40"><button id="write"></button></div><pre id="memory"></pre></section>
+</main>
+<script>
+const T = {
+  fr: {places: 'Lieux', story: 'Histoire', fights: 'Combats', hero: 'Héros', items: 'Objets', states: "Sauvegardes d'état", memory: 'Mémoire', pause: 'Pause (F3)', resume: 'Reprendre (F3)',
+    report: 'Rapport de bug (F8)', go: 'Y aller', fight: 'Lancer le combat ici', heal: 'Soigner', read: 'Lire', write: 'Écrire', save: 'Sauver', load: 'Charger', empty: 'vide', none: '(rien)',
+    n_places: "Le héros arrive par l'entrée de la carte, ou à la case donnée.", n_fights: 'Le combat commence là où est le héros. Les deux formes de Lordragon terminent le jeu.',
+    h: {level: 'Niveau', exp: 'Expérience', gold: 'Or', hp: 'PV', mp: 'PM', herbs: 'Herbes', keys: 'Clefs', weapon: 'Arme', armor: 'Armure', shield: 'Bouclier'}, bag: 'Sac, objet {n}',
+    map: {1: 'Alefgard', 4: 'Château de Tantegel', 5: 'Château de Tantegel : salle du trône', 12: 'Château de Tantegel : cave', 8: 'Tantegel', 9: 'Galenholm', 7: 'Kol', 11: 'Rimuldar', 10: 'Cantelin', 3: 'Damdara',
+      2: 'Forteresse de Lordragon', 15: 'Forteresse de Lordragon : sous-sol 1', 16: 'Forteresse de Lordragon : sous-sol 2', 17: 'Forteresse de Lordragon : sous-sol 3', 18: 'Forteresse de Lordragon : sous-sol 4',
+      19: 'Forteresse de Lordragon : sous-sol 5', 20: 'Forteresse de Lordragon : sous-sol 6', 6: 'Forteresse de Lordragon : dernier niveau', 21: 'Grotte du marais', 22: 'Grotte de la montagne : sous-sol 1',
+      23: 'Grotte de la montagne : sous-sol 2', 24: 'Tombe de Galen : sous-sol 1', 25: 'Tombe de Galen : sous-sol 2', 26: 'Tombe de Galen : sous-sol 3', 27: 'Tombe de Galen : sous-sol 4', 28: "Grotte d'Elric : sous-sol 1",
+      29: "Grotte d'Elric : sous-sol 2", 13: 'Sanctuaire du Bâton des averses', 14: 'Sanctuaire de la Goutte irisée'},
+    flag: {'player.3': 'La salle du trône quittée', 'player.0': 'Gwaelin dans les bras', 'player.1': 'Gwaelin ramenée au château', 'story.6': 'Le dragon vert vaincu', 'story.1': 'Le golem vaincu',
+      'story.2': 'Lordragon vaincu', 'mods.3': "Le pont d'arc-en-ciel", 'mods.2': 'Le passage derrière le trône trouvé', 'mods.0': 'Soin expert appris', 'mods.1': 'Blessure experte apprise', 'mods.6': 'Ceinture maudite', 'mods.7': 'Collier maudit',
+      'mods.5': 'Anneau du guerrier porté', 'mods.4': 'Écaille de dragon portée'}, groups: {player: 'Le héros', story: "L'histoire", mods: 'Le monde et le héros'}, bit: 'bit {n}'},
+  en: {places: 'Places', story: 'Story', fights: 'Fights', hero: 'Hero', items: 'Items', states: 'Savestates', memory: 'Memory', pause: 'Pause (F3)', resume: 'Resume (F3)',
+    report: 'Bug report (F8)', go: 'Go', fight: 'Start the fight here', heal: 'Heal', read: 'Read', write: 'Write', save: 'Save', load: 'Load', empty: 'empty', none: '(none)',
+    n_places: 'The hero arrives through the entrance of the map, or on the given square.', n_fights: 'The fight begins where the hero is. The two forms of the Dragonlord end the game.',
+    h: {level: 'Level', exp: 'Experience', gold: 'Gold', hp: 'HP', mp: 'MP', herbs: 'Herbs', keys: 'Keys', weapon: 'Weapon', armor: 'Armour', shield: 'Shield'}, bag: 'Bag, item {n}',
+    map: {1: 'Alefgard', 4: 'Tantegel Castle', 5: 'Tantegel Castle: throne room', 12: 'Tantegel Castle: cellar', 8: 'Brecconary', 9: 'Garinham', 7: 'Kol', 11: 'Rimuldar', 10: 'Cantlin', 3: 'Hauksness',
+      2: 'Charlock Castle', 15: 'Charlock Castle: basement 1', 16: 'Charlock Castle: basement 2', 17: 'Charlock Castle: basement 3', 18: 'Charlock Castle: basement 4', 19: 'Charlock Castle: basement 5',
+      20: 'Charlock Castle: basement 6', 6: 'Charlock Castle: last floor', 21: 'Swamp cave', 22: 'Mountain cave: basement 1', 23: 'Mountain cave: basement 2', 24: "Garin's grave: basement 1",
+      25: "Garin's grave: basement 2", 26: "Garin's grave: basement 3", 27: "Garin's grave: basement 4", 28: "Erdrick's cave: basement 1", 29: "Erdrick's cave: basement 2", 13: 'Shrine of the Staff of Rain', 14: 'Shrine of the Rainbow Drop'},
+    flag: {'player.3': 'The throne room left', 'player.0': 'Gwaelin carried', 'player.1': 'Gwaelin brought home', 'story.6': 'The green dragon defeated', 'story.1': 'The golem defeated', 'story.2': 'The Dragonlord defeated',
+      'mods.3': 'The rainbow bridge', 'mods.2': 'The passage behind the throne found', 'mods.0': 'Healmore learned', 'mods.1': 'Hurtmore learned', 'mods.6': 'Cursed belt', 'mods.7': 'Cursed necklace', 'mods.5': "Fighter's Ring worn",
+      'mods.4': "Dragon's Scale worn"}, groups: {player: 'The hero', story: 'The story', mods: 'The world and the hero'}, bit: 'bit {n}'},
+};
+const TABS = ['places', 'story', 'fights', 'hero', 'items', 'states', 'memory'], $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let L = T.en, lang = null, tab = 'places', S = null, lists = null;
+const get = async (path) => { const j = await (await fetch(path)).json(); if (j && j.error) throw new Error(j.error); return j; };
+async function cmd(c) {
+  try { const j = await (await fetch('/api/cmd', {method: 'POST', body: JSON.stringify(c)})).json(); $('msg').textContent = j.error || ''; } catch (e) { $('msg').textContent = e.message; }
+  refresh();
+}
+const options = (pairs, chosen) => pairs.map(([v, t]) => `<option value="${v}"${v == chosen ? ' selected' : ''}>${esc(t)}</option>`).join('');
+async function texts() {
+  L = T[lang.startsWith('fr') ? 'fr' : 'en']; lists = await get('/api/lists');
+  for (const id of ['go', 'fight', 'heal', 'read', 'write']) $(id).textContent = L[id];
+  $('b_report').textContent = L.report; $('n_places').textContent = L.n_places; $('n_fights').textContent = L.n_fights;
+  $('map').innerHTML = options(Object.keys(L.map).filter((m) => lists.maps.includes(+m)).map((m) => [m, L.map[m]]).sort((a, b) => a[1].localeCompare(b[1])), 1);
+  $('enemy').innerHTML = options(lists.enemies.map((n, i) => [i, n || i]), 0);
+  $('flags').innerHTML = Object.keys(L.groups).map((g) => `<h4>${L.groups[g]}</h4>` + [0, 1, 2, 3, 4, 5, 6, 7].map((b) =>
+    `<label class="row"><input type="checkbox" data-flag="${g}" data-bit="${b}"> ${esc(L.flag[g + '.' + b] || L.bit.replace('{n}', b))}</label>`).join('')).join('');
+  for (const c of document.querySelectorAll('[data-flag]')) c.onchange = () => cmd({cmd: 'flag', flag: c.dataset.flag, bit: +c.dataset.bit, on: c.checked});
+  const field = (name, label, html) => `<span>${esc(label)}</span><span>${html(name)}</span>`;
+  const number = (name) => `<input data-hero="${name}" size="6">`, list = (pairs) => (name) => `<select data-hero="${name}">${options([[0, L.none], ...pairs])}</select>`;
+  const worn = (k) => list(lists.equipment[k].map((n, i) => [i + 1, n]));
+  $('hero').innerHTML = ['level', 'exp', 'gold', 'hp', 'mp'].map((k) => field(k, L.h[k], number)).join('');
+  $('items').innerHTML = ['weapon', 'armor', 'shield'].map((k) => field(k, L.h[k], worn(k))).join('') + ['herbs', 'keys'].map((k) => field(k, L.h[k], number)).join('')
+    + [0, 1, 2, 3, 4, 5, 6, 7].map((i) => field('bag.' + i, L.bag.replace('{n}', i + 1), list(Object.entries(lists.items)))).join('');
+  for (const f of document.querySelectorAll('[data-hero]')) f.onchange = () => cmd({cmd: 'hero', name: f.dataset.hero, value: +f.value || 0});
+  tabs();
+}
+function tabs() {
+  $('tabs').innerHTML = TABS.map((t) => `<a data-t="${t}" class="${t === tab ? 'sel' : ''}">${L[t]}</a>`).join('');
+  for (const a of document.querySelectorAll('nav a')) a.onclick = () => { tab = a.dataset.t; tabs(); refresh(); };
+  for (const s of document.querySelectorAll('section')) s.classList.toggle('sel', s.id === 't_' + tab);
+}
+function value(name) { return name.startsWith('bag.') ? S.bag[+name.slice(4)] : name in S.equipment ? S.equipment[name] : S.hero[name]; }
+async function refresh() {
+  try { S = await get('/api/state'); } catch (e) { $('status').textContent = e.message; return; }
+  if (S.language !== lang) { lang = S.language; await texts(); $('speed').innerHTML = options(S.speeds.map((v) => [v, 'x' + v]), S.speed); }
+  $('title').textContent = document.title = S.game + ' · debug';
+  $('status').textContent = `${L.map[S.map] || '-'} (${S.x}, ${S.y})${S.battle ? ' · ' + S.battle : ''}${S.notes.length ? ' · ' + S.notes[S.notes.length - 1] : ''}`;
+  $('b_pause').textContent = S.paused ? L.resume : L.pause; $('b_pause').classList.toggle('on', S.paused);
+  if (document.activeElement !== $('speed')) $('speed').value = S.speed;
+  for (const c of document.querySelectorAll('[data-flag]')) c.checked = !!(S.flags[c.dataset.flag] >> +c.dataset.bit & 1);
+  for (const f of document.querySelectorAll('[data-hero]')) if (document.activeElement !== f) f.value = value(f.dataset.hero);
+  if (tab === 'states') {
+    const slots = await get('/api/slots');
+    $('states').innerHTML = Object.entries(slots).map(([n, t]) => `<span>${n} · ${esc(t || L.empty)}</span><span><button data-save="${n}">${L.save}</button> ${t ? `<button data-load="${n}">${L.load}</button>` : ''}</span>`).join('');
+    for (const b of document.querySelectorAll('[data-save]')) b.onclick = () => cmd({cmd: 'save_state', slot: +b.dataset.save});
+    for (const b of document.querySelectorAll('[data-load]')) b.onclick = () => cmd({cmd: 'load_state', slot: +b.dataset.load});
+  }
+}
+$('b_pause').onclick = () => cmd({cmd: S.paused ? 'resume' : 'pause'}); $('speed').onchange = () => cmd({cmd: 'speed', value: +$('speed').value}); $('b_report').onclick = () => cmd({cmd: 'report'});
+for (const b of document.querySelectorAll('[data-step]')) b.onclick = () => cmd({cmd: 'step', n: +b.dataset.step});
+$('go').onclick = () => cmd({cmd: 'go', map: +$('map').value, x: $('x').value, y: $('y').value}); $('fight').onclick = () => cmd({cmd: 'fight', enemy: +$('enemy').value}); $('heal').onclick = () => cmd({cmd: 'heal'});
+$('read').onclick = async () => { try { $('memory').textContent = (await get(`/api/memory?where=${$('where').value}&len=${$('len').value}`)).lines.join('\n'); } catch (e) { $('msg').textContent = e.message; } };
+$('write').onclick = async () => { await cmd({cmd: 'write', where: $('where').value, bytes: $('bytes').value}); $('read').click(); };
+refresh(); setInterval(refresh, 500);
+</script>
+</body>
+</html>

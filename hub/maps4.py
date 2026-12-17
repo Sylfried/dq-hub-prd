@@ -1,0 +1,667 @@
+"""Dragon Quest IV's maps, for the hub's Maps tab (hub/web/maps4.js draws and walks them): its towns, castles and dungeons in
+3D (the port's own 3D maps, its cache: hub/gallery.py), their floors, walls, exits, chests, doors and characters, its three
+worlds, and what an adventure log says of its party. Everything is read from the player's files; coordinates are the port's
+(x east, y up, z north: the game's z the other way)."""
+import functools
+import importlib.util
+import json
+import struct
+import subprocess
+import sys
+import threading
+import zipfile
+import zlib
+
+from translation import sources
+from . import gallery, progress
+
+KEY = "mobile/dq4"
+WORLDS = ("field", "field_gott", "field_yami")               # (the main world, the island of Zenithia's tower, Nadiria)
+WORLD_IDS, WORLD_SIZES = ("world0", "world1", "world2"), (256, 192, 192)
+TILE_BASE = ((1, 327, 936), (1, 327, 936), (1033, 1196, 1709))        # a world's first tile of each kind (0, 8, 0x18)
+EXITS, NOT_FLOOR = (1, 5, 7), (1, 5, 7, 11)                   # a polygon's surface (its high four bits): a door or stairs, a well, the map's edge; a hole
+SHEET_COFFIN = 83
+MEMBERS = {1: 100, 2: 103, 3: 106, 4: 109, 5: 112, 6: 115, 7: 118, 8: 121, 9: 124, 10: 5, 11: 1, 12: 130, 13: 7, 14: 7, 15: 131, 16: 15, 17: 31,
+           18: 44, 19: 132, 20: 133, 21: 134, 22: 149, 23: 138, 24: 135, 25: 127}        # a member of the party -> its sheet (HaveStatus + 2)
+CHOICE = {1: (3, 11, 12), 2: (4, 5, 6), 3: (7, 15, 16, 17), 4: (8, 9, 19), 5: (1, 2, 3, 4, 5, 6, 7, 8, 9, 20, 21, 22, 23), 6: (1, 2, 3, 4, 5, 6, 7, 8, 9, 24, 25)}      # those of each chapter (6: after the end)
+LINE = 4                                                      # the party's front line
+# an adventure log (profile::Profile::collectDATA_PARTY, _PLAYER; decrypted: the port's persistence/logfile_format.py)
+LOG = 0x10                                                    # its party block: + 0 its map, + 0x20 the chapter, + 0x21 the wagon owned, + 0x22 its way
+                                                              # (u16, a turn: 65536, 0 south), + 0x24 its place (3 fx32), + 0xc4 its front line (4 u32),
+                                                              # + 0xd4 its guests (2 u32), + 0xdc the story's switches, + 0x19c the world's veil (16 u16,
+                                                              # 1: veiled), + 0x1bc the containers taken, + 0x23c its members' numbers (14 bytes, in the
+                                                              # order of their own blocks), + 0x256 the time of day (NIGHT), + 0x4b0 the world
+LOG_PLAYERS, LOG_PLAYER, LOG_HP = 0x1088, 0xC8, 4
+LOG_SWITCHES, LOG_TAKEN = 64, 128
+NIGHT = (1, 4)                                                # the time of day: 1 dawn, 2 day, 3 evening, 4 night (its people: the night's at dawn)
+
+
+def _apk():
+    return gallery._dq456_files(KEY)[0]
+
+
+@functools.lru_cache(maxsize=2)
+def _entries(path, mtime):                                    # (its thousands of names read once: each time, it would hold the whole hub)
+    with zipfile.ZipFile(path) as z:
+        return {i.filename: i for i in z.infolist()}
+
+
+@functools.lru_cache(maxsize=64)
+def _asset_at(path, mtime, name):
+    entry = _entries(path, mtime).get(name)
+    if entry is None:
+        return None
+    with open(path, "rb") as f:
+        f.seek(entry.header_offset + 26)                      # (its own header: 30 bytes, its name, its extra field)
+        f.seek(sum(struct.unpack("<2H", f.read(4))), 1)
+        data = f.read(entry.compress_size)
+    return zlib.decompress(data, -15) if entry.compress_type == zipfile.ZIP_DEFLATED else data
+
+
+def _asset(name):
+    f = _apk()
+    return _asset_at(str(f), f.stat().st_mtime, "assets/" + name)
+
+
+def _there(name):
+    f = _apk()
+    return "assets/" + name in _entries(str(f), f.stat().st_mtime)
+
+
+# --- a map's floors, walls, exits (assets/map/<map>.stg) ---
+def _blocks(data):
+    return struct.unpack_from("<3I", data, 4)                # (its furniture, its objects, its collision)
+
+
+def polygons(data):
+    """The collision's polygons: [(its 3 or 4 points, its normal, kind (0 floor, 1 wall, 2 an object's wall), surface, its object)]."""
+    at = _blocks(data)[2] + 0x10
+    count, off = struct.unpack_from("<H", data, at)[0], struct.unpack_from("<I", data, at + 0x24)[0]
+    out = []
+    for i in range(count):
+        p = at + off + 0x60 * i
+        v = [x / 4096 for x in struct.unpack_from("<15i", data, p)]
+        flags, surface, _, obj = struct.unpack_from("<4H", data, p + 0x3C)
+        points = [(v[3 * k], v[3 * k + 1], -v[3 * k + 2]) for k in range(3 + (flags & 1))]
+        out.append((points, (v[12], v[13], -v[14]), flags >> 8, surface, obj))
+    return out
+
+
+def furniture(data):
+    """{uid: its row} of the doors and containers: [.., item, gold, formation, monster, message, door, taken flag, kind]."""
+    at = _blocks(data)[0] + 4
+    if data[at - 4:at - 2] != b"\x32\xbc":
+        return {}
+    rows = [struct.unpack_from("<10H4B", data, at + 0x18 * i) for i in range(data[at + 0x16])]
+    return {r[2]: {"item": r[3], "gold": r[4], "monster": r[6], "flag": r[9], "kind": r[10]} for r in rows if r[2]}
+
+
+@functools.lru_cache(maxsize=1)
+def links():
+    """{a map: {an exit: (where it arrives, its map)}} (assets/map/map_link.bin)."""
+    d, at, p = _asset("map/map_link.bin"), {}, 0             # (chunks: a tag, its size, its data)
+    while p + 8 <= len(d) and d[p:p + 4].strip(b"\0"):
+        at[d[p:p + 4].decode()] = p
+        p += 8 + struct.unpack_from("<I", d, p + 4)[0]
+    base, table = at["DATA"] + 8, at["HASH"] + 8
+    name = lambda o: d[o:d.index(b"\0", o)].decode("latin1")  # noqa: E731
+    out = {}
+    for i in range(struct.unpack_from("<H", d, table)[0]):
+        r = base + struct.unpack_from("<H", d, table + 2 + 2 * i)[0]
+        where, n = struct.unpack_from("<HH", d, r)
+        rows = [struct.unpack_from("<3H", d, r + 4 + 6 * k) for k in range(n)]
+        out[name(where)] = {a: (b, name(c)) for a, b, c in rows if c}
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def floors():
+    """{a map: {music: [by day, by night], wagon: it may enter}} (assets/param/param_map_floor.dat: rows of 42 bytes)."""
+    d = _asset("param/param_map_floor.dat")
+    rows = [d[4 + 42 * i:46 + 42 * i] for i in range((len(d) - 4) // 42)]
+    return {r[2:10].split(b"\0")[0].decode("latin1"): {"music": [r[0], r[1]], "wagon": bool(r[37] & 15)} for r in rows}
+
+
+# --- its characters (assets/script/<map>.bin: a group of objects a chapter, the first the root whose first commands show the
+# others, each under its conditions) ---
+OP_SHOW, OP_SWITCH, OP_TIME, OP_DRAW, OP_VISIBLE, OP_STROLL, OP_SHOP = 7, 24, 25, 29, 30, 91, 152
+# what a character offers (OP_SHOP's first number), and the rows of its town's prices (libdq4core.so's param::ShopDataFirst, chapters 1 to
+# 4, and ShopDataSecond, from chapter 5: u16, + 1 a night at the inn, pairs of an item and its price: the weapons, the armours, the
+# items, then another shop's of each), by the map's first letters (their getIndex; the first row: the others')
+SERVICES = {0: "inn", 1: "save", 2: "weapons", 3: "weapons", 4: "tools", 8: "weapons", 9: "weapons", 10: "tools"}
+SHOP_PAIRS = {2: (4, 16), 3: (16, 28), 4: (28, 40), 8: (56, 68), 9: (68, 80), 10: (80, 92)}
+SHOP_ROWS = (dict(zip("ma mb mc md me sb hc cc tb mf mg cd mh mi ce mj mk en".split(), range(1, 19))),
+             dict(zip("hc sb cd mf se mm mn mo cg mj mk mi mh hh mb mc md tb ma ha mq mp ci td sh ms ck sm dp mr ss1 ss2 ss3 ss4 ss5".split(), range(1, 36))))
+
+
+@functools.lru_cache(maxsize=1)
+def _shops():
+    from . import sound_contexts
+    with zipfile.ZipFile(gallery._dq456_files(KEY)[1]) as z:
+        lib = z.read("lib/arm64-v8a/libdq4core.so")
+    return [[struct.unpack("<104H", r) for r in sound_contexts._dq4_table(lib, x)] for x in ("shop", "shop5")]
+
+
+def service(name, chapter, kind):
+    """What a character of a map offers: {kind, price (the inn's, a person) or items: [[an item, its price]]}, or none."""
+    if kind not in SERVICES:
+        return None
+    if SERVICES[kind] == "save":
+        return {"kind": "save"}
+    second = chapter >= 5
+    row = _shops()[second][SHOP_ROWS[second].get(name[:3] if name[:2] == "ss" else name[:2], 0)]
+    if SERVICES[kind] == "inn":
+        return {"kind": "inn", "price": row[1]}
+    a, b = SHOP_PAIRS[kind]
+    items = [[n, price] for n, price in zip(row[a:b:2], row[a + 1:b:2]) if n and price]
+    return {"kind": SERVICES[kind], "items": items} if items else None
+
+
+def sold():
+    """{an item: [the maps where a shop sells it]}."""
+    out = {}
+    for name in links():
+        d = _asset(f"script/{name}.bin") if _there(f"script/{name}.bin") and not name.startswith(("ev", "za")) else b""      # (the story's scenes, the game's own test map)
+        for chapter, (g, _) in enumerate(_parts(d, 0)) if d else ():
+            for o, _ in _parts(d, g) if chapter else ():     # (0: no chapter, the game's own tests)
+                for at, _ in _parts(d, o)[1:]:
+                    for op, *a in _commands(d, at):
+                        for n, _ in (op == OP_SHOP and service(name, chapter, a[0]) or {}).get("items", ()):
+                            out.setdefault(n, {})[name] = True
+    return {n: list(maps) for n, maps in out.items()}
+
+
+def _commands(d, at):
+    body = struct.unpack_from("<I", d, at + 0x14)[0]
+    n, table, _, code, size = struct.unpack_from("<5I", d, at + 0x24)
+    if not n:
+        return []
+    base, offs = at + body + (code & ~3), struct.unpack_from("<%dI" % n, d, at + body + (table & ~3))
+    out = []
+    for i, o in enumerate(offs):
+        raw = d[base + o:base + (offs[i + 1] if i + 1 < n else size)]
+        out.append((struct.unpack_from("<H", raw)[0],) + struct.unpack_from("<%di" % ((len(raw) - 4) // 4), raw, 4))
+    return out
+
+
+def _parts(d, at):
+    """The parts of a block: their places and sizes."""
+    n, head = struct.unpack_from("<2I", d, at + 0x10)
+    return [(at + head + o, s) for o, s in (struct.unpack_from("<2I", d, at + 0x20 + 8 * i) for i in range(n))]
+
+
+def people(d, name):
+    """A map's characters (its script): [a chapter's: [{h: its sheet, d: its way (0 south, 1 east, 2 north, 3 west), x, y, z,
+    when: [its conditions: [[a switch, its value] or ["time", t]], one list enough], stroll, k: its number, svc: service}]]."""
+    chapters = []
+    for chapter, (g, _) in enumerate(_parts(d, 0)):
+        objects = []
+        for o, _ in _parts(d, g):
+            secs = _parts(d, o)
+            lines = [_commands(d, at) for at, _ in secs[1:]] or [[]]
+            objects.append((d[secs[0][0]:sum(secs[0])], *lines))
+        shown, stack, acted = {}, [], False
+        for op, *a in objects[0][1] if objects else ():
+            if op in (OP_SWITCH, OP_TIME):
+                key = (op, a[1]) if op == OP_SWITCH else (op,)
+                if acted:                                        # (a condition after what another one did: that one over)
+                    i = next((i for i, (k, _) in enumerate(stack) if k == key), 0)
+                    stack, acted = stack[:i], False
+                stack.append((key, [a[1], a[2]] if op == OP_SWITCH else ["time", a[0]]))
+            else:
+                acted = True
+                if op == OP_SHOW:
+                    shown.setdefault(a[0] + 1, []).append([c for _, c in stack])
+        out = []
+        for k, when in sorted(shown.items()):
+            if k >= len(objects) or len(objects[k][0]) < 24:
+                continue
+            head = struct.unpack_from("<6i", objects[k][0])
+            if 0 <= head[1] < 0x400 and 0 <= head[2] < 4:
+                out.append({"h": head[1], "d": head[2], "x": head[3] / 4096, "y": head[4] / 4096, "z": -head[5] / 4096,
+                            "when": [] if [] in when else when, "stroll": any(c[0] == OP_STROLL for c in objects[k][1]), "k": k,
+                            "svc": service(name, chapter, next((c[1] for part in objects[k][1:] for c in part if c[0] == OP_SHOP), None))})
+        chapters.append(out)
+    return chapters
+
+
+def stage(name):
+    """What a map has beside its picture (JSON): {floors: [[x, y, z, ...] a polygon], walls: [[x, z, x, z, lowest, highest,
+    its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat}],
+    things: [{i: its objects, kind: door, chest or other, x, y, z, item, gold, monster, flag}], people, shown: [the objects
+    (uid) its script shows or hides], music, wagon}."""
+    d, r3 = _asset(f"map/{name}.stg"), lambda v: round(v, 3)
+    if d is None:
+        raise LookupError(name)
+    out = {"name": name, "floors": [], "walls": [], "exits": [], "things": [], "people": [], **floors().get(name, {"music": [0, 0], "wagon": False})}
+    to = links().get(name, {})
+    for points, normal, kind, surface, obj in polygons(d):
+        what = surface >> 12 if surface != 0xFFFF else 0
+        flat = abs(normal[1]) > 0.3
+        if what in EXITS:
+            out["exits"].append({"id": surface, "to": list(to[surface]) if surface in to else None, "p": [[r3(c) for c in p] for p in points],
+                                 "n": [r3(c) for c in normal], "flat": flat})
+        elif flat and kind == 0 and what not in NOT_FLOOR:
+            out["floors"].append([r3(c) for p in points for c in p])
+        elif not flat:
+            (ax, _, az), (bx, _, bz) = max(((p, q) for p in points for q in points), key=lambda s: (s[0][0] - s[1][0]) ** 2 + (s[0][2] - s[1][2]) ** 2)
+            ys = [p[1] for p in points]
+            out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
+    c = gallery._dq4_map_cache(name, day_first=False)
+    rows = furniture(d)
+    things = {}
+    for o in (c or {}).get("objects", ()):
+        row = rows.get(o["uid"]) if o["uid"] else None
+        label = c["names"].get(o["i"], "")
+        if row is None and "door" not in label:
+            continue
+        kind = "door" if "door" in label else "chest" if "tbox" in label else "other"
+        t = things.setdefault((kind, o["uid"] or -1 - o["i"]), {**(row or {}), "i": [], "kind": kind, "x": r3(o["pos"][0]), "y": r3(o["pos"][1]), "z": r3(o["pos"][2])})
+        t["i"].append(o["i"])
+    out["things"] = [dict(t, n=n) for (_, n), t in things.items() if t["kind"] == "door" or t.get("item") or t.get("gold") or t.get("monster") or t["kind"] == "chest"]
+    script = _asset(f"script/{name}.bin")
+    out["people"] = people(script, name) if script else []
+    uids = {o["uid"] for o in (c or {}).get("objects", ()) if o["uid"]}
+    out["shown"] = sorted(uids & set(_hidden(script))) if script else []
+    return out
+
+
+def _hidden(d):
+    """The objects (uid) a map's script shows or hides."""
+    for g, _ in _parts(d, 0):
+        for o, _ in _parts(d, g):
+            for at, _ in _parts(d, o)[1:]:
+                yield from (a[0] for op, *a in _commands(d, at) if op in (OP_DRAW, OP_VISIBLE) and a)
+
+
+# --- its picture, for the page's graphics card: a header (JSON), its vertices (VERTEX), its textures, its meshes' images ---
+VERTEX = [("pos", "<f4", 3), ("uv", "<f4", 2), ("col", "u1", 4), ("pivot", "<f4", 3), ("turn", "<f4")]        # (turn: 0 fixed, 1 faces the camera upright, 2 faces it)
+PANEL_UP, PANEL = 4, 32                                       # an object's flags: it faces the camera (the port's world/map_objects.py)
+
+
+def _turn(x, y, z):
+    """An object's turn (degrees; the port's world/data.py euler_mat)."""
+    import numpy as np
+    (cx, sx), (cy, sy), (cz, sz) = ((np.cos(a), np.sin(a)) for a in np.radians((-x, y, -z)))
+    return np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+
+
+def _untinted():
+    """The textures the time of day does not tint (the port's world/map_tint.py)."""
+    for d in gallery._dq4_cache_folders():
+        try:
+            with open(f"{d}/tz_cles.json", encoding="utf-8") as f:
+                return set(json.load(f)["ids"])
+        except (OSError, ValueError, KeyError):
+            pass
+    return set()
+
+
+def geometry(name):
+    """A 3D map: 4 bytes (the header's length), the header, the vertices, the textures and meshes' images. The header:
+    groups: [{t: its texture, or pam: [an animated palette's number, its event, its textures], blend, late (drawn after the
+    characters), z (hides what is behind), lit (never tinted), parts: [[an object, first vertex, count, its model or -1 the
+    object's own]]}], textures: [[w, h, where]], vertices, box, objects: [{p, r, s: its place, turn, size; flag, model, tab,
+    seq, pmv, uid}], base: how many of them are there at first, tabs, motions, sequences, entries, events, palettes: the port's
+    world/map_objects.py, whose rules the page follows, images: [[an object, its model or -1, first vertex, count, frames, where its
+    places are, its uv or -1, its colours or -1]], colours: [{event, delay, loop_delay, repeat, end, keys, parts: [[first vertex, count, its alpha]]}]."""
+    import numpy as np
+    c = gallery._dq4_map_cache(name, day_first=False)
+    if c is None:
+        raise LookupError(name)
+    objects, untinted = c["objects"], _untinted()
+    of = {}                                                  # (a group's vertices: those of its objects, then of their other models)
+    for i, spans in c["spans"].items():
+        for k, (key, first, count) in enumerate(spans):
+            of.setdefault(key, []).append((first, count, i, -1, (c["imgobj"].get(i) or {k: None})[k]))
+    for (i, m), v in c["var"].items():
+        for k, (key, first, count) in enumerate(v["spans"]):
+            of.setdefault(key, []).append((first, count, i, m, v["images"][k] if v["images"] else None))
+    upright = {}                                             # (a panel's vertices before its own turn)
+
+    def stand(i, v):
+        o = objects[i]
+        if i not in upright:
+            s = np.diag(o["scl"]).astype(float)
+            try:
+                upright[i] = s @ np.linalg.inv(_turn(*o["rot"]) @ s)
+            except np.linalg.LinAlgError:
+                upright[i] = np.eye(3)
+        return (v - np.array(o["pos"])) @ upright[i].T + np.array(o["pos"])
+
+    turn = lambda i: 0 if i < 0 else 2 if objects[i]["flag"] & PANEL else 1 if objects[i]["flag"] & PANEL_UP else 0        # noqa: E731
+    seethrough = lambda k: isinstance(k, tuple) and k[0] == "tr"        # noqa: E731
+    groups, chunks, textures, blob, at, seen, images, first_of = [], [], [], [], 0, {}, [], {}
+    here = lambda: sum(map(len, blob))          # noqa: E731
+
+    def texture(tex):
+        raw = np.ascontiguousarray(tex).tobytes()
+        if raw not in seen:
+            seen[raw] = here(); blob.append(raw)
+        textures.append([tex.shape[1], tex.shape[0], seen[raw]])
+        return len(textures) - 1
+
+    for key in sorted(c["groups"], key=lambda k: (seethrough(k), k[1] if seethrough(k) else 0)):
+        pos, uv, col = c["groups"][key]
+        pam = c["pamdef"].get(key)
+        tex = c["textures"].get(key)
+        if (tex is None and not pam) or uv is None or col is None or not len(pos):
+            continue
+        v = np.zeros(len(pos), dtype=VERTEX)
+        v["pos"], v["uv"][:, 0], v["uv"][:, 1] = pos, uv[:, 0], 1 - uv[:, 1]
+        v["col"] = np.clip(col * 255 + 0.5, 0, 255).astype(np.uint8)
+        rest, parts = 0, []
+        for first, count, i, m, img in sorted(of.get(key, ()), key=lambda x: x[0]):
+            if first > rest:
+                parts.append([-1, at + rest, first - rest, -1])
+            rest = first + count
+            parts.append([i, at + first, count, m])
+            if turn(i):
+                v["pos"][first:rest] = stand(i, v["pos"][first:rest])
+                v["pivot"][first:rest], v["turn"][first:rest] = objects[i]["pos"], turn(i)
+            if img:
+                places = np.stack([stand(i, f) for f in img["pos"]]) if turn(i) else img["pos"]
+                row = [i, m, at + first, count, len(places), here()]; blob.append(places.astype("<f4").tobytes())
+                row.append(here() if img["uv"] is not None else -1)
+                if img["uv"] is not None:
+                    blob.append(np.stack([img["uv"][..., 0], 1 - img["uv"][..., 1]], -1).astype("<f4").tobytes())
+                row.append(here() if img["col"] is not None else -1)
+                if img["col"] is not None:
+                    blob.append(img["col"].astype("<f4").tobytes())
+                images.append(row)
+        if rest < len(pos):
+            parts.append([-1, at + rest, len(pos) - rest, -1])
+        core = key[2] if seethrough(key) else key
+        g = {"t": texture(tex) if tex is not None else 0, "blend": seethrough(key), "late": seethrough(key) and key[1] > 0, "z": seethrough(key) and len(key) == 4 or key in c.get("transz", ()),
+             "lit": "tz_" in str(core[1]) if isinstance(core, tuple) else core in untinted, "parts": parts}
+        if pam:
+            g["pam"] = [pam["pam"], pam["event"], [texture(x) for x in pam["images"]]]
+            g["t"] = g["pam"][2][0]
+        first_of[key] = at
+        chunks.append(v); at += len(v)
+        groups.append(g)
+    every = np.concatenate(chunks) if chunks else np.zeros(0, dtype=VERTEX)
+    shown = [every["pos"][a:a + n] for g in groups for i, a, n, m in g["parts"] if m < 0 and i < c["nobj"]] or [np.zeros((1, 3))]
+    colours = [{**{k: s[k] for k in ("event", "delay", "loop_delay", "repeat", "end", "keys")}, "parts": [[first_of[k] + d, n, a] for k, d, n, a in spans if k in first_of]}
+               for s, spans in zip(c["sra"], c["sra_plages"])]
+    head = {"groups": groups, "textures": textures, "vertices": len(every), "box": [np.min([p.min(0) for p in shown], 0).tolist(), np.max([p.max(0) for p in shown], 0).tolist()],
+            "background": c.get("background"), "base": c["nobj"], "tabs": c["tabs"], "motions": c["motions"], "sequences": c["sequences"], "entries": c["sequence_entries"],
+            "events": c["ean"], "palettes": [p["durations"] for p in c["pam"]], "images": images, "colours": colours,
+            "objects": [{"p": o["pos"], "r": o["rot"], "s": o["scl"], "flag": o["flag"], "model": o["model"], "tab": o["canim"], "seq": o["sequence_object"], "pmv": o["pmv"], "uid": o["uid"],
+                         "name": c["names"].get(o["i"], "")[4:]} for o in objects]}
+    head = json.dumps(head, default=float).encode()
+    head += b" " * (-len(head) % 4)
+    return struct.pack("<I", len(head)) + head + every.tobytes() + b"".join(blob)
+
+
+# --- the three worlds (assets/field/*.bin: chunks; WSYN its size, WMAP its tiles, WTEX what each is, SDAT its places) ---
+def _field(n):
+    d, p, c = _asset(f"field/{WORLDS[n]}.bin"), 16, {}
+    while p + 8 <= len(d) and d[p:p + 4].strip(b"\0"):
+        size = struct.unpack_from("<I", d, p + 4)[0]
+        c[d[p:p + 4].decode()] = d[p + 8:p + 8 + size]
+        p += 8 + size
+    return c
+
+
+@functools.lru_cache(maxsize=3)
+def field(n):
+    """A world: {w, h (tiles), tiles: each one's number in the texture (u16), kinds: each one's bits: 1 walked on, 2 sailed on, 4 the sea, 8 a coast}."""
+    import numpy as np
+    c = _field(n)
+    w, h, bw, bh = c["WSYN"][:4]
+    w, h = w * bw, h * bh
+    rows = np.frombuffer(c["WTEX"][:len(c["WTEX"]) // 6 * 6], np.uint8).reshape(-1, 6)
+    cells = np.minimum((np.frombuffer(c["WMAP"], "<u2")[:w * h].astype(int) - 1) & 0x3FF, len(rows) - 1)
+    attr, kind = rows[:, 0], rows[:, 1]
+    s2, s4 = rows[:, 2:4].copy().view("<i2").ravel().astype(int), rows[:, 4:6].copy().view("<i2").ravel().astype(int)
+    b0, b1, b2 = TILE_BASE[n]
+    tile = np.where(kind == 0, s4 + b0, np.where(kind == 8, s2 + b1, s2 + b2))
+    shore = np.where(kind == 0, np.arange(len(rows)), s2)          # (FieldData::isEnable: the coasts walked on)
+    walked = np.where(np.isin(attr, (6, 8, 9)), False, np.where(attr == 7, shore < 0x22 if n == 2 else (shore >= 3) & (shore < 40), True))
+    bits = walked * 1 + ((attr == 8) | (attr == 7) & ~walked) * 2 + (attr == 8) * 4 + (attr == 7) * 8
+    return {"w": w, "h": h, "tiles": tile[cells].astype("<u2"), "kinds": bits[cells].astype(np.uint8)}
+
+
+def symbols(n):
+    """A world's places: [{id, icon, x, y (pixels, their middle), w, h, map: the one one enters, at: where}]."""
+    d, to, out = _field(n)["SDAT"], links().get("world", {}), []
+    for i in range(len(d) // 10):
+        _, icon, ident, x, y, w, h = struct.unpack_from("<BBHhhBB", d, 10 * i)
+        at, name = to.get(0x7000 | ident, (None, None))
+        out.append({"id": ident, "icon": icon, "x": x, "y": y, "w": w, "h": h, "map": name, "at": at})
+    return out
+
+
+def world(n):
+    """A world for the page (JSON): its size, its tiles and kinds (base64), its places."""
+    import base64
+    f = field(n)
+    b64 = lambda a: base64.b64encode(a.tobytes()).decode()     # noqa: E731
+    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "kinds": b64(f["kinds"]), "places": symbols(n), **floors().get(WORLDS[n], {"music": [0, 0]})}
+
+
+# --- the list of its maps, for their menu ---
+def listing(lang):
+    """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
+    label (hub/gallery.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters)};
+    none without the port's maps."""
+    from . import sound_contexts
+    all_ = gallery.dq4_map_names()
+    names = [n for n in all_ if n in links() and not n.startswith("ev") and _there(f"map/{n}.stg")]      # (ev: the story's scenes)
+    if not names:
+        return None
+    named = lambda keys: {**sound_contexts.game_names(KEY, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(KEY, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
+    places = named([f"b1007000#{n}" for n in gallery.DQ4_PLACE_OF.values()])
+    groups = {}
+    for name in names:
+        n = gallery.DQ4_PLACE_OF.get(name[:2])
+        place = places.get(f"b1007000#{n}") if n is not None else None
+        label = gallery.dq4_map_label(name, all_)
+        if place:
+            label["place"] = place[:1].upper() + place[1:]
+        g = groups.setdefault(n if place else name[:2], {"place": label.get("place"), "kind": label["kind"], "x": label["x"], "maps": []})
+        g["maps"].append({"id": name, "label": label})
+    for g in groups.values():                                # (a place's outside first)
+        g["maps"].sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
+    members = named([f"b1001000#{n - 1}" for n in MEMBERS if n > 2])
+    threading.Thread(target=_Engine.warm, daemon=True).start()
+    return {"worlds": list(WORLD_IDS), "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
+            "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names)}
+
+
+# --- the story: what each chapter holds (assets/param/param_player_event1-4.dat: the game's own steps, rows of 156 bytes: + 0 its
+# number (ffff: another member of its party), + 0x93 its map, + 0x9b its chapter; param_player_flag.dat: rows of 16 bytes, the
+# switches a step leaves on (3), those on at that step only (2)) ---
+def _steps():
+    for n in range(1, 5):
+        d = _asset(f"param/param_player_event{n}.dat")
+        for at in range(4, len(d) - 155, 156):
+            step, r = struct.unpack_from("<H", d, at)[0], d[at:at + 156]
+            if step != 0xFFFF and 1 <= r[0x9B] <= 6:
+                yield step, r[0x9B], r[0x93:0x9B].split(b"\0")[0].decode("latin1").lower()
+
+
+def chapters(names):
+    """{a chapter (6: after the end): {maps: the first two letters of those it goes to (none: every one), start: the map it starts on, choice: its
+    characters, steps: [[a step of the game, what was just done: a step of the hub's journal (hub/bonus.py), or none: its start]]}}."""
+    from . import bonus
+    d, on, at = _asset("param/param_player_flag.dat"), set(), []
+    for i in range((len(d) - 4) // 16):
+        r = struct.unpack_from("<5H", d, 4 + 16 * i)
+        on = on | set(r[:3]) - {0xFFFF}
+        at.append(on | set(r[3:]) - {0xFFFF})
+    out, codes = {}, {}
+    for step, n, name in sorted(_steps()):
+        if step == 0:                                        # (the prologue)
+            continue
+        c = out.setdefault(n, {"start": name if name in names else names[0], "choice": list(CHOICE[n]), "steps": [[step, None]], "last": step})
+        c["last"] = step
+        codes.setdefault(n, set()).add(name[:2])
+    first = {n: c["steps"][0][0] for n, c in out.items()}
+    switch = lambda done: done[1] if done[0] == "switches" else next(filter(None, map(switch, done[1:])), None) if done[0] == "any" else None      # noqa: E731
+    for name, done, _ in bonus.DQ4_JOURNAL:
+        n = switch(done)
+        step = next((i for i, flags in enumerate(at) if n in flags), None) if n is not None else None
+        c = next((c for k, c in out.items() if step is not None and first[k] <= step <= c["last"]), None)
+        if c is None or step < c["steps"][-1][0]:
+            continue
+        if step == c["steps"][-1][0]:                        # (two things done at once: the last one)
+            c["steps"].pop()
+        c["steps"].append([step, name])
+    later = codes[6] - set().union(*(v for k, v in codes.items() if k < 6))
+    for n, c in out.items():
+        c["maps"] = sorted(codes[n]) if n < 5 else sorted({x[:2] for x in names} - later) if n == 5 else None
+        if n >= 5 and "hcout" in names:
+            c["start"] = "hcout"
+        del c["last"]
+    return out
+
+
+# --- a map as the game has it at a moment of the story: asked to the game's own engine, the port's (its core/map_state.py), a
+# process of its own kept ready ---
+ENGINE_WAIT = 180                                             # (seconds: its start can be long)
+EXTRA_EXITS, LINK_WORLD, LINK_NONE = 400, 2, 4                # cmn::ExtraMapLink
+
+
+class _Engine:
+    lock, proc = threading.Lock(), None
+
+    @classmethod
+    def ask(cls, question):
+        with cls.lock:
+            for _ in range(2):                               # (one that stopped: another one)
+                if cls.proc is None or cls.proc.poll() is not None:
+                    cls.proc = cls.start()
+                if cls.proc is None:
+                    return None
+                late = threading.Timer(ENGINE_WAIT, cls.proc.kill)
+                late.start()
+                try:
+                    cls.proc.stdin.write(json.dumps(question) + "\n")
+                    cls.proc.stdin.flush()
+                    answer = json.loads(cls.proc.stdout.readline())
+                    return None if "error" in answer else answer
+                except (OSError, ValueError):
+                    cls.proc.kill()
+                    cls.proc = None
+                finally:
+                    late.cancel()
+        return None
+
+    @classmethod
+    def warm(cls):
+        """Started ahead of the first question."""
+        with cls.lock:
+            if cls.proc is None or cls.proc.poll() is not None:
+                cls.proc = cls.start()
+
+    @staticmethod
+    def start():
+        port = progress.ROOT / "projects" / "dq456-portage"
+        python = next((p for p in (port / ".venv" / "Scripts" / "python.exe", port / ".venv" / "bin" / "python") if p.is_file()), None)
+        if python is None and importlib.util.find_spec("unicorn"):
+            python = sys.executable
+        apk = _apk().parent
+        if python is None or not (apk / "split_config.arm64_v8a.apk").is_file():
+            return None
+        folder = sources.DATA / "cache" / "gallery" / "mobile-dq4" / "engine"
+        folder.mkdir(parents=True, exist_ok=True)
+        (sources.DATA / "logs").mkdir(parents=True, exist_ok=True)
+        with open(sources.DATA / "logs" / "mobile-dq4-maps.log", "w", encoding="utf-8") as notes:
+            return subprocess.Popen([str(python), "-u", "-m", "dq456_pc.core.map_state", str(apk), str(folder)], cwd=port, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes,
+                                    text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def state(map, adventure=None, at=None, step=None, time=None):
+    """A map as a log's adventure has it, or (Libre) as the game has it at a step of its story and a time of day: {music, tint, top,
+    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
+    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown]}; none without
+    the engine."""
+    logs = [(progress._dq456_id(mode, n), f, log(str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(KEY.split("/")[1])]
+    logs = [x for x in logs if x[2] and (adventure is None or x[0] == adventure)]
+    if map not in WORLD_IDS and not (map in links() and _there(f"map/{map}.stg")):
+        return None
+    logs.sort(key=lambda x: (-x[2]["chapter"], -x[1].stat().st_mtime))      # (Libre: the furthest one, any would do)
+    world = WORLD_IDS.index(map) if map in WORLD_IDS else -1
+    if world >= 0 and at is None:
+        at = next(0x7000 | p["id"] for p in symbols(world) if p["map"])
+    for _, f, have in logs:
+        go = step is not None or have["map"] != map
+        a = _Engine.ask({"log": str(f), "map": map, "at": at, "go": go, "step": step, "time": time})
+        if a and (a["part"] == 14 if world >= 0 else a["map"] == map):
+            break
+    else:
+        return None
+    exits = {}
+    for where, kind, to, here, there in a["links"]:          # (a map's: asked for the exits from EXTRA_EXITS on only, unless it takes one away)
+        if world >= 0 or here == map and (kind == LINK_NONE or where & 0xFFF >= EXTRA_EXITS):
+            exits[where] = None if kind == LINK_NONE else [to | 0x7000, "world"] if kind == LINK_WORLD else [to, there] if there else None
+    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow"), p), h=p[0] & 0xFFF) for p in a["people"]]
+    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter")}, "people": people, "exits": exits}
+
+
+# --- an adventure log: where its party is, who it is, what it did ---
+@functools.lru_cache(maxsize=32)
+def log(path, mtime):
+    """What an adventure log of DQ IV says (the port's data<n>.dat): {map (or world<n>), x, y, z (a world: x, y in pixels), a:
+    its way (a turn: 1; 0 south, a quarter east; the log's own on a world: 0 to 7, from north by east), chapter, night, wagon, party: [{n: a member, h: its sheet, dead}], switches,
+    taken: [numbers], veil: [16 numbers], hero: its name}; none when it cannot be read."""
+    progress.port_path()
+    from dq456_pc.persistence import logfile_format
+    try:
+        with open(path, "rb") as f:
+            d = logfile_format.decrypt(f.read())
+        u32 = lambda at, n: struct.unpack_from("<%dI" % n, d, LOG + at)        # noqa: E731
+        text = lambda at, n: d[at:at + n].split(b"\0")[0].decode("utf-8", "replace")     # noqa: E731
+        hp = {n: struct.unpack_from("<H", d, LOG_PLAYERS + LOG_PLAYER * k + LOG_HP)[0] for k, n in enumerate(d[LOG + 0x23C:LOG + 0x24A]) if n}
+        name = text(LOG, 16)
+        x, y, z = (v / 4096 for v in struct.unpack_from("<3i", d, LOG + 0x24))
+        line = [n for n in u32(0xC4, LINE) + u32(0xD4, 2) if n in MEMBERS]
+        bits = d[LOG + 0xDC:LOG + 0xDC + LOG_SWITCHES]
+        taken = d[LOG + 0x1BC:LOG + 0x1BC + LOG_TAKEN]
+        outside, way = name == "field", struct.unpack_from("<H", d, LOG + 0x22)[0]
+        return {"map": WORLD_IDS[d[LOG + 0x4B0] % 3] if outside else name, "x": x, "y": y, "z": z if outside else -z,
+                "a": (4 - way) % 8 / 8 if outside else way / 65536, "chapter": d[LOG + 0x20], "night": d[LOG + 0x256] in NIGHT, "wagon": bool(d[LOG + 0x21]),
+                "party": [{"n": n, "h": SHEET_COFFIN if hp.get(n) == 0 else MEMBERS[n], "dead": hp.get(n) == 0} for n in dict.fromkeys(line)],
+                "switches": [8 * i + k for i, b in enumerate(bits) for k in range(8) if b & 0x80 >> k],
+                "taken": [8 * i + k for i, b in enumerate(taken) for k in range(8) if b >> k & 1],
+                "veil": list(struct.unpack_from("<16H", d, LOG + 0x19C)), "hero": text(LOG + 0x487, 32)}
+    except (OSError, ValueError, struct.error, IndexError):
+        return None
+
+
+FINAL = (174, 205, 206, 207, 208, 209, 210)                   # Psaro the Manslayer's forms (the port's persistence/achievements.py)
+
+
+def explored(record, state):
+    """What an adventure explored: {maps: the port's notes (its rules' file), none: kept before them, worlds: [the tiles of each
+    world it saw, a bit each, base64; the main one's with the game's own veil], won: Psaro defeated}."""
+    import base64
+    import zlib
+    import numpy as np
+    record = record if isinstance(record, dict) else {}
+    noted = record.get("worlds") if isinstance(record.get("worlds"), dict) else {}
+    worlds = []
+    for n, side in enumerate(WORLD_SIZES):
+        size = side * side
+        try:
+            raw = zlib.decompress(base64.b64decode(noted.get(str(n)) or ""))
+        except (ValueError, TypeError, zlib.error):
+            raw = b""
+        seen = np.unpackbits(np.frombuffer(raw[:size // 8].ljust(size // 8, b"\0"), np.uint8)).reshape(side, side)
+        if n == 0 and state:                                 # (the veil: 16 x 16 squares of 16 tiles)
+            veil = np.array([[row >> x & 1 for x in range(16)] for row in state["veil"]], np.uint8)
+            seen = seen | np.repeat(np.repeat(1 - veil, 16, 0), 16, 1)
+        worlds.append(base64.b64encode(np.packbits(seen).tobytes()).decode())
+    maps = record.get("maps")
+    return {"maps": [m for m in maps if isinstance(m, str)] if isinstance(maps, list) else None, "worlds": worlds,
+            "won": bool(set(FINAL) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
+
+
+def file(name):
+    """(bytes, type) of a file of the Maps tab: stage.<map>.json, map.<map>.bin, world.<n>.json."""
+    kind, what = name.split(".")[:2]
+    if kind == "map":
+        return geometry(what), "application/octet-stream"
+    return json.dumps(stage(what) if kind == "stage" else world(int(what))).encode(), "application/json"

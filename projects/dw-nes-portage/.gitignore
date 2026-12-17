@@ -1,0 +1,29 @@
+# --- Game content and player files: NEVER in this repository ---
+*.nes
+*.unf
+*.fds
+*.chr
+*.prg
+*.sav
+*.srm
+*.state
+*.mst
+# Data folder of the port (ROM, saves, caches, logs, extracted texts): only its README.txt files are kept (lines at the end)
+/data/**
+# Code generated from a ROM (translation of the game's code): never published
+generated/
+# Translation workbooks (they hold the English of the player's ROM), wherever they are
+*.xlsx
+
+# --- Python / local environment ---
+__pycache__/
+*.pyc
+.venv/
+
+# --- Local archives and logs ---
+*.zip
+*.log
+
+# --- The empty data folders, ready to receive the ROM and saves: only their README.txt (keep these lines last) ---
+!/data/**/
+!/data/**/README.txt

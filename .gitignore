@@ -1,0 +1,13 @@
+# The player's files (hub): only the README.txt of the data folders are in the repository
+/data/**
+!/data/**/
+!/data/**/README.txt
+
+# Python
+__pycache__/
+
+# Python environment of the hub (launch_hub.bat)
+/.venv/
+
+# Code map built by graphify (rebuilt on demand)
+/graphify-out/

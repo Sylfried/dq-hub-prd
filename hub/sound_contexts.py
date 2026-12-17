@@ -1,0 +1,314 @@
+"""Where DQ IV, V and VI play their sound effects, read from the player's own files, and the titles the jukebox makes
+from it (Sylfried, 2026-11-27: a title for every sound, from where the game plays it).
+
+The game code plays about a hundred sounds itself (their titles are hub texts, sfx.mobile.<game>.<n>); the others come
+from the game's data, read here:
+- the monsters' animations (param::MonsterAnim: DQ IV in libdq4core.so, DQ V / VI leveldata/dq?ds_monster_anim.dat;
+  rows of 0x18 bytes: + 4 the monster, for the one above 1000 in DQ IV and 0 in DQ V / VI, + 6 its action, + 8 the
+  sound; btl::getMonsterAnimIndex): a monster's sound when it attacks, casts, breathes... (the monster named as the game
+  names it, b1002000: its number in DQ IV, its number less one in DQ V / VI);
+- the battle effects (param::EffectParam: rows of 0x14 / 0x18 bytes, + 4 the effect, + 0xa its sound) and the actions
+  that use them (param::ActionParam: DQ IV rows of 0x48 bytes, + 0x26 the effect; DQ V + 0x1e, DQ VI + 0x28; + 0 its
+  message, two after the one the game shows): a spell's or a skill's sound, named as the game names the action
+  (b1003000, the action's number less one); effects 300 and up are the weapons' (300 + the weapon,
+  BattleEffectManager::getWeaponEffectID; an item whose kind is 1 in the item table, DQ IV's in libdq4core.so, DQ V /
+  VI leveldata/dq?ds_item_list.dat), the weapon named as the game names the item (b1000000, the item less one);
+- the scripts of the maps (assets/script/*.bin; cmd_set_se: command 98 in DQ IV, 208 in DQ V, 68 in DQ VI, the sound
+  at + 4): their titles are hub texts too.
+Names in the hub's language: the game's own texts (English, Japanese, Korean, Chinese: the APK's assets/msg), or the
+official texts of the European DS ROM with the language pack's corrections (French, German, Spanish, Italian: the
+translation's cache, data/cache/translation), else English. A monster's action without a name of its own is named by
+its kind (hub texts jb.sfx.k.<kind>), found from the game's English message for it ("... calls for backup!").
+Nothing is written anywhere; nothing of the game is in the repository.
+"""
+import re, struct, zipfile
+
+from translation import sources
+from translation.pack import Pack, apply_edits, fields, official_key, pack_path
+
+GAMES = {"mobile/dq4": 4, "mobile/dq5": 5, "mobile/dq6": 6}
+SE_COMMAND = {4: 98, 5: 208, 6: 68}                     # cmd_set_se in each game's CommandFunction
+ATTACK = {4: 71, 5: 71, 6: 70}                          # the action of a plain attack
+SAME_MONSTER = {4: 1000, 5: 0, 6: 0}                     # MonsterAnim: a row of the monster above
+MONSTER_NAME = {4: 0, 5: 1, 6: 1}                        # b1002000: the monster less this
+ACTION_EFFECT = {5: 0x1e, 6: 0x28}                       # ActionParam: where its effect is (DQ IV: 0x26)
+BARE_HANDS = {4: 343, 5: 366, 6: 382}                   # the weapon effect without a weapon
+DQ5_WEAPONS = {368: 258, 369: 259, 370: 264, 371: 265, 372: 266}     # DQ V's weapon effects that are not 300 + the item
+# DQ IV's tables in libdq4core.so: file offset of the first row, rows, row size, the table's ID just before it
+DQ4_TABLES = {"anim": (0xff55c, 1123, 0x18, 0x100a4), "effect": (0x244e4c, 201, 0x14, 78204), "action": (0xd2868, 602, 0x48, 12362976),
+              "item": (0xd0f3c, 174, 0x20, 1187934), "opinion": (0xef2f1, 174, 0x1c, 4284), "shop": (0xfa361, 19, 208, 26), "shop5": (0xfb2d5, 36, 208, 26)}
+ITEM_KIND = {4: 26, 5: 32, 6: 33}                       # where an item's kind is in its row (1: a weapon); its name: b1000000, the item less one
+MSG_FOLDERS = {"en-us": "en", "ja-jp": "ja", "ko-kr": "ko", "zh-cn": "sl", "zh-tw": "tl"}
+MONSTERS, SPELLS, ITEMS = "b1002000", "b1003000", "b1000000"
+# The kind of a monster's action without a name, from the game's English message for it (the first that matches).
+KINDS = (("backup", r"calls for backup|shouts for|calls for \w+ servants"),
+         ("defend", r"\bdefends\b"), ("curse", r"\bcurse\b"), ("dance", r"\bdanc"),
+         ("power", r"musters|meditate|deep breath|gets serious|turns pale|eyes gleam|roars|cries out|scream|flashes brightly|closes \w+ eyes|releases all"),
+         ("spell", r"\bcasts\b"),
+         ("item", r"\buses\b|wields|brandishes|waves|holds|raises the|herb|Yggdrasil|war drum|mashes|sprinkles|scatters"),
+         ("fire", r"fireball|hot gas|flames|blazing fire|searing flame"),
+         ("cold", r"cool breath|chilly breath|cold breath|frigid ice"),
+         ("gas", r"mist|vapour|saliva|dust|haze|feathers|breath|exhales"),
+         ("lightning", r"lightning"),
+         ("throw", r"hurls|tosses|throws|flings|arrow|crossbow|stones|boulder"),
+         ("claws", r"claws|talons"), ("bite", r"bites|teeth|fangs|jugular|gnashes"),
+         ("stomp", r"stamps on|stomps|foot high"),
+         ("slash", r"slash|stabs|flails|thrusts|sword dance"),
+         ("tackle", r"slams?\b|launches \w+self|smothers|charges|pounces|lowers \w+ head|grabs|tail|spikes"),
+         ("attack", r"(?<!panic )attack"))
+_CACHE = {}
+
+
+def _files(game):
+    folder = sources.DATA / "games" / game
+    return folder / "split_UnityDataAssetPack.apk", folder / "split_config.arm64_v8a.apk"
+
+
+def _stamp(*paths):
+    return tuple((str(p), p.stat().st_size, p.stat().st_mtime) for p in paths if p.is_file())
+
+
+def _rows(d, start, n, size):
+    return [d[start + size * i: start + size * (i + 1)] for i in range(n)]
+
+
+def _excel(z, name):
+    """The rows of an args::ExcelBinaryData file (a header of 20 bytes: ID, rows, row size)."""
+    d = z.read(name)
+    _, n, size = struct.unpack_from("<3I", d, 0)
+    return _rows(d, 20, n, size)
+
+
+def _dq4_table(lib, name):
+    start, n, size, ident = DQ4_TABLES[name]
+    if struct.unpack_from("<I", lib, start - 4)[0] != ident:
+        raise ValueError(f"libdq4core.so: no {name} table where it should be (another version of the game?)")
+    return _rows(lib, start, n, size)
+
+
+def _script_commands(data, length=8):
+    """The commands of a script file: [(command number, its first `length` bytes)] (the port's reader, dq456_pc/randomizer/items.py)."""
+    out, names = [], (b"initialize\x00", b"execute\x00", b"terminate\x00")
+    for c in range(0, len(data) - 0x40, 16):
+        if not any(data.startswith(x, c) for x in names):
+            continue
+        head, = struct.unpack_from("<I", data, c + 0x14)
+        n, offsets, _, commands, size = struct.unpack_from("<5I", data, c + 0x24)
+        if n > 5000 or c + head + (commands & ~3) + size > len(data) or c + head + (offsets & ~3) + 4 * n > len(data):
+            continue
+        base = c + head + (commands & ~3)
+        for o in struct.unpack_from("<%dI" % n, data, c + head + (offsets & ~3)):
+            if base + o + length <= len(data):
+                out.append((struct.unpack_from("<H", data, base + o)[0], data[base + o: base + o + length]))
+    return out
+
+
+def contexts(game):
+    """{sound effect number: [context]} of a game: ("monster", monster, action), ("action", action), ("weapon", item),
+    ("bare",), ("event", script file); with {action: its message id} (DQ IV-VI's own numbers, nothing of their texts)."""
+    n = GAMES[game]
+    apk, lib = _files(game)
+    stamp = ("contexts", game) + _stamp(apk, lib)
+    if stamp in _CACHE:
+        return _CACHE[stamp]
+    out, messages = {}, {}
+    add = lambda se, c: se and out.setdefault(se, []).append(c)
+    with zipfile.ZipFile(apk) as z:
+        if n == 4:
+            with zipfile.ZipFile(lib) as zl:
+                so = zl.read("lib/arm64-v8a/libdq4core.so")
+            anim, effects, actions, items = (_dq4_table(so, x) for x in ("anim", "effect", "action", "item"))
+        else:
+            level = f"assets/leveldata/dq{n}ds_"
+            anim, effects, actions = _excel(z, level + "monster_anim.dat"), _excel(z, level + "effect_param.dat"), _excel(z, level + "action.dat")
+            items = _excel(z, level + "item_list.dat")
+        weapon = lambda i: 0 < i < len(items) and len(items[i]) > ITEM_KIND[n] and items[i][ITEM_KIND[n]] == 1
+        monster = None
+        for r in anim:
+            m, action, se = struct.unpack_from("<3H", r, 4)
+            monster = monster if m == SAME_MONSTER[n] and monster is not None else m
+            add(se, ("monster", monster, action))
+        by_effect = {}
+        for i, r in enumerate(actions):
+            e = struct.unpack_from("<H", r, ACTION_EFFECT.get(n, 0x26))[0]
+            messages[i] = struct.unpack_from("<I", r, 0)[0]
+            if e:
+                by_effect.setdefault(e, []).append(i)
+        for r in effects:
+            e, se = struct.unpack_from("<H", r, 4)[0], struct.unpack_from("<H", r, 0xa)[0]
+            if not se:
+                continue
+            for a in by_effect.get(e, []):
+                add(se, ("action", a))
+            if e == BARE_HANDS[n]:
+                add(se, ("bare",))
+            elif e not in by_effect and weapon(DQ5_WEAPONS.get(e, e - 300) if n == 5 else e - 300):      # (300 + an armour: another effect)
+                add(se, ("weapon", DQ5_WEAPONS.get(e, e - 300) if n == 5 else e - 300))
+        for name in sorted(z.namelist()):
+            if name.startswith("assets/script/") and name.endswith(".bin"):
+                for op, raw in _script_commands(z.read(name)):
+                    if op == SE_COMMAND[n]:
+                        add(struct.unpack_from("<I", raw, 4)[0], ("event", name[14:-4]))
+    if len(_CACHE) > 12:
+        _CACHE.clear()
+    _CACHE[stamp] = (out, messages)
+    return out, messages
+
+
+# --- the game's names, in a language ---
+def _mpt(n):
+    return sources.patch(n)["mpt_parse"]
+
+
+def _apk_texts(game, folder, files):
+    n = GAMES[game]
+    apk, _ = _files(game)
+    out = {}
+    with zipfile.ZipFile(apk) as z:
+        for f in files:
+            name = f"assets/msg/{folder}/{f}.mpt"
+            if name in z.namelist():
+                for mid, data, _ in _mpt(n)(z.read(name))["msgs"]:
+                    out[f"{f}#{mid}"] = data.decode("utf-8", "replace")
+    return out
+
+
+def _official_texts(game, code, keys):
+    """{key: text} in a language of the European DS ROM, as the language pack takes it (its own texts, the official text
+    of the key it names, with its corrections); {} without the translation's cache (the hub's "Read my files")."""
+    try:
+        cache = sources.load(game)
+    except (OSError, ValueError):
+        return {}
+    official = cache.get("official", {}).get("texts", {}).get(code, {})
+    path = pack_path(game, code)
+    pack = Pack.load(path).texts if path.exists() else {}
+    out = {}
+    for k in keys:
+        e = pack.get(k, {"official": True})
+        f = fields(e)
+        if f.get("text"):
+            out[k] = f["text"]
+            continue
+        ref = official_key(e, k) if e is not None else None
+        text = official.get(ref) if ref else None
+        if text and f.get("edits"):
+            text = apply_edits(text, f["edits"]) or text
+        if text:
+            out[k] = text
+    return out
+
+
+def names(game, code):
+    """{key: text} of the game's names (monsters, actions, items) in a language, English where it has none; and the
+    English messages of the actions (to find the kind of those without a name)."""
+    apk, _ = _files(game)
+    stamp = ("names", game, code) + _stamp(apk, sources.cache_path(game), pack_path(game, code))
+    if stamp in _CACHE:
+        return _CACHE[stamp]
+    en = _apk_texts(game, "en", (MONSTERS, SPELLS, ITEMS, "b0801000", "b0802000"))
+    mine = dict(en)
+    if code in MSG_FOLDERS and code != "en-us":
+        mine.update(_apk_texts(game, MSG_FOLDERS[code], (MONSTERS, SPELLS, ITEMS)))
+    elif code not in MSG_FOLDERS:
+        mine.update(_official_texts(game, code, [k for k in en if k.startswith((MONSTERS, SPELLS, ITEMS))]))
+    _CACHE[stamp] = (mine, en)
+    return mine, en
+
+
+def name(text, capital=True):
+    """A name as a title shows it: the singular of a noun (its @4 part, else a label's @1), without the codes and the
+    marks of a line break (;); `capital`: its first letter a capital (a title's; not a sentence's words)."""
+    if not text:
+        return ""
+    m = re.search(r"@4([^@]*)", text) or re.search(r"@1([^@]*)", text)
+    s = m.group(1) if m else re.sub(r"@[0-9a-z]", "", text)
+    s = re.sub(r"%[a-z]", "", s).replace("@", "").replace("$", "").replace(";", "").replace("\n", " ")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s[:1].upper() + s[1:] if capital and s and s[0].isalpha() and s[0].islower() else s
+
+
+def game_texts(game, code, keys):
+    """{key: text, its codes in it} of some of the game's texts (bXXXXXXX#N) in a language, English where it has none; {} without
+    the game's files."""
+    keys = sorted(set(keys))
+    apk, _ = _files(game)
+    stamp = ("game_texts", game, code, tuple(keys)) + _stamp(apk, sources.cache_path(game), pack_path(game, code))
+    if stamp in _CACHE:
+        return _CACHE[stamp]
+    files = sorted({k.split("#")[0] for k in keys})
+    try:
+        mine = _apk_texts(game, "en", files)
+        if code in MSG_FOLDERS and code != "en-us":
+            mine.update(_apk_texts(game, MSG_FOLDERS[code], files))
+        elif code not in MSG_FOLDERS:
+            got = _official_texts(game, code, keys)
+            same = sources.load(game).get("official", {}).get("texts", {}).get(code, {}) if len(got) < len(keys) else {}
+            mine.update({**{k: same[k] for k in keys if same.get(k)}, **got})   # (a name the pack leaves out: the DS ROM's, the same number)
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return {}
+    _CACHE[stamp] = out = {k: mine[k] for k in keys if mine.get(k)}
+    return out
+
+
+def game_names(game, code, keys):
+    """game_texts' names (places, characters, items, monsters), as a sentence writes them (hub/bonus.py: a walkthrough's)."""
+    return {k: name(v, False) for k, v in game_texts(game, code, keys).items()}
+
+
+def _kind(message):
+    text = re.sub(r"@[0-9a-z]|%[0-9A-Za-z]+", " ", message or "")
+    for k, pattern in KINDS:
+        if re.search(pattern, text, re.I):
+            return k
+    return "special"
+
+
+def titles(game, code, words):
+    """{sound effect number: title} of the sounds whose title comes from the game's data, in a language (words: the
+    hub's texts, jb.sfx.*). An action's name first, else its kind; a weapon; else the monsters that play it, for the
+    action most of them play it for."""
+    out_ctx, messages = contexts(game)
+    mine, en = names(game, code)
+    n = GAMES[game]
+    named = lambda f, i: name(mine.get(f"{f}#{i}")) if name(en.get(f"{f}#{i}")) else ""
+    first = lambda xs, k=2: list(dict.fromkeys(x for x in xs if x))[:k]
+
+    def exec_message(a):
+        m = messages.get(a, 0)
+        return en.get("b%04d000#%d" % (m // 1000, m % 1000 - 2), "") if m else ""
+
+    def action(a):
+        if a == ATTACK[n]:
+            return words.get("jb.sfx.k.attack", "")
+        return named(SPELLS, a - 1) or words.get("jb.sfx.k." + _kind(exec_message(a)), "")
+
+    out = {}
+    for se, cs in out_ctx.items():
+        acts = first(named(SPELLS, c[1] - 1) for c in cs if c[0] == "action")
+        weapons = first(named(ITEMS, c[1] - 1) for c in cs if c[0] == "weapon")
+        monster = lambda m: named(MONSTERS, m - MONSTER_NAME[n])
+        mons = [c for c in cs if c[0] == "monster" and monster(c[1])]
+        title = ""
+        kinds = first(k for k in (_kind(exec_message(c[1])) for c in cs if c[0] == "action") if k != "special")
+        if acts:
+            title = " / ".join(acts)
+        elif kinds:                                         # (an action without a name of its own: its kind)
+            title = words.get("jb.sfx.k." + kinds[0], "")
+            title = title[:1].upper() + title[1:]
+        elif weapons:
+            title = words.get("jb.sfx.weapon", "{weapon}").replace("{weapon}", " / ".join(weapons))
+        elif any(c[0] == "bare" for c in cs):
+            title = words.get("jb.sfx.bare", "")
+        elif mons:
+            counts = {}
+            for c in mons:
+                counts[c[2]] = counts.get(c[2], 0) + 1
+            a = max(counts, key=lambda x: (counts[x], x == ATTACK[n]))     # (the action most of them play it for)
+            who = first((monster(c[1]) for c in mons if c[2] == a), 99)
+            who = ", ".join(who[:2]) + (" +%d" % (len(who) - 2) if len(who) > 2 else "")
+            what = action(a)
+            title = words.get("jb.sfx.monster", "{monster}: {action}").replace("{monster}", who).replace("{action}", what) if what else who
+        if title:
+            out[se] = title
+    return out

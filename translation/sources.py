@@ -1,0 +1,351 @@
+"""Source texts and official references, read from the player's own files into data/cache/translation/ (never in git).
+
+    python -m translation.sources [game ...]      games such as mobile/dq5 or nes/dq1; none: every game the catalogue
+                                                  can translate whose files are found
+
+The files are read in data/games/<platform>/<game>/ (their own names; versions.json says which version each one is when a
+game has several): one copy of each game, the original one; the hub makes the other languages from it and the language
+packs.
+
+A cache file, data/cache/translation/<platform>/<game>.json:
+    {"game", "source_language", "files": {...}, "source": {key: text}, "info": {key: {...}},
+     "official": {"game": "ds/dq5", "texts": {language code: {key: text}}}}
+"""
+import json, re, runpy, sys, zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+CACHE = DATA / "cache" / "translation"
+CATALOG = ROOT / "games" / "catalog.json"
+DQ456 = ROOT / "projects" / "dq456-translate"
+DW = ROOT / "projects" / "dw-nes-portage"
+
+
+def dw_port():
+    """The Dragon Warrior port's package (dw_pc) importable: its folder on the import path, once."""
+    import sys
+    if str(DW) not in sys.path:
+        sys.path.insert(0, str(DW))
+DS_CODES = {"YIVP": 4, "YV5P": 5, "YVIP": 6}               # game codes of the European DS ROMs (header, 0x0C)
+DS_FOLDERS = {"en-us": "EN", "fr-fr": "FR", "de-de": "DE", "es-es": "ES", "it-it": "IT"}
+
+
+def catalog():
+    with open(CATALOG, encoding="utf-8") as f:
+        return json.load(f)
+
+
+HUB = "hub/ui"                                          # the hub's own interface: its English pack is the source
+HUB_ENTRY = {"id": "ui", "title": "Hub interface", "translation": {"method": "from-scratch", "source_language": "en-us", "scripts": ["*"]}}
+
+
+def translatable():
+    """{"<platform>/<game>": its catalogue entry} of the games that have a translation method, and the hub's interface."""
+    out = {f"{p['id']}/{g['id']}": g for p in catalog()["platforms"] for g in p["games"] if "translation" in g}
+    out[HUB] = HUB_ENTRY
+    return out
+
+
+def languages():
+    """The language list of the project (translation/languages.json): [{code, name, native, script, dir}]."""
+    with open(ROOT / "translation" / "languages.json", encoding="utf-8") as f:
+        return json.load(f)["languages"]
+
+
+_patches = {}
+
+
+def patch(n):
+    """The build_patch.py of DQ n, as a module (its readers of the APK and the ROM)."""
+    if n not in _patches:
+        _patches[n] = runpy.run_path(str(DQ456 / "src" / "patches" / f"DQ{n}" / "build_patch.py"), run_name="dq456_patch")
+    return _patches[n]
+
+
+def _first(*paths):
+    for p in paths:
+        if p and Path(p).is_file():
+            return Path(p)
+    return None
+
+
+# --- the player's game files: any name, one or more versions of a game ---
+GAME_EXTS = {"famicom": (".nes", ".zip"), "nes": (".nes", ".zip"), "msx": (".rom", ".mx1", ".zip"), "msx2": (".rom", ".mx2", ".zip"),
+             "snes": (".sfc", ".smc", ".zip"), "gb": (".gb", ".gbc", ".zip"), "gba": (".gba", ".zip"),
+             "ds": (".nds", ".zip"), "3ds": (".3ds", ".cci"), "ps1": (".cue", ".chd"), "ps2": (".iso", ".chd"),
+             "psp": (".iso", ".cso", ".chd"), "wii": (".iso", ".wbfs", ".rvz"), "ps3": (".iso",), "ps4": (".pkg",),
+             "vita": (".vpk",), "switch": (".nsp", ".xci")}
+VERSIONS_FILE = "versions.json"                         # in a game's folder: {file name: version id}, for games with several
+
+
+def game_entry(platform, game):
+    p = next(x for x in catalog()["platforms"] if x["id"] == platform)
+    return p, next(x for x in p["games"] if x["id"] == game)
+
+
+def versions(platform, game):
+    """The versions of a game the hub knows ([{id, languages, original, ...}], the catalogue's "versions"), each with the
+    game's own title, release and region unless it gives its own; one version (id "") when the catalogue names none."""
+    _, g = game_entry(platform, game)
+    base = {k: g.get(k, "") for k in ("title", "subtitle", "released", "region")}
+    listed = g.get("versions") or [{"id": "", "languages": [(g.get("translation") or {}).get("source_language", "en-us")]}]
+    return [{**base, "original": False, **v} for v in listed]
+
+
+def main_version(platform, game):
+    """The version the hub plays and translates from by default: the first one that is not the original Japanese."""
+    vs = versions(platform, game)
+    return next((v["id"] for v in vs if not v.get("original")), vs[0]["id"])
+
+
+def version_of_files(platform, game):
+    """{file name: version id} given by the game folder's versions.json."""
+    try:
+        with open(DATA / "games" / platform / game / VERSIONS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def game_files(platform, game):
+    """{version id: [file names]} of the player's files of a game, with any name: versions.json says which version each
+    one is; the main version otherwise."""
+    folder = DATA / "games" / platform / game
+    exts = GAME_EXTS.get(platform, ())
+    known, main = version_of_files(platform, game), main_version(platform, game)
+    ids = {v["id"] for v in versions(platform, game)}
+    out = {}
+    for f in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if f.is_file() and f.suffix.lower() in exts:
+            v = known.get(f.name, main)
+            if v in ids or f.name not in known:
+                out.setdefault(v if v in ids else main, []).append(f.name)     # (a version the catalogue no longer has: not this game's)
+    return out
+
+
+def game_file(platform, game, version=None):
+    """The file of one version of a game (the main one by default): its own format before a zip; None when absent."""
+    names = game_files(platform, game).get(main_version(platform, game) if version is None else version, [])
+    names = sorted(names, key=lambda n: n.lower().endswith(".zip"))
+    return DATA / "games" / platform / game / names[0] if names else None
+
+
+# --- DQ IV, V, VI: mobile APK, European DS ROM ---
+def mobile_dir(n):
+    """The folder of the original APK files of DQ n (base.apk, split_config.arm64_v8a.apk, split_UnityDataAssetPack.apk)."""
+    return DATA / "games" / "mobile" / f"dq{n}"
+
+
+def mobile_files(n):
+    return {"apk": _first(mobile_dir(n) / "split_UnityDataAssetPack.apk"), "base": _first(mobile_dir(n) / "base.apk")}
+
+
+def ds_rom(n):
+    """The player's European DS ROM of DQ n in data/games/ds/dqN/ (.nds or .zip, any name; checked by its game code)."""
+    rom = game_file("ds", f"dq{n}")
+    if rom and DS_CODES.get(_ds_code(rom)) != n:
+        raise ValueError(f"{rom.relative_to(ROOT)} is not the European DS ROM of Dragon Quest {'IV V VI'.split()[n - 4]}")
+    return rom
+
+
+def _ds_code(path):
+    try:
+        if path.suffix.lower() == ".nds":
+            with open(path, "rb") as f:
+                head = f.read(16)
+        else:
+            with zipfile.ZipFile(path) as z:
+                name = next(i for i in z.namelist() if i.lower().endswith(".nds"))
+                with z.open(name) as f:
+                    head = f.read(16)
+        return head[12:16].decode("latin1")
+    except Exception:
+        return None
+
+
+def read_mobile(n, apk):
+    """{"bXXXXXXX#N": text} of the English message files of the mobile game."""
+    mpt_parse = patch(n)["mpt_parse"]
+    out = {}
+    with zipfile.ZipFile(apk) as z:
+        for name in sorted(z.namelist()):
+            m = re.fullmatch(r"assets/msg/en/(b\d+)\.mpt", name)
+            if m:
+                for mid, data, _ in mpt_parse(z.read(name))["msgs"]:
+                    out[f"{m.group(1)}#{mid}"] = data.decode("utf-8", "replace")
+    return out
+
+
+def read_ds(n, rom):
+    """{language code: {"bXXXXXXX#N": text}} of the European DS ROM, every language it has."""
+    P = patch(n)
+    files = P["nds_files"](P["load_rom"](str(rom)))
+    out = {}
+    for code, folder in DS_FOLDERS.items():
+        texts = {}
+        for name, data in sorted(P["rom_texts"](files, folder).items()):
+            for mid, raw, _ in P["mpt_parse"](data)["msgs"]:
+                texts[f"{name[:-4]}#{mid}"] = raw.decode("utf-8", "replace")
+        if texts:
+            out[code] = texts
+    return out
+
+
+# --- Dragon Warrior (NES) ---
+def nes_rom():
+    """The ROM of Dragon Warrior (USA), the version the port plays and the translation starts from."""
+    return game_file("nes", "dq1", "en")
+
+
+def famicom_rom():
+    """The ROM of Dragon Quest (Japan), a game of its own (the Famicom's) the same port plays."""
+    return game_file("famicom", "dq1")
+
+
+def read_nes_dq1(rom):
+    sys.path.insert(0, str(DW))
+    from dw_pc import rom as ROM, texts as TEXTS
+    texts = TEXTS.extract(ROM.load(rom).prg)
+    source = {t.key: t.english for t in texts}
+    info = {t.key: {k: v for k, v in (("kind", t.kind), ("where", t.where), ("limit", t.limit), ("per_line", t.per_line), ("note", t.note)) if v}
+            for t in texts}
+    return source, info
+
+
+def contexts(game):
+    """{key: "place | place..."}: where each text of a game shows, when the project knows it (Dragon Warrior: the port's
+    tools/text_contexts.json)."""
+    if game != "nes/dq1":
+        return {}
+    try:
+        with open(DW / "tools" / "text_contexts.json", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+# --- the port's own texts (Sylfried, 2026-12-02: the texts a port adds to its game, its menus, in the translator too) ---
+PORT = "port."                                       # (their keys in the game's packs: "port." + the port's own key)
+PORT_GAMES = ("nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6")   # (the games whose packs hold them)
+
+
+DQ456_LANGUAGES = ROOT / "projects" / "dq456-portage" / "dq456_pc" / "languages"
+DQ456_ENGLISH_ONLY = "new_language."                 # (the port's screens that add a language: always in English, never translated)
+
+
+def port_texts(game):
+    """{"port.<key>": English} of the texts a port adds to its game, read from the port's English file at each load:
+    Dragon Warrior's languages/en-us.json "menus"; DQ IV, V, VI's dq456_pc/languages/<game>/en-us.json "entries" (each
+    game its own, Sylfried, 2026-12-03); {} for the other games."""
+    if game == "nes/dq1":
+        path, part = DW / "languages" / "en-us.json", "menus"
+    elif game in ("mobile/dq4", "mobile/dq5", "mobile/dq6"):
+        path, part = DQ456_LANGUAGES / game.split("/")[1] / "en-us.json", "entries"
+    else:
+        return {}
+    try:
+        doc = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {PORT + e["key"]: e.get("text") or e.get("en") or "" for e in doc.get(part, []) if not e["key"].startswith(DQ456_ENGLISH_ONLY)}
+
+
+# --- cache ---
+def cache_path(game):
+    return CACHE / f"{game}.json"
+
+
+def build(game):
+    entry = translatable()[game]
+    t = entry["translation"]
+    doc = {"game": game, "source_language": t["source_language"], "files": {}, "source": {}, "info": {}}
+    if t["method"] == "official-alignment":
+        n = int(game.rsplit("dq", 1)[1])
+        apk, rom = mobile_files(n)["apk"], ds_rom(n)
+        if not apk or not rom:
+            raise FileNotFoundError(f"{game}: " + ("no APK " if not apk else "") + ("no European DS ROM" if not rom else ""))
+        doc["files"] = {"apk": str(apk.relative_to(ROOT)), "rom": str(rom.relative_to(ROOT))}
+        doc["source"] = read_mobile(n, apk)
+        doc["official"] = {"game": t["official"], "texts": read_ds(n, rom)}
+    elif game == "nes/dq1":
+        rom = nes_rom()
+        if not rom:
+            raise FileNotFoundError(f"{game}: no ROM")
+        doc["files"] = {"rom": str(rom.relative_to(ROOT))}
+        doc["source"], doc["info"] = read_nes_dq1(rom)
+    else:
+        raise ValueError(f"{game}: no reader yet")
+    path = cache_path(game)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(doc, f, ensure_ascii=False)
+    return doc
+
+
+def load(game):
+    if game == HUB:                                     # the hub's texts: nothing to read in a game file
+        from .pack import Pack, pack_path
+        return {"game": HUB, "source_language": "en-us", "source": dict(Pack.load(pack_path(HUB, "en-us")).texts), "info": {}}
+    with open(cache_path(game), encoding="utf-8") as f:
+        doc = json.load(f)
+    doc["source"].update(port_texts(game))              # (after the game's own texts)
+    return doc
+
+
+_silent = {}
+
+
+def _says_nothing(game):
+    """{"source": keys whose source text says nothing, language: keys whose official text says nothing}: only codes,
+    or nothing (pack.content). Read again when the cache changes."""
+    if game == HUB:
+        from .pack import pack_path
+        path = pack_path(HUB, "en-us")
+    else:
+        path = cache_path(game)
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return {}
+    if _silent.get(game, (None, None))[:2] != (path, stamp):
+        from .pack import content
+        cache = load(game)
+        out = {"source": {k for k, v in cache["source"].items() if not content(v)}}
+        for code, texts in cache.get("official", {}).get("texts", {}).items():
+            out[code] = {k for k, v in texts.items() if not content(v)}
+        _silent[game] = (path, stamp, out)
+    return _silent[game][2]
+
+
+def empty_keys(game):
+    """The keys whose source text says nothing: they count as translated whatever is there."""
+    return _says_nothing(game).get("source", set())
+
+
+def silent_official(game, language):
+    """The keys whose official text in this language says nothing: taken, they translate nothing."""
+    return _says_nothing(game).get(language, set())
+
+
+def ready(game):
+    return game == HUB or cache_path(game).exists()
+
+
+def main(argv):
+    games = argv[1:] or sorted(translatable())
+    for game in games:
+        try:
+            doc = build(game)
+        except (FileNotFoundError, ValueError) as e:
+            print("skipped:", e)
+            continue
+        official = doc.get("official", {}).get("texts", {})
+        print(f"{game}: {len(doc['source'])} source texts" +
+              (f"; official {', '.join(f'{c} {len(v)}' for c, v in official.items())}" if official else "") +
+              f" -> {cache_path(game).relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

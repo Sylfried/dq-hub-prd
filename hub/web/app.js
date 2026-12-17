@@ -1,0 +1,1117 @@
+// The hub's page: one window, views chosen by the address (#/library/mobile/dq5, #/translation...), the settings
+// of the hub (theme, language), gamepad and keyboard navigation. Everything else comes from the Python side
+// (POST /api/<method>, hub/server.py). The texts come from the hub's language packs (translation/packs/hub/ui).
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+let LANG = "en-us", TEXTS = {};
+const APP = { settings: {}, views: {}, current: null, args: [], languages: [] };
+// the edition (hub/edition.py): "prd", the published one, its own texts where it says otherwise (<key>.prd: no point to spend)
+const PRD = window.EDITION === "prd";
+const tx = (key, vars) => t(PRD && TEXTS[key + ".prd"] != null ? key + ".prd" : key, vars);
+
+// (the texts written on the pages, as they show with their values -> their keys: the edit mode finds the text clicked by
+// what was written, not by words that other texts may share)
+const SHOWN = new Map();
+function t(key, vars) {
+  let s = TEXTS[key] != null ? TEXTS[key] : key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.split("{" + k + "}").join(v);
+  // a game's thing a text names in its own words: {item.21|Magic Key}: the game's name when given (vars), else those words
+  // (Dragon Quest (Famicom): the walkthrough's names in Japanese, Sylfried, 2026-12-06)
+  if (s.includes("|")) s = s.replace(/\{([a-z_]+(?:\.\w+)+)\|([^{}]*)\}/g, (m, ref, words) => (vars && vars[ref] != null ? vars[ref] : words));
+  if (TEXTS[key] != null) {
+    const shown = s.replace(/\s+/g, " ").trim();
+    if (shown) {
+      let keys = SHOWN.get(shown);
+      if (!keys) { if (SHOWN.size > 20000) SHOWN.clear(); SHOWN.set(shown, (keys = new Set())); }
+      keys.delete(key); keys.add(key);                       // (the last written last)
+    }
+  }
+  return s;
+}
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function store(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) { return null; } }
+
+async function api(name, args) {
+  const r = await fetch("/api/" + name, { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(args || {}) });
+  const d = await r.json();
+  if (!d.ok) { ERRORS.push([Date.now(), name + ": " + d.error]); toast(t("job.error", { e: d.error }), true); throw new Error(d.error); }
+  return d.result;
+}
+
+let toastTimer = null;
+function toast(text, bad) {
+  const el = $("toast");
+  el.textContent = text || ""; el.classList.toggle("bad", !!bad); el.classList.toggle("on", !!text);
+  if (text) speak(text);
+  clearTimeout(toastTimer);
+  if (text) toastTimer = setTimeout(() => el.classList.remove("on"), bad ? 9000 : 4000);
+}
+const status = (text, bad) => toast(text, bad);
+// A notice that stays (once per text): the hub updated while it runs, with a button that reloads it as Ctrl+R does.
+function notice(k) {
+  if (document.querySelector(`.notice[data-k="${k}"]`) || (APP.noticed = APP.noticed || new Set()).has(k)) return;
+  APP.noticed.add(k);
+  const el = document.createElement("div");
+  el.className = "notice"; el.dataset.k = k; el.setAttribute("role", "status");
+  el.innerHTML = `<span>${esc(t(k))}</span><button type="button" class="btn small">${esc(t("hub.restart.reload"))}</button>`;
+  el.querySelector("button").onclick = hubReload;
+  $("app").appendChild(el);
+}
+
+// --- the gamepad's buttons. Actions: A confirm, B back, X, Y, LB / RB, LT / RT, START, SELECT; each pad shows its own
+// glyphs (CSS, by data-pad on #app: xbox, ps, switch). Without a gamepad, no button glyph is shown at all. ---
+const key = (k) => `<span class="key" data-k="${k}" aria-hidden="true"></span>`;
+// Standard mapping: 0 bottom, 1 right, 2 left, 3 top; the Nintendo pads confirm with A on the right.
+const PAD_MAP = {
+  xbox: { 0: "A", 1: "B", 2: "X", 3: "Y" },
+  ps: { 0: "A", 1: "B", 2: "X", 3: "Y" },
+  switch: { 1: "A", 0: "B", 3: "X", 2: "Y" },
+};
+const PAD_COMMON = { 4: "LB", 5: "RB", 6: "LT", 7: "RT", 8: "SELECT", 9: "START", 12: "up", 13: "down", 14: "left", 15: "right" };
+function padType(gp) {
+  const id = (gp && gp.id || "").toLowerCase();
+  if (/054c|playstation|dualsense|dualshock|wireless controller/.test(id)) return "ps";
+  if (/057e|nintendo|pro controller|joy-con/.test(id)) return "switch";
+  return "xbox";
+}
+function browserPad() { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean) || null; }
+// the gamepad Windows reads (hub/library.py pad_state), when the page's own Gamepad API gives none (Sylfried, 2026-12-05:
+// the gamepad did nothing in the hub's window); asked only while the hub's window has the focus and the hub sees a pad
+function currentPad() { return browserPad() || (document.hasFocus() ? PAD.server : null); }
+async function padPoll() {
+  if (PAD.polling) return;
+  if (!PAD.serverOn || browserPad() || !document.hasFocus()) { PAD.server = null; return; }
+  PAD.polling = true;
+  try {
+    const r = await (await fetch("/api/pad_state", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: "{}" })).json();
+    PAD.server = r.ok && r.result ? { id: "xinput", buttons: r.result.buttons.map((pressed) => ({ pressed })), axes: r.result.axes } : null;
+  } catch (e) { PAD.server = null; }
+  PAD.polling = false;
+}
+function updatePad() {
+  const gp = currentPad();
+  if (gp) $("app").dataset.pad = padType(gp); else delete $("app").dataset.pad;
+  refreshHints();
+}
+
+// --- long tasks (patch, downloads, phone): a window with their progress and messages; resolves with their result ---
+function runJob(task, args, title, autoClose, quiet, inline) {
+  const counted = task !== "play";                     // (a task closing the page would stop: the browser asks first; not a game's launch)
+  if (counted) APP.busy = (APP.busy || 0) + 1;
+  const done = () => { if (counted) APP.busy = Math.max(0, APP.busy - 1); };
+  const job = new Promise(async (resolve, reject) => {
+    const id = await api("job", { task, title: title || task, ...(args || {}) });
+    if (inline) {                     // (no window: the caller shows it going, Sylfried, 2026-12-02: the Play button's ring)
+      for (let since = 0; ;) {
+        const j = await api("job_status", { id, since });
+        since += j.lines.length;
+        if (j.state === "done") { resolve(j.result); return; }
+        if (j.state !== "running") { reject(new Error(j.state === "cancelled" ? t("job.cancelled") : j.error)); return; }
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+    const box = document.createElement("div");
+    box.className = "jobwin modal";
+    box.innerHTML = `<div class="jobbox panel" role="dialog" aria-modal="true"><div class="t h2">${esc(title || task)}</div>
+      ${loading()}<div class="jobbar" hidden><span></span></div><div class="muted jobtext"${counted ? "" : " hidden"}></div><div class="joblog"${quiet ? " hidden" : ""}></div>
+      <div class="acts"><button type="button" class="btn" data-act="cancel">${key("B")}${esc(t("cancel"))}</button></div></div>`;
+    $("app").appendChild(box);
+    const bar = box.querySelector(".jobbar span"), text = box.querySelector(".jobtext"), log = box.querySelector(".joblog"), btn = box.querySelector("[data-act]");
+    btn.focus();
+    let since = 0, done = false;
+    btn.onclick = () => { if (done) box.remove(); else api("job_cancel", { id }); };
+    while (!done) {
+      const j = await api("job_status", { id, since });
+      since += j.lines.length;
+      for (const line of j.lines) {
+        if (line.level === "debug") continue;
+        const div = document.createElement("div"); div.className = "jl " + line.level; div.textContent = line.text; log.appendChild(div);
+      }
+      log.scrollTop = log.scrollHeight;
+      bar.style.width = Math.round(100 * (j.fraction || 0)) + "%";
+      bar.parentNode.hidden = !counted || j.fraction == null;              // (a game's launch: the slime alone)
+      text.textContent = j.text && j.text[0] === "@" ? t("job." + j.text.slice(1)) : j.text || "";
+      if (j.state !== "running") {
+        done = true;
+        box.querySelector(".loading").remove();
+        const div = document.createElement("div");
+        div.className = "jl " + (j.state === "done" ? "ok" : "err");
+        div.textContent = j.state === "done" ? t("job.done") : j.state === "cancelled" ? t("job.cancelled") : t("job.error", { e: j.error });
+        log.appendChild(div); log.hidden = false; log.scrollTop = log.scrollHeight;
+        btn.innerHTML = key("B") + esc(t("close")); btn.focus();
+        if (j.state === "done") { if (autoClose) setTimeout(() => box.remove(), 1200); resolve(j.result); } else reject(new Error(j.error));
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  });
+  job.then(done, done);
+  return job;
+}
+
+// What loads (Sylfried, 2026-12-09: the loading screens as DQ IV, V and VI's own): the game's slime at rest (a slime, a she-slime or a
+// metal slime, drawn at each opening of the page; from the player's DQ IV: hub/gallery.py slime; a bar without it), its words
+// under it, their three dots coming one by one
+const SLIME = { url: null };
+fetch(`/slime/${[0, 0, 0, 0, 1, 1, 1, 2][Math.floor(Math.random() * 8)]}.png`).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) SLIME.url = URL.createObjectURL(b); }).catch(() => {});
+const loading = (words) => `<div class="loading" role="status">${SLIME.url ? `<img src="${SLIME.url}" alt="">` : '<span class="bar"><i></i></span>'}<span>${esc((words || t("jb.loading")).replace(/[.…\s]+$/, ""))}<span class="dots" aria-hidden="true"></span></span></div>`;
+
+// --- loadings (Sylfried, 2026-12-10): nothing shown before it is wholly there (its data, its pictures, no part of it still to
+// come: .sk, aria-busy); what was on screen stays meanwhile (a copy of it over its place), the loading's slime and its words at the
+// hub's bottom right, over everything, hiding nothing else ---
+const HOLD = { n: 0, waits: null, timer: 0 };
+function holdCorner(by) {
+  HOLD.n = Math.max(0, HOLD.n + by);
+  clearTimeout(HOLD.timer);
+  let el = $("hub-load");
+  if (!el) { el = document.createElement("div"); el.id = "hub-load"; el.className = "hubload"; el.hidden = true; $("app").append(el); }
+  if (!HOLD.n) { el.hidden = true; return; }
+  if (el.hidden) HOLD.timer = setTimeout(() => { el.innerHTML = loading(); el.hidden = false; }, 150);     // (what comes at once: no slime)
+}
+// what the drawing under way still waits for (a picture, a part's data): pushed by what draws it
+function waitFor(p) {
+  const w = Promise.resolve(p).then(() => {}, () => {});
+  if (HOLD.waits) HOLD.waits.push(w);
+  return p;
+}
+const PICS = new Map();                                     // (pictures read once: each the same object again, decoded)
+function picture(src) {
+  if (!PICS.has(src)) {
+    const p = new Promise((ok) => { const img = new Image(); img.onload = () => img.decode().then(() => ok(img), () => ok(img)); img.onerror = () => ok(null); img.src = src; });
+    p.then((img) => { p.done = true; p.img = img; });
+    PICS.set(src, p);
+  }
+  return PICS.get(src);
+}
+// what is still on its way in el: its pictures (its own <img>, those of its styles), its parts still to come
+function holdLeft(el) {
+  if (el.querySelector(".sk, .skel, [aria-busy=true]")) return true;
+  if ([...el.querySelectorAll("img:not([loading=lazy])")].some((i) => !i.complete)) return true;
+  let left = false;
+  for (const x of [el, ...el.querySelectorAll('[style*="url("]')]) {
+    for (const [, src] of (x.getAttribute("style") || "").matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+      const p = !/^(data|blob):/.test(src) && picture(src);
+      if (p && !p.done) { waitFor(p); left = true; }
+    }
+  }
+  return left;
+}
+// what box shows kept in sight while draw() makes it again, until all of it is there (30 s at most: then as it is)
+async function hold(box, draw) {
+  if (!box) return draw();
+  const token = {}, mine = !box._hold;
+  box._hold = token;
+  if (mine && box.isConnected && box.childElementCount && (box.offsetParent || getComputedStyle(box).position === "fixed")) box._snap = holdSnap(box);
+  box.classList.add("holding");
+  holdCorner(1);
+  const was = HOLD.waits, waits = (HOLD.waits = []);
+  let r;
+  try { r = draw(); } catch (e) { console.error(e); }
+  const end = performance.now() + 30000;
+  try {
+    await Promise.resolve(r).catch((e) => console.error(e));
+    for (;;) {
+      await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 30)));
+      if (box._hold !== token) return r;                    // (another one asked since: that one shows)
+      const n = waits.length;
+      await Promise.race([Promise.all(waits), new Promise((ok) => setTimeout(ok, Math.max(0, end - performance.now())))]);
+      if ((waits.length === n && !holdLeft(box)) || performance.now() > end) break;
+    }
+    await Promise.all([...box.querySelectorAll("img:not([loading=lazy])")].map((i) => i.decode().catch(() => {})));
+  } finally {
+    if (HOLD.waits === waits) HOLD.waits = was;
+    holdCorner(-1);
+  }
+  if (box._hold !== token) return r;
+  box._hold = null;
+  box.classList.remove("holding");
+  if (box._snap) { box._snap.remove(); box._snap = null; }
+  return r;
+}
+// a copy of what box shows, over it (its canvases' pictures, its videos' frames), nothing in it answering
+function holdSnap(box) {
+  const c = box.cloneNode(true), fixed = getComputedStyle(box).position === "fixed", r = box.getBoundingClientRect();
+  c.removeAttribute("id"); c.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+  const a = box.querySelectorAll("canvas"), b = c.querySelectorAll("canvas");
+  a.forEach((cv, i) => { try { b[i].width = cv.width; b[i].height = cv.height; b[i].getContext("2d").drawImage(cv, 0, 0); } catch (e) { /* (its picture not readable) */ } });
+  const va = box.querySelectorAll("video");
+  c.querySelectorAll("video").forEach((v, i) => {
+    const cv = document.createElement("canvas"), o = va[i];
+    cv.className = v.className; cv.style.cssText = v.style.cssText; cv.width = o.videoWidth || 1; cv.height = o.videoHeight || 1;
+    try { cv.getContext("2d").drawImage(o, 0, 0); } catch (e) { /* (no frame yet) */ }
+    v.replaceWith(cv);
+  });
+  c.classList.add("holdsnap"); c.classList.remove("holding", "enter", "from-left", "from-right", "from-below"); c.inert = true; c.setAttribute("aria-hidden", "true");
+  Object.assign(c.style, fixed ? { position: "fixed", left: r.left + "px", top: r.top + "px" } : { position: "absolute", left: box.offsetLeft + "px", top: box.offsetTop + "px" },
+    { width: box.offsetWidth + "px", height: box.offsetHeight + "px", margin: "0", zIndex: getComputedStyle(box).zIndex === "auto" ? 6 : getComputedStyle(box).zIndex, pointerEvents: "none" });
+  box.after(c);
+  c.scrollTop = box.scrollTop; c.scrollLeft = box.scrollLeft;
+  return c;
+}
+
+// A window over the page (help, a choice): html inside, its buttons [data-close] close it; B closes it too.
+function modal(html, cls) {
+  const box = document.createElement("div");
+  box.className = "modal" + (cls ? " " + cls : "");
+  box.innerHTML = `<div class="modalbox panel" role="dialog" aria-modal="true">${html}<div class="acts end"><button type="button" class="btn" data-close data-act="close">${key("B")}${esc(t("close"))}</button></div></div>`;
+  $("app").appendChild(box);
+  box.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => box.remove()));
+  box.onclick = (ev) => { if (ev.target === box) box.remove(); };
+  (box.querySelector("[data-first]") || box.querySelector("button")).focus();
+  return box;
+}
+
+// A list to choose from under its button (a language, a file...): items [{value, label, sub}]; pick(value) once chosen.
+// An item {add: true} is an action at the end of the list, always in sight (a language added: Sylfried, 2026-12-07).
+// An item {head: "..."} names the part of the list that follows it.
+// multi: several values at once (current: the list of those chosen); each click changes them, the list stays open.
+function dropdown(anchor, items, current, pick, multi) {
+  const box = document.createElement("div");
+  box.className = "modal dropdown";
+  const r = anchor.getBoundingClientRect();
+  let chosen = multi ? [...(current || [])] : current;
+  const on = (v) => (multi ? chosen.includes(v) : v === chosen);
+  box.innerHTML = `<div class="menu panel${multi ? " multi" : ""}" role="listbox" ${multi ? 'aria-multiselectable="true"' : ""} style="left:${Math.round(r.left)}px; min-width:${Math.round(r.width)}px">${items.map((it) => it.head ? `<div class="mhead lbl" role="presentation">${esc(it.head)}</div>` :
+    `<button type="button" role="option" class="mitem${it.add ? " madd" : ""}" data-v="${esc(it.value)}" aria-selected="${on(it.value)}">${multi ? '<span class="box"></span>' : ""}<span class="strong">${esc(it.label)}</span>${it.sub ? `<span class="muted small ${it.subCls || ""}">${esc(it.sub)}</span>` : ""}</button>`).join("")}</div>
+    <button type="button" data-act="close" hidden></button>`;
+  $("app").appendChild(box);
+  const menu = box.querySelector(".menu"), below = window.innerHeight - r.bottom;
+  menu.style.top = (below > menu.offsetHeight + 12 || below > r.top ? r.bottom + 4 : Math.max(8, r.top - menu.offsetHeight - 4)) + "px";
+  menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + "px";
+  const close = () => { box.remove(); anchor.focus(); };
+  box.querySelector("[data-act]").onclick = close;
+  box.onclick = (ev) => { if (ev.target === box) close(); };
+  box.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => {
+    const v = items.find((it) => String(it.value) === b.dataset.v).value;
+    if (!multi) { close(); if (v !== current) pick(v); return; }
+    chosen = chosen.includes(v) ? chosen.filter((x) => x !== v) : chosen.concat([v]);
+    b.setAttribute("aria-selected", chosen.includes(v));
+    pick(chosen);
+  }));
+  (box.querySelector("[aria-selected=true]") || box.querySelector("[data-v]")).focus();
+  return box;
+}
+
+// A view zoomed and moved by the wheel (Sylfried, 2026-12-07): a mouse's wheel zooms; on a touchpad, a pinch zooms (the
+// browser's Ctrl + wheel) and two fingers move the picture. zoom(k): the zoom times k; pan(dx, dy): moved, in pixels.
+let WHEEL_PAD = 0;
+function wheelView(ev, zoom, pan) {
+  ev.preventDefault();
+  const k = ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? 800 : 1, dx = ev.deltaX * k, dy = ev.deltaY * k, now = performance.now();
+  if (ev.ctrlKey) { zoom(Math.abs(dy) >= 50 ? (dy < 0 ? 1.2 : 1 / 1.2) : Math.exp(-dy / 80)); return; }    // (a pinch: small steps; Ctrl + a mouse's wheel: a notch)
+  if (!ev.deltaMode && (dx || Math.abs(dy) < 40)) WHEEL_PAD = now + 250;     // (two fingers: small steps, sideways too; the rest of their stroke with them)
+  if (pan && now < WHEEL_PAD) { WHEEL_PAD = now + 250; pan(-dx, -dy); } else if (dy) zoom(dy < 0 ? 1.2 : 1 / 1.2);
+}
+
+// --- movement: the marker that slides under the selected tab or beside the selected item, and the parts of a page
+// that come in when they change. Settings: fewer animations (data-motion=reduced). ---
+const MARKS = {};
+function placeMarker(box, el, axis, instant) {
+  const m = box && box.querySelector(":scope > .marker");
+  if (!m) return;
+  if (!el) { m.style.opacity = 0; return; }
+  const id = box.id || box.className;
+  const pos = axis === "x" ? { left: el.offsetLeft, top: el.offsetTop + el.offsetHeight - 3, width: el.offsetWidth, height: 3 }
+                           : { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+  const apply = (q) => { m.style.left = q.left + "px"; m.style.top = q.top + "px"; m.style.width = q.width + "px"; m.style.height = q.height + "px"; m.style.opacity = 1; };
+  const later = (f) => requestAnimationFrame(() => requestAnimationFrame(f));
+  const fresh = !m.style.width;
+  if (fresh && MARKS[id] && !instant) {                       // a new strip: from where the marker was before
+    m.classList.add("still"); apply(MARKS[id]);
+    later(() => { m.classList.remove("still"); apply(pos); });
+  } else if (fresh || instant) {
+    m.classList.add("still"); apply(pos); later(() => m.classList.remove("still"));
+  } else apply(pos);
+  MARKS[id] = pos;
+}
+// The wheel on a row of tabs (Sylfried, 2026-11-27; only the workshop's files since the same evening, and its cards):
+// up, the tab on the left; down, the one on the right. A notch of a
+// mouse's wheel is one tab; a trackpad's stroke (its events close together, its glide included) one tab too.
+// el.onwheel = wheelTabs((d) => ...): step(-1 or 1).
+function wheelTabs(step) {
+  let at = 0, acc = 0, done = false;
+  return (ev) => {
+    if (ev.ctrlKey) return;
+    const k = ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? 800 : 1;
+    const d = (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX) * k;
+    if (!d) return;
+    ev.preventDefault();
+    const now = performance.now(), gap = now - at;
+    at = now;
+    if (gap > 180) { acc = 0; done = false; }                     // a new stroke
+    if (Math.abs(d) >= 50 && gap > 25) { done = true; step(Math.sign(d)); return; }    // a notch
+    if (done) return;
+    acc += d;
+    if (Math.abs(acc) >= 40) { done = true; step(Math.sign(acc)); }
+  };
+}
+// A place waiting for what it needs (a card, a view): the light sweeping over it once it takes more than an instant.
+function busy(el, promise) {                                // (what it waits for: the loading's slime at the bottom right, app.js hold, 2026-12-10)
+  holdCorner(1);
+  Promise.resolve(promise).then(() => holdCorner(-1), () => holdCorner(-1));
+  return promise;
+}
+// A tab of a game's Bonus open whatever was played (Sylfried, 2026-11-29: to try it; that tab only, until it is reset): the
+// hub's setting {game: [its tabs unlocked]} (hub/progress.py: what was played)
+// the number the port notes a sound effect under: SE<n> + 0x7F (Dragon Warrior), its own number (DQ IV: hub/progress.py seen's sound_base)
+const seenSoundBase = (s) => (s && typeof s.sound_base === "number" ? s.sound_base : 0x7F);
+const unlocked = (game, tab) => !!(((APP.settings && APP.settings.unlocked) || {})[game] || []).includes(tab);
+async function setUnlocked(game, tab, on) {
+  const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, tabs = new Set(all[game] || []);
+  if (on) tabs.add(tab); else tabs.delete(tab);
+  all[game] = [...tabs];
+  await saveSettings({ unlocked: all });
+}
+// What is new to the player (Sylfried, 2026-11-29: unlocked in the game, not looked at yet in the hub; hub/progress.py):
+// a mark that says so, until it is opened or played, or everything marked as discovered
+const newBadge = () => `<span class="newb">${esc(t("bonus.new"))}</span>`;
+async function markViewed(key, kind, ids, viewed) {
+  const [platform, game] = key.split("/");
+  try { Object.assign(viewed, await api("progress_view", { platform, game, kind, ids })); } catch (e) { /* (marked again next time) */ }
+}
+// Places still loading: a block per part of what is coming, at its place and size (Sylfried, 2026-12-07: not one block
+// for all of it, not one per word; nothing moves once it is there), a light sweeping across them (style.css .sk). A game's
+// page and sheet: the sizes their parts had last time (layoutKeep; index.html draws the same page before the scripts).
+const skBlocks = (n, cls) => `<span class="sk ${cls}"></span>`.repeat(n);
+const skeleton = {
+  block: () => `<div class="skel" aria-busy="true"><span class="sk"></span></div>`,
+  detail: () => `<div class="skel" aria-busy="true"><span class="sk"></span><span class="sk line"></span></div>`,
+  rows: (n = 9) => `<div class="skel" aria-busy="true">${skBlocks(n, "sk-row")}</div>`,                   // (tracks, achievements, settings)
+  map: () => skeleton.block(),
+};
+// A tab's parts at the places they had last time (Sylfried, 2026-12-07: its loading as it will be drawn): their blocks once
+// it was drawn (skKeep: its cards, rows, panels, buttons, labels..., what showed of it without scrolling; kept in this
+// browser, the game's own, else the last game's), drawn again there while it loads (skAt; the box's width fitted to now).
+const SK_PARTS = {
+  settings: ".gsnav .stab, .sblock > .lbl, .srow .srowl > .strong, .srow .pctl > *, .srow .pkeys > *, .gsmain > .acts .btn",
+  files: ".stab-body > .lbl, .fline > .strong, .fline > .muted, .stab-body > .acts .btn, .art-slot, .stab-body > .muted",
+  jukebox: ".jsub .stab, .jrow .num, .jrow .jname, .jrow .jt > .muted, .jctl > *, .jnames > *, .jseekrow > *, .jvol > *",
+  any: "section, li, button, canvas, img, h2, h3, input, select, p, .panel, .glshopbar, .lbl, .jseekbox",
+};
+function skKeep(box, key, kind) {
+  if (!box || !box.isConnected || box.offsetParent === null || box.querySelector(".sk, .skabs")) return;
+  const at = box.getBoundingClientRect(), H = box.clientHeight, top = box.scrollTop, picked = [], r = [];
+  for (const el of box.querySelectorAll(SK_PARTS[kind] || SK_PARTS.any)) {
+    if (picked.some((p) => p.contains(el))) continue;
+    let e = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2);    // (seen: not scrolled away nor under another part)
+    if (!hit || !(el.contains(hit) || hit.contains(el))) continue;
+    if (!el.matches("button, input, select, canvas, img, li, section, .panel, .glshopbar, .art-slot") && el.textContent.trim()) {
+      const g = document.createRange(); g.selectNodeContents(el);                 // (a text: its words' width, not its line's)
+      const w = g.getBoundingClientRect(); if (w.width) e = w;
+    }
+    const y = Math.round(e.top - at.top + top);
+    if (e.width < 4 || e.height < 4 || y >= H || y + e.height <= 0) continue;
+    picked.push(el);
+    r.push([Math.round(e.left - at.left), y, Math.round(e.width), Math.round(Math.min(e.height, H - y))]);
+    if (r.length >= 90) break;
+  }
+  if (!r.length) return;
+  const v = JSON.stringify({ w: box.clientWidth, r });
+  store("hub.sk." + key, v); store("hub.sk.*|" + key.split("|")[1], v);
+}
+function skAt(key, width) {
+  let s = null;
+  for (const k of [key, "*|" + key.split("|")[1]]) { try { s = JSON.parse(store("hub.sk." + k) || "null"); } catch (e) { s = null; } if (s && s.r) break; }
+  if (!s || !s.r || !s.r.length) return "";
+  const f = width && s.w ? Math.min(1, width / s.w) : 1, h = Math.max(...s.r.map((b) => b[1] + b[3]));
+  return `<div class="skabs" aria-busy="true" style="height:${h}px">${s.r.map(([x, y, w, bh]) =>
+    `<span class="sk" style="left:${Math.round(x * f)}px;top:${y}px;width:${Math.round(w * f)}px;height:${bh}px"></span>`).join("")}</div>`;
+}
+// The sizes of a game's page and sheet once there (its header, its tabs, its sheet's parts), kept for its places loading
+// next time (index.html: --lay-*; the theme, the text size and the window as they were then).
+function layoutKeep() {
+  const size = (sel, w) => { const e = document.querySelector(sel); return e && e.offsetParent !== null ? Math.round(e.getBoundingClientRect()[w ? "width" : "height"]) : 0; };
+  const h = (sel) => size(sel), w = (sel) => size(sel, true);
+  if (!$("sheet") || !$("titlebox") || $("sheet").classList.contains("loading")) return;
+  const L = { ghead: h(".gpage > .ghead"), tabs: h(".jside > .jkinds"), title: h("#titlebox"), opts: h("#playopts"), about: h("#about"), bar: h("#sheet .playbar"),
+              acts: h("#sheet .acts.mainrow"), media: h("#media"), mode: w("#gl-mode"), lang: w("#langrow"), barw: w("#sheet .playbar") };
+  if (!L.ghead || !L.title) return;
+  store("hub.layout", JSON.stringify(L));
+  for (const [k, v] of Object.entries(L)) document.documentElement.style.setProperty("--lay-" + k, v + "px");
+}
+
+// --- the menu on the left (Sylfried, 2026-12-02): the hub's three spaces, then every main game (a game: its versions on
+// every platform, the catalogue's games of one description), a compilation after the last game it holds, then the
+// spin-offs by family; each game shown as on the platform chosen for it (its picture, its title: Dragon Warrior on the
+// NES), its state; folded, the pictures alone. The library opens a game from it, the translator too (SIDE.go: what a
+// click does). The main games, the spin-offs and each family open and close (2026-12-05); another game shown closes
+// those it is not in and opens its own. The families keep their series' names in every language (his request). ---
+const SIDE = { lib: null, pick: {}, open: new Set(), only: null, at: null, go: null };
+const SIDE_MAIN = ["dq1", "dq2", "dq1-2", "dq3", "dq25", "dq4", "dq5", "dq6", "dq7", "dq8", "dq9", "dq10", "dq11"];
+const SIDE_FAMILIES = [["monsters", /^dqm/], ["heroes", /^heroes/], ["builders", /^builders/], ["dungeon", /^(torneko|yangus)/],
+  ["slime", /slime/], ["itadaki", /^(itadaki|fortune)/], ["others", /./]];
+try { SIDE.pick = JSON.parse(store("hub.side.pick") || "{}") || {}; } catch (e) { SIDE.pick = {}; }
+// every game of the catalogue by its series (its versions in the catalogue's order of platforms), those the menu keeps
+function sideSeries() {
+  const by = new Map();
+  for (const p of SIDE.lib.platforms) for (const g of p.games) {
+    if (SIDE.only && !SIDE.only.has(g.key)) continue;
+    if (!by.has(g.series)) by.set(g.series, { id: g.series, entries: [] });
+    by.get(g.series).entries.push({ ...g, plat: p });
+  }
+  return by;
+}
+// the groups of the menu a game is in: "main", or "spin" and its family
+function sideGroups(key) {
+  const e = key && SIDE.lib && SIDE.lib.platforms.flatMap((p) => p.games).find((g) => g.key === key);
+  if (!e) return [];
+  return SIDE_MAIN.includes(e.series) ? ["main"] : ["spin", SIDE_FAMILIES.find(([, re]) => re.test(e.series))[0]];
+}
+// the versions of the game a key is one of (the platforms of the page's header)
+const sideVersions = (key) => ([...sideSeries().values()].find((s) => s.entries.some((e) => e.key === key)) || { entries: [] }).entries;
+// the version shown for a game: the one open, else the one chosen last, else its first playable one, else its first one
+const sideEntry = (s) => s.entries.find((e) => e.key === SIDE.at) || s.entries.find((e) => e.key === SIDE.pick[s.id]) || s.entries.find((e) => e.status === "playable") || s.entries[0];
+function sideAt(key) {
+  if (key !== SIDE.at) {                                     // (another game: the groups it is not in closed, its own opened)
+    const mine = sideGroups(key);
+    if (mine.length) { SIDE.open = new Set([...SIDE.open].filter((g) => mine.includes(g))); mine.forEach((g) => SIDE.open.add(g)); }
+  }
+  SIDE.at = key;
+  const e = key && SIDE.lib && SIDE.lib.platforms.flatMap((p) => p.games).find((g) => g.key === key);
+  if (e && SIDE.pick[e.series] !== key) { SIDE.pick[e.series] = key; store("hub.side.pick", JSON.stringify(SIDE.pick)); }
+  sideRender();
+  applyTheme(APP.settings);                                  // (the game's own theme, when the player follows it)
+}
+function sideRender() {
+  const box = $("side-games");
+  if (!box || !SIDE.lib) return;
+  const all = sideSeries(), shown = APP.current !== "settings";
+  const fams = SIDE_FAMILIES.map(([f]) => ({ f, list: [] }));
+  for (const s of all.values()) if (!SIDE_MAIN.includes(s.id)) fams[SIDE_FAMILIES.findIndex(([, re]) => re.test(s.id))].list.push(s);
+  const first = (s) => s.entries.map((e) => e.released || "9").sort()[0];
+  const item = (s) => {
+    const e = sideEntry(s), code = (APP.settings.game_languages || {})[e.key], img = pic(e, "icon", "", code) || pic(e, "cover", "", code), on = shown && s.entries.some((x) => x.key === SIDE.at);
+    return `<button type="button" class="sgame${on ? " on" : ""}${e.status === "playable" ? "" : " off"}" data-s="${esc(s.id)}" title="${esc(listTitle(e))}"${on ? ' aria-current="page"' : ""}>
+      <span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(e.mark)}</span>
+      <span class="stext"><span class="sname">${esc(listTitle(e))}</span><span class="sstate"><span class="dot" style="background:${STATUS_DOT[e.status]}"></span>${esc(t("st." + e.status))}</span></span></button>`;
+  };
+  const famName = (f) => t("side.fam." + f);                  // (a series' own name, the same in every language: their packs)
+  const group = (id, label, body) => `<button type="button" class="slbl sgrp" data-g="${id}" aria-expanded="${SIDE.open.has(id)}"><span>${esc(label)}</span><span class="caret"></span></button>
+    <div class="sgrpbody${SIDE.open.has(id) ? "" : " shut"}">${body}</div>`;
+  const main = SIDE_MAIN.filter((id) => all.has(id)).map((id) => item(all.get(id))).join("");
+  const spin = fams.filter((x) => x.list.length).map(({ f, list }) => {
+    const open = SIDE.open.has(f);
+    return `<button type="button" class="sfam" data-f="${f}" aria-expanded="${open}" title="${esc(famName(f))}"><span class="stile">${esc(famName(f).charAt(0))}</span>
+      <span class="stext"><span class="sname">${esc(famName(f))}</span><span class="sstate">${list.length}</span></span><span class="caret"></span></button>
+      <div class="sfamlist"${open ? "" : " hidden"}>${list.sort((a, b) => first(a).localeCompare(first(b))).map(item).join("")}</div>`;
+  }).join("");
+  box.innerHTML = (main ? group("main", t("side.main"), main) : "") + (spin ? group("spin", t("side.spinoff"), spin) : "");
+  box.querySelectorAll(".sgame").forEach((b) => (b.onclick = () => {
+    const key = sideEntry(all.get(b.dataset.s)).key;
+    if (SIDE.go) SIDE.go(key); else go("#/library/" + key);
+  }));
+  const toggle = (id, folded) => {
+    if (SIDE.open.has(id) && !folded) SIDE.open.delete(id); else SIDE.open.add(id);
+    if (folded) sideFold(false);
+    sideRender();
+  };
+  box.querySelectorAll(".sgrp").forEach((b) => (b.onclick = () => toggle(b.dataset.g, false)));
+  box.querySelectorAll(".sfam").forEach((b) => (b.onclick = () => { if ($("app").classList.contains("folded")) SIDE.open.add("spin"); toggle(b.dataset.f, $("app").classList.contains("folded")); }));
+}
+// Day or night from the menu (Sylfried, 2026-12-07): the look's mode, as chosen in Appearance (the look the player's own then):
+// each click the next one, the PC's too
+async function modeSwitch() {
+  const b = $("mode-switch"), own = lookValues(APP.settings, ""), order = ["clair", "sombre", "systeme"];   // (Appearance's order)
+  own.mode = order[(order.indexOf(own.mode) + 1) % order.length];
+  const done = lookWait(b);
+  try {
+    await saveSettings({ ...own, theme: "defaut", custom: own });
+    if (APP.current === "settings") route();                     // (Appearance: the mode chosen)
+  } finally { done(b); }
+}
+// folded: the pictures alone (kept in this browser)
+function sideFold(mini) {
+  $("app").classList.toggle("folded", mini);
+  store("hub.side.mini", mini ? "1" : "0");
+  const b = $("side-fold");
+  b.title = t(mini ? "side.unfold" : "side.fold"); b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", !mini);
+  b.querySelector("span").textContent = b.title;
+}
+// the previous or next game of the menu (the gamepad, the arrows)
+function sideStep(d) {
+  const list = [...document.querySelectorAll("#side-games .sgame")].filter((b) => b.offsetParent !== null), i = list.findIndex((b) => b.classList.contains("on"));
+  const to = list[i < 0 ? 0 : i + d];
+  if (to && to !== list[i]) to.click();
+  return true;
+}
+// a game's platforms as tabs (the header of the library, of the translator): each its logo or its name, a remake's edition
+// beside it; pick(key) once chosen
+function platTabs(box, entries, at, pick) {
+  const first = !box.children.length;
+  box.innerHTML = entries.map((e) => `<button type="button" role="tab" class="t ptab-big${e.status === "playable" ? "" : " off"}" aria-selected="${e.key === at}" data-key="${esc(e.key)}" title="${esc(e.plat.name + (e.edition ? " · " + e.edition : ""))}">${
+    e.plat.logo ? `<img src="/art/platforms/${encodeURIComponent(e.plat.logo)}" alt="${esc(e.plat.name)}">` : esc(shortPlatform(e.plat))}${e.edition ? `<span class="ed">${esc(e.edition)}</span>` : ""}</button>`).join("") + `<span class="marker"></span>`;
+  box.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => { if (b.dataset.key !== at) pick(b.dataset.key); }));
+  placeMarker(box, box.querySelector("[aria-selected=true]"), "x", first);
+  if (typeof glTabsScroll === "function") glTabsScroll(box);
+}
+
+function animateIn(el, dir) {
+  if (!el || $("app").dataset.motion === "reduced") return;
+  el.classList.remove("enter", "from-left", "from-right");
+  void el.offsetWidth;
+  el.classList.add("enter", dir < 0 ? "from-left" : dir > 0 ? "from-right" : "from-below");
+}
+
+// --- settings: the look (theme.css, themes.json; Sylfried, 2026-12-07: every element of every theme a choice of its own, a
+// theme only a choice of each of them at once), the help for the eyes, the language ---
+let LOOKS = { elements: [], options: {}, fonts: {}, titles: {}, presets: {} };      // (themes.json, read at the start)
+let THEMES = [];
+// the fonts a look needs (loaded the first time it is shown, not at every start)
+function fontLink(spec) {
+  if (!spec || document.querySelector(`link[data-fonts="${spec}"]`)) return;
+  const l = document.createElement("link");
+  l.rel = "stylesheet"; l.dataset.fonts = spec;
+  l.href = `https://fonts.googleapis.com/css2?family=${spec}&display=swap`;
+  document.head.appendChild(l);
+}
+function themeFonts(look) {
+  fontLink((LOOKS.fonts[look.font] || [])[2]); fontLink((LOOKS.titles[look.title] || [])[2]);
+}
+// The theme of the game shown (its catalogue's, else its platform's), when the player follows it: the library's game, the
+// translator's.
+function gameThemeOf() {
+  const key = APP.current === "translation" ? (typeof S !== "undefined" && S.game) : ["library", "gallery", "bonus", "jukebox", "game"].includes(APP.current) ? SIDE.at : null;
+  const e = key && SIDE.lib && SIDE.lib.platforms.flatMap((p) => p.games).find((g) => g.key === key);
+  return e && LOOKS.presets[e.theme] ? e.theme : null;
+}
+// A look's elements: a theme's, the player's own (Custom), or the settings'; its attributes on an element (the hub, a preview)
+function lookValues(s, theme) {
+  const src = theme === "defaut" && s.custom && Object.keys(s.custom).length ? s.custom : LOOKS.presets[theme] && theme !== "defaut" ? LOOKS.presets[theme] : s;
+  return Object.fromEntries(LOOKS.elements.map((k) => [k, src[k] !== undefined ? src[k] : LOOKS.presets.defaut[k]]));   // (an element added since)
+}
+// the mode shown: the one chosen, the PC's when it follows it ("systeme": the page's prefers-color-scheme, Sylfried, 2026-12-07)
+const DARK_PC = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function shownMode(mode) { return mode === "systeme" ? (DARK_PC && DARK_PC.matches ? "sombre" : "clair") : mode; }
+function lookOf(values, theme) {
+  const mode = shownMode(values.mode);
+  return { theme: theme || "", ...values, mode, light: mode === "clair", pcmode: values.mode === "systeme" };
+}
+function setLook(el, look) {
+  for (const [k, v] of Object.entries(look)) if (v && v !== true) el.dataset[k] = v; else if (v === true) el.dataset[k] = "1"; else delete el.dataset[k];
+}
+function applyTheme(s) {
+  const a = $("app"), values = lookValues(s, ""), help = { scale: s.scale, contrast: s.contrast ? "high" : "", focus: s.focus_ring ? "strong" : "" };
+  setLook(a, lookOf(values, s.theme));
+  Object.assign(a.dataset, { ...help, motion: s.reduce_motion ? "reduced" : "full" });
+  // the game's own theme, when the player follows it: its page alone, the menu on the left in the player's (Sylfried, 2026-12-07)
+  const g = s.follow_game ? gameThemeOf() : null, main = document.querySelector(".mainc");
+  if (main) {
+    main.classList.toggle("dq", !!g);
+    setLook(main, g ? { ...lookOf(LOOKS.presets[g], g), ...help } : Object.fromEntries(["theme", ...LOOKS.elements, "light", "pcmode", "scale", "contrast", "focus"].map((k) => [k, ""])));
+  }
+  const ms = $("mode-switch");                                   // (its name: the mode chosen)
+  if (ms) { ms.dataset.tTitle = values.mode === "systeme" ? "look.mode.system" : values.mode === "sombre" ? "dark" : "light"; ms.title = t(ms.dataset.tTitle); ms.setAttribute("aria-label", ms.title); }
+  themeFonts(values); if (g) themeFonts(LOOKS.presets[g]);
+  if (APP.languages) document.fonts.ready.then(langWidth);      // (the font chosen: the longest name again)
+  screenLook();
+}
+// The theme shown, kept for the hub's own screens while it starts or reloads (hub/__main__.py's window, before the page;
+// Sylfried, 2026-12-06): its colours and font as the page computes them, once its transitions are over
+let lookTimer = 0;
+function screenLook() {
+  clearTimeout(lookTimer);
+  lookTimer = setTimeout(() => {
+    const cs = getComputedStyle($("app")), frame = document.querySelector("#side .slogo .lf");
+    const pat = $("app").dataset.anim && $("app").dataset.anim !== "aucune" ? getComputedStyle($("app"), "::before") : cs;   // (a moving pattern: on its own layer)
+    const d = $("app").dataset, attrs = Object.fromEntries(["theme", ...LOOKS.elements, "light", "pcmode"].filter((k) => d[k]).map((k) => [k, d[k]]));
+    const look = { bg: cs.backgroundColor, page: pat.backgroundImage, size: pat.backgroundSize, text: cs.color, accent: frame ? getComputedStyle(frame).fill : "", font: cs.fontFamily, attrs };
+    const was = JSON.stringify((APP.settings && APP.settings.screen) || {});
+    if (JSON.stringify(look) !== was) api("set_screen_look", { look }).then((kept) => { APP.settings.screen = kept; }).catch(() => {});
+  }, 1000);
+}
+// What is chosen with the keyboard or the gamepad read aloud (the setting "speak"), in the hub's language; a notice too.
+function speak(text) {
+  if (!APP.settings.speak || !text || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(String(text).slice(0, 300));
+  u.lang = LANG;
+  speechSynthesis.speak(u);
+}
+document.addEventListener("focusin", (ev) => {
+  const el = ev.target;
+  if (!APP.settings.speak || !el || !el.getAttribute) return;
+  const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || el.innerText || el.getAttribute("title") || el.getAttribute("placeholder") || el.value;
+  const on = el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-selected") === "true" || el.checked;
+  speak((label || "").replace(/\s+/g, " ").trim() + (on ? " · " + t("a11y.on") : ""));
+});
+// Windows' voice typing in a text field (the setting "dictation"): a microphone beside the field chosen; a click starts it
+// (Win+H, hub/library.py windows_assist), the field keeping its focus.
+document.addEventListener("focusin", (ev) => {
+  const el = ev.target, mic = $("dictate");
+  const field = APP.settings.dictation && el.matches && el.matches("textarea, input[type=text], input[type=search], input:not([type])");
+  if (!field) { if (mic && el !== mic) mic.hidden = true; return; }
+  const r = el.getBoundingClientRect();
+  mic.hidden = false; mic.style.left = Math.min(innerWidth - 48, r.right + 6) + "px"; mic.style.top = Math.max(4, r.top + r.height / 2 - 20) + "px";
+  mic.onpointerdown = (e) => e.preventDefault();            // (the field keeps its focus: the voice types there)
+  mic.onclick = () => { el.focus(); api("windows_assist", { what: "dictation" }).catch(() => {}); };
+});
+
+// The hub's language: the one chosen, else the one of the system when the hub has it (same language, then same
+// family), else English.
+function hubLanguage(chosen) {
+  const codes = APP.languages.map((l) => l.code);
+  if (chosen && codes.includes(chosen)) return chosen;
+  for (const nav of navigator.languages || [navigator.language || "en"]) {
+    const n = nav.toLowerCase();
+    const hit = codes.find((c) => c === n) || codes.find((c) => c.slice(0, 2) === n.slice(0, 2) && (n.slice(0, 2) !== "zh" || (/tw|hk|hant/.test(n) ? c === "zh-tw" : c === "zh-cn")));
+    if (hit) return hit;
+  }
+  return "en-us";
+}
+
+async function setLanguage(code) {
+  LANG = hubLanguage(code);
+  TEXTS = await api("ui_texts", { code: LANG });
+  document.documentElement.lang = LANG.slice(0, 2);
+  const dir = (APP.allLanguages.find((l) => l.code === LANG) || {}).dir;
+  document.documentElement.dir = dir === "rtl" ? "rtl" : "ltr";
+  localise(document);
+  if ($("side-fold")) sideFold($("app").classList.contains("folded"));
+  sideRender();
+  langWidth();
+}
+// The language lists' buttons as wide as the longest name of the hub's own languages (with a percent): nothing moves from
+// one language to another, nothing overflows (Sylfried, 2026-12-03).
+function langWidth() {
+  const b = document.createElement("span");
+  b.className = "btn dd langdd"; b.style.cssText = "position:absolute;visibility:hidden;width:auto";
+  b.innerHTML = `<span class="strong"></span><span class="pct">100 %</span><span class="caret">▾</span>`;
+  $("app").appendChild(b);
+  let w = 0;
+  for (const l of APP.languages || []) { b.firstChild.textContent = langName(l.code); w = Math.max(w, b.offsetWidth); }
+  b.remove();
+  if (w) $("app").style.setProperty("--langw", Math.ceil(w) + 2 + "px");
+}
+
+function localise(root) {
+  root.querySelectorAll("[data-t]").forEach((e) => (e.textContent = t(e.dataset.t)));
+  root.querySelectorAll("[data-t-title]").forEach((e) => { e.title = t(e.dataset.tTitle); e.setAttribute("aria-label", e.title); });
+  root.querySelectorAll("[data-t-label]").forEach((e) => e.setAttribute("aria-label", t(e.dataset.tLabel)));
+}
+
+async function saveSettings(changes) {
+  APP.settings = await api("set_settings", changes);
+  applyTheme(APP.settings);
+  return APP.settings;
+}
+
+// The language a game starts in (its menus' too): the one chosen on its sheet, else the hub's language when the game has
+// it, else English, else Japanese (Sylfried, 2026-12-06), else its first language.
+function gameLanguage(key, codes) {
+  const saved = (APP.settings.game_languages || {})[key];
+  if (codes.includes(saved)) return saved;
+  if (codes.includes(LANG)) return LANG;
+  const same = codes.find((c) => c.slice(0, 2) === LANG.slice(0, 2));
+  if (same) return same;
+  return ["en-us", "ja-jp"].find((c) => codes.includes(c)) || codes[0];
+}
+
+// A language's name inside a sentence: lower case where the language writes it so ("Jouer en français").
+const inSentence = (name) => (["fr-fr", "es-es", "it-it"].includes(LANG) ? name.charAt(0).toLowerCase() + name.slice(1) : name);
+function langName(code) { const l = (APP.allLanguages || []).find((x) => x.code === code); return l ? l.native : code; }
+// A date "1989-08" or "2014-08-07" in the hub's language.
+function released(ymd) {
+  if (!ymd) return "";
+  const [y, m, d] = ymd.split("-").map(Number);
+  const how = d ? { year: "numeric", month: "long", day: "numeric" } : m ? { year: "numeric", month: "long" } : { year: "numeric" };
+  try { return new Intl.DateTimeFormat(LANG, how).format(new Date(y, (m || 1) - 1, d || 1)); } catch (e) { return ymd; }
+}
+
+// --- the footer: the buttons of the gamepad for what can be done now (the visible [data-pad] elements of the page) ---
+const HINT_ORDER = ["A", "X", "Y", "START", "SELECT", "LB", "LT", "B"];
+function refreshHints() {
+  const el = $("hints");
+  if (!$("app").dataset.pad) { el.innerHTML = ""; return; }
+  const modalBox = document.querySelector(".modal");
+  const scope = modalBox || $("view");
+  const seen = new Map();
+  scope.querySelectorAll("[data-pad]").forEach((b) => {
+    const k = b.dataset.pad;
+    if (seen.has(k) || b.disabled || b.offsetParent === null) return;
+    seen.set(k, b.dataset.hint || b.innerText.trim());
+  });
+  if (!modalBox) {
+    const v = APP.views[APP.current];
+    for (const [k, label] of (v && v.hints ? v.hints() : [])) if (!seen.has(k)) seen.set(k, label);
+    if (!seen.has("B") && APP.current !== "library") seen.set("B", t("key.back"));
+  } else if (!seen.has("B")) seen.set("B", t("close"));
+  const items = [...seen.entries()].sort((a, b) => HINT_ORDER.indexOf(a[0]) - HINT_ORDER.indexOf(b[0]));
+  el.innerHTML = items.map(([k, label]) => `<span>${k === "LB" ? key("LB") + key("RB") : k === "LT" ? key("LT") + key("RT") : key(k)}${esc(label)}</span>`).join("") +
+    `<span class="right">${key("up")}${esc(t("key.move"))}</span>`;
+}
+let hintTimer = null;
+
+// --- views ---
+function route() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const name = APP.views[parts[0]] ? parts[0] : "library";
+  const nav = ["game", "gallery", "bonus", "jukebox"].includes(name) ? "library" : name;     // (the library and Bonus one page: 2026-11-29)
+  document.querySelectorAll(".side .nav[data-nav]").forEach((a) => { if (a.dataset.nav === nav) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  const v = APP.views[name];
+  if (APP.current !== name) { SIDE.only = null; SIDE.go = null; }        // (the translator's own games and clicks: its own)
+  APP.current = name; APP.args = parts.slice(1);
+  $("app").dataset.view = name;
+  document.querySelectorAll(".modal").forEach((m) => m.remove());
+  applyTheme(APP.settings);
+  const changed = APP.shown !== name, first = APP.shown === undefined;
+  APP.shown = name; APP.entered = changed;                       // (a page entered, not shown again: its places by default)
+  // (another page: the one shown stays until it is all there, app.js hold, 2026-12-10)
+  const showing = hold($("view"), () => { if (changed && !first) $("view").innerHTML = ""; return v.show(APP.args); });
+  sideRender();                                               // (as the view wants it: the translator's games)
+  Promise.resolve(showing).then(() => {                       // (a reload: what the view kept, once it is shown)
+    const r = APP.resume;
+    if (r && r.name === name && APP.views[APP.current] === v) { APP.resume = null; if (v.resume) v.resume(r); }
+    moved();
+  }).catch(() => {});
+  return showing;
+}
+
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+// --- the hub reloaded (Ctrl+R in its console or its page; Sylfried, 2026-11-27): the page tells the hub where it is (its page, the
+// hub's choices kept in the browser, what its view keeps: here(); with every ping, and when it moves), the hub started
+// again gives it back once (resume). A page in the browser that loses the hub reloads itself when it finds it again. ---
+function here() {
+  const kept = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("hub.")) kept[k] = localStorage.getItem(k); } } catch (e) { /* (no storage) */ }
+  const v = APP.views[APP.current];
+  return { hash: location.hash, store: kept, view: v && v.here ? { name: APP.current, ...v.here() } : null };
+}
+let hereTimer = 0;
+function moved() { clearTimeout(hereTimer); hereTimer = setTimeout(() => fetch("/api/here", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) }).catch(() => {}), 250); }
+// Ctrl+R (or F5) in the page: the hub reloaded as from its console (Sylfried, 2026-11-29); without python -m hub, the page alone
+document.addEventListener("keydown", (ev) => {
+  if (!((ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === "r") || ev.key === "F5")) return;
+  ev.preventDefault(); ev.stopPropagation();
+  hubReload();
+}, true);
+function hubReload() {
+  fetch("/api/hub_reload", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) })
+    .then((r) => r.json()).then((r) => { if (!r || !r.ok || !r.result) { APP.busy = 0; location.reload(); } else hubScreen("launch.reloading"); }).catch(() => { APP.busy = 0; location.reload(); });
+}
+function findHub() { if (APP.left) return; APP.busy = 0; fetch("/", { cache: "no-store" }).then((r) => (r.ok ? location.reload() : setTimeout(findHub, 1000))).catch(() => setTimeout(findHub, 1000)); }
+// The hub reloading, or gone to its other place: a screen of its own over the page (Sylfried, 2026-12-06), as its window
+// shows while it starts (hub/__main__.py)
+function hubScreen(key) {
+  let el = $("hub-screen");
+  if (!el) { el = document.createElement("div"); el.id = "hub-screen"; el.className = "hubscreen"; $("app").appendChild(el); }   // (in the theme's colours)
+  el.innerHTML = key === "switch.left" ? `${$("side").querySelector(".slogo").outerHTML}<div>${esc(t(key))}</div>` : (APP.bands || "") + loading(t(key));      // (its bands of covers, as the first one's)
+}
+// The hub in the browser, or back in its window (Sylfried, 2026-12-06): started again there, where the page was; the page
+// left behind closes (its window: hidden by the hub; a tab, or Edge's window: closed if the browser lets it, else it says so)
+function hubSwitch(to) {
+  fetch("/api/hub_switch", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ ...here(), to }) })
+    .then((r) => r.json()).then((r) => {
+      if (!r || !r.ok || !r.result) return;
+      APP.busy = 0;
+      if (window.pywebview) { hubScreen("launch.reloading"); return; }
+      APP.left = true;
+      hubScreen("switch.left");
+      setTimeout(() => window.close(), 300);
+    }).catch(() => {});
+}
+// The page closed (its tab, its window): the hub told, and it closes a few seconds later unless a page comes back (a reload
+// pings at once; Sylfried, 2026-12-06: the hub without a console closes cleanly with its page). A task running: asked first.
+window.addEventListener("pagehide", () => { try { navigator.sendBeacon("/api/bye?t=" + encodeURIComponent(window.TOKEN)); } catch (e) { /* (nothing to tell) */ } });
+window.addEventListener("beforeunload", (ev) => { if (APP.busy > 0) { ev.preventDefault(); ev.returnValue = ""; } });
+
+// --- gamepad and keyboard: move between the elements, A / Enter confirms, B / Escape goes back ---
+function focusables(scope) {
+  return [...(scope || $("app")).querySelectorAll("button:not([disabled]), a[href], input, select, textarea, [tabindex='0']")]
+    .filter((e) => e.offsetParent !== null);
+}
+
+function moveFocus(dx, dy) {
+  const modalBox = document.querySelector(".modal");
+  const els = focusables(modalBox || undefined);
+  if (!els.length) return;
+  const cur = els.includes(document.activeElement) ? document.activeElement : null;
+  if (!cur) { (document.querySelector("#view [data-first]") || els.find((e) => e.closest("#view")) || els[0]).focus(); return; }
+  const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let best = null, bd = Infinity;
+  for (const e of els) {
+    if (e === cur) continue;
+    const q = e.getBoundingClientRect(), x = q.left + q.width / 2 - cx, y = q.top + q.height / 2 - cy;
+    if (dx && (Math.sign(x) !== dx || Math.abs(x) < 4)) continue;
+    if (dy && (Math.sign(y) !== dy || Math.abs(y) < 4)) continue;
+    const d = (dx ? Math.abs(x) : Math.abs(y)) + 2.5 * (dx ? Math.abs(y) : Math.abs(x));
+    if (d < bd) { bd = d; best = e; }
+  }
+  if (best) { best.focus(); best.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+}
+
+function padAction(k) {
+  const modalBox = document.querySelector(".modal");
+  if (!modalBox && typeof GL !== "undefined" && GL.room && GL.room.stream && (k !== "B" || GL.room.stream())) return;     // (a battle shown in the page: the gamepad is its)
+  if (modalBox) {                                                   // a window over the page: only its own buttons
+    const dirs = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    if (dirs[k]) return moveFocus(...dirs[k]);
+    if (k === "B") { const b = modalBox.querySelector("[data-act]"); if (b) b.click(); return; }
+    if (k === "A") { const e = document.activeElement; if (e && modalBox.contains(e)) e.click(); return; }
+    const el = modalBox.querySelector(`[data-pad="${k}"]`); if (el) el.click();
+    return;
+  }
+  const v = APP.views[APP.current];
+  if (v && v.pad && v.pad[k] && v.pad[k]() !== false) return;
+  const dirs = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  if (dirs[k]) return moveFocus(...dirs[k]);
+  const el = [...document.querySelectorAll(`#view [data-pad="${k}"]`)].find((e) => !e.disabled && e.offsetParent !== null);
+  if (el) { el.click(); return; }
+  if (k === "A") { const e = document.activeElement; if (e && e !== document.body) e.click(); return; }
+  if (k === "B" && APP.current !== "library") history.back();
+}
+
+const PAD = { prev: [], last: 0, type: null, server: null, serverOn: false, polling: false };
+setInterval(padPoll, 50);
+function padLoop(time) {
+  const gp = currentPad();
+  const type = gp ? padType(gp) : null;
+  if (type !== PAD.type) { PAD.type = type; updatePad(); }
+  if (gp) {
+    const b = gp.buttons.map((x) => x.pressed), ax = gp.axes || [];
+    const v = APP.views[APP.current];                                // the right stick: the view's own use (the library turns the box)
+    if (v && v.stick && !document.querySelector(".modal") && (Math.abs(ax[2] || 0) > 0.2 || Math.abs(ax[3] || 0) > 0.2)) v.stick(ax[2] || 0, ax[3] || 0);
+    b[12] = b[12] || ax[1] < -0.6; b[13] = b[13] || ax[1] > 0.6; b[14] = b[14] || ax[0] < -0.6; b[15] = b[15] || ax[0] > 0.6;
+    const names = { ...PAD_COMMON, ...PAD_MAP[type] };
+    b.forEach((p, i) => {
+      const repeat = p && i >= 12 && time - PAD.last > 220;             // a direction held moves again
+      if (names[i] && p && (!PAD.prev[i] || repeat)) { PAD.last = time; padAction(names[i]); }
+    });
+    PAD.prev = b;
+  }
+  // (each frame only while a gamepad drives the page in front; else 4 times a second: Sylfried, 2026-12-06, nothing running
+  // for nothing behind a game)
+  if (gp && document.hasFocus()) requestAnimationFrame(padLoop); else setTimeout(() => requestAnimationFrame(padLoop), 250);
+}
+// The page behind another window (a game, often): its endless animations paused (style.css [data-idle])
+window.addEventListener("blur", () => { $("app").dataset.idle = "1"; });
+window.addEventListener("focus", () => { delete $("app").dataset.idle; });
+
+document.addEventListener("keydown", (ev) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  if (ev.key === "Escape" && document.querySelector(".modal")) { ev.preventDefault(); padAction("B"); return; }
+  if (typing || (APP.current === "translation" && !document.querySelector(".modal"))) return;
+  const keys = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Escape: "B", Backspace: "B", PageUp: "LB", PageDown: "RB" };
+  if (keys[ev.key]) { ev.preventDefault(); padAction(keys[ev.key]); }
+});
+window.addEventListener("gamepadconnected", updatePad);
+window.addEventListener("gamepaddisconnected", updatePad);
+
+// the markers follow their item when the window changes size or the fonts arrive
+function replaceMarkers() {
+  document.querySelectorAll(".marker").forEach((m) => {
+    const box = m.parentElement, sel = box.querySelector(":scope > [aria-current=page], :scope > [aria-selected=true]");
+    placeMarker(box, sel, "x", true);
+  });
+}
+window.addEventListener("resize", () => { clearTimeout(APP.resizeTimer); APP.resizeTimer = setTimeout(replaceMarkers, 80); });
+if (document.fonts) document.fonts.ready.then(replaceMarkers);
+window.addEventListener("hashchange", route);
+// --- nothing shown half drawn (Sylfried, 2026-11-28): the page once its fonts are there (at most 3 s: offline, the
+// system's), a picture once loaded (an <img>; a picture of the hub's in a background: none until then) ---
+function uiFonts() {
+  if (!document.fonts) return Promise.resolve();
+  const cs = getComputedStyle($("app")), families = [cs.getPropertyValue("--font"), cs.getPropertyValue("--title")];
+  const jobs = families.flatMap((f) => ["400", "600", "700"].map((w) => document.fonts.load(`${w} 16px ${f}`).catch(() => {})));
+  return Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 3000))]);
+}
+const LOADED = new Set();                                    // (the backgrounds' pictures loaded)
+function pictures(el) {
+  if (el.tagName === "IMG") { if (el.complete) el.classList.add("ok"); return; }
+  el.querySelectorAll("img:not(.ok)").forEach((im) => { if (im.complete) im.classList.add("ok"); });
+  for (const b of [el, ...el.querySelectorAll("[style*='background-image']")]) {
+    const url = ((b.getAttribute("style") || "").match(/background-image:\s*url\(['"]?(\/[^'")]+)/) || [])[1];
+    if (!url || LOADED.has(url)) continue;
+    b.classList.add("bgwait");
+    const im = new Image();
+    im.onload = im.onerror = () => { LOADED.add(url); document.querySelectorAll(".bgwait").forEach((x) => { if ((x.getAttribute("style") || "").includes(url)) x.classList.remove("bgwait"); }); };
+    im.src = url;
+  }
+}
+document.addEventListener("load", (ev) => { if (ev.target.tagName === "IMG") ev.target.classList.add("ok"); }, true);
+document.addEventListener("error", (ev) => { if (ev.target.tagName === "IMG") ev.target.classList.add("ok"); }, true);
+
+// --- the texts changed where they show (Sylfried, 2026-11-29): the edit mode, switched on and off by F4
+// (2026-12-07). On, a click on a text does nothing else: it opens that text (the texts whose words are under the
+// pointer: when several have them, which one): the hub's (its pack in the hub's language, translation/packs/hub/ui/
+// <code>.json; English: the source), the game's on its pages (its names in Bonus: its pack, through the workshop, the
+// port's file too) or its port's (its settings' labels, its achievements: the port's language file). The change is
+// saved at once and shows everywhere. Off, the hub is as usual. ---
+const EDIT = { on: false, hover: null, more: {} };
+// The game of the page (its sheet, its Bonus), whose texts and port's texts may show there.
+function editGame() {
+  if (["library", "bonus", "gallery"].includes(APP.current) && typeof GL !== "undefined" && GL.key) return GL.key;
+  return APP.args.length >= 2 ? APP.args[0] + "/" + APP.args[1] : null;
+}
+async function editMore() {
+  const game = editGame(), k = game + "|" + LANG;
+  if (!game) return { game: {}, port: {} };
+  if (!EDIT.more[k]) {
+    const [platform, name] = game.split("/");
+    EDIT.more[k] = await api("edit_texts", { platform, game: name, lang: LANG }).catch(() => ({ game: {}, port: {} }));
+  }
+  return EDIT.more[k];
+}
+function editMode(on) {                                     // (F4, Sylfried, 2026-12-07: no button, no notice; the text under the pointer outlined)
+  EDIT.on = on;
+  $("app").classList.toggle("editing", on);
+  if (EDIT.hover) { EDIT.hover.classList.remove("edithover"); EDIT.hover = null; }
+}
+const editOwn = (el) => el && el.closest && el.closest(".editbox");
+// The text under the pointer: the words of a text node (the pointer on its own letters), else an element's tooltip, label
+// or placeholder.
+function textAt(x, y) {
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  const node = r && r.startContainer;
+  const el = document.elementFromPoint(x, y);
+  if (node && node.nodeType === 3 && node.textContent.trim() && node.parentElement && el && el.contains(node.parentElement)) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if ([...range.getClientRects()].some((b) => x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2)) return { text: node.textContent.trim(), el: node.parentElement };
+  }
+  if (!el) return null;
+  const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+  const text = own || el.getAttribute("title") || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.innerText?.trim();
+  return text ? { text, el } : null;
+}
+// The texts that show `text` ([{source, key, text}]): first those the page wrote so (SHOWN), then the same words, the same
+// with its {values} or %s (the longest words first: a text of values only matches anything), or a part of it.
+function editKeys(text, more) {
+  const norm = (s) => String(s).replace(/\s+/g, " ").trim();
+  const want = norm(text), written = [], exact = [], shaped = [], part = [];
+  for (const k of [...(SHOWN.get(want) || [])].reverse()) written.push({ source: "hub", key: k, text: TEXTS[k] });
+  const sources = [["hub", TEXTS], ["game", more.game || {}], ["port", more.port || {}]];
+  for (const [source, texts] of sources) for (const [k, v] of Object.entries(texts)) {
+    const s = norm(v), entry = { source, key: k, text: v };
+    if (!s || (source === "hub" && written.some((e) => e.key === k))) continue;
+    if (s === want) exact.push(entry);
+    else if (/\{[^}]+\}|%[sd]/.test(s)) {
+      const words = s.split(/\{[^}]+\}|%[sd]/), plain = words.join("").replace(/[\s:·.,()«»"'-]/g, "");
+      const re = new RegExp("^" + words.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)") + "$");
+      if (plain.length >= 3 && re.test(want)) shaped.push({ ...entry, weight: plain.length });
+    } else if (s.length >= 4 && want.includes(s)) part.push(entry);
+  }
+  shaped.sort((a, b) => b.weight - a.weight);
+  part.sort((a, b) => b.text.length - a.text.length);
+  return [...written, ...exact, ...shaped, ...part].slice(0, 8);
+}
+async function editText(found) {
+  const more = await editMore();
+  const keys = editKeys(found.text, more);
+  if (!keys.length) { toast(t("edit.none"), true); return; }
+  const name = (APP.languages.find((l) => l.code === LANG) || {}).name || LANG;
+  const box = document.createElement("div");
+  box.className = "modal";
+  box.innerHTML = `<div class="modalbox panel editbox" role="dialog" aria-modal="true"><h2>${esc(t("edit.title"))}</h2>
+    ${keys.length > 1 ? `<div class="editkeys" role="radiogroup" aria-label="${esc(t("edit.which"))}"><span class="muted small">${esc(t("edit.which"))}</span>${keys.map((e, i) =>
+      `<label class="editkey"><input type="radio" name="editkey" value="${i}"${i ? "" : " checked"}><span class="strong">${esc(e.text)}</span><span class="muted small">${esc(t("edit.src." + e.source))} · ${esc(e.key)}</span></label>`).join("")}</div>` :
+      `<span class="muted small">${esc(t("edit.src." + keys[0].source))} · ${esc(keys[0].key)}</span>`}
+    <textarea class="input edittext" rows="3" data-first></textarea>
+    <span class="muted small">${esc(t("edit.where", { language: name }))}</span>
+    <div class="acts end"><button type="button" class="btn" data-act="close">${key("B")}${esc(t("cancel"))}</button><button type="button" class="btn btn-a" data-act="save">${esc(t("edit.save"))}</button></div></div>`;
+  $("app").appendChild(box);
+  const area = box.querySelector("textarea");
+  const chosen = () => keys[+((box.querySelector("input[name=editkey]:checked") || {}).value || 0)];
+  area.value = chosen().text;
+  box.querySelectorAll("input[name=editkey]").forEach((r) => (r.onchange = () => { area.value = chosen().text; area.focus(); }));
+  const close = () => box.remove();
+  box.querySelector("[data-act=close]").onclick = close;
+  box.onclick = (ev) => { if (ev.target === box) close(); };
+  box.querySelector("[data-act=save]").onclick = async () => {
+    const e = chosen(), text = area.value;
+    if (text === e.text) { close(); return; }
+    await api("edit_text", { source: e.source, game: editGame(), language: LANG, key: e.key, text });
+    if (e.source === "hub") TEXTS[e.key] = text;
+    else { EDIT.more = {}; if (typeof GL !== "undefined") GL.dataKey = null; }           // (the game's names and the port's texts read again)
+    close();
+    localise(document);
+    const v = APP.views[APP.current];
+    Promise.resolve(v.show(APP.args)).catch(() => {});             // (the page again, with the new text)
+    if (EDIT.on) editMode(true);
+    toast(t("edit.saved"));
+  };
+  area.focus(); area.select();
+}
+for (const type of ["pointerdown", "mousedown", "mouseup", "click", "dblclick", "contextmenu"]) {
+  document.addEventListener(type, (ev) => {
+    if (!EDIT.on || editOwn(ev.target) || document.querySelector(".editbox")) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (type === "click") { const found = textAt(ev.clientX, ev.clientY); if (found) editText(found); else toast(t("edit.none"), true); }
+  }, true);
+}
+document.addEventListener("mousemove", (ev) => {
+  if (!EDIT.on || document.querySelector(".editbox")) return;
+  const found = editOwn(ev.target) ? null : textAt(ev.clientX, ev.clientY);
+  const el = found && found.el;
+  if (el === EDIT.hover) return;
+  if (EDIT.hover) EDIT.hover.classList.remove("edithover");
+  EDIT.hover = el || null;
+  if (el) el.classList.add("edithover");
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "F4" && !ev.altKey) { ev.preventDefault(); editMode(!EDIT.on); }      // (Alt + F4 closes the window)
+  else if (ev.key === "F1") { ev.preventDefault(); debugPanel(); }
+  else if (ev.key === "Escape" && EDIT.on && !document.querySelector(".editbox, .modal")) editMode(false);
+});
+// The hub's debugger (F1, Sylfried, 2026-12-07; the ports' F1 shows their information): where the hub is and how, its look,
+// the errors met since the page opened, the developer tools (its window's: WebView2's; the browser's: F12), its logs, all of it
+// copied to send.
+const ERRORS = [];
+window.addEventListener("error", (ev) => ERRORS.push([Date.now(), String(ev.message || ev.error)]));
+window.addEventListener("unhandledrejection", (ev) => ERRORS.push([Date.now(), String((ev.reason && ev.reason.message) || ev.reason)]));
+async function debugPanel() {
+  const old = document.querySelector(".modal.debug");
+  if (old) { old.remove(); return; }
+  APP.system = APP.system || await api("system").catch(() => null);
+  const d = $("app").dataset, y = APP.system || {};
+  const rows = [["upd.version", `${y.version || ""} · Python ${y.python || ""}`], ["debug.mode", window.MODE || "app"], ["debug.address", location.origin],
+    ["debug.page", location.hash || "#/"], ["set.language", LANG], ["debug.look", ["theme", ...LOOKS.elements].map((k) => d[k]).filter(Boolean).join(" · ")],
+    ["debug.window", `${innerWidth} × ${innerHeight} · ${devicePixelRatio}x`]];
+  const report = rows.map(([k, v]) => `${t(k).replace(/ ?\{v\}/, "")}: ${v}`).join("\n") + "\n\n" + (ERRORS.slice(-30).map(([at, e]) => new Date(at).toLocaleTimeString(LANG) + " " + e).join("\n") || t("debug.noerrors"));
+  const box = modal(`<h2 class="t h2">${esc(t("debug.title"))}</h2><table class="simple">${rows.map(([k, v]) => `<tr><td class="strong">${esc(t(k).replace(/ ?\{v\}/, ""))}</td><td class="muted small">${esc(v)}</td></tr>`).join("")}</table>
+    <h3 class="lbl">${esc(t("debug.errors"))}</h3><pre class="debugerr">${esc(ERRORS.slice(-30).map(([at, e]) => new Date(at).toLocaleTimeString(LANG) + "  " + e).join("\n") || t("debug.noerrors"))}</pre>
+    <div class="acts"><button type="button" class="btn small" id="dbg-tools">${esc(t("debug.devtools"))}</button><button type="button" class="btn small" id="dbg-log">${esc(t("debug.log"))}</button>
+    <button type="button" class="btn small" id="dbg-copy">${esc(t("debug.copy"))}</button></div>`, "wide debug");
+  box.querySelector("#dbg-tools").onclick = async () => { if (!(await api("devtools").catch(() => false))) toast(t("debug.f12")); };
+  box.querySelector("#dbg-log").onclick = () => api("open_folder", { path: y.data + "/logs" }).catch(() => {});
+  box.querySelector("#dbg-copy").onclick = async () => { try { await navigator.clipboard.writeText(report); toast(t("debug.copied")); } catch (e) { toast(e.message, true); } };
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) pictures(n); })
+    .observe($("app"), { childList: true, subtree: true });
+  const sw = $("hub-switch"), to = window.MODE === "browser" ? "app" : "browser";      // (in its window: to the browser; there: back)
+  sw.dataset.tTitle = sw.querySelector("span").dataset.t = "switch." + to; sw.hidden = false; sw.onclick = () => hubSwitch(to);
+  [APP.settings, APP.languages, APP.allLanguages, SIDE.lib, LOOKS] = await Promise.all([api("settings"), api("ui_languages"), api("languages"), api("library"),
+    fetch("/themes.json").then((r) => r.json())]);
+  THEMES = Object.keys(LOOKS.presets);
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const first = !parts.length || ["library", "gallery", "bonus"].includes(parts[0]) ? (parts.length >= 3 ? parts[1] + "/" + parts[2] : APP.settings.last_game) : null;
+  if (first) { sideGroups(first).forEach((g) => SIDE.open.add(g)); SIDE.at = first; }   // (the game it opens on: its group open at once)
+  applyTheme(APP.settings);
+  await Promise.all([setLanguage(APP.settings.language), uiFonts()]);
+  sideFold(store("hub.side.mini") === "1");
+  $("side-fold").onclick = () => sideFold(!$("app").classList.contains("folded"));
+  $("mode-switch").onclick = modeSwitch;
+  if (DARK_PC) DARK_PC.addEventListener("change", () => {      // (the PC's mode changed: followed at once, Appearance too)
+    if (lookValues(APP.settings, "").mode !== "systeme") return;
+    applyTheme(APP.settings);
+    if (APP.current === "settings") route();
+  });
+  new MutationObserver(() => { clearTimeout(hintTimer); hintTimer = setTimeout(refreshHints, 60); }).observe($("app"), { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  const back = await api("resume");                          // (after a reload: where the page was)
+  if (back) { for (const [k, v] of Object.entries(back.store || {})) store(k, v); APP.resume = back.view; }
+  route().catch(() => {}).finally(() => { const b = $("hub-boot"); if (b) { APP.bands = (b.querySelector(".bands") || {}).outerHTML || ""; b.remove(); } });     // (the hub's first page all there: its screen gone)
+  $("app").classList.remove("booting");
+  let lost = false;                                         // (the hub reloaded or closed: its page waits for it)
+  const ping = () => fetch("/api/ping", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) })
+    .then((r) => r.json()).then((d) => { if (d.ok && d.result && d.result.stale) notice("hub.restart"); if (d.ok && d.result && d.result.goto) go(d.result.goto); PAD.serverOn = !!(d.ok && d.result && d.result.pad); })
+    .catch(() => { if (!lost) { lost = true; findHub(); } });
+  ping(); setInterval(ping, 3000);
+  window.addEventListener("focus", ping);                   // (back in front, as a port's achievement card brings it: where it asked at once)
+  requestAnimationFrame(padLoop);
+});
