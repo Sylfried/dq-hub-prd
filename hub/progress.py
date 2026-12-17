@@ -21,6 +21,7 @@ import functools
 import hashlib
 import json
 import os
+import struct
 import sys
 import zlib
 from pathlib import Path
@@ -155,6 +156,23 @@ def _dq456_uid(path, mtime, game):
         return logfile_format.game_uid(Path(path).read_bytes(), game)
     except (OSError, ValueError):
         return None
+
+
+DQ456_HERO = {"dq5": 0x478, "dq6": 0x468}      # (the hero's name in a log's plain text, his PlayerData's; DQ IV's: hub/maps4.py log)
+
+
+@functools.lru_cache(maxsize=64)
+def _dq456_hero(path, mtime, game):
+    """The hero's name in an adventure log of DQ V or VI, or None (an empty bank, a file not read); read once."""
+    port_path()
+    from dq456_pc.persistence import logfile_format as L
+    try:
+        plain = L.decrypt(Path(path).read_bytes())
+    except OSError:
+        return None
+    if struct.unpack_from("<I", plain, L.FORMATS[game].header)[0] != L.MAGIC1:
+        return None
+    return plain[DQ456_HERO[game]:DQ456_HERO[game] + 32].split(b"\0")[0].decode("utf-8", "replace").strip() or None
 
 
 def _dq456_cheated(game, mode, log):
@@ -587,6 +605,9 @@ def saves(platform, game, lang="en-us"):
             for a, (mode, n, k, f) in zip(out, shown):
                 state = a["saves"][0]["state"] = maps4.log(str(f), f.stat().st_mtime)
                 a.update(hero=state["hero"] if state else None, explored=maps4.explored(_rules(platform, game, a["id"]).get("achievements"), state))
+        else:                                                    # (DQ V, VI: their hero's name, the adventure's in the menus; Sylfried, 2026-12-17)
+            for a, (mode, n, k, f) in zip(out, shown):
+                a["hero"] = _dq456_hero(str(f), f.stat().st_mtime, game)
         latest = max(out, key=lambda a: a["saves"][0]["time"]) if out else None
         return {"adventures": out, "latest": [latest["id"], latest["id"]] if latest else None}
     if key not in GAMES:

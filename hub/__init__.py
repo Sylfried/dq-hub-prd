@@ -6,28 +6,33 @@ __version__ = "0.2.0"
 
 # The loading screens' slime (Sylfried, 2026-12-17): a game drawn among those whose slimes are made, then one of its slime family as often as
 # the game puts it in its random encounters (the slots of its encounter tables; one never met there: once); each one can show, one per start of
-# the hub. {game: {monster: (the monster whose animation it moves with, its weight)}}: the games' own numbers (hub/gallery.py slime draws them).
+# the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster whose animation it moves
+# with, its weight)}}: the games' own numbers (hub/gallery.py slime draws them).
 SLIMES = {"mobile/dq4": {0: (0, 16), 9: (9, 10), 12: (12, 8), 68: (0, 11), 70: (12, 7), 82: (9, 5), 107: (107, 1), 124: (107, 2), 140: (107, 6),
                          182: (0, 8), 187: (12, 2)},
           "mobile/dq5": {222: (222, 14), 9: (9, 6), 30: (30, 3), 38: (38, 10), 45: (222, 13), 71: (38, 5), 75: (9, 9), 103: (30, 6), 107: (107, 2),
                          148: (107, 2), 162: (107, 2)},
           "mobile/dq6": {15: (15, 18), 1: (1, 8), 14: (14, 10), 21: (15, 4), 23: (23, 6), 47: (47, 1), 69: (15, 17), 84: (23, 8), 92: (92, 4),
-                         95: (1, 5), 106: (106, 8), 112: (47, 6), 122: (1, 2), 133: (106, 1), 137: (14, 6), 151: (106, 2), 181: (92, 4)}}
+                         95: (1, 5), 106: (106, 8), 112: (47, 6), 122: (1, 2), 133: (106, 1), 137: (14, 6), 151: (106, 2), 181: (92, 4)},
+          "nes/dq1": {0: (0, 15), 1: (1, 35), 16: (16, 3)}, "famicom/dq1": {0: (0, 15), 1: (1, 35), 16: (16, 3)}}
+
+
+def slime_file(game, n):
+    """The name of a slime's picture in data/cache/gallery (DQ IV-VI's without their platform, as they were first kept)."""
+    return f"slime-{game.removeprefix('mobile/').replace('/', '-')}-{n}.png"
 
 
 def pick_slime(folder):
-    """One of the slimes made (`folder`: data/cache/gallery, slime-dq<n>-<monster>.png) drawn as SLIMES says: its path, or None."""
-    import random, re
-    made = {}
-    for name in (os.listdir(folder) if os.path.isdir(folder) else ()):
-        m = re.fullmatch(r"slime-(dq\d)-(\d+)\.png", name)
-        if m and int(m[2]) in SLIMES.get("mobile/" + m[1], {}):
-            made.setdefault(m[1], []).append(int(m[2]))
+    """One of the slimes made (`folder`: data/cache/gallery, slime_file) drawn as SLIMES says: its path, or None."""
+    import random
+    names = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+    made = {g: [n for n in family if slime_file(g, n) in names] for g, family in SLIMES.items()}
+    made = {g: ns for g, ns in made.items() if ns}
     if not made:
         return None
     game = random.choice(sorted(made))
-    n = random.choices(made[game], [SLIMES["mobile/" + game][k][1] for k in made[game]])[0]
-    return os.path.join(folder, f"slime-{game}-{n}.png")
+    n = random.choices(made[game], [SLIMES[game][k][1] for k in made[game]])[0]
+    return os.path.join(folder, slime_file(game, n))
 
 
 # The hub's window maximized on the screen of its console (Sylfried, 2026-11-30), not the one of the mouse: the classic

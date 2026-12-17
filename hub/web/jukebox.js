@@ -223,7 +223,11 @@ const jbNew = (x) => { const [k, n] = jbSeenId(x); return !!(JB.seen && JB.viewe
 // (or bought in its game's Bonus, Sylfried, 2026-11-29: each music and sound to buy; hub/bonus.py music.<n>, sound.<n>)
 const jbBonus = (x) => (x.id.startsWith("BGM") ? "music." : "sound.") + x.n;
 const jbBought = (x) => typeof glOwned === "function" && GL.key === JB.key && !!GL.bonus && glOwned(jbBonus(x));
-const jbHeard = (x) => jbAll() || (x.id.startsWith("BGM") ? JB.seen.musics.includes(x.n) : JB.seen.sounds.includes(x.n + seenSoundBase(JB.seen))) || jbBought(x);
+const jbPlayed = (x) => !!JB.seen && (x.id.startsWith("BGM") ? JB.seen.musics.includes(x.n) : JB.seen.sounds.includes(x.n + seenSoundBase(JB.seen)));
+const jbHeard = (x) => jbAll() || jbPlayed(x) || jbBought(x);
+// (there only because the tab was unlocked by hand: it comes in, and goes out when hidden again; gallery.js glCame)
+const jbByHand = (x) => !!JB.seen && unlocked(JB.key, "jukebox") && !jbPlayed(x) && !jbBought(x);
+const jbCame = (x) => (typeof glCame === "function" && GL.key === JB.key && glCame(jbBonus(x), jbByHand(x)) ? " glreveal" : "");
 
 // The buttons of a player (the page's: "jb"; the mini player's: "jbm"): previous, play or pause, next, where the sound
 // is (under it, the intro and the loop), the mode, the sound on or off, the volume.
@@ -300,9 +304,9 @@ function jbRows(fresh) {
     // (one not heard: its tag where the others show their length (gallery.js glTag, 2026-12-07), bought at once with a click; 2026-11-29)
     const shop = !PRD && typeof glBuy === "function" && GL.key === JB.key && !!GL.bonus;     // (the published edition: heard in the game only, or the last hidden boss beaten)
     const hint = (x) => (shop ? glBuyHint(jbBonus(x), t("jb.unheard")) : t("jb.unheard"));
-    box.innerHTML = JB.tracks.filter((x) => x.kind === JB.kind && (typeof glShows !== "function" || GL.key !== JB.key || glShows(jbHeard(x)))).map((x) => !jbHeard(x) ? `<button type="button" class="jrow unheard" data-b="${jbBonus(x)}" title="${esc(hint(x))}">
+    box.innerHTML = JB.tracks.filter((x) => x.kind === JB.kind && (typeof glShows !== "function" || GL.key !== JB.key || glShows(jbHeard(x)))).map((x) => !jbHeard(x) ? `<button type="button" class="jrow unheard${jbCame(x)}" data-b="${jbBonus(x)}" data-v="${jbBonus(x)}" title="${esc(hint(x))}">
       <span class="jn"><span class="num">${x.n}</span></span><span class="jt"><span class="jname"><span class="mystery">???</span></span></span>${shop ? glTag(jbBonus(x)) : ""}</button>`
-      : `<button type="button" class="jrow${jbNew(x) ? " fresh" : ""}" data-i="${list.indexOf(x)}" data-id="${x.id}">
+      : `<button type="button" class="jrow${jbNew(x) ? " fresh" : ""}${jbByHand(x) ? " glmanual" : ""}${jbCame(x)}" data-i="${list.indexOf(x)}" data-id="${x.id}" data-v="${jbBonus(x)}">
       <span class="jn"><span class="num">${x.n}</span><span class="jpi jpi-play">${JB_ICON.play}</span><span class="jpi jpi-pause">${JB_ICON.pause}</span>${EQ}${JB_SPIN}</span><span class="jt"><span class="jname">${esc(jbName(x, JB.key))}${jbNew(x) ? newBadge() : ""}</span></span>
       <span class="jl">${x.loop ? `<span title="${esc(t("jb.loop"))}">${JB_ICON.loop}</span>` : ""}</span><span class="jd muted small">${clock(x.loop ? x.loop[1] : x.seconds)}</span></button>`).join("");
     box.querySelectorAll("button.jrow:not(.unheard)").forEach((b) => (b.onclick = () => (JB.cur && JB.curKey === JB.key && b.dataset.id === JB.cur.id && JB.buf ? jbToggle() : jbPlay(+b.dataset.i))));
@@ -372,8 +376,7 @@ function jbVinyl() {
   const k = (JB.cur && JB.curKey) || JB.key, logo = jbLogo(k), label = v.querySelector(".jlabel");
   if (label.dataset.k !== k) {
     label.dataset.k = k;
-    label.style.backgroundImage = logo ? `url("${logo}")` : "";
-    label.textContent = logo ? "" : jbGame(k).title || "";
+    label.innerHTML = logo ? `<img src="${esc(logo)}" alt="">` : esc(jbGame(k).title || "");
   }
   v.classList.toggle("on", !!JB.playing);
   v.querySelector(".jvtitle").textContent = JB.cur ? jbName(JB.cur, JB.curKey) : t("jb.pick");

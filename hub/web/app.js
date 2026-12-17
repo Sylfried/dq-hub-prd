@@ -894,7 +894,7 @@ document.addEventListener("keydown", (ev) => {
   const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
   if (ev.key === "Escape" && document.querySelector(".modal")) { ev.preventDefault(); padAction("B"); return; }
   if (typing || (APP.current === "translation" && !document.querySelector(".modal"))) return;
-  const keys = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Escape: "B", Backspace: "B", PageUp: "LB", PageDown: "RB" };
+  const keys = { Escape: "B", Backspace: "B", PageUp: "LB", PageDown: "RB" };      // (the arrows no longer move in the hub, Tab does: Sylfried, 2026-12-17)
   if (keys[ev.key]) { ev.preventDefault(); padAction(keys[ev.key]); }
 });
 window.addEventListener("gamepadconnected", updatePad);
