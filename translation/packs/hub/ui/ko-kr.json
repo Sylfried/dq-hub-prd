@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "아직 점수가 없습니다",
   "gl.quiz.carousel.prev": "이전 퀴즈",
   "gl.quiz.carousel.next": "다음 퀴즈",
+  "gl.form.next": "다음 형태",
   "gl.quiz.question": "{n}문제 중 {i}번째",
   "gl.quiz.score": "정답: {good}",
   "gl.quiz.who": "이 몬스터는?",

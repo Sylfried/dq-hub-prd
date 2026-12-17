@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "暫無成績",
   "gl.quiz.carousel.prev": "上一個測驗",
   "gl.quiz.carousel.next": "下一個測驗",
+  "gl.form.next": "下一個形態",
   "gl.quiz.question": "第{i}題（共{n}題）",
   "gl.quiz.score": "答對：{good}",
   "gl.quiz.who": "這是什麼怪物？",

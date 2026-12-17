@@ -32,7 +32,7 @@ from translation.pack import fields
 from translation.workshop import Workshop
 
 from . import bonus, edition, gallery, games, jobs, jukebox, library, maps4, media, phone, ports, progress, studio
-from . import console_area as _console_area, on_console_screen as _on_console_screen
+from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime
 
 TASKS = {                                   # long tasks (hub/jobs.py): name -> function(job, **args)
     "patch": games.patch, "rom_patch": games.rom_patch, "play": games.play, "battles": games.battles, "programs": phone.install_programs,
@@ -157,10 +157,10 @@ class Api:
                 for m in () if edition.PRD else (quietly(gallery._read, platform, game) or ([],))[0]:     # (the published edition: no actions shown)
                     self.idle()
                     quietly(gallery.picture, platform, game, f"anim.{m['n']}.json")
-        for game in gallery.SLIMES:                             # (its window's loading screen, the next time)
-            for k in range(len(gallery.SLIME_KINDS)):
+        for game, family in SLIMES.items():                     # (the loading screens' slimes, the next time)
+            for n in family:
                 self.idle()
-                quietly(gallery.slime, k, game)
+                quietly(gallery.slime, game, n)
         with self.work:
             todo = [(p["game"], l["code"]) for p in quietly(self.workshop.projects) or [] if p["ready"] for l in p["languages"]]
         mine = library.settings().get("language") or ""
@@ -426,13 +426,24 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+_SLIME = []
+
+
+def _slime():
+    """The loading screens' slime of this start of the hub (Sylfried, 2026-12-17: the same from the window's screen to the page's last loading):
+    the one its window drew (hub/__main__.py, DQ_HUB_SLIME), else one drawn once (hub/__init__.py pick_slime); its path, or None."""
+    if not _SLIME:
+        f = os.environ.get("DQ_HUB_SLIME")
+        _SLIME.append(f if f and os.path.isfile(f) else pick_slime(str(library.data() / "cache" / "gallery")))
+    return _SLIME[0]
+
+
 def _boot():
     """The page's screen until its first page is all there (app.js): the loading screens' slime and its words, as its window's
     (hub/__main__.py screen)."""
-    import base64, html, random
-    kind = random.choices(("slime", "she", "metal"), (4, 3, 1))[0]
-    files = list((library.data() / "cache" / "gallery").glob(f"slime-*-{kind}.png"))
-    pic = f'<img class="ok" alt="" src="data:image/png;base64,{base64.b64encode(random.choice(files).read_bytes()).decode()}">' if files else '<span class="bar"><i></i></span>'
+    import base64, html
+    f = _slime()
+    pic = f'<img class="ok" alt="" src="data:image/png;base64,{base64.b64encode(open(f, "rb").read()).decode()}">' if f else '<span class="bar"><i></i></span>'
     s = library.settings()
     try:
         words = library.ui_texts(s.get("language") or "en-us").get("launch.loading") or ""
@@ -582,12 +593,9 @@ def make_handler(api, token):
                 if self._kept(f"{f.stat().st_size}-{f.stat().st_mtime_ns}"):
                     return None
                 return self._send(200, f.read_bytes(), "image/webp")
-            if re.fullmatch(r"/slime/[0-2]\.png", path):         # the loading screens' slime
-                try:
-                    data = gallery.slime(int(path[7]))
-                except Exception:
-                    data = None
-                return self._send(200, data, "image/png") if data else self._send(404, b"no slime", "text/plain")
+            if path == "/slime/now.png":                         # the loading screens' slime: the one of this start (_slime)
+                f = _slime()
+                return self._send(200, open(f, "rb").read(), "image/png") if f else self._send(404, b"no slime", "text/plain")
             if path.startswith("/gallery/"):                    # a picture of a game the gallery draws from (hub/gallery.py)
                 try:
                     platform, game, name = path[9:].split("/")

@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "Aucun score pour le moment",
   "gl.quiz.carousel.prev": "Quiz précédent",
   "gl.quiz.carousel.next": "Quiz suivant",
+  "gl.form.next": "Forme suivante",
   "gl.quiz.question": "Question {i} sur {n}",
   "gl.quiz.score": "Bonnes réponses : {good}",
   "gl.quiz.who": "Quel est ce monstre ?",

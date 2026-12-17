@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "Aún no hay puntuaciones",
   "gl.quiz.carousel.prev": "Cuestionario anterior",
   "gl.quiz.carousel.next": "Cuestionario siguiente",
+  "gl.form.next": "Forma siguiente",
   "gl.quiz.question": "Pregunta {i} de {n}",
   "gl.quiz.score": "Respuestas correctas: {good}",
   "gl.quiz.who": "¿Qué monstruo es?",

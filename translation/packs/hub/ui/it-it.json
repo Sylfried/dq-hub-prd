@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "Ancora nessun punteggio",
   "gl.quiz.carousel.prev": "Quiz precedente",
   "gl.quiz.carousel.next": "Quiz successivo",
+  "gl.form.next": "Forma successiva",
   "gl.quiz.question": "Domanda {i} di {n}",
   "gl.quiz.score": "Risposte esatte: {good}",
   "gl.quiz.who": "Quale mostro è?",

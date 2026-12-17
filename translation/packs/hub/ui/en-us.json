@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "No score yet",
   "gl.quiz.carousel.prev": "Previous quiz",
   "gl.quiz.carousel.next": "Next quiz",
+  "gl.form.next": "Next form",
   "gl.quiz.question": "Question {i} of {n}",
   "gl.quiz.score": "Right answers: {good}",
   "gl.quiz.who": "Which monster is this?",

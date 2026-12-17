@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "まだスコアがありません",
   "gl.quiz.carousel.prev": "前のクイズ",
   "gl.quiz.carousel.next": "次のクイズ",
+  "gl.form.next": "次の姿",
   "gl.quiz.question": "第{i}問（全{n}問）",
   "gl.quiz.score": "正解：{good}",
   "gl.quiz.who": "このモンスターは？",

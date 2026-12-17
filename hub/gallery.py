@@ -2251,32 +2251,23 @@ def _dq4_picture_res(key, name):
 # the slime of the loading screens (Sylfried, 2026-12-09: the hub's as DQ IV, V and VI's own; that of any of them the player has, its
 # slime, she-slime or metal slime): its animation at rest, the first of its file, each game's slime's pieces in the colors of the kind
 # drawn, as the port's (dq456_pc/window/loading_screen.py, its numbers: menus/pre_game.py SLIME)
-SLIMES = {"mobile/dq4": 0, "mobile/dq5": 222, "mobile/dq6": 15}
-SLIME_KINDS = ("slime", "she", "metal")
-SLIME_COLORS = {"slime": (0x180838, 0x181818, 0x301868, 0x482080, 0x6838a8, 0x8858d8, 0xb088e8, 0xe06838, 0xe0c8f8, 0xf0f8f8),
-                "she": (0x300810, 0x301030, 0x582018, 0x882820, 0xb84818, 0xd88030, 0xf0b048, 0x5068c0, 0xf8e0a0, 0xe8f0f8),
-                "metal": (0x181808, 0x301030, 0x282818, 0x383828, 0x505040, 0x707060, 0x989890, 0xc82048, 0xd0d0c8, 0xf8f8f8)}
 SLIME_FPS = 30
 
 
-def slime(k, game=None):
-    """A slime at rest (k: an index of SLIME_KINDS) of the player's DQ IV, V or VI (`game`, else one drawn among those there), an animated
-    PNG's bytes, made once, kept in data/cache/gallery; None without any of them."""
-    import io, random, zipfile
-    have = [g for g in SLIMES if (game is None or g == game) and _dq456_ready(g)]
-    if not have:
+def slime(game, n):
+    """A slime of the loading screens at rest (hub/__init__.py SLIMES: monster `n` of `game`, moving as the monster of its animation) as the game
+    draws it, an animated PNG's bytes, made once, kept in data/cache/gallery; None without the game."""
+    import io, zipfile
+    from . import SLIMES
+    if n not in SLIMES.get(game, {}) or not _dq456_ready(game):
         return None
-    game = random.choice(have)
-    f = sources.DATA / "cache" / "gallery" / f"slime-{game.split('/')[1]}-{SLIME_KINDS[k]}.png"
+    f = sources.DATA / "cache" / "gallery" / f"slime-{game.split('/')[1]}-{n}.png"
     if f.is_file():
         return f.read_bytes()
     from PIL import Image
-    n = SLIMES[game]
     with zipfile.ZipFile(_dq456_files(game)[0]) as z:
-        data = z.read(f"assets/monster/m{n:03d}.dssa")
+        data = z.read(f"assets/monster/m{SLIMES[game][n][0]:03d}.dssa")
     sheet = _slime_sheet(game, n).convert("RGBA")
-    swap = dict(zip(SLIME_COLORS["slime"], SLIME_COLORS[SLIME_KINDS[k]]))
-    sheet.putdata([(*(swap.get(r << 16 | g << 8 | b, r << 16 | g << 8 | b).to_bytes(3, "big")), a) for r, g, b, a in sheet.getdata()])
     block = sum(struct.unpack_from("<4xI8xI", data, 0x10))
     cells, frames, _ = _dssa(data, block)
     placed = [[(int(x - cells[c][4]), int(y - cells[c][5]), [int(v) for v in cells[c]]) for c, _fl, x, y, *_ in fr if c in cells] for fr in frames]      # (its pieces, only placed: a slime's)

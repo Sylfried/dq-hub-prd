@@ -264,7 +264,8 @@ const jbOnPage = () => !!document.getElementById("jb-list");
 function jbMount(box, k) {
   const c = jbControls("jb");
   box.innerHTML = `<div class="stabs-row jkinds jsub"><div class="stabs-in" id="jb-kinds" role="tablist" aria-label="${esc(t("nav.jukebox"))}"><span class="marker"></span></div></div>
-    <div class="jlist" id="jb-list"></div>
+    <div class="jbody"><div class="jlist" id="jb-list"></div>
+    <div class="jvinyl" id="jb-vinyl" aria-hidden="true"><div class="jdiscw"><div class="jdisc"><div class="jlabel"></div></div></div><div class="jvtitle strong"></div><div class="jvsub muted small"></div></div></div>
     <div class="jplayer" id="jb-player">
       <div class="jctl">${c.buttons}</div>
       <div class="jnow"><div class="jnames"><span class="strong" id="jb-title"></span></div>${c.seek}</div>
@@ -355,8 +356,28 @@ function jbShow() {
     const mb = $(p + "-mode");
     mb.innerHTML = JB_ICON["mode_" + m]; mb.title = t("jb.mode." + m); mb.setAttribute("aria-label", mb.title);
   }
+  jbVinyl();
   jbProgress();
   if (typeof LIB !== "undefined" && LIB.videoSound) LIB.videoSound();      // (music playing: the videos without sound)
+}
+// The jukebox's viewer (Sylfried, 2026-12-17): a record turning while the sound plays, the game's logo on its label (its title without one)
+function jbLogo(k) {
+  const lib = (typeof GL !== "undefined" && GL.lib) || (typeof LIB !== "undefined" && LIB.data) || (typeof SIDE !== "undefined" && SIDE.lib) || null;
+  const g = lib && lib.platforms && lib.platforms.flatMap((x) => x.games).find((x) => x.key === k);
+  try { return (g && typeof pic === "function" && (pic(g, "logo", null, LANG) || pic(g, "icon", null, LANG))) || ""; } catch (e) { return ""; }
+}
+function jbVinyl() {
+  const v = $("jb-vinyl");
+  if (!v) return;
+  const k = (JB.cur && JB.curKey) || JB.key, logo = jbLogo(k), label = v.querySelector(".jlabel");
+  if (label.dataset.k !== k) {
+    label.dataset.k = k;
+    label.style.backgroundImage = logo ? `url("${logo}")` : "";
+    label.textContent = logo ? "" : jbGame(k).title || "";
+  }
+  v.classList.toggle("on", !!JB.playing);
+  v.querySelector(".jvtitle").textContent = JB.cur ? jbName(JB.cur, JB.curKey) : t("jb.pick");
+  v.querySelector(".jvsub").textContent = jbGame(k).title || "";
 }
 
 function jbProgress() {

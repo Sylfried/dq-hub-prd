@@ -736,6 +736,7 @@
   "gl.quiz.best.none": "暂无成绩",
   "gl.quiz.carousel.prev": "上一个测验",
   "gl.quiz.carousel.next": "下一个测验",
+  "gl.form.next": "下一个形态",
   "gl.quiz.question": "第{i}题（共{n}题）",
   "gl.quiz.score": "答对：{good}",
   "gl.quiz.who": "这是什么怪物？",

@@ -151,14 +151,23 @@ def fonts():
     return f'<link rel="stylesheet" href="{m.group(1).replace("display=block", "display=swap")}" media="print" onload="this.media=\'all\'">' if m else ""
 
 
+_SLIME = []
+
+
+def chosen_slime():
+    """The slime of this start of the hub (hub/__init__.py pick_slime), drawn once: its window's screens and hub/server.py's show the same one."""
+    if not _SLIME:
+        _SLIME.append(hub.pick_slime(os.path.join(ROOT, "data", "cache", "gallery")))
+    return _SLIME[0]
+
+
 def slime():
     """The slime's picture (an <img>), or nothing."""
-    import base64, glob, random
-    kind = random.choices(("slime", "she", "metal"), (4, 3, 1))[0]          # (hub/gallery.py slime: any of the games')
+    import base64
     try:
-        with open(random.choice(glob.glob(os.path.join(ROOT, "data", "cache", "gallery", f"slime-*-{kind}.png"))), "rb") as f:
+        with open(chosen_slime(), "rb") as f:
             return f'<img alt="" src="data:image/png;base64,{base64.b64encode(f.read()).decode()}">'
-    except (OSError, IndexError):                         # (none made yet)
+    except (OSError, TypeError):                          # (none made yet)
         return ""
 
 
@@ -177,7 +186,7 @@ def bands():
             return ""
         w, h = int.from_bytes(raw[24:27], "little") + 1, int.from_bytes(raw[27:30], "little") + 1         # (WEBP VP8X: its size)
         out.append(f'<div class="band {"tb"[i]}"><i style="--r:{w / h:.4f};background-image:url(data:image/webp;base64,{base64.b64encode(raw).decode()})"></i></div>')
-    return "".join(out)
+    return '<div class="bands">' + "".join(out) + "</div>"
 
 
 def screen(words, look=LOOK):
@@ -187,17 +196,19 @@ def screen(words, look=LOOK):
     dots = '<span class="dots"></span>' if words else ""
     return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title>' + fonts() + '<style>'
             f'html,body{{margin:0;height:100%;background:{look["page"]},{look["bg"]};background-size:{look["size"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'
-            'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;text-align:center}svg{width:112px;height:112px}'
+            'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:112px;height:112px}'
             f'.lf{{fill:{look["accent"]}}}.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
             '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}'
             'img{height:100px;image-rendering:pixelated}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
             '@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}'
-            '.band{position:fixed;left:0;right:0;height:21vh;overflow:hidden;pointer-events:none}.band.t{top:4vh}.band.b{bottom:4vh}'
+            '.bands{position:fixed;left:-30vw;right:-30vw;top:50%;display:flex;flex-direction:column;gap:2.4vh;transform:translateY(-50%) rotate(-12deg);pointer-events:none}'
+            '.band{height:19vh;overflow:hidden}.ld{position:fixed;right:4vw;bottom:5vh;display:flex;flex-direction:column;align-items:center;gap:16px}'
             '.band i{display:block;height:100%;background:repeat-x 0 0/auto 100%;animation:run calc(9s * var(--r)) linear infinite}'
-            '.band.b i{animation-direction:reverse}@keyframes run{to{background-position-x:calc(-21vh * var(--r))}}'
+            '.band.b i{animation-direction:reverse}@keyframes run{to{background-position-x:calc(-19vh * var(--r))}}'
             '@media (prefers-reduced-motion:reduce){.band i{animation:none}}'
-            f'</style></head><body>{bands() if words else ""}{picture or LOGO}<div>{escape(words)}{dots}</div>{"" if picture else BAR}</body></html>')
+            f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div></div>' if picture else
+                                                                  f'{LOGO}<div>{escape(words)}{dots}</div>{BAR}') + '</body></html>')
 
 
 def language(saved):
@@ -273,7 +284,7 @@ class Hub:
         self.err = None if self.console else tempfile.TemporaryFile()
         quiet = {} if self.console else {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL}     # (pythonw: no valid handles to hand down)
         note(f"start: {sys.executable} -m hub.server {' '.join(self.args)}")
-        env = dict(os.environ, DQ_HUB_RELOAD=self.reload_path, DQ_HUB_READY=self.ready_path, DQ_HUB_CONSOLE=str(int(self.console)),
+        env = dict(os.environ, DQ_HUB_RELOAD=self.reload_path, DQ_HUB_READY=self.ready_path, DQ_HUB_CONSOLE=str(int(self.console)), DQ_HUB_SLIME=chosen_slime() or "",
                    DQ_HUB_SHELL=str(int(self.shell)))
         self.proc = subprocess.Popen([sys.executable, "-m", "hub.server", *self.args], env=env, stderr=self.err, **quiet)
 

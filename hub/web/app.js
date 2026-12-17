@@ -152,11 +152,10 @@ function runJob(task, args, title, autoClose, quiet, inline) {
   return job;
 }
 
-// What loads (Sylfried, 2026-12-09: the loading screens as DQ IV, V and VI's own): the game's slime at rest (a slime, a she-slime or a
-// metal slime, drawn at each opening of the page; from the player's DQ IV: hub/gallery.py slime; a bar without it), its words
-// under it, their three dots coming one by one
+// What loads (Sylfried, 2026-12-09: the loading screens as DQ IV, V and VI's own): a slime of the games at rest (the one of this start of the
+// hub, its window's: hub/server.py _slime; a bar without it), its words under it, their three dots coming one by one
 const SLIME = { url: null };
-fetch(`/slime/${[0, 0, 0, 0, 1, 1, 1, 2][Math.floor(Math.random() * 8)]}.png`).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) SLIME.url = URL.createObjectURL(b); }).catch(() => {});
+fetch("/slime/now.png").then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) SLIME.url = URL.createObjectURL(b); }).catch(() => {});
 const loading = (words) => `<div class="loading" role="status">${SLIME.url ? `<img src="${SLIME.url}" alt="">` : '<span class="bar"><i></i></span>'}<span>${esc((words || t("jb.loading")).replace(/[.…\s]+$/, ""))}<span class="dots" aria-hidden="true"></span></span></div>`;
 
 // --- loadings (Sylfried, 2026-12-10): nothing shown before it is wholly there (its data, its pictures, no part of it still to

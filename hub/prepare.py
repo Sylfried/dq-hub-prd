@@ -8,7 +8,7 @@ DQ IV's bestiary, kept by its port (window/rush_window.py: the next time a monst
 """
 import json, os, subprocess, sys, time, urllib.request
 
-from . import edition
+from . import SLIMES, edition
 from .install import t
 
 
@@ -78,7 +78,7 @@ def pages():
     steps = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"))]
     steps += [lambda g=g: jukebox.tracks(g["platform"], g["game"]) for g in _list(_quietly(jukebox.games)) if g["ready"]]
     steps += [lambda g=g: gallery._read(g["platform"], g["game"]) for g in _list(_quietly(gallery.games)) if g["ready"]]
-    steps += [lambda s=s, k=k: gallery.slime(k, s) for s in gallery.SLIMES for k in range(len(gallery.SLIME_KINDS))]
+    steps += [lambda g=g, n=n: gallery.slime(g, n) for g, family in SLIMES.items() for n in family]
     steps.append(media.loading_covers)                     # (the loading screen's bands of covers)
     for i, step in enumerate(steps):
         _line(t("prep.pages"), i, len(steps))
