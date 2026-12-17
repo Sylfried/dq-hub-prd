@@ -1217,6 +1217,7 @@
   "gl.filter.on": "Unlocked",
   "gl.filter.off": "Locked",
   "jb.unheard": "Not heard yet",
+  "jb.hide": "Right-click: hide again",
   "gl.source.log": "{hero} (log {n})",
   "gl.source": "File shown",
   "gl.source.free": "Free",

@@ -1217,6 +1217,7 @@
   "gl.filter.on": "Débloqués",
   "gl.filter.off": "Verrouillés",
   "jb.unheard": "Pas encore entendu",
+  "jb.hide": "Clic droit : remasquer",
   "gl.source.log": "{hero} (journal {n})",
   "gl.source": "Fichier affiché",
   "gl.source.free": "Libre",

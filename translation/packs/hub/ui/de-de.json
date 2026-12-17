@@ -1217,6 +1217,7 @@
   "gl.filter.on": "Freigeschaltet",
   "gl.filter.off": "Gesperrt",
   "jb.unheard": "Noch nicht gehört",
+  "jb.hide": "Rechtsklick: wieder verbergen",
   "gl.source.log": "{hero} (Buch {n})",
   "gl.source": "Angezeigte Datei",
   "gl.source.free": "Frei",

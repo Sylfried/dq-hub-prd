@@ -1217,6 +1217,7 @@
   "gl.filter.on": "해금됨",
   "gl.filter.off": "잠김",
   "jb.unheard": "아직 듣지 않았습니다",
+  "jb.hide": "오른쪽 클릭: 다시 숨기기",
   "gl.source.log": "{hero} ({n})",
   "gl.source": "표시할 파일",
   "gl.source.free": "자유",

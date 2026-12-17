@@ -223,7 +223,7 @@ input[type=range] { accent-color: var(--accent); width: 220px; }
 .ghrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-width: 0; }
 .ghrow > :not(.hscroll) { flex: none; }
 .hscroll { position: relative; flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
-  padding: 6px 6px; margin: -6px -6px; }                     /* (room for a pill's frame and focus ring: nothing of it cut, 2026-12-05) */
+  padding: 10px; margin: -10px; }                           /* (room for a pill's frame, its focus ring and the themes' rings, theme.css dq-ring: nothing of it cut) */
 .hscroll::-webkit-scrollbar { display: none; }
 .hscroll.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px); mask-image: linear-gradient(90deg, transparent, #000 32px); }
 .hscroll.more-right { -webkit-mask-image: linear-gradient(270deg, transparent, #000 32px); mask-image: linear-gradient(270deg, transparent, #000 32px); }
@@ -440,7 +440,7 @@ input[type=range] { accent-color: var(--accent); width: 220px; }
 .page.settings { padding: 0; gap: 0; }
 .page.settings .ghead { padding-bottom: 0; }
 .page.settings .page-title { font-size: calc(26px * var(--k, 1)); }
-.snavs { display: flex; gap: 0 22px; overflow-x: auto; scrollbar-width: none; }
+.snavs { display: flex; gap: 0 22px; overflow-x: auto; scrollbar-width: none; padding: 10px; margin: -10px; }   /* (room for the themes' rings) */
 .snavs .stab { display: inline-flex; align-items: center; text-decoration: none; min-height: 44px; }
 .smain { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 28px; padding: 24px 28px 40px; }
 .sblock { display: flex; flex-direction: column; gap: 16px; }
@@ -786,7 +786,7 @@ del { color: var(--dim); }
 /* --- the jukebox, as the library: the platforms on top, the platform's games on the left; on the right the game's
    kinds of sounds as tabs, their list, the player at the bottom --- */
 .jside { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-.jside .jkinds { padding: 0 28px; }
+.jside .jkinds { padding: 4px 28px 0; }        /* (its tabs 10px below the top: room for the themes' rings, theme.css dq-ring) */
 .jside .jkinds .stabs-in { padding-top: 6px; }
 .jcount { margin-left: 8px; font-size: calc(12px * var(--k, 1)); font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
 .stab[aria-selected=true] .jcount { color: var(--muted); }
@@ -1165,7 +1165,9 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gisheet dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .giq { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; font-size: 54px; line-height: 1; color: var(--dim); }   /* (an item not known yet) */
 .gihead .giq { width: 96px; height: 96px; font-size: 80px; }
-.gisheet .gimon { flex: 1 1 0; min-height: 200px; align-items: center; }
+.gisheet .gimon { flex: 1 1 0; min-height: 200px; align-items: stretch; }
+.gisheet .gimonbox { flex: 1; background: radial-gradient(ellipse 42% 6% at 50% 88%, color-mix(in srgb, var(--text) 14%, transparent), transparent 72%); }
+.gisheet .gimonbox::before { content: ""; position: absolute; left: 6%; right: 6%; top: 88%; height: 2px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 26%, transparent), transparent); }   /* (the ground every monster stands on, gallery.js GL_GROUND) */
 .giacts { display: flex; flex-wrap: wrap; gap: 8px; }
 .gimon { display: flex; justify-content: center; margin-top: 12px; }
 .gimonbox { position: relative; overflow: hidden; }
@@ -1463,6 +1465,19 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .glcfoot { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; }
 .glcbar { width: min(520px, 60%); accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .glctrack, .glcslot { transition: none; } }
+/* the published glossary (2026-12-18): its sheets in a carousel in the middle, as wide as they need, the list on the right, all as high as the page */
+.glgrid.glshelves { container-type: size; grid-template-columns: minmax(0, 1fr) clamp(250px, 24cqw, 340px); align-items: stretch; gap: 16px; overflow: hidden; }
+.glshelf { min-width: 0; min-height: 0; display: flex; }
+.glshelf .glcar { --cw: min(var(--shelfw), 62cqw); flex: 1; display: flex; align-items: center; padding: 0; }
+.glshelf .glcslot { height: calc(100cqh - 40px); }
+.glshelf .glcslot.on { margin: 0 24px; }
+.glshelf .gisheet { position: static; height: 100%; }
+.glshelf .gisheet.unmet .gihead h3 { color: var(--dim); }
+.glshelfl { box-sizing: border-box; height: calc(100cqh - 32px); overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
+.glshelfl .glirow { grid-template-columns: 2.6em minmax(0, 1fr); }
+.glshelfl h3.glirow { display: block; position: sticky; top: -10px; z-index: 1; padding-top: 8px; background: var(--surface); }
+.glshelfl h3.glirow:not(:first-child) { margin-top: 12px; }
+.ginum { text-align: right; font-variant-numeric: tabular-nums; }
 .glqcard { padding: 20px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .glqcard h3, .glqprompt { margin: 0; }
 .glqresult { padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; border-color: var(--accent); }
@@ -1513,7 +1528,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 /* an achievement's four looks (Sylfried, 2026-12-01): hidden, known not obtained, obtained without points, obtained */
 .glach li .glachicon .cup { fill: none; }
 .glachrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.glach li[data-click] { cursor: pointer; }
+#gl-grid [data-click], .glshelf .glcslot.on .glclick { cursor: pointer; }
 .glach li.hid { background: repeating-linear-gradient(135deg, var(--surface2) 0 10px, var(--surface) 10px 20px); }
 .glach li.hid .glachicon { color: var(--dim); }
 .glach li.hid b { color: var(--muted); }                              /* (a hidden one's name dimmed, a revealed one's in full, 2026-12-17) */
@@ -1549,7 +1564,6 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .gljour { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .gljouradv { align-self: flex-start; }
 .gljour li { display: grid; grid-template-columns: minmax(9em, auto) 1fr; gap: 12px; align-items: baseline; }
-.gljour li.glnext { grid-template-columns: minmax(9em, auto) 1fr auto; align-items: center; }
 /* (the published edition's journal, 2026-12-17: its steps as a list of cards, the newest at the top) */
 .gljour.glcards { gap: 10px; }
 .gljour.glcards li { padding: 14px 18px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface2); line-height: 1.45; }
@@ -1560,7 +1574,9 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 /* (one line, Sylfried, 2026-11-29: the tabs scroll, the wheel or a drag moving them, faded where more are; the points at the right end) */
 .jside .jkinds .stabs-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 0 22px; }
 .jside .jkinds .stabs-pin { flex: none; position: relative; display: flex; gap: 0 22px; padding-top: 6px; }      /* (Play and the sheet's sections, held in place) */
-.jside .jkinds .stabs-in { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.jside .jkinds .stabs-in { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  padding: 16px 10px 10px; margin: -10px -10px -10px; }    /* (room for the themes' rings around a tab, theme.css dq-ring: 9px out, nothing moved) */
+.gljuke .jsub .stabs-in { padding-top: 14px; }
 /* (a tab strip never scrolls up or down, not even a pixel, Sylfried, 2026-11-30: its tabs within it, their marker too) */
 .jside .jkinds .stab { margin-bottom: 0; }
 .jside .jkinds .stabs-in::-webkit-scrollbar { display: none; }
@@ -1655,7 +1671,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .stpos { position: absolute; right: 12px; bottom: 14px; z-index: 2; font-variant-numeric: tabular-nums; }
 .stside { flex: none; width: 280px; overflow-y: auto; padding: 12px 16px; border-left: var(--bw) solid var(--line); display: flex; flex-direction: column; gap: 16px; }
 .stsec { display: flex; flex-direction: column; gap: 8px; }
-.sttabs { position: sticky; top: -12px; z-index: 1; display: flex; gap: 0 16px; margin: -12px -16px 0; padding: 0 16px; background: var(--surface); border-bottom: var(--bw) solid var(--line); }
+.sttabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 0 16px; margin: -12px -16px 0; padding: 10px 16px 0; background: var(--surface); border-bottom: var(--bw) solid var(--line); }
 .sttabs .stab { min-height: 38px; font-size: calc(13px * var(--k, 1)); white-space: nowrap; }
 .stgrp { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 2px 0; border: 0; background: none; cursor: pointer; text-align: left; }
 .stgrp:hover { color: var(--text); }
@@ -1707,7 +1723,8 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .gljour.glcards li { transition: transform .18s, box-shadow .18s; }
 .glreveal { animation: glreveal .45s cubic-bezier(.2, .85, .25, 1) both; }
 @keyframes glreveal { from { opacity: 0; transform: translateY(6px) scale(.98); filter: blur(2px); } }
-.glveil { animation: glreveal .45s cubic-bezier(.2, .85, .25, 1) reverse both; pointer-events: none; }     /* (hidden again: the same, played backwards, 2026-12-18) */
+.glveil { animation: glveil .45s cubic-bezier(.75, 0, .8, .15) both; pointer-events: none; }     /* (going out: .glreveal's played backwards, its own name so that it starts every time, 2026-12-18) */
+@keyframes glveil { to { opacity: 0; transform: translateY(6px) scale(.98); filter: blur(2px); } }
 @media (prefers-reduced-motion: reduce) { .glreveal, .glveil { animation: none; } }
 /* (drawn at the screen's own pixels, sharp: gallery.js glDrawAt, 2026-12-17) */
 canvas.hd { image-rendering: pixelated !important; }

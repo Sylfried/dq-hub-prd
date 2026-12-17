@@ -1217,6 +1217,7 @@
   "gl.filter.on": "解放済み",
   "gl.filter.off": "未解放",
   "jb.unheard": "まだ聴いていません",
+  "jb.hide": "右クリック：再び隠す",
   "gl.source.log": "{hero}（{n}）",
   "gl.source": "表示するファイル",
   "gl.source.free": "フリー",

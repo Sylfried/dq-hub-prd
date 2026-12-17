@@ -1217,6 +1217,7 @@
   "gl.filter.on": "Sbloccati",
   "gl.filter.off": "Bloccati",
   "jb.unheard": "Non ancora ascoltato",
+  "jb.hide": "Clic destro: nascondere di nuovo",
   "gl.source.log": "{hero} (diario {n})",
   "gl.source": "File mostrato",
   "gl.source.free": "Libero",

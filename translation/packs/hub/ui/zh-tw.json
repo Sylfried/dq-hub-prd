@@ -1217,6 +1217,7 @@
   "gl.filter.on": "已解鎖",
   "gl.filter.off": "未解鎖",
   "jb.unheard": "尚未聽到",
+  "jb.hide": "右鍵：重新隱藏",
   "gl.source.log": "{hero}（{n}）",
   "gl.source": "顯示的檔案",
   "gl.source.free": "自由",

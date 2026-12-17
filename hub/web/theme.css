@@ -299,6 +299,14 @@
 @scope (.dq[data-select=pulsation]) to (.dq) {
   :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){animation:dq-ring 1.8s ease-out infinite}
 }
+/* (in a joined bar or a list that scrolls, where a ring outside would be cut: the same ring, inside) */
+@keyframes dq-ring-in{from{outline:2px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:-2px}to{outline:2px solid transparent;outline-offset:-9px}}
+@scope (.dq[data-select=pulsation]) to (.dq) {
+  :is(.playbar .btn,.playbar>#main,.sgames .sgame,.pvside .pvnav,.sttools .btn):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){animation-name:dq-ring-in}
+}
+@scope (.dq[data-select=clignotement]) to (.dq) {
+  :is(.playbar .btn,.playbar>#main,.sgames .sgame,.pvside .pvnav,.sttools .btn):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){outline-offset:-3px}
+}
 @scope (.dq[data-select=rebond]) to (.dq) {
   :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip){transition:background-color .15s,border-color .15s,color .15s,opacity .15s,transform .15s ease}
   :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):not(:disabled):hover{transform:translateY(-2px)}
