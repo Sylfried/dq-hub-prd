@@ -88,7 +88,7 @@ html, body { margin: 0; height: 100%; }
 .app.folded #side-fold svg { transform: scaleX(-1); }
 /* the hub reloading, or gone to its other place: its own screen, as hub/__main__.py's window shows it while the hub starts */
 .hubscreen { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
-  background: var(--page), var(--bg); color: var(--text); font: 600 20px var(--font); text-align: center; cursor: progress; }
+  background: var(--bg); color: var(--text); font: 600 20px var(--font); text-align: center; cursor: progress; }     /* (a plain colour, 2026-12-18) */
 .hubscreen .slogo { width: 112px; height: 112px; margin: 0; }
 /* its two bands of the games' covers, each its own way (hub/server.py _bands, as hub/__main__.py's window's) */
 /* (2026-12-17: the two bands close together, across the middle from the bottom left to the top right; the slime at the bottom right) */
@@ -109,10 +109,10 @@ html, body { margin: 0; height: 100%; }
 .hubload { position: fixed; right: 16px; bottom: 12px; z-index: 2147483000; pointer-events: none; color: var(--text); }
 .hubload .loading { gap: 2px; padding: 8px 14px 10px; margin: 0; font-size: calc(14px * var(--k, 1));
   background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
-.hubload .loading img { height: 44px; }
+.hubload .loading img { zoom: .44; }
 /* what loads: the slime, its words under it (app.js loading) */
 .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; margin: auto; padding: 24px; font-weight: 600; text-align: center; }
-.loading img { height: 100px; image-rendering: pixelated; }
+.loading img { image-rendering: pixelated; }     /* (its own size: each slime beside DQ IV's Slime as the games have them, hub/__init__.py SLIME_SCALE) */
 .loading .dots { display: inline-block; width: 1.2em; text-align: left; white-space: pre; }
 .loading .dots::after { content: ""; animation: dots 1.6s step-end infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
@@ -802,6 +802,7 @@ del { color: var(--dim); }
   background: radial-gradient(circle, transparent 0 32%, #0c0c0e 32.5% 34%, transparent 34.5%), repeating-radial-gradient(circle, #141416 0 1.6px, #1e1e22 1.6px 3.2px);
   animation: jspin 2.2s linear infinite; animation-play-state: paused; transition: transform .6s; }
 .jvinyl.on .jdisc { animation-play-state: running; }
+.jdiscw { cursor: grab; touch-action: none; user-select: none; } .jdiscw:active { cursor: grabbing; }
 .jlabel { position: relative; width: 36%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; overflow: hidden; background: var(--surface);
   color: var(--text); font-size: calc(12px * var(--k, 1)); font-weight: 700; line-height: 1.15; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 60%, transparent); }
 .jlabel:not(:has(img)) { padding: 8%; }
@@ -1135,10 +1136,7 @@ del { color: var(--dim); }
 .glgrid.glfights { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px; justify-items: center; }
 /* the glossary (2026-12-07): its items, their kinds side by side (2026-12-08), a row each: icon, name and what it raises, what a shop
    asks and gives; the sheet of the one chosen beside them, always in sight (2026-12-09) */
-.glgrid.glitems { container-type: size; grid-template-columns: minmax(0, 1fr) clamp(300px, 22cqw, 420px); align-items: start; gap: 16px; }   /* (the sheet always on the right, 2026-12-17) */
-.glilists { columns: 340px; column-gap: 16px; }
-.girows { columns: 240px; column-gap: 8px; }     /* (the published bestiary's one list, as wide as its place, 2026-12-17) */
-.girows > .glirow { break-inside: avoid; }
+.glgrid.glitems { container-type: size; grid-template-columns: clamp(320px, 30cqw, 460px) minmax(0, 1fr); align-items: start; gap: 16px; }   /* (one list, the sheet on the right as high as the page, 2026-12-18) */
 .glisec { break-inside: avoid; margin-bottom: 16px; padding: 10px 8px; }
 .glirow { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) 64px 60px; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px;
   border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; }
@@ -1155,7 +1153,7 @@ button.glirow { cursor: pointer; }
 button.glirow:hover { background: var(--surface2); }
 button.glirow[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-.gisheet { position: sticky; top: 0; box-sizing: border-box; max-height: calc(100cqh - 32px); overflow: auto; padding: 18px 20px; line-height: 1.45; }
+.gisheet { position: sticky; top: 0; box-sizing: border-box; display: flex; flex-direction: column; height: calc(100cqh - 32px); overflow: auto; padding: 18px 20px; line-height: 1.45; }
 .gihead { display: flex; align-items: center; gap: 16px; }
 .gihead .giicon { --z: 3; }
 .gisheet h3 { margin: 0; font-size: calc(20px * var(--k, 1)); }
@@ -1167,7 +1165,7 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gisheet dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .giq { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; font-size: 54px; line-height: 1; color: var(--dim); }   /* (an item not known yet) */
 .gihead .giq { width: 96px; height: 96px; font-size: 80px; }
-.gisheet .gimon { height: clamp(200px, 38cqh, 380px); align-items: center; }
+.gisheet .gimon { flex: 1 1 0; min-height: 200px; align-items: center; }
 .giacts { display: flex; flex-wrap: wrap; gap: 8px; }
 .gimon { display: flex; justify-content: center; margin-top: 12px; }
 .gimonbox { position: relative; overflow: hidden; }
@@ -1515,6 +1513,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 /* an achievement's four looks (Sylfried, 2026-12-01): hidden, known not obtained, obtained without points, obtained */
 .glach li .glachicon .cup { fill: none; }
 .glachrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.glach li[data-click] { cursor: pointer; }
 .glach li.hid { background: repeating-linear-gradient(135deg, var(--surface2) 0 10px, var(--surface) 10px 20px); }
 .glach li.hid .glachicon { color: var(--dim); }
 .glach li.hid b { color: var(--muted); }                              /* (a hidden one's name dimmed, a revealed one's in full, 2026-12-17) */
@@ -1708,8 +1707,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .gljour.glcards li { transition: transform .18s, box-shadow .18s; }
 .glreveal { animation: glreveal .45s cubic-bezier(.2, .85, .25, 1) both; }
 @keyframes glreveal { from { opacity: 0; transform: translateY(6px) scale(.98); filter: blur(2px); } }
-.glveil { animation: glveil .32s cubic-bezier(.75, .15, .8, .35) both; pointer-events: none; }     /* (hidden again: the way back, 2026-12-17) */
-@keyframes glveil { to { opacity: 0; transform: translateY(6px) scale(.98); filter: blur(2px); } }
+.glveil { animation: glreveal .45s cubic-bezier(.2, .85, .25, 1) reverse both; pointer-events: none; }     /* (hidden again: the same, played backwards, 2026-12-18) */
 @media (prefers-reduced-motion: reduce) { .glreveal, .glveil { animation: none; } }
 /* (drawn at the screen's own pixels, sharp: gallery.js glDrawAt, 2026-12-17) */
 canvas.hd { image-rendering: pixelated !important; }

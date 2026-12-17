@@ -2258,20 +2258,21 @@ def slime(game, n):
     """A slime of the loading screens at rest (hub/__init__.py SLIMES: monster `n` of `game`, moving as the monster of its animation) as the game
     draws it, an animated PNG's bytes, made once, kept in data/cache/gallery; None without the game."""
     import io, zipfile
-    from . import SLIMES, slime_file
+    from . import SLIMES, SLIME_SCALE, slime_file
     if n not in SLIMES.get(game, {}) or not ((sources.nes_rom() if game == "nes/dq1" else sources.famicom_rom()) if game in GAMES else _dq456_ready(game)):
         return None
     f = sources.DATA / "cache" / "gallery" / slime_file(game, n)
     if f.is_file():
         return f.read_bytes()
     from PIL import Image
-    if game in GAMES:                                           # (Dragon Warrior, Dragon Quest: still; its pixels kept sharp by the page)
+    big = lambda im: im.resize((im.width * SLIME_SCALE[game], im.height * SLIME_SCALE[game]), Image.NEAREST)     # noqa: E731  (its pixels sharp)
+    if game in GAMES:                                           # (Dragon Warrior, Dragon Quest: still)
         m = next(x for x in _read(*game.split("/"))[0] if x["id"] == "monster.%02d" % n)
         fr = m["frames"][0]
         im = Image.new("RGBA", (fr["w"], fr["h"]))
         im.putdata([(*bytes.fromhex(c[1:]), 255) if c else (0, 0, 0, 0) for c in (m["palettes"][fr["pal"]][i] for i in base64.b64decode(fr["px"]))])
         buf = io.BytesIO()
-        im.crop(im.getbbox()).save(buf, "PNG")
+        big(im.crop(im.getbbox())).save(buf, "PNG")
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(buf.getvalue())
         return buf.getvalue()
@@ -2289,7 +2290,7 @@ def slime(game, n):
         im = Image.new("RGBA", (w, h))
         for x, y, (u, v, cw, ch, *_) in fr:
             piece = sheet.crop((u, v, u + cw, v + ch)); im.alpha_composite(piece, (x - left, y - top))
-        pictures.append(im)
+        pictures.append(big(im))
     buf = io.BytesIO()                                         # (each picture whole: no part of the one before kept, none left out)
     pictures[0].save(buf, "PNG", save_all=True, append_images=pictures[1:], duration=1000 / SLIME_FPS, loop=0, disposal=1, blend=0)
     f.parent.mkdir(parents=True, exist_ok=True)

@@ -219,10 +219,10 @@ class BonusTest(unittest.TestCase):
         folder = self.data / "slimes"
         folder.mkdir()
         self.assertIsNone(hub.pick_slime(str(folder)))
-        for name in ("slime-dq4-0.png", "slime-dq4-68.png", "slime-dq5-999.png", "slime-dq4-slime.png", "other.png", "slime-nes-dq1-16.png", "slime-nes-dq1-2.png"):
+        for name in ("slime-dq4-0-x4.png", "slime-dq4-68-x4.png", "slime-dq5-999-x4.png", "slime-dq4-slime.png", "other.png", "slime-nes-dq1-16-x6.png", "slime-nes-dq1-2-x6.png", "slime-dq4-12.png"):
             (folder / name).write_bytes(b"x")
         drawn = {Path(hub.pick_slime(str(folder))).name for _ in range(200)}
-        self.assertEqual(drawn, {"slime-dq4-0.png", "slime-dq4-68.png", "slime-nes-dq1-16.png"})
+        self.assertEqual(drawn, {"slime-dq4-0-x4.png", "slime-dq4-68-x4.png", "slime-nes-dq1-16-x6.png"})
 
     def test_the_logs_shown(self):
         """Sylfried, 2026-12-17: the adventure logs alone in the menus, an automatic save (4, 5) in place of the log whose adventure it holds."""

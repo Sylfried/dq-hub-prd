@@ -78,12 +78,16 @@ def pages():
     steps = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"))]
     steps += [lambda g=g: jukebox.tracks(g["platform"], g["game"]) for g in _list(_quietly(jukebox.games)) if g["ready"]]
     steps += [lambda g=g: gallery._read(g["platform"], g["game"]) for g in _list(_quietly(gallery.games)) if g["ready"]]
-    steps += [lambda g=g, n=n: gallery.slime(g, n) for g, family in SLIMES.items() for n in family]
     steps.append(media.loading_covers)                     # (the loading screen's bands of covers)
     for i, step in enumerate(steps):
         _line(t("prep.pages"), i, len(steps))
         _quietly(step)
     _line(t("prep.pages"), len(steps), len(steps), end=True)
+    slimes = [(g, n) for g, family in SLIMES.items() for n in family]     # (the loading screens' slimes: made by the installer, Sylfried, 2026-12-18)
+    for i, (g, n) in enumerate(slimes):
+        _line(t("prep.slimes"), i, len(slimes))
+        _quietly(gallery.slime, g, n)
+    _line(t("prep.slimes"), len(slimes), len(slimes), end=True)
     lang = library.settings().get("language") or "en-us"
     for key in gallery.DQ456_GALLERY:
         if _quietly(gallery._dq456_ready, key) is not True:

@@ -269,15 +269,64 @@ function jbMount(box, k) {
   const c = jbControls("jb");
   box.innerHTML = `<div class="stabs-row jkinds jsub"><div class="stabs-in" id="jb-kinds" role="tablist" aria-label="${esc(t("nav.jukebox"))}"><span class="marker"></span></div></div>
     <div class="jbody"><div class="jlist" id="jb-list"></div>
-    <div class="jvinyl" id="jb-vinyl" aria-hidden="true"><div class="jdiscw"><div class="jdisc"><div class="jlabel"></div></div></div><div class="jvtitle strong"></div><div class="jvsub muted small"></div></div></div>
+    <div class="jvinyl" id="jb-vinyl" aria-hidden="true"><div class="jdiscw" title="${esc(t("jb.scratch"))}"><div class="jdisc"><div class="jlabel"></div></div></div><div class="jvtitle strong"></div><div class="jvsub muted small"></div></div></div>
     <div class="jplayer" id="jb-player">
       <div class="jctl">${c.buttons}</div>
       <div class="jnow"><div class="jnames"><span class="strong" id="jb-title"></span></div>${c.seek}</div>
       ${c.volume}
     </div>`;
   jbBind("jb");
+  jbScratch(box.querySelector(".jdiscw"));
   jbMini();
   return jbLoad(k);
+}
+
+// The record scratched with the mouse, as a DJ's (Sylfried, 2026-12-18): held, it stops; turned, the sound follows it, forwards or backwards
+// at the speed of the hand (a turn: the record's turn while it plays), in short pieces of the sound; let go, it plays on from there.
+const JB_TURN = 2.2;                                                  // (seconds of sound a turn: .jdisc's turn, style.css jspin)
+function jbScratch(wrap) {
+  const disc = wrap.querySelector(".jdisc");
+  let held = null;
+  const angle = (ev) => { const r = wrap.getBoundingClientRect(); return Math.atan2(ev.clientY - r.top - r.height / 2, ev.clientX - r.left - r.width / 2); };
+  const shown = () => { const m = new DOMMatrix(getComputedStyle(disc).transform); return Math.atan2(m.b, m.a); };     // (where the record is now)
+  wrap.onpointerdown = (ev) => {
+    if (!JB.buf || ev.button) return;
+    ev.preventDefault(); wrap.setPointerCapture(ev.pointerId);
+    const playing = JB.playing;
+    if (playing) { JB.base = jbU(); jbHalt(); }
+    if (!JB.rev || JB.rev.from !== JB.buf) {                          // (the sound backwards, made once a sound)
+      const b = JB.buf, r = jbAudio().createBuffer(b.numberOfChannels, b.length, b.sampleRate);
+      for (let c = 0; c < b.numberOfChannels; c++) r.getChannelData(c).set(b.getChannelData(c).slice().reverse());
+      JB.rev = { from: b, buf: r };
+    }
+    held = { playing, at: angle(ev), turn: shown(), t: performance.now() };
+    disc.style.animation = "none"; disc.style.transform = `rotate(${held.turn}rad)`;
+  };
+  wrap.onpointermove = (ev) => {
+    if (!held) return;
+    const a = angle(ev), now = performance.now(), dt = Math.max(1, now - held.t) / 1000;
+    let d = a - held.at;
+    d = d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+    held.at = a; held.t = now; held.turn += d;
+    disc.style.transform = `rotate(${held.turn}rad)`;
+    const was = JB.base, to = Math.max(0, Math.min(jbLength(), was + (d / (2 * Math.PI)) * JB_TURN)), speed = Math.abs(to - was) / dt;
+    JB.base = to;
+    if (speed < 0.05) return;
+    const ctx = jbAudio(), src = ctx.createBufferSource(), g = ctx.createGain(), back = to < was, len = JB.buf.duration;
+    src.buffer = back ? JB.rev.buf : JB.buf; src.playbackRate.value = Math.min(4, speed);
+    g.gain.setValueAtTime(0, ctx.currentTime); g.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.005); g.gain.linearRampToValueAtTime(0, ctx.currentTime + dt);
+    src.connect(g); g.connect(JB.own);
+    src.start(0, Math.max(0, Math.min(len - 0.001, back ? len - jbWrap(was) : jbWrap(was))), Math.abs(to - was) + 0.01);
+    jbShow();
+  };
+  wrap.onpointerup = wrap.onpointercancel = () => {
+    if (!held) return;
+    const turn = held.turn, playing = held.playing;
+    held = null;
+    disc.style.transform = ""; disc.style.animation = "";
+    disc.style.animationDelay = `${-(((turn / (2 * Math.PI)) % 1 + 1) % 1) * JB_TURN}s`;     // (it turns on from where the hand left it)
+    if (playing) jbStart(JB.base); else jbShow();
+  };
 }
 
 function jbTabs() {

@@ -792,7 +792,13 @@ function hubReload() {
   fetch("/api/hub_reload", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) })
     .then((r) => r.json()).then((r) => { if (!r || !r.ok || !r.result) { APP.busy = 0; location.reload(); } else hubScreen("launch.reloading"); }).catch(() => { APP.busy = 0; location.reload(); });
 }
-function findHub() { if (APP.left) return; APP.busy = 0; fetch("/", { cache: "no-store" }).then((r) => (r.ok ? location.reload() : setTimeout(findHub, 1000))).catch(() => setTimeout(findHub, 1000)); }
+// (reloaded only once the hub is another one, started again: a ping lost while it was busy reloaded the page again and again, 2026-12-18)
+function findHub(again) {
+  if (APP.left) return;
+  fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : Promise.reject())).then((page) => {
+    if (!page.includes(`window.TOKEN = "${window.TOKEN}"`)) { APP.busy = 0; location.reload(); } else again();
+  }).catch(() => setTimeout(() => findHub(again), 1000));
+}
 // The hub reloading, or gone to its other place: a screen of its own over the page (Sylfried, 2026-12-06), as its window
 // shows while it starts (hub/__main__.py)
 function hubScreen(key) {
@@ -1109,7 +1115,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   let lost = false;                                         // (the hub reloaded or closed: its page waits for it)
   const ping = () => fetch("/api/ping", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) })
     .then((r) => r.json()).then((d) => { if (d.ok && d.result && d.result.stale) notice("hub.restart"); if (d.ok && d.result && d.result.goto) go(d.result.goto); PAD.serverOn = !!(d.ok && d.result && d.result.pad); })
-    .catch(() => { if (!lost) { lost = true; findHub(); } });
+    .catch(() => { if (!lost) { lost = true; findHub(() => { lost = false; }); } });
   ping(); setInterval(ping, 3000);
   window.addEventListener("focus", ping);                   // (back in front, as a port's achievement card brings it: where it asked at once)
   requestAnimationFrame(padLoop);

@@ -4,22 +4,32 @@ import os
 
 __version__ = "0.2.0"
 
-# The loading screens' slime (Sylfried, 2026-12-17): a game drawn among those whose slimes are made, then one of its slime family as often as
-# the game puts it in its random encounters (the slots of its encounter tables; one never met there: once); each one can show, one per start of
-# the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster whose animation it moves
-# with, its weight)}}: the games' own numbers (hub/gallery.py slime draws them).
-SLIMES = {"mobile/dq4": {0: (0, 16), 9: (9, 10), 12: (12, 8), 68: (0, 11), 70: (12, 7), 82: (9, 5), 107: (107, 1), 124: (107, 2), 140: (107, 6),
-                         182: (0, 8), 187: (12, 2)},
-          "mobile/dq5": {222: (222, 14), 9: (9, 6), 30: (30, 3), 38: (38, 10), 45: (222, 13), 71: (38, 5), 75: (9, 9), 103: (30, 6), 107: (107, 2),
-                         148: (107, 2), 162: (107, 2)},
-          "mobile/dq6": {15: (15, 18), 1: (1, 8), 14: (14, 10), 21: (15, 4), 23: (23, 6), 47: (47, 1), 69: (15, 17), 84: (23, 8), 92: (92, 4),
-                         95: (1, 5), 106: (106, 8), 112: (47, 6), 122: (1, 2), 133: (106, 1), 137: (14, 6), 151: (106, 2), 181: (92, 4)},
-          "nes/dq1": {0: (0, 15), 1: (1, 35), 16: (16, 3)}, "famicom/dq1": {0: (0, 15), 1: (1, 35), 16: (16, 3)}}
+# The loading screens' slime (Sylfried, 2026-12-17): a game drawn among those whose slimes are made, then one of its slime family, each one
+# possible, one per start of the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster
+# whose animation it moves with, its slots in the game's random encounter tables (one never met there: 1), its power: HP + attack + defence
+# (at most 255), its experience)}}: the games' own numbers (hub/gallery.py slime draws them).
+SLIMES = {"mobile/dq4": {0: (0, 16, 22, 1), 9: (9, 10, 32, 6), 12: (12, 8, 37, 7), 68: (0, 11, 279, 1350), 70: (12, 7, 170, 68), 82: (9, 5, 325, 10050),
+                         107: (107, 1, 214, 100), 124: (107, 2, 265, 384), 140: (107, 6, 402, 30010), 182: (0, 8, 24, 2), 187: (12, 2, 310, 162)},
+          "mobile/dq5": {222: (222, 14, 19, 1), 9: (9, 6, 34, 6), 30: (30, 3, 72, 19), 38: (38, 10, 129, 37), 45: (222, 13, 299, 1350), 71: (38, 5, 196, 135),
+                         75: (9, 9, 322, 10050), 103: (30, 6, 195, 70), 107: (107, 2, 383, 200), 148: (107, 2, 354, 380), 162: (107, 2, 359, 30010)},
+          "mobile/dq6": {15: (15, 18, 36, 5), 1: (1, 8, 18, 2), 14: (14, 10, 55, 19), 21: (15, 4, 56, 10), 23: (23, 6, 93, 27), 47: (47, 1, 123, 39),
+                         69: (15, 17, 299, 1350), 84: (23, 8, 362, 150), 92: (92, 4, 341, 82), 95: (1, 5, 262, 75), 106: (106, 8, 425, 240), 112: (47, 6, 315, 144),
+                         122: (1, 2, 340, 112), 133: (106, 1, 427, 416), 137: (14, 6, 314, 10050), 151: (106, 2, 426, 30010), 181: (92, 4, 279, 144)},
+          "nes/dq1": {0: (0, 15, 11, 1), 1: (1, 35, 14, 1), 16: (16, 3, 269, 115)}, "famicom/dq1": {0: (0, 15, 11, 1), 1: (1, 35, 14, 1), 16: (16, 3, 269, 115)}}
+# (each game's Slime as tall as DQ IV's at 4 times its pixels, 25 -> 100; the others of its family as big beside it: Sylfried, 2026-12-17)
+SLIME_SCALE = {"mobile/dq4": 4, "mobile/dq5": 4, "mobile/dq6": 4, "nes/dq1": 6, "famicom/dq1": 6}
+
+
+def slime_weight(slots, power, exp):
+    """How often a slime shows (Sylfried, 2026-12-17: by its rarity, its power and its interest): more as the game puts it in more encounters
+    (softened: the square root), less as it is stronger and as it gives more experience (the metal ones: rare)."""
+    import math
+    return math.sqrt(slots) / math.log2(4 + power / 8) / math.log2(4 + exp) ** 1.25
 
 
 def slime_file(game, n):
-    """The name of a slime's picture in data/cache/gallery (DQ IV-VI's without their platform, as they were first kept)."""
-    return f"slime-{game.removeprefix('mobile/').replace('/', '-')}-{n}.png"
+    """The name of a slime's picture in data/cache/gallery (DQ IV-VI's without their platform), made SLIME_SCALE times bigger."""
+    return f"slime-{game.removeprefix('mobile/').replace('/', '-')}-{n}-x{SLIME_SCALE[game]}.png"
 
 
 def pick_slime(folder):
@@ -31,8 +41,22 @@ def pick_slime(folder):
     if not made:
         return None
     game = random.choice(sorted(made))
-    n = random.choices(made[game], [SLIMES[game][k][1] for k in made[game]])[0]
+    n = random.choices(made[game], [slime_weight(*SLIMES[game][k][1:]) for k in made[game]])[0]
     return os.path.join(folder, slime_file(game, n))
+
+
+def system_language():
+    """The system's language when the hub has it (the same code, else the same family), else English: the hub's until one is chosen."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(85)
+        ctypes.windll.kernel32.LCIDToLocaleName(ctypes.windll.kernel32.GetUserDefaultUILanguage(), buf, 85, 0)
+        code = buf.value.lower()
+    except (AttributeError, OSError):
+        code = os.environ.get("LANG", "").split(".")[0].replace("_", "-").lower()
+    folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "translation", "packs", "hub", "ui")
+    have = [n[:-5] for n in os.listdir(folder) if n.endswith(".json")]
+    return code if code in have else next((c for c in have if c[:2] == code[:2]), "en-us")
 
 
 # The hub's window maximized on the screen of its console (Sylfried, 2026-11-30), not the one of the mouse: the classic

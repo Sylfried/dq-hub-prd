@@ -32,7 +32,7 @@ from translation.pack import fields
 from translation.workshop import Workshop
 
 from . import bonus, edition, gallery, games, jobs, jukebox, library, maps4, media, phone, ports, progress, studio
-from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime
+from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime, system_language
 
 TASKS = {                                   # long tasks (hub/jobs.py): name -> function(job, **args)
     "patch": games.patch, "rom_patch": games.rom_patch, "play": games.play, "battles": games.battles, "programs": phone.install_programs,
@@ -421,6 +421,7 @@ class Api:
 class Server(ThreadingHTTPServer):
     """The hub's server: a page that goes away meanwhile (moved on, its window closed, the hub closing) is no error
     (Sylfried, 2026-11-29: errors on closing the hub; Windows: ConnectionAbortedError)."""
+    request_queue_size = 128                                     # (a page asking for many pictures at once: none refused, its ping neither)
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
             super().handle_error(request, client_address)
@@ -450,8 +451,7 @@ def _boot():
     except (OSError, ValueError, KeyError):                     # (no pack of the hub's texts: the slime alone)
         words = ""
     look = s.get("screen") if isinstance(s.get("screen"), dict) else {}      # (the colours the page showed last, its window's screen's: library.set_screen_look)
-    style = "".join(f"{k}:{v};" for k, v in (("background", f"{look['page']},{look['bg']}" if look.get("page") and look.get("bg") else look.get("bg")),
-                                              ("background-size", look.get("size")), ("color", look.get("text")), ("font-family", look.get("font"))) if v)
+    style = "".join(f"{k}:{v};" for k, v in (("background", look.get("bg")), ("color", look.get("text")), ("font-family", look.get("font"))) if v)     # (a plain colour)
     return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}">{_bands()}<div class="loading" role="status">{pic}<span>{html.escape(words.rstrip(".… "))}'
             '<span class="dots" aria-hidden="true"></span></span></div></div>')
 
@@ -688,18 +688,7 @@ def _edge():
 
 def _texts():
     """The hub's texts in its language: the one chosen in the hub, else the system's when the hub has it."""
-    code = library.settings().get("language", "")
-    if not code:
-        if os.name == "nt":
-            import ctypes
-            buf = ctypes.create_unicode_buffer(85)
-            ctypes.windll.kernel32.LCIDToLocaleName(ctypes.windll.kernel32.GetUserDefaultUILanguage(), buf, 85, 0)
-            code = buf.value.lower()
-        else:
-            code = os.environ.get("LANG", "").split(".")[0].replace("_", "-").lower()
-        have = [f.stem for f in (library.PACKS / "hub" / "ui").glob("*.json")]
-        code = code if code in have else next((c for c in have if c[:2] == code[:2]), "en-us")
-    return library.ui_texts(code)
+    return library.ui_texts(library.settings().get("language", "") or system_language())
 
 
 def _ask(ui):

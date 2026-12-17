@@ -32,7 +32,7 @@ TEXTS = {
         "prep.ports": "Python environments of the ports and the menus of each game", "prep.port": "Port of {game}",
         "prep.patches": "Game files in the patch's languages", "prep.patch": "{game} in {language}",
         "prep.sources": "Texts read for the translator", "prep.pages": "Pages of the hub: fonts, sounds, Bonus",
-        "prep.monsters": "Monsters of DQ IV and their actions", "prep.checks": "Checks of the translations",
+        "prep.monsters": "Monsters of DQ IV and their actions", "prep.slimes": "Slimes of the loading screens", "prep.checks": "Checks of the translations",
         "prep.battles": "Battles of DQ IV's bestiary", "prep.no_log": "no adventure log of DQ IV yet: each battle is kept the first time its sheet opens",
         "prep.ok": "ready", "prep.skip": "skipped ({why})", "prep.done": "Everything is prepared ({time}).",
     },
@@ -54,7 +54,7 @@ TEXTS = {
         "prep.ports": "Environnements Python des portages et menus de chaque jeu", "prep.port": "Portage de {game}",
         "prep.patches": "Fichiers des jeux dans les langues du patch", "prep.patch": "{game} en {language}",
         "prep.sources": "Textes lus pour le traducteur", "prep.pages": "Pages du hub : polices, sons, Bonus",
-        "prep.monsters": "Monstres de DQ IV et leurs actions", "prep.checks": "Vérifications des traductions",
+        "prep.monsters": "Monstres de DQ IV et leurs actions", "prep.slimes": "Gluants des écrans de chargement", "prep.checks": "Vérifications des traductions",
         "prep.battles": "Combats du bestiaire de DQ IV", "prep.no_log": "pas encore de journal d'aventure de DQ IV : chaque combat est gardé la première fois que sa fiche s'ouvre",
         "prep.ok": "prêt", "prep.skip": "passé ({why})", "prep.done": "Tout est prêt ({time}).",
     },
@@ -204,7 +204,9 @@ def install(auto=False):
     print("   " + t("files.import"))
 
     print("\n " + t("step", i=6, n=n, what=t("prepare")))
-    from . import prepare
+    from . import prepare, system_language
+    if not library.settings().get("language"):                  # (the hub's language settled now, as it would choose it: what is made in it is ready, 2026-12-18)
+        library.set_settings(language=system_language())
     prepare.prepare()
 
     print("\n " + t("step", i=7, n=n, what=t("shortcuts")))

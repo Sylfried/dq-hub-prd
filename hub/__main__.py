@@ -112,7 +112,7 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="lf" x="2" y="2
         '22h-5zM16.5 24v12a6 6 0 0 0 0-12zM41 19a11 11 0 1 1 0 22a11 11 0 1 1 0-22zM41 24a6 6 0 1 0 0 12a6 6 0 1 0 0-12z"/>'
         '<path stroke="#F3F4F6" stroke-width="5" fill="none" d="M44.5 35.5l7.5 7.5"/><rect class="lf" x="17" y="47.5" width="30" height="3" rx="1"/></svg>')
 BAR = '<div class="bar"><i></i></div>'
-LOOK = {"bg": "#EAEFF8", "page": "none", "size": "auto", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light, 2026-12-07)
+LOOK = {"bg": "#EAEFF8", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light, 2026-12-07)
 
 
 def settings():
@@ -195,12 +195,12 @@ def screen(words, look=LOOK):
     picture, words = slime() if words else "", words.rstrip(".… ")
     dots = '<span class="dots"></span>' if words else ""
     return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title>' + fonts() + '<style>'
-            f'html,body{{margin:0;height:100%;background:{look["page"]},{look["bg"]};background-size:{look["size"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'
+            f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's: Sylfried, 2026-12-18)
             'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:112px;height:112px}'
             f'.lf{{fill:{look["accent"]}}}.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
             '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}'
-            'img{height:100px;image-rendering:pixelated}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
+            'img{image-rendering:pixelated}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
             '@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}'
             '.bands{position:fixed;left:-30vw;right:-30vw;top:50%;display:flex;flex-direction:column;gap:2.4vh;transform:translateY(-50%) rotate(-12deg);pointer-events:none}'
             '.band{height:19vh;overflow:hidden}.ld{position:fixed;right:4vw;bottom:5vh;display:flex;flex-direction:column;align-items:center;gap:16px}'
@@ -214,17 +214,7 @@ def screen(words, look=LOOK):
 def language(saved):
     """The hub's language (its settings, else Windows' when the hub has it), as hub/server.py chooses it."""
     code = saved.get("language", "") if isinstance(saved.get("language"), str) else ""
-    if code:
-        return code
-    try:
-        import ctypes
-        buf = ctypes.create_unicode_buffer(85)
-        ctypes.windll.kernel32.LCIDToLocaleName(ctypes.windll.kernel32.GetUserDefaultUILanguage(), buf, 85, 0)
-        code = buf.value.lower()
-    except (AttributeError, OSError):
-        code = os.environ.get("LANG", "").split(".")[0].replace("_", "-").lower()
-    have = [n[:-5] for n in os.listdir(os.path.join(ROOT, "translation", "packs", "hub", "ui")) if n.endswith(".json")]
-    return code if code in have else next((c for c in have if c[:2] == code[:2]), "en-us")
+    return code or hub.system_language()
 
 
 def text(key, code):
