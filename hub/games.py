@@ -199,7 +199,7 @@ def build(game, code, out, log=None):
         if f.suffix != ".apk":
             f.unlink()
     (tmp / "made_from.json").write_text(json.dumps({"stamp": stamp, "pack": str(pack_path(game, code).relative_to(ROOT))}), "utf-8")
-    out.mkdir(parents=True, exist_ok=True)                  # file by file: Windows refuses to remove or rename a folder that OneDrive keeps
+    out.mkdir(parents=True, exist_ok=True)                  # file by file: Windows refuses to remove or rename a folder that a synchronisation keeps
     stamp_file.unlink(missing_ok=True)                      # (its stamp last: files half moved never pass for the patch)
     from ports.dw.paths import replace
     for name in (*APK_FILES, stamp_file.name):

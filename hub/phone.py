@@ -112,7 +112,7 @@ def install_program(job, key):
                 if find_adb() and str(find_adb()).startswith(str(dest)):
                     run([find_adb(), "kill-server"], timeout=20)
                 shutil.rmtree(dest, ignore_errors=True)
-                shutil.copytree(src if src.is_dir() else work / "x", dest, dirs_exist_ok=True)      # (the folder itself may stay: OneDrive)
+                shutil.copytree(src if src.is_dir() else work / "x", dest, dirs_exist_ok=True)      # (the folder itself may stay: a synchronised one)
                 path = dest / _exe("adb")
             else:
                 dest = programs_dir() / "java"
