@@ -1968,6 +1968,8 @@
   "st.game.room": "Cet écran titre est trop détaillé pour la cartouche. Il prend {size} octets et il n'y en a que {room} de libres.",
   "unlock.free.reset": "Reverrouiller le mode libre",
   "gl.item.found": "Trouvé à",
-  "gl.lens": "Loupe : voir ce qui n'est pas encore exploré"
+  "gl.lens": "Loupe : voir ce qui n'est pas encore exploré",
+  "gl.map.reset": "Réinitialiser",
+  "gl.rv.left": "Pas encore pris"
  }
 }

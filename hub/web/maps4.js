@@ -907,15 +907,15 @@ function m4Draw(S, fresh, at) {
   const use = (x) => { if (open === x) return close(); close(); const a = !f && !x.p && actOf(x); if (a && !m4Opened(S, a)) change(a); tell(x); };
   actEls.forEach((b, i) => (b.onclick = () => { b.blur(); change(acts[i]); }));
   chestEls.forEach((b, i) => (b.onclick = () => use(things[i])));
-  const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "" };
+  const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "", left: "" };
   const marks = () => {
     const on = glRevealOn();
     box.classList.toggle("revealing", on && !!f); box.classList.toggle("gljournal", !!f);
     chestEls.forEach((b, i) => {
-      const x = things[i], now = !x.p && m4Taken(S, x) ? "taken" : glRevealed(key(x)) ? "known" : "unknown";
-      b.hidden = !on && (f ? now !== "taken" : x.kind !== "chest");     // (a journal: what it took always told, Sylfried, 2026-12-18)
-      b.title = f && (on || now === "taken") ? t("gl.rv." + now) : "";
-      if (b.dataset.rv !== now) { b.dataset.rv = now; b.firstChild.innerHTML = RV[now] ? glIcon(RV[now], 10) : "?"; }
+      const x = things[i], was = !x.p && m4Taken(S, x) ? "taken" : glRevealed(key(x)) ? "known" : "unknown", now = !f || on || was === "taken" ? was : "left";
+      b.hidden = !on && (f ? !!x.p : x.kind !== "chest");     // (a journal: whether it took each container, always: Sylfried, 2026-12-18)
+      b.title = f ? t("gl.rv." + now) : "";
+      if (b.dataset.rv !== now) { b.dataset.rv = now; b.firstChild.innerHTML = RV[now] ? glIcon(RV[now], 10) : now === "left" ? "" : "?"; }
     });
     actEls.forEach((b, i) => { b.hidden = !m4ActsOn(); b.setAttribute("aria-pressed", m4Opened(S, acts[i])); });
   };

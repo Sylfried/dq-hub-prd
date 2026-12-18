@@ -1968,6 +1968,8 @@
   "st.game.room": "Dieser Titelbildschirm ist zu detailreich für das Modul. Er braucht {size} Byte, frei sind nur {room}.",
   "unlock.free.reset": "Freien Modus wieder sperren",
   "gl.item.found": "Zu finden in",
-  "gl.lens": "Lupe: noch nicht Erkundetes sehen"
+  "gl.lens": "Lupe: noch nicht Erkundetes sehen",
+  "gl.map.reset": "Zurücksetzen",
+  "gl.rv.left": "Noch nicht genommen"
  }
 }

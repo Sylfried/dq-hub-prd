@@ -226,17 +226,24 @@ function glFrame() {
       <div class="glgrid" id="gl-grid"></div><div class="gllock" id="gl-lock" hidden></div>
     </section></div>`;
   // the tab shown open whatever was played, or as it was again (Sylfried, 2026-11-29: that tab only)
-  $("gl-all").onclick = async () => {
-    if (!GL.data) return;
-    const tab = glUnlockTab(), on = glUnlockOn(), was = new Set([...$("gl-grid").querySelectorAll(".glmanual[data-v]")].map((e) => e.dataset.v));
-    // (what changes goes out, then comes in as it is now: what was revealed by hand, or what was hidden; Sylfried, 2026-12-17, 2026-12-18;
-    // what was revealed already stays as it is)
-    await glOut($("gl-grid").querySelectorAll(on ? ".glmanual" : ".hid[data-v], .unmet[data-v], .unheard[data-v]"));
-    if (PRD && on && tab !== "maps") await glVeil(tab);       // (hidden again: those revealed one by one too; the maps: Libre alone)
-    else await setUnlocked(GL.key, tab, !on);
-    if (!on) GL.came = (b, byHand) => !!byHand && !was.has(b);
-    glTabs(); glCards(false); GL.came = null;
-  };
+  $("gl-all").onclick = () => { if (GL.data) glToggleAll(glUnlockTab(), glUnlockOn(), $("gl-grid")); };
+}
+// A tab's button (or a part's: the published glossary's items, its monsters): everything open, or as it was again. What changes goes out,
+// then comes in as it is now: what was revealed by hand, or what was hidden (Sylfried, 2026-12-17, 2026-12-18; what was revealed already
+// stays as it is). Libre locked again: the first journal, its hero where its save has him (2026-12-18).
+async function glToggleAll(tab, on, root) {
+  const was = new Set([...root.querySelectorAll(".glmanual[data-v]")].map((e) => e.dataset.v));
+  await glOut(root.querySelectorAll(on ? ".glmanual" : ".hid[data-v], .unmet[data-v], .unheard[data-v]"));
+  if (PRD && on && tab !== "maps") await glVeil(tab);       // (hidden again: those revealed one by one too; the maps: Libre alone)
+  else await setUnlocked(GL.key, tab, !on);
+  if (!on) GL.came = (b, byHand) => !!byHand && !was.has(b);
+  const back = tab === "maps" && on;
+  if (back) {
+    const first = glLogs()[0];
+    GL.source = first ? first.id : null; GL.walkKey = null; GL.opened = null; GL.mapId = null; GL.mapView = null;
+    if (typeof M4 !== "undefined") M4.key = null;
+  }
+  glTabs(); glCards(back); GL.came = null;
 }
 // The header's platforms: the game's versions (app.js sideVersions), the one shown chosen
 function glHead() { platTabs($("gl-plats"), sideVersions(GL.key), GL.key, (k) => go("#/library/" + k)); glSp(); }
@@ -316,7 +323,7 @@ function glTabs() {
   box.closest(".stabs-row").hidden = !have.length;
   // (the glossary, Sylfried, 2026-12-07 14:49: open, its name and count those of its part chosen in its menu, Items or Bestiary;
   // elsewhere "Glossary", both counted; the map alone counts nothing, 2026-12-09)
-  const items = glHasItems() ? GL.data.items : [], gloss = GL.kind === "monsters" && items.length && !glLocked("monsters") ? glGloss() : null;
+  const items = glHasItems() ? GL.data.items : [], gloss = GL.kind === "monsters" && items.length && !glLocked("monsters") && !glMerged() ? glGloss() : null;
   const beasts = GL.data.models.filter((m) => m.kind === "monsters");
   if (gloss === "items") counts.monsters = items.length; else if (!gloss && items.length) counts.monsters = (counts.monsters || 0) + items.length;
   const seen = glAll() ? {} : { monsters: (gloss === "items" ? 0 : beasts.filter(glMet).length) + (gloss === "monsters" ? 0 : items.filter(glItemKnown).length) };
@@ -330,7 +337,7 @@ function glTabs() {
   // (what is unlocked or not shown alone, Sylfried, 2026-12-02; 12-02 evening: a list under the tab shown, opened by
   // the arrow after its name; not in a tab still to buy)
   const filtered = GL.seen && GL_FILTERED.includes(GL.kind) && !glLocked(GL.kind);
-  const arrow = (k) => (k === "monsters" && items.length && !glLocked(k) ? `<button type="button" class="stabdd glglossdd" aria-haspopup="listbox" title="${esc(t("gl.glossary"))}" aria-label="${esc(t("gl.glossary"))}"><span class="caret">▾</span></button>`
+  const arrow = (k) => (k === "monsters" && items.length && !glLocked(k) && !glMerged() ? `<button type="button" class="stabdd glglossdd" aria-haspopup="listbox" title="${esc(t("gl.glossary"))}" aria-label="${esc(t("gl.glossary"))}"><span class="caret">▾</span></button>`
     : filtered && k === GL.kind ? `<button type="button" class="stabdd${glFilter() === "all" ? "" : " on"}" aria-haspopup="listbox" title="${esc(t("gl.filter"))}" aria-label="${esc(t("gl.filter"))}"><span class="caret">▾</span></button>` : "");
   const pin = $("gl-pin");
   const fixed = have.filter((k) => k === "play" || GL_SECTIONS.includes(k));       // (held in place: Play and the sheet's sections)
@@ -360,13 +367,13 @@ function glTabs() {
   const all = $("gl-all");
   if (all) {
     const on = glUnlockOn();
-    all.hidden = !(GL.seen || GL.bonus) || !GL_UNLOCKS.includes(GL.kind) || (PRD && GL.kind === "quiz");
+    all.hidden = !(GL.seen || GL.bonus) || !GL_UNLOCKS.includes(GL.kind) || (PRD && GL.kind === "quiz") || (GL.kind === "monsters" && glMerged());     // (the glossary's parts: each its own)
     all.setAttribute("aria-pressed", on); all.textContent = t((PRD && GL_PRD_UNLOCK[GL.kind] || ["unlock.all", "unlock.reset"])[+on]);
   }
   glPoints();
   [pin, box].forEach((el) => el.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => {
     if (box.dataset.dragged) return;
-    if (b.dataset.kind === "monsters" && items.length && !pending.has("monsters") && !glLocked("monsters")) { glossMenu(); return; }     // (to buy: its purchase alone, Sylfried, 2026-12-08)
+    if (b.dataset.kind === "monsters" && items.length && !pending.has("monsters") && !glLocked("monsters") && !glMerged()) { glossMenu(); return; }     // (to buy: its purchase alone, Sylfried, 2026-12-08)
     if (pending.has(b.dataset.kind)) { GL.want = b.dataset.kind; return; }     // (opened once its data are there)
     GL.want = null;
     GL.kind = b.dataset.kind; GL.kinds[GL.key] = GL.kind; glDefault(); glTabs(); glShow();
@@ -525,7 +532,7 @@ function glCardsDraw(fresh) {
   box.classList.toggle("glmaps", GL.kind === "maps" && !!(GL.data.maps || GL.data.maps4));
   box.classList.toggle("glfights", !PRD && GL.kind === "monsters" && !!GL.data.battle && glGloss() === "monsters");
   box.classList.toggle("glitems", !PRD && GL.kind === "monsters" && glGloss() === "items");
-  box.classList.toggle("glshelves", PRD && GL.kind === "monsters" && (glGloss() === "items" || !!GL.data.battle));     // (the published glossary: glShelf)
+  box.classList.toggle("glgloss", GL.kind === "monsters" && glMerged());     // (the published glossary: glGlossary)
   box.classList.toggle("gledit", GL.kind === "tiles" && !!(GL.data.maps && GL.data.maps.editor) && glOwned("designer") && glEdMode() !== "message");
   box.classList.toggle("gljuke", GL.kind === "jukebox");
   box.classList.toggle("glquizzes", GL.kind === "quiz" && glOwned("quiz"));
@@ -539,6 +546,7 @@ function glCardsDraw(fresh) {
   if (GL.kind === "journal") { return glJournal(fresh); }
   if (GL.kind === "quiz") { return glQuiz(fresh); }
   if (GL.kind === "tiles" && GL.data.messages4) { box.classList.add("glmsgs"); return glMessages4(fresh); }
+  if (GL.kind === "monsters" && glMerged()) { return glGlossary(fresh); }
   if (GL.kind === "monsters" && glGloss() === "items") { return glItems(fresh); }
   if (GL.kind === "monsters" && GL.data.battle) { return PRD ? glBeasts(fresh) : glFightCards(fresh); }
   if (message) { return glMessages(fresh); }
@@ -580,6 +588,7 @@ const GL_ITEM_KINDS = ["weapon", "armor", "shield", "helmet", "accessory", "tool
 const GL_ITEM_STATS = ["atk", "def", "str", "agi", "wis", "luck"];
 const glHasItems = () => !!(GL.data && GL.data.items && GL.data.items.length);
 const glGloss = () => (glHasItems() && store("hub.gallery.glossary") !== "monsters" ? "items" : "monsters");
+const glMerged = () => PRD && glHasItems() && !!GL.data.battle;          // (the published edition: items and monsters in one tab, glGlossary)
 const glItemKnown = (i) => !GL.seen || glItemMine(i) || glOwned("item." + i.n);     // (the items: a button of their own to unlock them, Sylfried, 2026-12-17)
 // (shown only because it, or its tab, was unlocked by hand: not got in the game, nor bought, nor given)
 const glByHand = (tab, mine, b) => (unlocked(GL.key, tab) || unlocked(GL.key, b)) && !mine && !(GL.bonus && (GL.bonus.bought[b] || (GL.bonus.free || []).includes(b)));
@@ -620,9 +629,11 @@ function glShelf(box, rows, o) {
   const card = (r) => `<article class="gisheet panel${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${r.known && !r.hand ? "" : " glclick"}${
     glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}"${tip(r)}></article>`;
   const fill = (r, el) => { if (!el.dataset.ready) { el.dataset.ready = 1; el.innerHTML = r.known ? o.sheet(r) : glItemUnknownOf(r); } };
-  const aside = `<aside class="glshelfl panel">${rows.map((r) => `${r.head || ""}<button type="button" class="glirow${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}">
+  const on = !!o.tab && unlocked(GL.key, o.tab);
+  const aside = `<aside class="glshelfl panel">${o.tab ? `<div class="glshelfbar"><button type="button" class="btn small glhalfall" aria-pressed="${on}">${esc(t(on ? "unlock.reset" : "unlock.all"))}</button></div>` : ""}${rows.map((r) => `${r.head || ""}<button type="button" class="glirow${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}">
       <span class="ginum muted small">${r.num}</span><span class="giname">${r.icon || ""}${r.known ? `<span>${esc(r.name || GL_UNKNOWN)}</span>` : `<span class="mystery">${GL_UNKNOWN}</span>`}</span></button>`).join("")}</aside>`;
-  box.classList.toggle("flat", !!o.flat);
+  box.classList.add("glshelves"); box.classList.toggle("flat", !!o.flat);
+  const bind = () => { const b = box.querySelector(".glhalfall"); if (b) b.onclick = () => glToggleAll(o.tab, on, box); };
   let at = -1;
   const click = (ev, k) => {                                  // (the sheet in front: a click unlocks it, or hides it again)
     const r = rows[k];
@@ -641,6 +652,7 @@ function glShelf(box, rows, o) {
     };
     list.forEach((x, k) => (x.onclick = () => go(k)));
     if (rows.length) go(Math.max(0, o.at), true);
+    bind();
     return null;
   }
   box.innerHTML = `<div class="glshelf" style="--shelfw:${o.width}px">${glCarouselHtml(rows.map(card), o.label, false)}</div>` + aside;
@@ -656,6 +668,7 @@ function glShelf(box, rows, o) {
   });
   list.forEach((x, k) => (x.onclick = () => car.go(k)));
   slots.forEach((slot, k) => (slot.firstElementChild.onclick = (ev) => click(ev, k)));
+  bind();
   return car;
 }
 const glItemUnknownOf = (r) => (r.b.startsWith("item.") ? glItemUnknown() : glBeastUnknown(r.num));
@@ -672,8 +685,16 @@ function glItemSheet(i) {
     part("price", costs.length ? `<dl>${costs.map(([k, v]) => `<dt>${esc(t("gl.item." + k))}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "")}${
     part("sold", line(glSoldAt(i)))}${part("drop", line(drops))}${part("found", line(glFoundAt(i)))}${(i.said || []).length ? part("said", `<p class="muted">${esc(i.said.join(" "))}</p>`, { who: GL.data.wearers[6].name }) : ""}`;
 }
-function glItems(fresh) {
-  const box = $("gl-grid"), its = GL.data.items, top = box.scrollTop;
+function glGlossary(fresh) {                                  // (the items on the left, the monsters on the right, each with its list and its button)
+  const box = $("gl-grid");
+  box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
+  box.style.backgroundImage = "";
+  if (!box.querySelector("#gl-hitems")) box.innerHTML = `<div class="glhalf" id="gl-hitems"></div><div class="glhalf" id="gl-hbeasts"></div>`;
+  glItems(false, $("gl-hitems")); glBeasts(false, $("gl-hbeasts"));
+  if (fresh) animateIn(box, 0);
+}
+function glItems(fresh, box = $("gl-grid")) {
+  const its = GL.data.items, top = box.scrollTop;
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
@@ -687,7 +708,7 @@ function glItems(fresh) {
       return all.map((i, j) => ({ b: "item." + i.n, num: i.n + one, name: i.name, icon: glItemIcon(i.icon), known: glItemKnown(i), hand: glItemKnown(i) && glByHand("items", glItemMine(i), "item." + i.n), i,
         head: j ? "" : `<h3 class="glirow"><span>${esc(t("gl.ikind." + k))}<span class="jcount">${all.filter(glItemKnown).length}/${all.length}</span></span></h3>` }));
     });
-    glShelf(box, rows, { width: 440, label: t("gl.items"), flat: /^(nes|famicom)\//.test(GL.key), sheet: (r) => glItemSheet(r.i), at: rows.findIndex((r) => GL.item && GL.item.key === GL.key && r.i.n === GL.item.n),
+    glShelf(box, rows, { width: 440, label: t("gl.items"), tab: "items", flat: /^(nes|famicom)\//.test(GL.key), sheet: (r) => glItemSheet(r.i), at: rows.findIndex((r) => GL.item && GL.item.key === GL.key && r.i.n === GL.item.n),
       pick: (r, card, chosen) => { if (chosen) GL.item = { key: GL.key, n: r.i.n }; } });
     if (fresh) animateIn(box, 0);
     return;
@@ -807,8 +828,8 @@ function glBeastSheet(m, form, num) {
 }
 const glBeastUnknown = (num) => `<div class="gihead"><span class="ginum">${num}</span><h3>${GL_UNKNOWN}</h3></div><div class="gimon"><div class="gimonbox">${glItemQ()}</div></div>
   <section><dl>${glStats().concat("drop").map((k) => `<dt>${esc(k === "drop" ? t("gl.stat.drop") : glStatLabel(k))}</dt><dd class="mystery">${GL_UNKNOWN}</dd>`).join("")}</dl></section>`;
-function glBeasts(fresh) {
-  const box = $("gl-grid"), list = glList();
+function glBeasts(fresh, box = $("gl-grid")) {
+  const list = glList();
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   glGameFont();
@@ -824,10 +845,11 @@ function glBeasts(fresh) {
     const kinds = m.scenes || ["dungeon"], sc = B[kinds.includes(bgs.get(m.n)) ? bgs.get(m.n) : m.battle || kinds[0]] || B.dungeon;
     cv.width = sc.w; cv.height = sc.h; cv.className = "hd glbd";
     glPaintBattle(cv.getContext("2d"), sc, f);
-    const fit = () => { const k = glSnap(Math.max(1, Math.floor(Math.min(place.clientWidth * 0.94 / sc.w, place.clientHeight * 0.94 / sc.h)))); cv.style.width = sc.w * k + "px"; cv.style.height = sc.h * k + "px"; };
+    card.querySelector(".gimon").classList.add("glbdon");   // (the battle as wide as the sheet, edge to edge)
+    const fit = () => { const k = Math.min(place.clientWidth / sc.w, place.clientHeight / sc.h); cv.style.width = sc.w * k + "px"; cv.style.height = sc.h * k + "px"; };
     if (place.clientWidth) fit(); else requestAnimationFrame(fit);
   };
-  glShelf(box, rows, { width: 480, label: t("gl.monsters"), sheet: (r) => glBeastSheet(r.m, 0, r.num), at: rows.findIndex((r) => GL.beast && GL.beast.key === GL.key && r.m.n === GL.beast.n),
+  glShelf(box, rows, { width: 480, label: t("gl.monsters"), tab: "monsters", sheet: (r) => glBeastSheet(r.m, 0, r.num), at: rows.findIndex((r) => GL.beast && GL.beast.key === GL.key && r.m.n === GL.beast.n),
     pick: (r, card, chosen) => {
       if (r.known && !card.dataset.drawn) { card.dataset.drawn = 1; draw(r, card); }
       if (!chosen) return;
@@ -1413,7 +1435,7 @@ function glMaps(fresh, at, from) {
       return `<button type="button" class="glhot${h.ring ? " ring" : ""}${h === back ? " here" : ""}" data-i="${i}" title="${esc(name)}" aria-label="${esc(name)}">${world ? `<span class="win w-nes glmtag">${esc(name)}</span>` : ""}</button>`;
     }).join("")}${chests.map((c, i) => `<button type="button" class="glchest" data-i="${i}" aria-label="${esc(t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${doors.map((c, i) => `<button type="button" class="glchest gldoor" data-i="${i}" aria-label="${esc(t("gl.block.door"))}"></button>`).join("")}${trigs.map((x, i) => `<button type="button" class="gltrig" data-i="${i}" title="${esc(t("gl.trig." + x.id))}" aria-label="${esc(t("gl.trig." + x.id))}"></button>`).join("")}<div class="win w-nes glpop" hidden></div></div><div class="glblack" hidden></div>
     <div class="glmbar">${glFileMenu()}${glMapMenu(m)}
-      <button type="button" class="btn small glreset"${glChanged(m) ? "" : " hidden"}>${esc(t("bonus.hide.all"))}</button>
+      <button type="button" class="btn small glreset"${glChanged(m) ? "" : " hidden"}>${esc(t("gl.map.reset"))}</button>
       ${glWalkButton()}${glRevealButton()}${fog ? glLensButton() : ""}
 </div>
     <div class="glmzoom"><div class="glzoom" title="${esc(t("gl.zoom"))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
@@ -1540,18 +1562,18 @@ function glMaps(fresh, at, from) {
   }));
   // revealing (Sylfried, 2026-12-07): on each chest of a journal, what the player knows of it: nothing, revealed in the hub,
   // opened in the game (revealed before or not); without Reveal, nothing in a journal answers but what changes the map
-  const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "" };
+  const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "", left: "" };
   const marks = () => {
     const on = glRevealOn();
     box.classList.toggle("revealing", on && !!file); box.classList.toggle("gljournal", !!file);
     chestEls.forEach((el) => el.classList.toggle("inert", !!file && !on));
     npcs.forEach((n) => n.service && n.el.classList.toggle("inert", !!file && !on));
     chestEls.forEach((el, i) => {
-      const c = chests[i], st = taken(c) ? "taken" : glRevealed(chestKey(c)) ? "known" : "unknown";
-      el.title = file && (on || st === "taken") ? t("gl.rv." + st) : "";
+      const c = chests[i], was = taken(c) ? "taken" : glRevealed(chestKey(c)) ? "known" : "unknown", st = on || was === "taken" ? was : "left";
+      el.title = file ? t("gl.rv." + st) : "";
       if (el.dataset.rv === st) return;
       el.dataset.rv = st;
-      el.firstChild.innerHTML = RV[st] ? glIcon(RV[st], 10) : "?";
+      el.firstChild.innerHTML = RV[st] ? glIcon(RV[st], 10) : st === "left" ? "" : "?";
     });
     paint();
   };

@@ -1968,6 +1968,8 @@
   "st.game.room": "Esta pantalla de título es demasiado detallada para el cartucho. Ocupa {size} bytes y solo hay {room} libres.",
   "unlock.free.reset": "Volver a bloquear el modo libre",
   "gl.item.found": "Se encuentra en",
-  "gl.lens": "Lupa: ver lo que aún no se ha explorado"
+  "gl.lens": "Lupa: ver lo que aún no se ha explorado",
+  "gl.map.reset": "Restablecer",
+  "gl.rv.left": "Aún no cogido"
  }
 }

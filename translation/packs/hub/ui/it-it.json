@@ -1968,6 +1968,8 @@
   "st.game.room": "Questa schermata del titolo è troppo dettagliata per la cartuccia. Occupa {size} byte e ce ne sono solo {room} liberi.",
   "unlock.free.reset": "Bloccare di nuovo la modalità libera",
   "gl.item.found": "Si trova a",
-  "gl.lens": "Lente: vedere ciò che non è ancora esplorato"
+  "gl.lens": "Lente: vedere ciò che non è ancora esplorato",
+  "gl.map.reset": "Azzera",
+  "gl.rv.left": "Non ancora preso"
  }
 }

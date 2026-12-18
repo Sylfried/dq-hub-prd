@@ -1968,6 +1968,8 @@
   "st.game.room": "画面过于精细，卡带放不下。需要{size}字节，只剩{room}字节。",
   "unlock.free.reset": "重新锁定自由模式",
   "gl.item.found": "获得地点",
-  "gl.lens": "放大镜：查看尚未探索的地方"
+  "gl.lens": "放大镜：查看尚未探索的地方",
+  "gl.map.reset": "重置",
+  "gl.rv.left": "尚未取得"
  }
 }

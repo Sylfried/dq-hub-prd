@@ -1968,6 +1968,8 @@
   "st.game.room": "This title screen is too detailed for the cartridge. It takes {size} bytes and there is only room for {room}.",
   "unlock.free.reset": "Lock the free mode again",
   "gl.item.found": "Found in",
-  "gl.lens": "Magnifier: see what is not explored yet"
+  "gl.lens": "Magnifier: see what is not explored yet",
+  "gl.map.reset": "Reset",
+  "gl.rv.left": "Not taken yet"
  }
 }
