@@ -87,7 +87,7 @@ def _dq4_table(lib, name):
 
 
 def _script_commands(data, length=8):
-    """The commands of a script file: [(command number, its first `length` bytes)] (the port's reader, dq456_pc/randomizer/items.py)."""
+    """The commands of a script file: [(command number, its first `length` bytes)] (the port's reader, ports/dq456/randomizer/items.py)."""
     out, names = [], (b"initialize\x00", b"execute\x00", b"terminate\x00")
     for c in range(0, len(data) - 0x40, 16):
         if not any(data.startswith(x, c) for x in names):

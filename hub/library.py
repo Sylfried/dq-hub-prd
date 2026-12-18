@@ -11,8 +11,6 @@ from translation import sources
 from translation.pack import PACKS, Pack, fields, translates
 
 ROOT = sources.ROOT
-PORTS = {"dq456-portage": ROOT / "projects" / "dq456-portage", "dw-nes-portage": ROOT / "projects" / "dw-nes-portage"}
-PATCHES = ROOT / "projects" / "dq456-translate" / "src" / "patches"
 IMAGES = (".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".avif", ".svg")     # the page shows them as they are (other pictures: hub/media.py)
 ART = ("net", "cover", "logo", "icon")             # net: the whole box laid flat, as the README.txt of each game's artwork folder says
 VIDEOS = (".mp4", ".m4v", ".webm")                  # the page plays them as they are (other videos: made MP4, hub/media.py)
@@ -56,7 +54,7 @@ def _mark(title):
 
 
 def _patch_version(n):
-    m = re.search(r'^PATCH_VERSION = "([^"]+)"', (PATCHES / f"DQ{n}" / "build_patch.py").read_text("utf-8"), re.M)
+    m = re.search(r'^PATCH_VERSION = "([^"]+)"', (sources.PATCHES / f"dq{n}" / "build_patch.py").read_text("utf-8"), re.M)
     return m.group(1) if m else ""
 
 
@@ -152,8 +150,7 @@ def check_file(platform, game, path):
 
 def _dw_version(path):
     """The version of a ROM of Dragon Warrior / Dragon Quest the port knows (its rom.KNOWN), or None."""
-    sources.dw_port()
-    from dw_pc import rom
+    from ports.dw import rom
     try:
         version = rom.load(path).version
     except (OSError, ValueError):
@@ -451,16 +448,16 @@ def _brief(p, g):
 
 # --- saves ---
 def saves(platform, game):
-    """{folder, files: [{name, size, date}], savestates} where the port of the game keeps its saves today."""
+    """{folder, files: [{name, size, date}], savestates} where the port of the game keeps its saves."""
+    from . import progress
+    folder = progress.SAVES / platform / game
     if platform == "mobile":
-        folder = PORTS["dq456-portage"] / "data" / "saves" / game
         names = [f for f in sorted(folder.glob("data*.dat"))] if folder.is_dir() else []
         states = folder / "savestates"
     elif f"{platform}/{game}" in ("nes/dq1", "famicom/dq1"):         # (the same port: each ROM its own files)
         rom = sources.nes_rom() if platform == "nes" else sources.famicom_rom()
-        folder = PORTS["dw-nes-portage"] / "data" / "saves"
         names = [folder / (rom.stem + ".sav")] if rom and (folder / (rom.stem + ".sav")).is_file() else []
-        states = PORTS["dw-nes-portage"] / "data" / "savestates" / (rom.stem if rom else "-")
+        states = folder / "savestates" / (rom.stem if rom else "-")
     else:
         return None
     count = sum(1 for _ in states.rglob("*") if _.is_file()) if states.is_dir() else 0
@@ -481,8 +478,8 @@ def save_files(platform, game, mode=None):
         folder = progress._dq456_saves(game, mode)
         found = sorted(folder.glob("data*.dat")) if folder.is_dir() else []
     elif platform == "nes" and game == "dq1":
-        rom = sources.nes_rom()
-        found = [sav for sav in ([progress._battery_file(rom.stem, mode)] if rom else []) if sav.is_file()]
+        sav = progress.battery_file("nes/dq1", mode)
+        found = [sav] if sav and sav.is_file() else []
     else:
         found = []
     return [(path, path.name) for path in found]
@@ -847,83 +844,3 @@ def pad_state():
             return {"buttons": b, "axes": [st.lx * k, -st.ly * k, st.rx * k, -st.ry * k]}
     return None
 
-
-# --- gathering the files of earlier layouts ---
-def old_files():
-    """[(source path, platform, game)] of the player's files that the earlier tools of this project kept elsewhere:
-    the APK of DQ456_Tool (projects/dq456-translate/games/DQn/apks), its DS ROMs (roms/), the Dragon Warrior ROM of the
-    port (projects/dw-nes-portage/data/rom). Only those whose place in data/games is still empty."""
-    out = []
-    for n in (4, 5, 6):
-        for f in APKS:
-            src = ROOT / "projects" / "dq456-translate" / "games" / f"DQ{n}" / "apks" / f
-            if src.is_file() and not (game_dir("mobile", f"dq{n}") / f).is_file():
-                out.append((src, "mobile", f"dq{n}"))
-    roms = ROOT / "projects" / "dq456-translate" / "roms"
-    for src in sorted(roms.glob("*")) if roms.is_dir() else []:
-        if src.suffix.lower() in (".nds", ".zip"):
-            n = sources.DS_CODES.get(sources._ds_code(src))
-            if n and not has_files("ds", f"dq{n}"):
-                out.append((src, "ds", f"dq{n}"))
-    rom_dir = PORTS["dw-nes-portage"] / "data" / "rom"
-    for src in sorted(rom_dir.glob("*")) if rom_dir.is_dir() else []:
-        if src.suffix.lower() in (".nes", ".zip") and not has_files("nes", "dq1"):
-            out.append((src, "nes", "dq1"))
-            break
-    return out
-
-
-def split_famicom():
-    """Until 2026-11-29 the Famicom's Dragon Quest I-IV were the Japanese versions of the NES games: their files (versions.json
-    "ja" in data/games/nes/<game>) and pictures (<kind>.ja.<ext> in data/artwork/nes/<game>) go to the Famicom's games, the
-    same names (the pictures without .ja). Run at each start of the hub (nothing to do once done). -> [(source, destination)]"""
-    done = []
-    for game in ("dq1", "dq2", "dq3", "dq4"):
-        known = sources.version_of_files("nes", game)
-        left = dict(known)
-        for name, version in known.items():
-            src, dest = game_dir("nes", game) / name, game_dir("famicom", game) / name
-            if version != "ja":
-                continue
-            if src.is_file() and not dest.exists():
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(src), str(dest))
-                done.append((str(src), str(dest)))
-            if not src.exists():
-                del left[name]
-        if left != known:
-            path = game_dir("nes", game) / sources.VERSIONS_FILE
-            if left:
-                path.write_text(json.dumps(left, indent=1, ensure_ascii=False) + "\n", "utf-8")
-            else:
-                path.unlink(missing_ok=True)
-        art = data() / "artwork" / "nes" / game
-        for f in sorted(art.glob("*.ja.*")) if art.is_dir() else []:
-            dest = data() / "artwork" / "famicom" / game / f.name.replace(".ja.", ".", 1)
-            if not dest.exists():
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(f), str(dest))
-                done.append((str(f), str(dest)))
-    return done
-
-
-def gather(move=True):
-    """Moves (or copies) the files of old_files() into data/games, checked (a ROM keeps its name, the APK files take
-    their usual ones). -> [(source, destination or reason)]"""
-    done = []
-    for src, platform, game in old_files():
-        try:
-            slot, name = check_file(platform, game, src)
-        except ValueError as e:
-            done.append((str(src), "refused: " + str(e)))
-            continue
-        dest = game_dir(platform, game) / name
-        if dest.exists():
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if move:
-            shutil.move(str(src), str(dest))
-        else:
-            shutil.copyfile(src, dest)
-        done.append((str(src), str(dest)))
-    return done

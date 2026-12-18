@@ -23,7 +23,7 @@ import time
 from translation import sources
 
 GAMES = ("nes/dq1", "famicom/dq1", "mobile/dq4")
-IN_GAME = ("nes/dq1",)                  # the games whose port and exported ROM take a title screen of the Studio (dw_pc/studio_title.py)
+IN_GAME = ("nes/dq1",)                  # the games whose port and exported ROM take a title screen of the Studio (ports/dw/studio_title.py)
 FORMAT = 1
 MAX_SIDE, MAX_FRAMES, MAX_MS, MAX_ITEMS, MAX_LAYERS = 4096, 600, 60000, 256, 32
 PNG = "data:image/png;base64,"
@@ -216,9 +216,8 @@ def check(platform, game, language):
     path, rom = _path(platform, game, language), sources.nes_rom()
     if not path.is_file() or rom is None:
         return None
-    sources.dw_port()
-    from dw_pc import patched_rom, studio_title
-    from dw_pc.core.ppu import decode_tiles
+    from ports.dw import patched_rom, studio_title
+    from ports.dw.core.ppu import decode_tiles
     _, prg, chr_rom = patched_rom.parse(patched_rom.read_rom(rom)[0])
     try:
         studio_title.build(path, prg, decode_tiles(chr_rom), patched=True)

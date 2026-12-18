@@ -11,8 +11,9 @@ from pathlib import Path
 from translation import sources
 
 ROOT = sources.ROOT
-DQ456 = ROOT / "projects" / "dq456-portage"
-DW = ROOT / "projects" / "dw-nes-portage"
+DQ456 = sources.PORTS / "dq456"
+DW = sources.PORTS / "dw"
+SETTINGS = {"dq456": sources.DATA / "settings" / "dq456" / "settings.json", "dw": sources.DATA / "settings" / "dw.json"}      # (as the ports' paths.py)
 RATES = [0.5, 0.75, 1.0, 1.25, 1.5]
 
 # (section label key, [(setting key, label key, kind, values, value labels)]); kind: choice | slider (min, max) | toggle
@@ -77,7 +78,7 @@ DW_CONTROLS = [("controls.movement", ["up", "down", "left", "right"]), ("control
 DW_SPEEDS = [("speed.accelerator", "controls.accelerator", "choice", [2, 3, 4, 6, 8], [f"=x{v}" for v in (2, 3, 4, 6, 8)]),
              ("speed.battle", "controls.battle_speed", "choice", [1, 2, 3], ["common.normal", "common.fast", "common.very_fast"])]
 DW_SLOTS = 3                       # (a key action: up to three keys in the hub; the port takes any number)
-DQ456_KEYS = DQ456 / "dq456_pc" / "persistence" / "settings.py"         # (its keys' defaults, actions, names: read from it)
+DQ456_KEYS = DQ456 / "persistence" / "settings.py"         # (its keys' defaults, actions, names: read from it)
 DQ456_CONTROLS = [("controls.movement", ["up", "down", "left", "right"]), ("controls.camera", ["cam_left", "cam_right"]),
                   ("controls.speeds", ["accel", "battle_speed"]), ("controls.game_actions", ["A", "menu", "B", "map", "chat", "extra"]),
                   ("controls.other", ["modifier", "info"])]
@@ -85,9 +86,9 @@ DQ456_CONTROLS = [("controls.movement", ["up", "down", "left", "right"]), ("cont
 
 def _port(game):
     if game.startswith("mobile/"):
-        return "dq456", DQ456_SETTINGS, DQ456 / "data" / "settings" / "settings.json", DQ456 / "dq456_pc" / "languages" / game.split("/")[1]   # (each game its own texts)
+        return "dq456", DQ456_SETTINGS, SETTINGS["dq456"], DQ456 / "languages" / game.split("/")[1]   # (each game its own texts)
     if game in ("nes/dq1", "famicom/dq1"):                    # (the same port, its settings for both)
-        return "dw", DW_SETTINGS, DW / "data" / "settings.json", DW / "languages"
+        return "dw", DW_SETTINGS, SETTINGS["dw"], DW / "languages"
     raise ValueError(f"{game}: no port")
 
 
@@ -225,13 +226,12 @@ def _dq456_keys():
     body = [n for n in tree.body if (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in wanted for t in n.targets))
             or (isinstance(n, ast.FunctionDef) and n.name in wanted) or (isinstance(n, ast.Expr) and "DEFAULT_KEYS.update" in ast.unparse(n))]
     names = {"N_": lambda x: x, "sys": sys}
-    exec(compile(ast.Module(body=body, type_ignores=[]), "dq456_pc/persistence/settings.py", "exec"), names)
+    exec(compile(ast.Module(body=body, type_ignores=[]), "ports/dq456/persistence/settings.py", "exec"), names)
     return names
 
 
 def _dw_keys():
-    sources.dw_port()
-    from dw_pc import menu, settings
+    from ports.dw import menu, settings
     return menu, settings
 
 

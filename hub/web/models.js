@@ -3,13 +3,11 @@
 
 // --- drawing: a frame's palette indices -> its picture (made once), at the model's scale (whole pixels) ---
 // (an enemy on the background of where it is met: where the game shows it on it; hub/gallery.py)
-// (DQ IV: its scenes, a picture each behind the monster: bestiary4.js, hub/gallery4.py _dq4_scene; Dragon Warrior: its two, palette indices)
+// (DQ IV: its scenes, a picture each behind the monster: hub/gallery4.py _dq4_scene; Dragon Warrior: its two, palette indices)
 const glBackdrop = (m) => { const B = GL.data && GL.data.battle; return m.kind === "monsters" && m.at && B ? (B.scenes ? B.scenes[m.battle] || null : B[m.battle || "dungeon"]) : null; };
 const glRgb = (c) => (c ? [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : null);
 const GL_SHAPE = [60, 60, 60];                              // (an enemy not met yet: its shape only, dark, seen on a dungeon's black too)
-function glImage(m, fi, dark, alone) {
-  const line = !alone && !PRD && m.party && glLine(m);     // (the published edition: one enemy at a time)
-  if (line) return glLineImage(m, line, fi, dark);
+function glImage(m, fi, dark) {
   if (m.atlas && !m._atlas) return glParts(m, m.frames[fi], dark);     // (its picture not loaded yet: drawn, not kept)
   const bd = glBackdrop(m), at = fi + (dark ? (dark === "mask" ? "m" : "s") : "");
   m._img = m._img || {};
@@ -44,38 +42,14 @@ function glParts(m, f, dark) {
   if (dark) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-in"; g.fillStyle = `rgb(${GL_SHAPE})`; g.fillRect(0, 0, W, H); }
   return g.getImageData(0, 0, W, H);
 }
-// A DQ IV boss's fight (hub/gallery.py party, width: its picture shows its whole group): its monsters side by side as the game places
-// them (BattleMonsterDraw2::setup: each as wide as it is, the row centred), [[model, its offset]], null for a boss alone
-function glLine(m) {
-  if (m._line !== undefined) return m._line;
-  const ms = (m.party || []).flatMap((p) => Array(p.count).fill(p.n === m.n ? m : GL.data.models.find((x) => x.kind === "monsters" && x.n === p.n))).filter(Boolean);
-  if (ms.length < 2) return (m._line = null);
-  let at = -ms.reduce((s, x) => s + (x.width || 0), 0) / 2;
-  return (m._line = ms.map((x) => { const dx = at + (x.width || 0) / 2; at += x.width || 0; return [x, Math.round(dx)]; }));
-}
-// (its frame fi; the others: their moves at rest, as the time goes)
-function glLineImage(m, line, fi, dark) {
-  const bd = glBackdrop(m), [W, H] = bd ? [bd.w, bd.h] : glSize(m), c = document.createElement("canvas"), now = performance.now();
-  c.width = W; c.height = H;
-  const g = c.getContext("2d");
-  for (const [x, dx] of line) g.drawImage(glCanvas(x, x === m ? fi : glIdleAt(x, now), dark), dx, 0);
-  return g.getImageData(0, 0, W, H);
-}
 // a model's frame as a canvas (kept once its picture is loaded)
 function glCanvas(m, fi, dark) {
   const k = fi + (dark ? (dark === "mask" ? "m" : "s") : ""), kept = (m._cv = m._cv || {});
   if (kept[k]) return kept[k];
-  const img = glImage(m, fi, dark, true), c = document.createElement("canvas");
+  const img = glImage(m, fi, dark), c = document.createElement("canvas");
   c.width = img.width; c.height = img.height; c.getContext("2d").putImageData(img, 0, 0);
   if (!m.atlas || m._atlas) kept[k] = c;
   return c;
-}
-// the frame of its moves at rest at a time (ms), as the game's pace
-function glIdleAt(m, now) {
-  const s = glIdle(m).steps[0], total = s.times.reduce((a, b) => a + b, 0);
-  let f = Math.floor(now / 1000 * ((GL.data && GL.data.fps) || 60)) % total, i = 0;
-  while (f >= s.times[i]) f -= s.times[i++];
-  return s.frames[i];
 }
 // the pictures of a game's models (DQ IV's monsters: their textures), loaded before they are drawn
 async function glAtlases(data) {
@@ -146,14 +120,6 @@ function glPlay(p, anim, once) {
   GL.players.add(p);
   if (!GL.raf) GL.raf = requestAnimationFrame(glTick);
 }
-function glStop(p) { GL.players.delete(p); p.anim = null; glPose(p); }
-// a monster in the list: its animation at rest under the pointer
-function glHoverPlays(b, m) {
-  if (!glIdle(m)) return;
-  const p = glPlayer(b.querySelector("canvas"), m);
-  b.onpointerenter = b.onfocus = () => glRest(p);
-  b.onpointerleave = b.onblur = () => glStop(p);
-}
 function glRest(p) { glPlay(p, glIdle(p.m)); }                // (no animation at rest: its frame at rest)
 function glTick(now) {
   GL.raf = 0;
@@ -186,7 +152,6 @@ function glTick(now) {
 // always on it; Space plays its animations as a click. ---
 const glIcon = (d, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 function glRoom(m, from, d) {
-  if (m.kind === "monsters" && GL.data.battle) return glView(m, from, d);
   const old = d && GL.room, haloWas = old && old.room.querySelector(".glhalo").style.transform;
   if (old) { glDrop(old); GL.room = null; } else glClose(true);
   const others = m.anims.filter((a) => a.id !== m.idle), many = glList().length > 1;
@@ -319,20 +284,14 @@ const glDrop = (r) => r.room.querySelectorAll("canvas").forEach((cv) => { for (c
 function glClose(now) {
   const r = GL.room;
   if (!r) return;
-  if (r.rush && !r.rush.ended) {                               // (a rush: RUN asked when it can be, else given up)
-    if (!now && r.quit && r.quit()) return;
-    glRushStop();
-  }
   GL.room = null;
   glDrop(r);
-  if (r.closed) r.closed(now);                                // (a battle: its music stops)
   moved();
   if (now) { r.room.remove(); r.shade.remove(); return; }
   fadeOut(r.room); fadeOut(r.shade);
 }
 window.addEventListener("keydown", (ev) => {
   if (!GL.room) return;
-  if (GL.room.key) { if (GL.room.key(ev)) { ev.preventDefault(); ev.stopPropagation(); } return; }
   if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); glClose(); }
   else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); ev.stopPropagation(); glSwap(ev.key === "ArrowRight" ? 1 : -1); }
   else if (ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) GL.room.play(); }   // (Space: its animations, as a click)

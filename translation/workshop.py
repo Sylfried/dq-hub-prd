@@ -50,15 +50,14 @@ _PLACES = {}
 def _text_places(n):
     """{key: [place]}: where the engine of DQ n shows a menu text by its number, and the room it has there ({"window", "type", "cell",
     "kind": "button" or "cell", "width" and "height" in the menus' font pixels, "lines"}), as the port reads it from the game at its first
-    start (projects/dq456-portage/tools/text_rooms.py, ui_text_rooms.json in its cache); {} before."""
-    found = sorted((sources.ROOT / "projects" / "dq456-portage" / "data" / "cache" / f"dq{n}").glob("*/ui_text_rooms.json"),
-                   key=lambda p: p.stat().st_mtime)
-    if not found:
+    start (ports/dq456/layout/text_rooms.py, ui_text_rooms.json in its cache); {} before."""
+    path = sources.DATA / "cache" / "ports" / f"dq{n}" / "ui_text_rooms.json"
+    if not path.is_file():
         return {}
-    stamp = (str(found[-1]), found[-1].stat().st_mtime_ns)
+    stamp = path.stat().st_mtime_ns
     if _PLACES.get(n, (None,))[0] != stamp:
         try:
-            _PLACES[n] = (stamp, json.loads(found[-1].read_text("utf-8"))["texts"])
+            _PLACES[n] = (stamp, json.loads(path.read_text("utf-8"))["texts"])
         except Exception:
             _PLACES[n] = (stamp, {})
     return _PLACES[n][1]
@@ -287,10 +286,9 @@ def join_form(form):
 
 
 def _dw_letters():
-    """What the port of Dragon Warrior draws (dw_pc: the game's letters, those the translation adds, the signs it
+    """What the port of Dragon Warrior draws (ports/dw: the game's letters, those the translation adds, the signs it
     writes with them)."""
-    sources.dw_port()
-    from dw_pc import texts as T, translation as TR
+    from ports.dw import texts as T, translation as TR
     taken = set(TR.LETTERS.values()) | {0x51, 0x53, 0x54}        # (tiles the accented letters are drawn in: texts.encode)
     return {c for b, c in T.CHARS.items() if len(c) == 1 and b not in taken} | set(TR.LETTERS) | set("'’«»\u00a0…")
 

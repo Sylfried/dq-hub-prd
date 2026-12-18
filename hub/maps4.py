@@ -569,18 +569,14 @@ class _Engine:
 
     @staticmethod
     def start():
-        port = progress.ROOT / "projects" / "dq456-portage"
-        python = next((p for p in (port / ".venv" / "Scripts" / "python.exe", port / ".venv" / "bin" / "python") if p.is_file()), None)
-        if python is None and importlib.util.find_spec("unicorn"):
-            python = sys.executable
         apk = _apk().parent
-        if python is None or not (apk / "split_config.arm64_v8a.apk").is_file():
+        if not importlib.util.find_spec("unicorn") or not (apk / "split_config.arm64_v8a.apk").is_file():
             return None
         folder = sources.DATA / "cache" / "gallery" / "mobile-dq4" / "engine"
         folder.mkdir(parents=True, exist_ok=True)
         (sources.DATA / "logs").mkdir(parents=True, exist_ok=True)
         with open(sources.DATA / "logs" / "mobile-dq4-maps.log", "w", encoding="utf-8") as notes:
-            return subprocess.Popen([str(python), "-u", "-m", "dq456_pc.core.map_state", str(apk), str(folder)], cwd=port, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes,
+            return subprocess.Popen([sys.executable, "-u", "-m", "ports.dq456.core.map_state", str(apk), str(folder)], cwd=sources.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes,
                                     text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
@@ -618,8 +614,7 @@ def log(path, mtime):
     """What an adventure log of DQ IV says (the port's data<n>.dat): {map (or world<n>), x, y, z (a world: x, y in pixels), a:
     its way (a turn: 1; 0 south, a quarter east; the log's own on a world: 0 to 7, from north by east), chapter, night, wagon, party: [{n: a member, h: its sheet, dead}], switches,
     taken: [numbers], veil: [16 numbers], hero: its name}; none when it cannot be read."""
-    progress.port_path()
-    from dq456_pc.persistence import logfile_format
+    from ports.dq456.persistence import logfile_format
     try:
         with open(path, "rb") as f:
             d = logfile_format.decrypt(f.read())

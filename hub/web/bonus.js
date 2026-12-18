@@ -8,7 +8,7 @@
 const GL_BONUS_OF = { tiles: "designer", quiz: "quiz", maps: "maps", jukebox: "jukebox", monsters: "glossary" };
 const glPointsName = () => (GL.bonus && GL.bonus.points_name) || "";
 // a bonus's tab (unlocked: all of that tab open), the tabs that something unlocks
-const GL_TAB_OF = { designer: "tiles", battles: "monsters", glossary: "monsters", jukebox: "jukebox", tile: "tiles", char: "tiles", maps: "maps", journal: "journal",
+const GL_TAB_OF = { designer: "tiles", glossary: "monsters", jukebox: "jukebox", tile: "tiles", char: "tiles", maps: "maps", journal: "journal",
   map: "maps", enemy: "monsters", item: "items", drop: "monsters", music: "jukebox", sound: "jukebox", quiz: "quiz", ach: "achievements" };
 // what is not open yet says it is to buy: its tooltip, then its price; an achievement and a
 // journal's step "revealed"
@@ -17,13 +17,9 @@ const glBuyLabel = (b) => (PRD ? t(/^(enemy|item)\./.test(b) ? "bonus.unlock" : 
 // open shows its own facts; greyed while the points left do not pay it
 const glTag = (b) => (GL.bonus && GL.bonus.prices[b] ? `<span class="gltag${GL.bonus.left < GL.bonus.prices[b] ? " short" : ""}">${glIcon(GL_LOCK_ICON, 12)}${esc(GL.bonus.prices[b] + " " + glPointsName())}</span>` : "");
 const glBuyHint = (b, what) => (GL.bonus && GL.bonus.prices[b] ? what + "\n" + glBuyLabel(b) : what);
-const GL_UNLOCKS = ["achievements", "maps", "monsters", "jukebox", "tiles", "journal", "quiz"];
-// (the glossary's button: its items' or its monsters', each its own)
-const glUnlockTab = () => (GL.kind === "monsters" && glGloss() === "items" ? "items" : GL.kind);
-const glUnlockOn = () => unlocked(GL.key, glUnlockTab());
-// The published edition's one choice for what is still hidden in a game (its settings): as it is played, or all of it shown. Back to the
+// The one choice for what is still hidden in a game (its settings): as it is played, or all of it shown. Back to the
 // first one, what was revealed by hand is hidden again, and the maps show a save again, not the free one.
-const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "items", "monsters"];
+const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "items", "monsters", ...(PRD ? [] : ["tiles", "quiz"])];
 const glRevealedAll = () => GL_REVEAL.every((x) => unlocked(GL.key, x));
 async function glRevealAll(on) {
   await saveSettings({ unlocked: { ...((APP.settings && APP.settings.unlocked) || {}), [GL.key]: on ? GL_REVEAL : [] } });
@@ -70,13 +66,13 @@ function glBonusName(b, named) {
 }
 const GL_LOCK_ICON = "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z";
 // the points' icon (the game's own): its first monster, the slime, as the game draws it (DQ IV: the first
-// frame of its battles); a star until the game is read
+// frame); a star until the game is read
 function glPointsIcon() {
   const ms = (GL.data && GL.data.models) || [], m = ms.find((x) => x.id === "monster.00") || ms.find((x) => x.kind === "monsters" && x.n === 0);
   if (m && m.atlas && !m._atlas) (m._asked ||= glAtlases({ models: [m] }).then(() => { glPoints(); if (GL.kind === "achievements") glCards(false); }));     // (its picture: drawn again with it)
   if (!m || (m.atlas && !m._atlas)) return glIcon(GL_STAR, 15);
   if (!m._icon) {
-    const img = glImage({ ...m, at: null, _img: null }, 0), w = img.width;                                   // (without its battle's scenery)
+    const img = glImage({ ...m, at: null, _img: null }, 0), w = img.width;                                   // (without its scenery)
     let [x0, y0, x1, y1] = [w, img.height, -1, -1];
     for (let i = 0; i < w * img.height; i++) if (img.data[4 * i + 3]) { const x = i % w, y = Math.floor(i / w); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     const cv = document.createElement("canvas");
@@ -116,7 +112,7 @@ async function glHistory() {
 function glReset() {
   const B = GL.bonus, p = glPointsName(), g = GL.lib && GL.lib.platforms.flatMap((x) => x.games).find((x) => x.key === GL.key);
   if (!B) return;
-  const items = (PRD ? ["ach", "seen", "shown"] : ["ach", "points", "seen", "open"]).map((k) => `<li>${esc(t("gl.reset." + k, { p, all: t("unlock.all") }))}</li>`).join("");
+  const items = (PRD ? ["ach", "seen", "shown"] : ["ach", "points", "seen", "open"]).map((k) => `<li>${esc(t("gl.reset." + k, { p, all: t("reveal.all") }))}</li>`).join("");
   const box = modal(`<h2 class="t h2">${esc(t("gl.ach.reset"))}</h2><p class="muted">${esc(g ? listTitle(g) + " · " + g.edition : "").replace(/ · $/, "")}</p>
     <p>${esc(t("gl.reset.what"))}</p><ul class="resetlist">${items}</ul>
     <p class="muted small">${esc(t("gl.reset.keep"))}</p><p class="resetwarn"><b>${esc(t("gl.reset.warn"))}</b></p>`, "ask reset");
@@ -172,7 +168,6 @@ async function glBuy(b, then) {
   const [platform, game] = GL.key.split("/");
   try {
     GL.bonus = await api("bonus_buy", { platform, game, lang: LANG, bonus: b });
-    if (b === "glossary") store("hub.gallery.glossary", "items");     // (bought: its items first)
     toast(t("bonus.bought", { name: glBonusName(b, true) }));
   } catch (e) { toast(e.message, true); return; }
   if (then) then();

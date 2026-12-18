@@ -1,7 +1,7 @@
 """The jukebox (#/jukebox): the music and sounds of a game, read from the player's own files; nothing is written.
 
 DQ IV, V, VI (mobile): the AKB files of split_UnityDataAssetPack.apk (assets/sound/BGM%02d.akb, SE%04d.akb; the
-format: projects/dq456-portage/dq456_pc/sound.py, whose decoder is copied here). An Ogg Vorbis sound goes to the page
+format: ports/dq456/sound.py, whose decoder is copied here). An Ogg Vorbis sound goes to the page
 as it is, an MS-ADPCM one as a WAV file decoded here; the page plays it with its loop, at the volume the game gives it
 (the file's own volume x assets/sound/snd_vol.dat, as the port).
 
@@ -13,7 +13,7 @@ the Super Famicom album KICA-1468 disc 3, 1-23; DQ V: the overture), in the hub'
 
 Dragon Warrior (NES): the game's own sound engine (bank 1: InitMusicSFX $81A0, A = the music or sound effect number;
 UpdateSound $8028, once a frame; its variables in $E6-$FF; numbers and names: the disassembly nmikstas/dragon-warrior-
-disassembly) run on the port's CPU and APU (projects/dw-nes-portage/dw_pc/core), from the player's ROM. A piece's loop is
+disassembly) run on the port's CPU and APU (ports/dw/core), from the player's ROM. A piece's loop is
 found where the engine comes back to a state it had (its data pointers, return addresses, note counters, tempo; compared
 when the tempo makes a step), then moved back as long as the steps before are the same; a jingle ends where the game waits
 for it (its first $FC, WaitForMusicEnd), a sound effect when the engine says it is over. The sound is rendered once
@@ -256,9 +256,8 @@ def _dq_copies(prg, chr_rom):
 def _dw_run(prg, num, audio=False, chr_rom=b""):
     """Run the game's sound engine on `num`: (loop (first frame, end frame) or None, end frame or None, samples or None).
     `prg`: Dragon Warrior's 64 KB, or Dragon Quest's 32 KB (its CHR ROM: the pieces copied from it)."""
-    sources.dw_port()
-    from dw_pc.core.apu import APU
-    from dw_pc.core.cpu import CPU
+    from ports.dw.core.apu import APU
+    from ports.dw.core.cpu import CPU
     japanese = len(prg) == 0x8000
     bank1, bank3 = (prg[:0x4000], prg[0x4000:]) if japanese else (prg[0x4000:0x8000], prg[0xC000:0x10000])
     ram, prg_ram, apu, box = bytearray(0x800), bytearray(0x2000), APU(), {}
@@ -349,8 +348,7 @@ def _dw_run(prg, num, audio=False, chr_rom=b""):
 
 
 def _dw_rom(path):
-    sources.dw_port()
-    from dw_pc import rom as ROM
+    from ports.dw import rom as ROM
     return ROM.load(path)
 
 

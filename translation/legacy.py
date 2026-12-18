@@ -1,8 +1,8 @@
 """The language packs -> the files the ports read at each launch. The workshop writes them after every change.
 
-- Dragon Warrior (projects/dw-nes-portage/languages/<code>.json): their "game" part, and their "menus", the port's own
+- Dragon Warrior (ports/dw/languages/<code>.json): their "game" part, and their "menus", the port's own
   texts, the pack's "port.<key>".
-- DQ IV, V, VI (projects/dq456-portage/dq456_pc/languages/<game>/<code>.json, each game its own): their "entries", the
+- DQ IV, V, VI (ports/dq456/languages/<game>/<code>.json, each game its own): their "entries", the
   port's own texts, the pack's "port.<key>", for the languages a pack has. Their game texts: the patch
   reads the pack itself (build_patch.py --pack).
 
@@ -14,10 +14,10 @@ import json, sys
 from pathlib import Path
 
 from .pack import Pack, own_text, pack_path, sort_key
-from .sources import DQ456_ENGLISH_ONLY, DQ456_LANGUAGES, PORT
+from .sources import DQ456_ENGLISH_ONLY, DQ456_LANGUAGES, PORT, PORTS
 
 ROOT = Path(__file__).resolve().parent.parent
-DW_LANGUAGES = ROOT / "projects" / "dw-nes-portage" / "languages"
+DW_LANGUAGES = PORTS / "dw" / "languages"
 DQ456_GAMES = ("dq4", "dq5", "dq6")
 
 
@@ -90,7 +90,7 @@ def dq456_into_document(p, doc):
 
 
 def dq456_dumps(doc):
-    """The layout the port writes its language files in (dq456_pc/language.py write_file)."""
+    """The layout the port writes its language files in (ports/dq456/language.py write_file)."""
     js = lambda v: json.dumps(v, ensure_ascii=False)
     body = ['  {"key": %s, "en": %s, "text": %s}' % (js(e["key"]), js(e["en"]), js(e["text"])) for e in doc["entries"]]
     return "\n".join(['{', ' "name": %s,' % js(doc["name"]), ' "flag": %s,' % js(doc["flag"]), ' "help": %s,' % js(doc["help"]), ' "entries": ['] +

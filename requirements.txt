@@ -1,0 +1,19 @@
+# The Python modules of the hub, its games and its patch, at exact versions (Python 3.12 to 3.14); installed by install_hub.bat and launch_hub.bat,
+# again when this list changes (hub/install.py). To upgrade one: change it here, run the tests and play each game on Windows
+# (the engine's hooks rewrite ARM code that Unicorn has already translated and depend on ctl_flush_tb: another Unicorn may break them).
+#
+# The window of the hub (without it, Edge in app mode or the default browser shows the page).
+pywebview==6.2.1
+# The games: the window, the pictures, the sound.
+pyglet==2.1.19
+numpy==2.5.4
+pillow==13.0.0
+sounddevice==0.5.6
+soundfile==0.14.0
+# DQ IV, V and VI: their engine, their code read, their Unity data (the French title screen too).
+unicorn==2.1.4
+capstone==5.0.9
+UnityPy==1.25.4
+# The translator: the games' fonts, the Excel workbooks.
+fonttools==4.68.0
+openpyxl==3.1.5

@@ -85,10 +85,9 @@ DW_POINTERS = {"chars": (0x1332, 0x9334), "sp_pal": (0x1A24, 0x9A8B), "en_pals":
                "en_grid": (0xCEAA, 0xF522), "en_caves": (0xCF02, 0xF542),
                # the enemies' stats (LoadEnemyStats: ADC EnStatTblPtr, bank 1, the pointer to EnStatTbl), the spells' costs
                # in MP (CheckMP: CMP SpellCostTbl,X, bank 0)
-               "en_stats": (0x596A, 0x9E49, 1), "spell_costs": (0xDB8C, 0x9D53, 0),
-               # the hero's stats (LoadStats: SBC LevelUpTbl,X; LDA WeaponsBonusTbl,X, ArmorBonusTbl,X, ShieldBonusTbl,X, bank 0;
-               # SetBaseStats, bank 1: the pointer to BaseStatsTbl before it)
-               "level_exp": (0xF05A, 0xF35B), "level_stats": (0x60CB, 0xA0CD, 1), "weapon_bonus": (0xF0D6, 0x99CF, 0),
+               "en_stats": (0x596A, 0x9E49, 1),
+               # what the equipment gives (LoadStats: LDA WeaponsBonusTbl,X, ArmorBonusTbl,X, ShieldBonusTbl,X, bank 0)
+               "weapon_bonus": (0xF0D6, 0x99CF, 0),
                "armor_bonus": (0xF0EA, 0x99D7, 0), "shield_bonus": (0xF0F7, 0x99DF, 0)}
 DW_LINKS_SIZE = 0xD9A1                                   # (CPX #$99: the operand, 3 bytes an entry)
 DW_TREASURES_SIZE = 0x5953                               # (LDX #$7B: the operand, 4 bytes an entry)
@@ -126,8 +125,7 @@ DQ_TABLES = {"chars": 0xA838, "sp_pal": 0x8765, "en_pals": ("chr", 0x6E7D), "end
              "map_target": ("chr", 0x71A3), "music": 0xB3B1, "npcs": 0xA938, "shops": 0x804A, "costs": 0x8000, "key_costs": 0x8042,
              "inn_costs": 0x8045, "treasures": ("chr", 0x708E), "battle_bg": 0x8789, "battle_order": ("chr", 0x705D),
              "en_groups": 0x817B, "en_grid": 0x814E, "en_caves": 0x816E, "stats": ("chr", 0x723C), "enemies": 0x80D8,
-             "spell_costs": 0x884D, "level_exp": 0x809C, "weapon_bonus": 0x8088, "armor_bonus": 0x8090, "shield_bonus": 0x8098}
-DQ_LEVEL_STATS = 0x3F00                                  # (tbl_levelstats: in its CHR ROM, bank 1, that stats_load reads through the PPU)
+             "weapon_bonus": 0x8088, "armor_bonus": 0x8090, "shield_bonus": 0x8098}
 DQ_ENEMY_BASE = 0x6AE2                                   # (its enemies' sprites: the pointers' 15 bits from there, in the CHR ROM)
 DQ_COVERS = {0x08: 0xA22A, 0x09: 0xA3EC, 0x0A: 0xA4B4, 0x0B: 0xA676}   # (the covered parts: map_cover_data, as Dragon Warrior's)
 DQ_COUNTS = {"links_count": 0x99, "treasures_count": 0x7B, "blocks_count": 24}
@@ -135,7 +133,7 @@ DQ_CHARACTERS = tuple((ident, row, fixed or (("down", row),), walks) for ident, 
 DQ_END_TILES = (4, 5)                                     # CHR banks (4 KB) of its true form: background, sprites (cnrom_bank_sec_02)
 DQ_SHEETS = (0, 1, 4, 5)                                  # its graphics (the others: code and data)
 DQ_START = {"map": 0x05, "x": 3, "y": 4, "dir": "down"}
-JAPANESE = "famicom/dq1"     # its texts: its own, in Japanese, whatever the hub's language (dw_pc/japanese.py texts)
+JAPANESE = "famicom/dq1"     # its texts: its own, in Japanese, whatever the hub's language (ports/dw/japanese.py texts)
 # Dragon Quest's letters (its font, the CHR ROM's bank 0; names of the disassembly's charmap): the digits, the hiragana, the
 # small ones, the katakana it has (リ: the hiragana's), the marks; ゛ and ゜ are written on the row above their letter
 # (window_putc_cont: tile_dakuten_lo, tile_handakuten_lo). Its dialog window (as the game draws it: 20 x 10 tiles at (6, 18)):
@@ -165,8 +163,7 @@ def games():
 
 
 def _colours():
-    sources.dw_port()
-    from dw_pc.core.ppu import NES_COLOURS
+    from ports.dw.core.ppu import NES_COLOURS
     return ["#%02x%02x%02x" % tuple(int(c) for c in NES_COLOURS[i & 0x3F]) for i in range(64)]
 
 
@@ -333,57 +330,22 @@ DW_BATTLE_PALETTES = ((0xC1, 0), (0xCA, 1), (0xDE, 2), (0x100, 3))
 # does, a 2 x 2 block a frame from the middle outward (CmbtBGPlcmntTbl: x in the high nibble, y in the low one, in
 # tiles).
 DW_BATTLE_BLOCKS, DW_OUTSIDE_FIXED = 49, (0x18,)
-DW_FIGHT_MUSIC, DW_BOSS_MUSIC = "BGM%02d" % 0x0E, "BGM%02d" % 0x0F   # (InitFight: MSC_ENTR_FGHT; the true form's MSC_END_BOSS)
 # an enemy's stats (EnStatTbl, 16 bytes each: attack, defense, hit points, spells, its resistances to SLEEP (high 4
 # bits) and STOPSPELL, to HURT (high 4 bits) and its dodge, experience, gold), those its window shows
-# (as the hero's window, its 5 rows: HP, attack, defense, G, E); the battle tries its resistances as the
-# game: a spell fails when a random 0-15 is below it (ChkSpellFail), it dodges an attack when a random 0-63 is below
-# its dodge (PlyrFight)
+# (as the hero's window, its 5 rows: HP, attack, defense, G, E))
 DW_STATS, DW_STATS_AT = ("hp", "atk", "def", "gold", "exp"), (2, 0, 1, 7, 6)
-# A battle as the game's (the whole battle: the hero of the adventure played last,
-# the enemy's turn, victory or death): its texts (the keys of the game's texts: the windows' and the messages), its
-# sounds (SFX_*: SE<n - $7F>), its musics
+# what the sheets and the quizzes say of a battle: the keys of the game's texts (the stats' names, the spells, the items that do something in a battle,
+# ChkCmbtItemUsed, in the inventory's order: their names, two lines as the inventory's window)
 DW_BATTLE_TEXTS = {
-    "command": "window.command_battle.01", "fight": "window.command_battle.02", "spell": "window.command_battle.03",
-    "run": "window.command_battle.04", "item": "window.command_battle.05", "spells": "window.spell.01",
     "lv": "window.popup.01", "hp": "window.popup.02", "mp": "window.popup.03", "gold": "window.popup.04", "exp": "window.popup.05",
-    "near": "dialog.15.02", "what": "dialog.15.08", "attacks": "dialog.15.05", "excellent": "dialog.17.04",
-    "chant": "dialog.04.00", "not_here": "dialog.15.09", "asleep": "dialog.15.12", "stopped": "dialog.15.13",
-    "flee": "dialog.16.05", "dodge": "dialog.17.10", "fails": "dialog.15.11", "asleep_still": "dialog.16.08",
-    "woke": "dialog.01.00", "spell_names": ["spell.%02d" % i for i in range(10)],
-    # the rest of the battle: who acts first, the damage, the end, the enemy's turn
-    "first": "dialog.15.04", "runs_away": "dialog.15.03", "damage": "dialog.15.06", "failed": "dialog.15.07",
-    "blocked": "dialog.15.10", "won": "dialog.15.14", "yes": "window.yes_no.01", "no": "window.yes_no.02",
-    "no_spell": "dialog.04.01", "low_mp": "dialog.04.02", "nothing": "dialog.04.13", "run_blocked": "dialog.16.06",
-    "en_attacks": "dialog.16.09", "hp_lost": "dialog.16.10", "en_missed": "dialog.16.11", "en_chants": "dialog.16.12",
-    "en_spell": "dialog.16.13", "hero_blocked": "dialog.16.14", "fire": "dialog.16.15", "sleep": "dialog.17.06",
-    "still_asleep": "dialog.17.07", "wakes": "dialog.17.08", "recovered": "dialog.17.09", "dead": "dialog.01.01",
-    "reveal": "dialog.18.09",
-    # the items that do something in a battle (ChkCmbtItemUsed), in the inventory's order: their names (two lines, as
-    # the inventory's window) and messages
+    "spell_names": ["spell.%02d" % i for i in range(10)],
     "items": [["item.17.1", "item.17.2"], ["item.19.1", "item.19.2"], ["item.25.1", "item.25.2"], ["item_b.02.1", "item_b.02.2"],
-              ["item_b.00.1", "item_b.00.2"], ["item.26.1", "item.26.2"], ["item_b.01.1", "item_b.01.2"]],
-    "herb": "dialog.16.07", "scale": "dialog.04.10", "scale_again": "dialog.04.11", "flute": "dialog.04.12",
-    "golem": "dialog.16.03", "no_effect": "dialog.04.03", "harp": "dialog.05.01", "happy": "dialog.16.04",
-    "ring": "dialog.04.14", "ring_again": "dialog.04.15", "cursed": "dialog.05.02", "cursed_again": "dialog.05.03"}
+              ["item_b.00.1", "item_b.00.2"], ["item.26.1", "item.26.2"], ["item_b.01.1", "item_b.01.2"]]}
 DW_BATTLE_ITEMS = ("herb", "scale", "flute", "ring", "belt", "harp", "necklace")
-# the hero's inventory (InventorySlot12-78: the items' numbers; the herbs counted apart), what he wears (ModsnSpells:
-# F_DRGSCALE, F_FTR_RING, F_CRSD_BELT, F_DTH_NECKLACE) and the armors that lessen the enemies' spells and fire
-# (EqippedItems & AR_ARMOR: AR_ERDK_ARMR, AR_MAGIC_ARMR)
-DW_BATTLE_BAG = {"scale": 4, "flute": 5, "ring": 6, "belt": 9, "harp": 10, "necklace": 11}
-DW_BATTLE_WORN = {"scale": 0x10, "ring": 0x20, "belt": 0x40, "necklace": 0x80}
-DW_ARMOR, DW_ERDRICK_ARMOR, DW_MAGIC_ARMOR = 0x1C, 0x1C, 0x18
-DW_BATTLE_MUSIC = {k: "BGM%02d" % v for k, v in (("fight", 0x18), ("harp", 0x11), ("flute", 0x12), ("cursed", 0x17), ("victory", 0x19),
-                                                  ("death", 0x14))}   # (MSC_REG_FGHT, MSC_SILV_HARP... MSC_VICTORY, MSC_DEATH)
-DW_GOLEM = 0x18
-# the bosses (the hub's rushes): the game's fixed fights, the golem, the green dragon by Gwaelin, the
+DW_BATTLE_MUSIC = {k: "BGM%02d" % v for k, v in (("harp", 0x11), ("flute", 0x12), ("cursed", 0x17))}   # (the items': MSC_SILV_HARP...)
+# the bosses: the game's fixed fights, the golem, the green dragon by Gwaelin, the
 # axe knight by Erdrick's armor, the Dragonlord's two forms (EN_GOLEM, EN_GDRAGON, EN_AXEKNIGHT, EN_DRAGONLORD1 and 2)
 DW_BOSSES = (0x18, 0x1E, 0x21, 0x26, 0x27)
-DW_BATTLE_HUB = {"points": "gl.fight.points", "cheated": "gl.fight.cheated", "rush_step": "gl.fight.rush.step",
-                 "rush_stop": "gl.fight.rush.stop", "rush_heal": "gl.fight.rush.heal", "rush_result": "gl.fight.rush.result"}   # (the hub's: a rush's points, or none: a hero who cheated)
-DW_BATTLE_SOUNDS = {k: "SE%02d" % (v - 0x7F) for k, v in (("run", 0x83), ("menu", 0x85), ("hit", 0x87), ("excellent", 0x88),
-                                                            ("attack", 0x89), ("hurt", 0x8A), ("prepare", 0x8C), ("missed", 0x8D),
-                                                            ("missed2", 0x8E), ("spell", 0x91), ("fire", 0x95))}
 
 
 def _dw_met(prg, at):
@@ -414,24 +376,12 @@ def _dw_battle(prg, chr_rom, at, colours):
                         px[(ty * 8 + y) * 8 * n + tx * 8 + x] = pal * 4 + c
         out[kind] = {"w": 8 * n, "h": 8 * n, "px": base64.b64encode(bytes(px)).decode(), "palette": palette}
     order = prg[at["battle_order"]: at["battle_order"] + DW_BATTLE_BLOCKS]
-    return {**out, "order": [[v >> 4, v & 0x0F] for v in order], "music": DW_FIGHT_MUSIC, "boss": DW_BOSS_MUSIC,
-            "musics": DW_BATTLE_MUSIC, "texts": DW_BATTLE_TEXTS, "sounds": DW_BATTLE_SOUNDS, "items": DW_BATTLE_ITEMS, "golem": DW_GOLEM,
-            "bosses": DW_BOSSES, "hero": _dw_hero(prg, at),
-            "costs": list(prg[at["spell_costs"]: at["spell_costs"] + 10]), "bag": DW_BATTLE_BAG, "worn": DW_BATTLE_WORN,
-            "armor": {"mask": DW_ARMOR, "erdrick": DW_ERDRICK_ARMOR, "magic": DW_MAGIC_ARMOR}}
-
-
-DW_LEVELS = 30
+    return {**out, "order": [[v >> 4, v & 0x0F] for v in order], "musics": DW_BATTLE_MUSIC, "texts": DW_BATTLE_TEXTS, "items": DW_BATTLE_ITEMS, "bosses": DW_BOSSES, "hero": _dw_hero(prg, at)}
 
 
 def _dw_hero(prg, at):
-    """The tables of the hero's stats (LoadStats; hub/progress.py hero_of_log): {levels: the experience of each level,
-    stats: each level's [strength, agility, max HP, max MP, ModsnSpells' bits, SpellFlags], weapons, armors, shields: their
-    bonuses}."""
-    word = lambda o: prg[o] | prg[o + 1] << 8
-    return {"levels": [word(at["level_exp"] + 2 * i) for i in range(DW_LEVELS)],
-            "stats": [list(prg[at["level_stats"] + 6 * i: at["level_stats"] + 6 * i + 6]) for i in range(DW_LEVELS)],
-            "weapons": list(prg[at["weapon_bonus"]: at["weapon_bonus"] + 8]), "armors": list(prg[at["armor_bonus"]: at["armor_bonus"] + 8]),
+    """What the equipment gives (LoadStats' tables): {weapons, armors, shields: their bonuses}."""
+    return {"weapons": list(prg[at["weapon_bonus"]: at["weapon_bonus"] + 8]), "armors": list(prg[at["armor_bonus"]: at["armor_bonus"] + 8]),
             "shields": list(prg[at["shield_bonus"]: at["shield_bonus"] + 4])}
 
 
@@ -1128,7 +1078,7 @@ def _dq_image(rom):
     title, the maps' background, the maps' sprites, the battles' sprites: its banks 4, 0, 1, 1); `at`: its tables there."""
     if rom.version != DQ_VERSION:
         raise ValueError(f"Dragon Quest: {rom.version}, its tables are not where the gallery reads them")
-    prg = bytearray(0x12000 + 2 * len(DQ_COVERS) + 6 * DW_LEVELS)
+    prg = bytearray(0x12000 + 2 * len(DQ_COVERS))
     for b in range(3):
         prg[b * 0x4000:(b + 1) * 0x4000] = rom.prg[:0x4000]
     prg[0xC000:0x10000] = rom.prg[0x4000:0x8000]
@@ -1137,8 +1087,6 @@ def _dq_image(rom):
     for i, (n, v) in enumerate(DQ_COVERS.items()):
         struct.pack_into("<H", prg, 0x12000 + 2 * i, v)
         at["cover_%02x" % n] = 0x12000 + 2 * i
-    at["level_stats"] = 0x12000 + 2 * len(DQ_COVERS)
-    prg[at["level_stats"]:] = rom.chr[DQ_LEVEL_STATS:DQ_LEVEL_STATS + 6 * DW_LEVELS]
     at.update(DQ_COUNTS, enemy_base=0x10000 + DQ_ENEMY_BASE - DQ_CHR3, shores=0, japanese=1)
     unit = lambda u: rom.chr[u * 0x1000:(u + 1) * 0x1000]
     return bytes(prg), unit(4) + unit(0) + unit(1) + unit(1), at
@@ -1209,10 +1157,6 @@ def models(platform, game, lang="en-us"):
     if battle:
         text = lambda v: [text(x) for x in v] if isinstance(v, list) else _text(words, v, english)
         battle["texts"] = {k: text(v) for k, v in battle["texts"].items()}
-        # (the hub's own texts, in the language of the game's texts: the hub's, else English as they are; Dragon Quest's: the hub's)
-        mine = lang if _pack(lang) or f"{platform}/{game}" == JAPANESE and pack_path("hub/ui", lang).exists() else "en-us"
-        hub, en = Pack.load(pack_path("hub/ui", mine)).texts, Pack.load(pack_path("hub/ui", "en-us")).texts
-        battle["texts"].update({k: fields(hub.get(v)).get("text") or fields(en.get(v)).get("text") for k, v in DW_BATTLE_HUB.items()})
     things = _named(json.loads(json.dumps(_dw_items(raw, battle["hero"]))), words, english) if raw and battle else []
     return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things}
 
@@ -1228,12 +1172,11 @@ def _read(platform, game):
     path, us = (sources.famicom_rom(), sources.nes_rom()) if key == "famicom/dq1" else (sources.nes_rom(), None)
     stamp = (key,) + tuple((str(f), f.stat().st_size, f.stat().st_mtime) for f in (path, us) if f)
     if stamp not in _CACHE:
-        sources.dw_port()
-        from dw_pc import rom as ROM, texts as TEXTS
+        from ports.dw import rom as ROM, texts as TEXTS
         rom = ROM.load(path)
         english = {t.key: t.english for t in TEXTS.extract(ROM.load(us or path).prg)} if us or key == "nes/dq1" else {}
         if key == JAPANESE:                                  # (its own texts; Dragon Warrior's English: their placeholders)
-            from dw_pc import japanese as JP
+            from ports.dw import japanese as JP
             english = JP.texts(bytes(rom.prg), bytes(rom.chr), english)
         for old in [s for s in _CACHE if s[0] == key]:
             del _CACHE[old]
@@ -1382,12 +1325,11 @@ def design_delete(platform, game, name):
 
 def randomized(platform, game, settings, lang="en-us"):
     """An adventure's randomizer (its settings and seed: the port's rules of it) -> {chests: {"<map>,<x>,<y>": what it
-    holds}, shops: {"<shop>": its items}} as the port makes them (dw_pc/randomizer.py tables), named in `lang`; {} without
+    holds}, shops: {"<shop>": its items}} as the port makes them (ports/dw/randomizer.py tables), named in `lang`; {} without
     one (the maps show the adventure played's)."""
     if not isinstance(settings, dict) or not (settings.get("items") or settings.get("shops")):
         return {}
-    sources.dw_port()
-    from dw_pc import randomizer
+    from ports.dw import randomizer
     _, maps, english = _read(platform, game)
     lang = _game_language(platform, game, lang)
     raw = maps["_raw"]
@@ -1417,7 +1359,7 @@ def _font_chars(key):
 
 # the slime of the loading screens (the hub's as DQ IV, V and VI's own; that of any of them the player has, its
 # slime, she-slime or metal slime): its animation at rest, the first of its file, each game's slime's pieces in the colors of the kind
-# drawn, as the port's (dq456_pc/window/loading_screen.py, its numbers: menus/pre_game.py SLIME)
+# drawn, as the port's (ports/dq456/window/loading_screen.py, its numbers: menus/pre_game.py SLIME)
 SLIME_FPS = 30
 
 
@@ -1487,11 +1429,6 @@ def picture(platform, game, name):
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
         return maps4.file(name[3:])
-    if name.startswith("anim."):                              # (a monster's actions, its book's)
-        n = int(name[5:].removesuffix(".json"))
-        if n not in {m["n"] for m in gallery4._dq4_read(key)[0]}:
-            raise LookupError(name)
-        return json.dumps(gallery4._dq4_kept(f"anim-{n}", gallery4._dq456_files(key), lambda: gallery4._dq4_actions(n)), separators=(",", ":")).encode(), "application/json"
     scene = name.startswith("scene.")
     name = name.removesuffix(".jpg" if scene else ".png")
     data = gallery4._dq4_picture_scene(name[6:]) if scene else gallery4._dq4_picture_res(key, name[4:]) if name.startswith("res.") else gallery4._dq4_read(key)[1][name]

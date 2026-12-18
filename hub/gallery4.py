@@ -91,24 +91,6 @@ def _dq456_ready(key):
     return all(f.is_file() for f in _dq456_files(key)) and GAMES_.title_ready()
 
 
-def _dq4_width(data, fallback):
-    """A DQ IV monster's width in a battle's row (BattleMonsterDraw2::setup: the monsters side by side, each as wide as DSSACharacter::getWidth, the row centred): its
-    null points 7 and 8 (cells of kind 2, their number + 2, their origin + 14) in the first of its animations that has them; else `fallback`."""
-    for k in range(14):
-        off, size = struct.unpack_from("<II", data, 0x20 + 8 * k)
-        if not size:
-            continue
-        at = 0x90 + off
-        nulls = {}
-        for i in range(struct.unpack_from("<I", data, at + 0x10)[0]):
-            kind, n, *_, x = struct.unpack_from("<8h", data, at + 0x20 + 16 * i)
-            if kind == 2:
-                nulls[n] = x
-        if 7 in nulls and 8 in nulls and nulls[8] > nulls[7]:
-            return nulls[8] - nulls[7]
-    return fallback
-
-
 def _dssa(data, at):
     """A DSSA block -> (cells: {index: [x, y, w, h, middle x, middle y]} of the texture's pieces, frames: [[part]]: [cell,
     flags, x, y, scale x, scale y, rotation (radians x 4096, counterclockwise), opacity (0 to 31)] in their order; nulls: {a place
@@ -165,57 +147,6 @@ def _dq4_parts(frame, index, x0=0, y0=0):
     return [[index[c], fl, x - x0, y - y0, round(sx / 4096, 4), round(sy / 4096, 4), round(-rot / 4096, 4), round(a / 31, 3)] for c, fl, x, y, sx, sy, rot, a in frame]
 
 
-def _dq4_actions(n):
-    """What the game's book of monsters plays at its Action button (BookMonsterDraw::startAnimation), for the page: [{the monster's animation:
-    its cells, its frames ([pieces], from where it stands), its sound effect, its effect (its texture, cells and frames, where it
-    is, after how many frames)}], those of its six actions, each once (the monster's row: the actions at + 0x12, u16, their kind at
-    + 0x28; libdq4core.so's MonsterAnim: 24 bytes a row: + 4 the monster, 1000 any, + 6 the action, + 8 the sound, + 0xc twice the
-    effect's delay, + 0x10 the kind, + 0x11 the effect, + 0x12 the animation, + 0x15 the place of the effect)."""
-    import zipfile
-    from . import sound_contexts
-    apk, libs = _dq456_files("mobile/dq4")
-    with zipfile.ZipFile(libs) as z:
-        lib = z.read("lib/arm64-v8a/libdq4core.so")
-    rows, first = sound_contexts._dq4_table(lib, "anim"), struct.unpack_from("<H", lib, DQ4_ANIM_FIRST + 2 * n)[0]
-    anim = struct.unpack_from("<Hh", lib, DQ4_GRAPHICS[0] + 4 * n)[1]
-
-    def row_of(action, kind):
-        for i in range(first, len(rows)):
-            mon, act, _ = struct.unpack_from("<3H", rows[i], 4)
-            if i > first and mon not in (n, 1000):
-                return None
-            if act == action and rows[i][0x10] == kind:
-                return rows[i]
-        return None
-
-    def play(cells, frames):
-        used = sorted({c for f in frames for c, *_ in f})
-        index = {c: i for i, c in enumerate(used)}
-        return {"cells": [cells[c] for c in used], "frames": [_dq4_parts(f, index) for f in frames]}
-    out, seen = [], set()
-    with zipfile.ZipFile(apk) as z:
-        data = z.read(f"assets/monster/m{anim:03d}.dssa")
-        block = lambda k: struct.unpack_from("<II", data, 0x20 + 8 * k)      # noqa: E731
-        monster = z.read("assets/param/param_monster_monster.dat")[4 + 60 * n:64 + 60 * n]
-        for k in range(6):
-            r = row_of(struct.unpack_from("<H", monster, 0x12 + 2 * k)[0], monster[0x28 + k])
-            if r is None or r[0x12] > 13 or not block(r[0x12])[1] or (r[0x12], r[0x11]) in seen:
-                continue
-            seen.add((r[0x12], r[0x11]))
-            cells, frames, nulls = _dssa(data, 0x90 + block(r[0x12])[0])
-            a = {**play(cells, [_dq4_pieces(cells, f) for f in frames]), "sound": struct.unpack_from("<H", r, 8)[0] or None}
-            effect = 42 if r[0x11] == 241 else r[0x11]
-            file = f"assets/effect/e{effect:03d}.dssa"
-            if effect not in (0, 217) and file in z.namelist():
-                ecells, eframes, _ = _dssa(z.read(file), 0)
-                place = r[0x15] >> 2 & 15
-                x, y = nulls.get(place) or (_dssa(data, 0x90 + block(1)[0])[2].get(place & 3) if block(1)[1] else None) or (0, 0)
-                a["fx"] = {**play(ecells, [_dq4_pieces(ecells, f) for f in eframes]), "atlas": f"/gallery/mobile/dq4/res.m5{effect:03d}.png", "at": [x, y],
-                           "wait": struct.unpack_from("<H", r, 0xC)[0] // 2, "scale": struct.unpack_from("<i", r)[0] / 4096}
-            out.append(a)
-    return out
-
-
 def _dq4_table(lib, name):
     start, n, size, ident = DQ4_TABLES[name]
     if struct.unpack_from("<I", lib, start - 4)[0] != ident:
@@ -254,8 +185,7 @@ def _dq4_field():
 def _dq4_places(lib, z, names, english):
     """{monster: {battle scenery: {where: how many}}}: its rows' maps' sceneries, the worlds' (where: ""), and those of the fights the maps'
     scripts start (cmd_encount: the scenery of the events, or the map's own; the two that BattleScriptManager::setEncountMap
-    changes). Another form of a boss (the same name, the next number): the first one's. Its row too (_DQ4 "rows"): that of its
-    own fight, with its music."""
+    changes). Another form of a boss (the same name, the next number): the first one's."""
     from .sound_contexts import _script_commands
     text = lambda b: b.split(b"\0")[0].decode("ascii", "replace")          # noqa: E731
     base = lambda n: re.sub(r"_[den]$", "", n) if n.startswith("btl") else None    # noqa: E731
@@ -264,7 +194,7 @@ def _dq4_places(lib, z, names, english):
     for r in _dq4_table(lib, "monster_map"):
         maps.setdefault(struct.unpack_from("<H", r, 0)[0], set()).add(text(r[3:11]))
     floor = {text(r[2:10]): (base(text(r[10:21])), base(text(r[21:32]))) for r in _dq4_table(lib, "floor")}
-    out, rows_of = {}, {}
+    out = {}
 
     def met(row, scene, where, count=1):
         party = struct.unpack_from("<H", rows[row], 26)[0]
@@ -274,11 +204,7 @@ def _dq4_places(lib, z, names, english):
         for m in mons if scene else ():
             places = out.setdefault(m, {}).setdefault(scene, {})
             places[where] = places.get(where, 0) + count
-        return mons
-    for n, r in enumerate(rows):
-        for m in struct.unpack_from("<12H", r, 2):
-            if m != 1000:
-                rows_of.setdefault(m, n)
+    for n in range(len(rows)):
         for name in maps.get(n, ()):
             met(n, floor.get(name, (None, None))[0], name)
         for scene, count in field.get(n, {}).items():
@@ -292,20 +218,17 @@ def _dq4_places(lib, z, names, english):
                 continue
             own, event = floor.get(name[14:-4], (None, None))
             for scene in DQ4_FIGHT_SCENES.get(row) or ((event or own) if kind else (own or event),):
-                for m in met(row, scene, name[14:-4]):
-                    rows_of.setdefault(m, row)
+                met(row, scene, name[14:-4])
     for m in sorted(english):
         first = DQ4_AS[m] if m in DQ4_AS else next((k for k in sorted(out) if english.get(k) == english[m]), None)
         if m not in out and first in out:
-            out[m], rows_of[m] = out[first], rows_of.get(first, 0)
-    _DQ4["rows"] = rows_of
+            out[m] = out[first]
     return out
 
 
 def _dq4_cache_folders():
-    import glob, os
-    from . import progress
-    return [os.environ["DQ_MAP_CACHE"]] if os.environ.get("DQ_MAP_CACHE") else glob.glob(str(progress.ROOT / "projects" / "dq456-portage" / "data" / "cache" / "dq4" / "*"))
+    import os
+    return [os.environ.get("DQ_MAP_CACHE") or str(sources.DATA / "cache" / "ports" / "dq4")]
 
 
 def _dq4_map_cache(name, day_first=True):
@@ -434,9 +357,9 @@ def _dq4_scene(c, k=1):
 
 
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
-# hub/sound_contexts.py, the port's core/rush.py), so that an update of the hub does not read DQ IV again, many seconds, when it
+# hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
-DQ4_KEPT = {"monsters": 3, "resources": 1, "sold": 1, "found": 1, "anim": 1}
+DQ4_KEPT = {"monsters": 4, "resources": 1, "sold": 1, "found": 1}
 
 
 def _dq4_kept(name, files, make):
@@ -503,7 +426,7 @@ def _dq4_monsters(key, apk, libs):
         params = z.read("assets/param/param_monster_monster.dat")
         env = UnityPy.load(z.read("assets/bin/Data/datapack.unity3d"))
         textures = {o.peek_name(): o for o in env.objects if o.type.name == "Texture2D"}
-        fights, parties = dq4_bosses(), _dq4_parties(lib)
+        fights = DQ4_BOSSES
         for n, (tex, anim) in enumerate(graphics):
             raw = english.get(f"{DQ4_NAMES}#{n}", "")
             file = f"assets/monster/m{anim:03d}.dssa"
@@ -532,13 +455,8 @@ def _dq4_monsters(key, apk, libs):
                         "scenes": [{"id": scene, "at": sorted(at, key=lambda k: -at[k])} for scene, at in where],
                         "at": [DQ4_FEET[0] + x0, DQ4_FEET[1] + y0], "feet": list(DQ4_FEET), "atlas": f"/gallery/{key}/m{tex:03d}.png", "cells": [cells[c] for c in used],
                         "frames": [{"w": x1 - x0, "h": y1 - y0, "parts": _dq4_parts(f, index, x0, y0)} for f in frames],
-                        "shape": anim, "width": _dq4_width(data, x1 - x0), "row": _DQ4["rows"].get(n, 0), "orients": ["down"], "front": "down", "poses": {"down": 0}, "idle": "idle",
+                        "shape": anim, "orients": ["down"], "front": "down", "poses": {"down": 0}, "idle": "idle",
                         "anims": [{"id": "idle", "steps": [{"orient": "down", "frames": list(range(len(frames))), "times": [1] * len(frames)}]}]})
-    by = {m["n"]: m for m in out}
-    for m in out:                                               # (a boss: its fight's monsters, as the game's; an ally that is a boss too, on its sheet alone)
-        m["party"] = [{"n": n, "count": c} for n, c in parties.get(m["n"], [])] or None
-        for n, _ in parties.get(m["n"], []):
-            if n != m["n"] and n in by and by[n]["boss"] and n not in fights: by[n]["ally_of"] = m["n"]
     return _dq4_order(out, lib), pictures, _dq4_shops(lib)
 
 
@@ -583,7 +501,7 @@ def _dq4_scenes(names):
     for name in names:
         times = {t: f"{name}_{x}" for t, x in DQ4_TIMES.items() if has(f"{name}_{x}")}
         if len(set(times.values())) > 1 and len({_same_file(have[f"map15_{x}.pkl"]) for x in times.values()}) == 1:
-            out[name] = {2: times.get(2) or next(iter(times.values()))}       # (the day's, as the sheets' battles kept by the preparation)
+            out[name] = {2: times.get(2) or next(iter(times.values()))}       # (the day's)
         elif times or has(name):
             out[name] = times if len(set(times.values())) > 1 else {2: name}
     return out
@@ -697,9 +615,9 @@ def _dq4_phases(models):
         by[b["of"]].setdefault("forms", [b["of"]]).append(b["n"])
         if b["n"] in DQ4_LOOKS:
             by[b["of"]]["looks"] = True
-    for m in models:                                        # (a monster of two stances: one sheet, no phase, the sceneries and the actions of both)
+    for m in models:                                        # (a monster of two stances: one sheet, no phase, the sceneries of both)
         if m.get("forms") and not m.get("looks") and m["n"] not in DQ4_CHANGES:
-            m["battles"], seen = True, {}
+            m["stances"], seen = True, {}
             for n in m["forms"][1:]:
                 by[n].pop("phase", None)                    # (its name alone: not a phase)
             for n in m["forms"]:
@@ -709,37 +627,9 @@ def _dq4_phases(models):
     return models
 
 
-def dq4_boss_fights():
-    """DQ IV's boss fights, [(row, boss, place)] (the dq456 port's core/rush.py BOSS_FIGHTS: its Boss Rush), [] without it."""
-    import importlib.util
-    from . import progress
-    try:
-        spec = importlib.util.spec_from_file_location("dq456_rush", progress.ROOT / "projects" / "dq456-portage" / "dq456_pc" / "core" / "rush.py")
-        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-        return list(mod.BOSS_FIGHTS)
-    except (OSError, ImportError, AttributeError):
-        return []
-
-
-def dq4_bosses():
-    """The monsters of DQ IV's boss fights (dq4_boss_fights), [] without them; with those whose English name is their own (no indefinite article:
-    "@3"), its bosses (one rule: their price, a rush's entry, the Boss Rush)."""
-    return sorted({boss for _, boss, _ in dq4_boss_fights()})
-
-
-def _dq4_parties(lib):
-    """{boss: [(monster, how many)]} of DQ IV's boss fights: their special party (DQ4_TABLES: the encounters' row + 26, the special party's groups from + 2, 6
-    bytes each: the monster, the least and the most of it), its groups in the game's order (their places in the row, left to right); a boss alone: none."""
-    rows, special = _dq4_table(lib, "encount"), _dq4_table(lib, "special")
-    out = {}
-    for row, boss, _ in dq4_boss_fights():
-        party = struct.unpack_from("<H", rows[row], 26)[0] if row < len(rows) else 0
-        groups = []
-        for k in range(4) if 0 < party < len(special) else ():
-            n, _least, most = struct.unpack_from("<3H", special[party], 2 + 6 * k)
-            if n != 1000 and most: groups.append((n, most))
-        if len(groups) > 1 or sum(c for _, c in groups) > 1: out[boss] = groups
-    return out
+# the monsters of DQ IV's boss fights, in the story's order (the port's randomizer/encounters.py BOSS_ROWS); with those whose English name is their
+# own (no indefinite article: "@3"), its bosses (one rule: their price)
+DQ4_BOSSES = (179, 35, 180, 192, 191, 190, 181, 194, 193, 188, 143, 147, 146, 144, 174, 300, 304)
 
 
 def _dq4_models(key, lang):
@@ -946,7 +836,7 @@ def dq4_monsters():
         with zipfile.ZipFile(apk) as z:
             names = set(z.namelist())
         at, rows = DQ4_GRAPHICS
-        out, fights = [], dq4_bosses()
+        out, fights = [], DQ4_BOSSES
         for n in range(rows):
             tex, anim = struct.unpack_from("<Hh", lib, at + 4 * n)
             raw = english.get(f"{DQ4_NAMES}#{n}", "")

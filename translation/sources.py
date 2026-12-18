@@ -11,22 +11,15 @@ A cache file, data/cache/translation/<platform>/<game>.json:
     {"game", "source_language", "files": {...}, "source": {key: text}, "info": {key: {...}},
      "official": {"game": "ds/dq5", "texts": {language code: {key: text}}}}
 """
-import json, re, runpy, sys, zipfile
+import json, os, re, runpy, sys, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+DATA = Path(os.environ.get("DQ_DATA") or ROOT / "data")       # (DQ_DATA: another one, for the tests)
 CACHE = DATA / "cache" / "translation"
 CATALOG = ROOT / "games" / "catalog.json"
-DQ456 = ROOT / "projects" / "dq456-translate"
-DW = ROOT / "projects" / "dw-nes-portage"
-
-
-def dw_port():
-    """The Dragon Warrior port's package (dw_pc) importable: its folder on the import path, once."""
-    import sys
-    if str(DW) not in sys.path:
-        sys.path.insert(0, str(DW))
+PATCHES = ROOT / "patches"                              # the DQ IV-VI patch: dq4/, dq5/, dq6/ (build_patch.py, title_art/)
+PORTS = ROOT / "ports"                                  # dq456/ (DQ IV, V, VI), dw/ (Dragon Warrior, Dragon Quest)
 DS_CODES = {"YIVP": 4, "YV5P": 5, "YVIP": 6}               # game codes of the European DS ROMs (header, 0x0C)
 DS_FOLDERS = {"en-us": "EN", "fr-fr": "FR", "de-de": "DE", "es-es": "ES", "it-it": "IT"}
 
@@ -76,7 +69,7 @@ _patches = {}
 def patch(n):
     """The build_patch.py of DQ n, as a module (its readers of the APK and the ROM)."""
     if n not in _patches:
-        _patches[n] = runpy.run_path(str(DQ456 / "src" / "patches" / f"DQ{n}" / "build_patch.py"), run_name="dq456_patch")
+        _patches[n] = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq456_patch")
     return _patches[n]
 
 
@@ -221,8 +214,7 @@ def famicom_rom():
 
 
 def read_nes_dq1(rom):
-    sys.path.insert(0, str(DW))
-    from dw_pc import rom as ROM, texts as TEXTS
+    from ports.dw import rom as ROM, texts as TEXTS
     texts = TEXTS.extract(ROM.load(rom).prg)
     source = {t.key: t.english for t in texts}
     info = {t.key: {k: v for k, v in (("kind", t.kind), ("where", t.where), ("limit", t.limit), ("per_line", t.per_line), ("note", t.note)) if v}
@@ -232,11 +224,11 @@ def read_nes_dq1(rom):
 
 def contexts(game):
     """{key: "place | place..."}: where each text of a game shows, when the project knows it (Dragon Warrior: the port's
-    tools/text_contexts.json)."""
+    text_contexts.json)."""
     if game != "nes/dq1":
         return {}
     try:
-        with open(DW / "tools" / "text_contexts.json", encoding="utf-8") as f:
+        with open(PORTS / "dw" / "text_contexts.json", encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -247,16 +239,16 @@ PORT = "port."                                       # (their keys in the game's
 PORT_GAMES = ("nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6")   # (the games whose packs hold them)
 
 
-DQ456_LANGUAGES = ROOT / "projects" / "dq456-portage" / "dq456_pc" / "languages"
+DQ456_LANGUAGES = PORTS / "dq456" / "languages"
 DQ456_ENGLISH_ONLY = "new_language."                 # (the port's screens that add a language: always in English, never translated)
 
 
 def port_texts(game):
     """{"port.<key>": English} of the texts a port adds to its game, read from the port's English file at each load:
-    Dragon Warrior's languages/en-us.json "menus"; DQ IV, V, VI's dq456_pc/languages/<game>/en-us.json "entries" (each
+    Dragon Warrior's languages/en-us.json "menus"; DQ IV, V, VI's ports/dq456/languages/<game>/en-us.json "entries" (each
     game its own); {} for the other games."""
     if game == "nes/dq1":
-        path, part = DW / "languages" / "en-us.json", "menus"
+        path, part = PORTS / "dw" / "languages" / "en-us.json", "menus"
     elif game in ("mobile/dq4", "mobile/dq5", "mobile/dq6"):
         path, part = DQ456_LANGUAGES / game.split("/")[1] / "en-us.json", "entries"
     else:

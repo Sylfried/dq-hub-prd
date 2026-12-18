@@ -17,10 +17,11 @@
 const GL_QUIZ_TYPES = ["silhouette", "sound", "monsters", "items"], GL_QUIZ_STEP = 5, GL_QUIZ_GAIN = 5, GL_QUIZ_PERFECT = 150;
 const GL_QUIZ_MIN = { silhouette: 15, sound: 15, monsters: 15, items: 10 }, GL_QUIZ_TIMER = [5, 30];
 const GL_QUIZ_CHOICES = { 3: 100, 6: 125, 9: 150 };
+const glShuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const glQuizTimed = (timer) => (timer ? 125 + 5 * (GL_QUIZ_TIMER[1] - timer) : 100);
 const glQuizPoints = (n, good, choices, timer) => { const p = Math.floor(GL_QUIZ_GAIN * good * GL_QUIZ_CHOICES[choices] * glQuizTimed(timer) / 100); return Math.floor((good === n ? Math.floor(p * GL_QUIZ_PERFECT / 100) : p) / 100); };
 const glQuizOwned = (type) => glOwned("quiz") && (type === GL_QUIZ_TYPES[0] || glOwned("quiz." + type));
-// what a monster casts (EnSpell, as glFight plays it: its spells' kind in bits 6-7, breath or attack spells in bits 2-3), the
+// what a monster casts (EnSpell: its spells' kind in bits 6-7, breath or attack spells in bits 2-3), the
 // hero's spell of the same name (the game's spell_names), the fire breath apart
 const GL_ABILITIES = [["sleep", 0x30, 0xC0, 0x00, 2], ["stopspell", 0x30, 0xC0, 0x40, 4], ["heal", 0x30, 0xC0, 0x80, 0], ["healmore", 0x30, 0xC0, 0xC0, 8],
   ["hurt", 0x03, 0x0C, 0x00, 1], ["hurtmore", 0x03, 0x0C, 0x04, 9], ["fire", 0x03, 0x08, 0x08, -1]];

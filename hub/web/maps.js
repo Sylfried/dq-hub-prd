@@ -228,6 +228,7 @@ function glLens(box, move) {
   for (const [k, f] of [["pointermove", on], ["pointerleave", off]]) { if (box["_" + k]) box.removeEventListener(k, box["_" + k]); box["_" + k] = f; box.addEventListener(k, f); }
   if (btn) btn.onclick = () => { store("hub.gallery.lens", glLensOn() ? "0" : "1"); btn.setAttribute("aria-pressed", glLensOn()); btn.blur(); off(); };
 }
+const glLatestOf = (a) => a.saves.reduce((best, v) => ((v.time || 0) > (best.time || 0) ? v : best), a.saves[0]);
 const glMapFree = () => PRD || !GL.bonus || !glFile();       // (the published edition: always free)
 function glRevealButton() {
   const title = t("gl.reveal") + (glMapFree() ? "" : "\n" + t("gl.reveal.desc", { n: GL.bonus.reveal, p: glPointsName() }));

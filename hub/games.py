@@ -1,37 +1,33 @@
 """Playing and patching the player's games from their one copy (data/games/) and the language packs.
 
-DQ IV, V, VI (mobile): one folder of original APK files (data/games/mobile/dqN/) for every language:
+DQ IV, V, VI (mobile), played by ports/dq456: one folder of original APK files (data/games/mobile/dqN/) for every language:
   - the languages of the published game (English, Japanese, Korean, Chinese) are played from those files as they are;
-  - the other languages: the patch (projects/dq456-translate/src/patches/DQn/build_patch.py) applied to the original files
-    with the pack of the language, at each launch of the game in that language (made again only when the pack, the patch,
-    its pictures or the original files changed: else the files of the last launch, the same), in
-    data/cache/games/mobile/dqN/<code>/; the PC port (projects/dq456-portage) asks for them itself when it starts in
-    that language (`python -m hub.games build`), so that a language chosen in the game's own menu is made the same way;
-  - play() launches the port on the original files in the language chosen (--language);
+  - the other languages: the patch (patches/dqN/build_patch.py) applied to the original files with the pack of the language, at each
+    start of the game in that language (made again only when the pack, the patch, its pictures or the original files changed: else the
+    files of the last start, the same), in data/cache/games/mobile/dqN/<code>/ (build(), called by the game itself, so that a language
+    chosen in its own menu is made the same way);
   - patch(): the same files written to data/exports/mobile/dqN/<code>/, to use elsewhere (they are not signed: a phone
     needs them signed).
-Dragon Warrior (NES): the port (projects/dw-nes-portage) reads its language files itself; it is launched on the ROM. rom_patch():
-the player's ROM with the texts of a language pack, for emulators and consoles (projects/dw-nes-portage/dw_pc/patched_rom.py), in
-its own format (.zip or .nes). Dragon Quest (Famicom), a game of its own: the same port on its ROM (Dragon Warrior's, when there,
-gives the letters of its menu).
+Dragon Warrior (NES), played by ports/dw on the player's ROM, its language files read by it. rom_patch(): the ROM with the texts of a
+language pack, for emulators and consoles (ports/dw/patched_rom.py), in its own format (.zip or .nes). Dragon Quest (Famicom), a game
+of its own: the same port on its ROM (Dragon Warrior's, when there, gives the letters of its menu).
 
-    python -m hub.games languages mobile/dq4         {"official": [...], "patch": {code: folder}} as JSON
-    python -m hub.games build mobile/dq4 fr-fr       the patched files of that language; the last line is their folder
+Each game runs in a process of its own (python -m ports.dq456, python -m ports.dw): the hub goes on if it stops on an error.
 """
 import hashlib, importlib.util, json, os, re, runpy, shutil, subprocess, sys, time, types, zipfile
 from pathlib import Path
 
 from translation import sources
 from translation.pack import Pack, own_text, pack_path
+from . import install
 
 ROOT = Path(__file__).resolve().parent.parent
-PATCHES = ROOT / "projects" / "dq456-translate" / "src" / "patches"
-PORTS = {"mobile": ROOT / "projects" / "dq456-portage", "nes": ROOT / "projects" / "dw-nes-portage", "famicom": ROOT / "projects" / "dw-nes-portage"}
+PATCHES = sources.PATCHES
 APK_FILES = ("base.apk", "split_config.arm64_v8a.apk", "split_UnityDataAssetPack.apk")
 PATCHED_LANGUAGES = ("fr-fr",)                  # the languages the patch can build today (its French typography)
 TITLE_BUNDLE = "assets/bin/Data/datapack.unity3d"       # the logo and "Tap to Start" of the title screen
 TITLE_MODULES = ("UnityPy", "PIL", "numpy")
-# The pictures of the French title screen (title_art) brought to the boxes of each game, as DQ456_Tool does:
+# The pictures of the French title screen (title_art) brought to the boxes of each game, in the proportions the title screen shows:
 TITLE_STRETCH = {"subtitle_fr-fr.png": {(297, 31): (297, 31)}}           # DQ6: small box, the subtitle fills it
 TITLE_DISPLAY = {"tap_to_start_fr-fr.png": {(512, 64): (328, 61)}}      # DQ4: texture 512x64 shown squeezed like the 328x61 box of DQ5 / DQ6
 TITLE_MAX = {"subtitle_fr-fr.png": {(311, 59): (311, 42), None: (297, 31)}}
@@ -77,15 +73,8 @@ def _sound_stand_in():
 
 
 def install_title_modules(job):
-    """Installs the modules of the French title screen (UnityPy, Pillow, numpy) with pip."""
-    want = [line for line in (ROOT / "hub" / "requirements.txt").read_text("utf-8").splitlines() if line.split("==")[0] in ("UnityPy", "Pillow", "numpy")]
-    job.log("pip install " + " ".join(want))
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", *want], capture_output=True, text=True,
-                       creationflags=0x08000000 if os.name == "nt" else 0)
-    for line in (r.stdout + r.stderr).splitlines()[-8:]:
-        job.log(line, "debug")
-    importlib.invalidate_caches()
-    if r.returncode or not title_ready():
+    """The modules of the French title screen (UnityPy, Pillow, numpy), the whole list of the hub's installed again."""
+    if not install.install_modules(again=True) or not title_ready():
         raise RuntimeError("the modules could not be installed (internet needed)")
     return True
 
@@ -123,7 +112,7 @@ def title_bundle(n, pack, log=print):
     if not title_ready():
         log("French title screen: UnityPy, Pillow or numpy missing (Settings > Dependencies): the title screen stays in English", "warn")
         return None
-    script, art = PATCHES / f"DQ{n}" / "build_patch.py", PATCHES / f"DQ{n}" / "title_art"
+    script, art = PATCHES / f"dq{n}" / "build_patch.py", PATCHES / f"dq{n}" / "title_art"
     with zipfile.ZipFile(pack) as z:
         info = z.getinfo(TITLE_BUNDLE)
         h = hashlib.sha1(script.read_bytes())
@@ -149,7 +138,7 @@ def _stamp(game, code):
     """What the patched files are made from: the pack, the patch, its pictures, the original files (size and date)."""
     n = _n(game)
     h = hashlib.sha256()
-    for f in (pack_path(game, code), PATCHES / f"DQ{n}" / "build_patch.py", *sorted((PATCHES / f"DQ{n}" / "title_art").glob("*.png"))):
+    for f in (pack_path(game, code), PATCHES / f"dq{n}" / "build_patch.py", *sorted((PATCHES / f"dq{n}" / "title_art").glob("*.png"))):
         h.update(f.read_bytes())
     h.update(f"title:{title_ready()}".encode())
     for f in APK_FILES:
@@ -187,7 +176,7 @@ def build(game, code, out, log=None):
     n = _n(game)
     tmp = out.with_name(out.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
-    r = subprocess.run([sys.executable, str(PATCHES / f"DQ{n}" / "build_patch.py"), "--rom", str(sources.ds_rom(n)),
+    r = subprocess.run([sys.executable, str(PATCHES / f"dq{n}" / "build_patch.py"), "--rom", str(sources.ds_rom(n)),
                         "--apk-dir", str(sources.mobile_dir(n)), "--out", str(tmp), "--pack", str(pack_path(game, code))],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"),
                        creationflags=0x08000000 if os.name == "nt" else 0)
@@ -199,7 +188,7 @@ def build(game, code, out, log=None):
         raise RuntimeError("the patch failed: " + (r.stderr or r.stdout).strip().splitlines()[-1])
     tb = title_bundle(n, sources.mobile_dir(n) / "split_UnityDataAssetPack.apk", log)
     if tb is not None:                                      # the French title screen in the asset pack
-        P = runpy.run_path(str(PATCHES / f"DQ{n}" / "build_patch.py"), run_name="dq_title_screen")
+        P = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq_title_screen")
         pack = tmp / "split_UnityDataAssetPack.apk"
         P["rewrite_zip"](pack, pack.with_suffix(".tmp"), {TITLE_BUNDLE: tb})
         pack.with_suffix(".tmp").replace(pack)
@@ -243,28 +232,28 @@ def rom_patch(job, game, code, dest):
     found = {k: own_text(e) for k, e in pack.texts.items() if own_text(e)}
     from . import progress, studio
     title = studio.in_game("nes", "dq1", code, (progress.play_options("nes", "dq1") or {}).get("key", "enhanced"))   # (the game mode's option)
-    sources.dw_port()
-    from dw_pc import patched_rom
+    from ports.dw import patched_rom
     if job:
         job.log(f"{rom.name} + {pack_path(game, code).name}{' + ' + title.name if title else ''} -> {dest}", "debug")
     return {"file": str(patched_rom.write(rom, dest, found, title))}
 
 
-# The lines the ports' launchers write, and the step each one starts (the page says it in its language: job.@<step>).
-STEPS = [("Creating the Python environment", "env"), ("comes from another PC", "env"), ("Installing the modules", "modules"),
-         ("structure of the game code", "code"), ("original window layout", "layout"), ("Game: patching the original files", "patch"),
+# The lines the games write as they start, and the step each one starts (the page says it in its language: job.@<step>).
+STEPS = [("structure of the game code", "code"), ("original window layout", "layout"), ("Game: patching the original files", "patch"),
          ("Game: APK files in", "start")]
-SHARE = {"python": 0.15, "env": 0.25, "modules": 0.4, "code": 0.6, "layout": 0.75, "patch": 0.8, "start": 0.85, "window": 1}
+SHARE = {"modules": 0.2, "code": 0.4, "layout": 0.6, "patch": 0.8, "start": 0.85, "window": 1}
+
+
+_playing = None                                         # (the process of the game started last, once its window shows)
 
 
 def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
-    """Launches the port of the game, without a console: its launcher runs hidden, its lines go to the task's log and
-    its steps to the progress (Python environment, modules, first reading of the game, the patch of the language...),
-    and the task ends when the game's window shows (or when the port stops on an error: its last lines are the error).
+    """Starts the game, without a console: its lines go to the task's log and its steps to the progress (modules, first reading of the
+    game, the patch of the language...), and the task ends when the game's window shows (or when it stops on an error: its last lines
+    are the error).
     For a mobile game, on the original files in the language code: one of the published game, or one the patch makes
     (the port asks for the patched files itself, at each launch). slot: an adventure log to load at once (1 to 5);
     no_logos: without the logos of the start; saves: the game mode whose logs `slot` is (a mobile game; none: the port's own mode)."""
-    stop_battles()
     st = status(game)
     platform, name = game.split("/")
     version = next((v for v in sources.versions(platform, name) if code in v["languages"]), None) if platform in sources.GAME_EXTS else None
@@ -272,113 +261,64 @@ def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
         raise ValueError(f"{game}: the port cannot play the version {version['title']} ({version['region']}) yet")
     if not st["play"]:
         raise ValueError(f"{game}: files missing: " + ", ".join(st["missing"]))
+    command, env = [install.python(), "-u", "-m"], dict(os.environ, PYTHONUTF8="1")      # (its output in UTF-8, as its log is written, whatever the Windows code page)
     if platform == "mobile":
-        launcher, args, env = _mobile_launch(game, st, code, slot, saves)
-        args += ["--no-logos"] if no_logos else []
+        command += ["ports.dq456", *_mobile_args(game, st, code, slot, saves)] + (["--no-logos"] if no_logos else [])
     else:
-        env = dict(os.environ, PYTHONUTF8="1")
         rom = sources.famicom_rom() if platform == "famicom" else sources.nes_rom()
         if platform == "famicom" and sources.nes_rom():
             env["DW_US_ROM"] = str(sources.nes_rom())                       # (the letters and names of the port's menu)
-        launcher, args = PORTS[platform] / "launch_dw.bat", [str(rom), f"--language={code}"]   # (the game sheet's)
+        command += ["ports.dw", str(rom), f"--language={code}"]              # (the game sheet's)
         from . import progress, studio
         if studio.in_game_on(game, (progress.play_options(platform, name) or {}).get("key", "enhanced")):
-            args.append(f"--studio={studio._folder(platform, name)}")          # (the Studio's title screens: the port takes its language's)
+            command.append(f"--studio={studio._folder(platform, name)}")       # (the Studio's title screens: the port takes its language's)
     if os.name != "nt":
-        raise OSError("the ports run on Windows")
+        raise OSError("the games run on Windows")
+    job.progress(SHARE["modules"], "@modules" if not install.ready() else "@start")
+    if not install.install_modules():
+        raise RuntimeError("the modules could not be installed (internet needed)")
     title = (version or {}).get("title") or next(g["title"] for p in sources.catalog()["platforms"] if p["id"] == platform
                                                  for g in p["games"] if g["id"] == name)
     before = set(game_windows(title))
     log = sources.DATA / "logs" / (game.replace("/", "-") + ".log")
     log.parent.mkdir(parents=True, exist_ok=True)
-    job.progress(SHARE["python"], "@python")
     with open(log, "w", encoding="utf-8", errors="replace") as out:
         allow_front()
         hidden = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:                                                # (out of the hub's job: the game goes on when the hub closes; hub/__main__.py)
-            proc = subprocess.Popen(launch_command(launcher, args), cwd=str(launcher.parent), env=env, stdin=subprocess.DEVNULL, stdout=out,
+            proc = subprocess.Popen(command, cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL, stdout=out,
                                     stderr=subprocess.STDOUT, creationflags=hidden | (0x01000000 if os.name == "nt" else 0))   # (CREATE_BREAKAWAY_FROM_JOB)
         except PermissionError:                             # (a job it may not leave: the hub's own rule then)
-            proc = subprocess.Popen(launch_command(launcher, args), cwd=str(launcher.parent), env=env, stdin=subprocess.DEVNULL, stdout=out,
+            proc = subprocess.Popen(command, cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL, stdout=out,
                                     stderr=subprocess.STDOUT, creationflags=hidden)
-    return watch_launch(job, proc, log, lambda: set(game_windows(title)) - before, {"launched": game, "language": code, "log": str(log)})
+    global _playing
+    _playing = None
+    launched = watch_launch(job, proc, log, lambda: set(game_windows(title)) - before, {"launched": game, "language": code, "log": str(log)})
+    _playing = proc
+    return launched
 
 
-def _mobile_launch(game, st, code, slot, saves):
-    """(launcher, arguments, environment) of the port of DQ IV, V or VI in the language code, on the adventure log slot of the game mode saves."""
+def playing():
+    """A game runs, its window shown: the hub's hides meanwhile (hub/__main__.py)."""
+    return _playing is not None and _playing.poll() is None
+
+
+def _mobile_args(game, st, code, slot, saves):
+    """The arguments of ports.dq456 for DQ IV, V or VI in the language code, on the adventure log slot of the game mode saves."""
     if code not in official_languages(game) and code not in st["patch_languages"]:
         raise ValueError(f"{game}: neither a language of the game nor one the patch makes: {code}")
     n = _n(game)
-    env = dict(os.environ, PYTHONUTF8="1",           # (its output in UTF-8, as its log is written, whatever the Windows code page)
-               DQ_GAME=f"dq{n}", DQ_APK_EN_US=str(sources.mobile_dir(n)))      # (the original files, the port's name for them)
-    args = [f"--language={code}"] + ([f"--slot={int(slot)}"] if slot else [])
+    args = ["--game", f"dq{n}", f"--language={code}"] + ([f"--slot={int(slot)}"] if slot else [])
     from . import progress
     if saves in progress.MODES and saves != "enhanced":                # (a log of another game mode: its own folder, hub/progress.py)
         args.append(f"--saves-write={progress._dq456_saves(f'dq{n}', saves)}")
-    return PORTS["mobile"] / f"launch_dq{n}.bat", args, env
-
-
-# The Bestiary's battles of DQ IV in the hub's page: its port fights them without a window (its
-# window/hub_stream.py): what it draws is shown by the page, whose keys it is given. It stays a few minutes for other battles
-# from the same log, in the same language.
-BATTLES = {"key": None, "proc": None, "address": None}
-
-
-def stop_battles():
-    proc, BATTLES["proc"] = BATTLES["proc"], None
-    if proc and proc.poll() is None:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        else:
-            proc.kill()
-
-
-def battles(job, game, plan, code="en-us", slot=0, saves=None, size=(1280, 720)):
-    """Battles of the Bestiary (plan: the port's core/rush.py from_hub) from the adventure log slot of the game mode saves. -> {"address"}: the port's, for the page."""
-    st = status(game)
-    if not st["play"]:
-        raise ValueError(f"{game}: files missing: " + ", ".join(st["missing"]))
-    if not slot or not isinstance(plan, dict):
-        raise ValueError(f"{game}: the battles start from an adventure log")
-    launcher, args, env = _mobile_launch(game, st, code, slot, saves)
-    from . import progress
-    saved = progress._dq456_saves(f"dq{_n(game)}", saves if saves in progress.MODES else "enhanced") / f"data{int(slot)}.dat"
-    key = (game, *args, *size, saved.stat().st_mtime if saved.is_file() else 0)      # (the log saved again since: read again)
-    if BATTLES["key"] == key and BATTLES["proc"] and BATTLES["proc"].poll() is None:
-        try:
-            import urllib.request
-            urllib.request.urlopen(urllib.request.Request(BATTLES["address"] + "do", json.dumps({"do": "plan", "plan": plan}).encode()), timeout=5).close()
-            return {"address": BATTLES["address"]}
-        except OSError:
-            pass
-    stop_battles()
-    file = sources.DATA / "cache" / "hub-battles.json"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(plan), "utf-8")
-    log = sources.DATA / "logs" / (game.replace("/", "-") + "-battles.log")
-    log.parent.mkdir(parents=True, exist_ok=True)
-    args += [f"--hub-battles={file}", "--hub-stream", "--no-logos", f"--width={int(size[0])}", f"--height={int(size[1])}"]
-    with open(log, "w", encoding="utf-8", errors="replace") as out:
-        proc = subprocess.Popen(launch_command(launcher, args), cwd=str(launcher.parent), env=env, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))     # (in the hub's job: closed with it)
-    result = {}
-
-    def ready():
-        m = re.search(r"HUB STREAM (http://127\.0\.0\.1:\S+/)", log.read_text("utf-8", errors="replace"))
-        result.update({"address": m.group(1)} if m else {})
-        return bool(m)
-    BATTLES.update(key=key, proc=proc, address=None)
-    watch_launch(job, proc, log, ready, result)
-    if not result:
-        raise RuntimeError(f"the battles did not start: {log}")
-    BATTLES["address"] = result["address"]
-    return result
+    return args
 
 
 def watch_launch(job, proc, log, new_windows, result, timeout=1200):
-    """Follows a launcher started hidden: its lines to the log, its steps to the progress; returns result once a new
-    window of the game shows; an error with the launcher's last lines if it stops first."""
-    state = {"seen": 0, "step": "python"}
+    """Follows a game started hidden: its lines to the log, its steps to the progress; returns result once a new
+    window of the game shows; an error with its last lines if it stops first."""
+    state = {"seen": 0}
     lines, start = [], time.time()
 
     def read(final=False):
@@ -396,14 +336,10 @@ def watch_launch(job, proc, log, new_windows, result, timeout=1200):
                 job.log(line.strip(), "info")
                 found = next((st for marker, st in STEPS if marker in line), None)
                 if found:
-                    state["step"] = found
                     job.progress(SHARE[found], "@" + found)
     try:
         while True:
             read()
-            if state["step"] == "python" and time.time() - start > 2:      # no step of the launcher's: the game itself starts
-                state["step"] = "start"
-                job.progress(SHARE["start"], "@start")
             shown = new_windows()
             if shown:
                 job.progress(1, "@window")
@@ -466,37 +402,3 @@ def game_windows(title):
     user32.EnumWindows(each, 0)
     return out
 
-
-def launch_command(bat, args=()):
-    """The command line that runs a .bat in its own console. cmd /c removes the first and the last quote of a line that
-    starts with one: the whole line is quoted once more, so that a path with spaces ("Projet DQ") stays one word."""
-    return 'cmd /c "' + subprocess.list2cmdline([str(bat), *[str(a) for a in args]]) + '"'
-
-
-def main(argv=None):
-    """The port's questions (see the module's help): the languages of a game, the patched files of one."""
-    argv = sys.argv[1:] if argv is None else argv
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-    if len(argv) == 2 and argv[0] == "languages":
-        game = argv[1]
-        st = status(game)
-        print(json.dumps({"official": official_languages(game), "patch": {c: str(patched_dir(game, c)) for c in st["patch_languages"]}}))
-        return 0
-    if len(argv) == 3 and argv[0] == "build":
-        game, code = argv[1:]
-        try:
-            out = build(game, code, patched_dir(game, code), log=lambda line, *_: print(line, flush=True))
-        except (ValueError, RuntimeError, OSError) as ex:
-            print(f"the patch failed: {ex}", file=sys.stderr)
-            return 1
-        print(out, flush=True)
-        return 0
-    print(__doc__, file=sys.stderr)
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())

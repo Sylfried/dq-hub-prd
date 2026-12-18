@@ -5,7 +5,7 @@
 
 DQ IV-VI (the game's code: libdqNcore.so): the messages are drawn with English.font (and the letters the
 patch adds to it), the menus and lists with the Unity bitmap font SE-GARRIR (base.apk). Dragon Warrior: the 8x8 letters
-of the ROM (pattern table 1) and the accented letters the port draws from them (dw_pc.translation)."""
+of the ROM (pattern table 1) and the accented letters the port draws from them (ports.dw.translation)."""
 import base64, io, struct, unicodedata, zipfile
 
 from . import sources
@@ -78,7 +78,7 @@ def _window(glyphs, width, line, gap, style, scale=1):
     return canvas
 
 
-# The windows of DQ IV-VI mobile, as the port's Escape menu draws them (dq456_pc/menus/hud_mobile.border, measured on the
+# The windows of DQ IV-VI mobile, as the port's Escape menu draws them (ports/dq456/menus/hud_mobile.border, measured on the
 # game): black (68 % opaque over the scenery in the game; here nothing is behind: opaque), a frame of five strokes
 # (outside to inside) of 1.25 px at 720p, corners of 9 px at 720p.
 _EDGES = ((138, 138, 138), (205, 205, 205), (255, 255, 255), (132, 132, 132), (41, 41, 41))
@@ -166,8 +166,7 @@ def _dq_menu(project):
 def _dw(project):
     """Dragon Warrior: the ROM's letters (pattern table 1) and the accented letters the port draws."""
     from PIL import Image
-    sources.dw_port()
-    from dw_pc import rom as ROM, texts as T, translation as TR
+    from ports.dw import rom as ROM, texts as T, translation as TR
     import numpy as np
     rom = ROM.load(sources.nes_rom())
     table = rom.chr[0x1000 * TR.FONT_TABLE:0x1000 * (TR.FONT_TABLE + 1)]
@@ -193,11 +192,10 @@ def _dw(project):
 
 
 def _dq_fc(project=None):
-    """Dragon Quest (Famicom): the ROM's letters (its CHR bank 0: dw_pc/japanese.py LETTERS), and those that take ゛ ゜ with
+    """Dragon Quest (Famicom): the ROM's letters (its CHR bank 0: ports/dw/japanese.py LETTERS), and those that take ゛ ゜ with
     their mark above, as the game writes it on the row above (16 pixels high, 8 of them above the line)."""
     from PIL import Image
-    sources.dw_port()
-    from dw_pc import rom as ROM, japanese as J
+    from ports.dw import rom as ROM, japanese as J
     import numpy as np
     table = ROM.load(sources.famicom_rom()).chr[0x1000 * J.FONT_BANK:0x1000 * (J.FONT_BANK + 1)]
 

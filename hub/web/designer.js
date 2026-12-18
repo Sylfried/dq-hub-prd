@@ -883,18 +883,18 @@ function glMessages4(fresh) {
   const behind = () => {                                     // (the monster on its battle's scenery)
     const m = met.find((x) => x.id === S.back);
     if (!m) return null;
-    const img = glScaled(glImage(m, 0, false), 4), g = img.getContext("2d"), src = b4Src(m.battle, 2);
-    const back = src ? b4Load(src) : null;
+    const img = glScaled(glImage(m, 0, false), 4), g = img.getContext("2d"), S4 = GL.data.battle.scenes[m.battle], src = S4 && (S4.times[2] || Object.values(S4.times)[0]);     // (by day)
+    const back = src ? picture(src) : null;
     if (back && back.img) { g.globalCompositeOperation = "destination-over"; g.drawImage(back.img, 0, 0, img.width, img.height); }
     else if (back) back.then((x) => { if (x && cv.isConnected) show(); });
     return img;
   };
-  const picture = (k, screen, shown) => { const P = pages(); return gl4MsgDraw(P[Math.max(0, Math.min(P.length - 1, S.page))], screen, shown, k, screen ? behind() : null); };
+  const pageDrawn = (k, screen, shown) => { const P = pages(); return gl4MsgDraw(P[Math.max(0, Math.min(P.length - 1, S.page))], screen, shown, k, screen ? behind() : null); };
   const show = (shown) => {
     const P = pages();
     S.page = Math.max(0, Math.min(P.length - 1, S.page));
     const W = S.screen ? GL4_SCREEN : GL4_WIN, f = Math.max(0.5, Math.min((stage.clientWidth - 40) / W.w, (stage.clientHeight - 70) / W.h)), k = Math.ceil(f);
-    const img = picture(k, S.screen, shown);
+    const img = pageDrawn(k, S.screen, shown);
     cv.width = img.width; cv.height = img.height;
     cv.style.width = Math.floor(W.w * f) + "px"; cv.style.height = Math.floor(W.h * f) + "px";
     cv.getContext("2d").drawImage(img, 0, 0);
@@ -916,7 +916,7 @@ function glMessages4(fresh) {
     }
   };
   box.querySelector(".glmsgsave").onclick = (ev) => glDesignerExport(ev.currentTarget, [
-    { id: "all", name: "screen", render: (k) => picture(k, true) }, { id: "message", name: "message", render: (k) => picture(k, false) }]);
+    { id: "all", name: "screen", render: (k) => pageDrawn(k, true) }, { id: "message", name: "message", render: (k) => pageDrawn(k, false) }]);
   if (GL.msgResize) GL.msgResize.disconnect();
   GL.msgResize = new ResizeObserver(() => { if (cv.isConnected) show(); else GL.msgResize.disconnect(); });
   GL.msgResize.observe(stage);

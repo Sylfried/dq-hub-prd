@@ -390,8 +390,16 @@ class Hub:
                         json.dump({"url": ready["url"], "token": ready["token"]}, f)
                 except OSError:
                     pass
-            while self.running(0.3):                    # (a port asked for the hub: its window in front; F1: its developer tools)
+            away = False                                # (a game in the hub's place: the hub's window hidden until it closes)
+            while self.running(0.3):                    # (a game asked for the hub: its window in front; F1: its developer tools)
                 asked = (self.call("shell") or {}) if here and not self.closed else {}
+                if asked and asked.get("playing", False) != away:
+                    away = not away
+                    if away:
+                        self.window.hide()
+                    else:
+                        self.window.show()
+                        hub.to_front(self.window)
                 if asked.get("front"):
                     hub.to_front(self.window)
                 if asked.get("devtools"):

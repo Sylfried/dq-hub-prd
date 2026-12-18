@@ -11,3 +11,11 @@ __pycache__/
 
 # Code map built by graphify (rebuilt on demand)
 /graphify-out/
+
+# The player's files, wherever they are
+*.apk
+*.nds
+*.nes
+*.dqs
+*.xlsx
+/tools/.cache/

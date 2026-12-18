@@ -2,7 +2,7 @@
 hub/__main__.py's window and hub/server.py's.)"""
 import os
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # The loading screens' slime: a game drawn among those whose slimes are made, then one of its slime family, each one
 # possible, one per start of the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster

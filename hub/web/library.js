@@ -739,8 +739,8 @@ const SHEET = {
     const sw = (id, on, label) => `<button type="button" role="switch" class="switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
     const items = st ? st.sections.map((x) => x.items) : [], out = g.port ? this.exported(g, code) : null;
     const all = glRevealedAll(), some = !all && ((APP.settings.unlocked || {})[g.key] || []).length > 0;
-    const bonus = !GL.bonus ? "" : (PRD ? settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
-        [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span></span>`) : "")
+    const bonus = !GL.bonus ? "" : settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
+        [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span></span>`)
       + settingLine(t("ach.cards"), t("ach.cards.d") + " " + t("ach.cards.all"), sw("gs-cards", APP.settings.achievement_cards !== false, t("ach.cards")))
       + settingLine(t("gl.ach.reset"), t("gl.reset.keep"), `<button type="button" class="btn small danger" id="gs-reset">${esc(t("gl.reset"))}</button>`);
     box.innerHTML = `<div class="gcards"><div>${items[0] ? card(t("tab.display"), items[0].map(settingRow).join(""), "gs-display") : ""}${items[1] ? card(t("tab.sound"), items[1].map(settingRow).join(""), "gs-sound") : ""}${

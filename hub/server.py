@@ -21,7 +21,7 @@ hub between its window and the browser (hub_switch: started again there, the pag
 The page calls POST /api/<method> with a JSON object of arguments; the answer is {"ok": true, "result": ...} or
 {"ok": false, "error": "..."}. The server listens on 127.0.0.1 only, and every call carries the token of the page.
 """
-import argparse, gzip, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse, webbrowser
+import argparse, gzip, importlib.util, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -31,11 +31,11 @@ from translation import workshop as workshop_module
 from translation.pack import fields
 from translation.workshop import Workshop
 
-from . import bonus, edition, gallery, gallery4, games, jobs, jukebox, library, maps4, media, phone, ports, progress, studio
+from . import bonus, edition, gallery, gallery4, games, install, jobs, jukebox, library, maps4, media, migrate, phone, ports, progress, studio
 from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime, system_language
 
 TASKS = {                                   # long tasks (hub/jobs.py): name -> function(job, **args)
-    "patch": games.patch, "rom_patch": games.rom_patch, "play": games.play, "battles": games.battles, "programs": phone.install_programs,
+    "patch": games.patch, "rom_patch": games.rom_patch, "play": games.play, "programs": phone.install_programs,
     "title_modules": games.install_title_modules,
     "get_apks": phone.get_apks, "backup_saves": phone.backup_saves, "install": phone.install, "restore_saves": phone.restore_saves,
     "phone_to_pc": phone.phone_to_pc, "pc_to_phone": phone.pc_to_phone,
@@ -64,14 +64,9 @@ def _tk_dialog(kind, title, types):
 
 
 def _need_openpyxl():
-    """The module of the Excel workbooks, installed with pip the first time (an older install of the hub has not got it)."""
-    try:
-        import openpyxl                                         # noqa: F401
-    except ImportError:
-        want = next(x for x in (Path(__file__).with_name("requirements.txt")).read_text("utf-8").splitlines() if x.startswith("openpyxl"))
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", want], capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("openpyxl could not be installed: " + (r.stderr.strip().splitlines() or ["pip"])[-1])
+    """The module of the Excel workbooks, installed when it is missing."""
+    if importlib.util.find_spec("openpyxl") is None and not install.install_modules(again=True):
+        raise RuntimeError("openpyxl could not be installed (internet needed)")
 
 
 CODE = Path(__file__).resolve().parents[1]
@@ -149,14 +144,11 @@ class Api:
             if g["ready"]:
                 self.idle()
                 quietly(gallery._read, g["platform"], g["game"])
-        for key in gallery4.DQ456_GALLERY:                       # (DQ IV's Bonus: its models, then each monster's actions, ready before they are asked)
+        for key in gallery4.DQ456_GALLERY:                       # (DQ IV's Bonus: its models, ready before they are asked)
             if quietly(gallery4._dq456_ready, key):
                 platform, game = key.split("/")
                 self.idle()
                 quietly(gallery.models, platform, game, library.settings().get("language") or "en-us")
-                for m in () if edition.PRD else (quietly(gallery._read, platform, game) or ([],))[0]:     # (the published edition: no actions shown)
-                    self.idle()
-                    quietly(gallery.picture, platform, game, f"anim.{m['n']}.json")
         for game, family in SLIMES.items():                     # (the loading screens' slimes, the next time)
             for n in family:
                 self.idle()
@@ -247,7 +239,7 @@ class Api:
             self.booted.set()
             return out
         if name == "shell":                                      # (hub/__main__.py, its window showing the page: what to do)
-            out, self.front, self.devtools = {"front": self.front, "devtools": self.devtools}, False, False
+            out, self.front, self.devtools = {"front": self.front, "devtools": self.devtools, "playing": games.playing()}, False, False
             return out
         if name == "devtools":                                   # (F1's debugger: the window's developer tools; the browser has its own, F12)
             self.devtools = self.mode == "app" and bool(os.environ.get("DQ_HUB_SHELL"))
@@ -387,16 +379,13 @@ class Api:
             with self.lock:
                 return getattr(studio, {"studio_save": "design_save", "studio_remove": "design_remove", "studio_export": "export_animation"}[name])(**args)
         if name in ("bonus_state", "bonus_history", "bonus_journal", "bonus_sp"):    # (the port's files only read: outside the lock)
-            if name in ("bonus_state", "bonus_history") and bonus.unsettled(args["platform"], args["game"]):     # (but DQ IV's battles, fought by its port)
-                with self.lock:
-                    bonus.settle(args["platform"], args["game"])
             return getattr(bonus, name[6:])(**args)
         if name == "progress_viewed":
             return progress.viewed(**args)
         if name == "progress_view":
             with self.lock:
                 return progress.view(**args)
-        if name in ("bonus_buy", "bonus_reset", "reveal", "duel_lost", "rush_start", "rush_heal", "rush_end", "quiz_start", "quiz_end"):
+        if name in ("bonus_buy", "bonus_reset", "reveal", "quiz_start", "quiz_end"):
             lang = args.pop("lang", "en-us")
             with self.lock:
                 got = getattr(bonus, name.removeprefix("bonus_"))(**args)
@@ -826,11 +815,12 @@ def main(argv=None):
         return 0
     _log()
     try:
-        library.split_famicom()                                  # (the Famicom's games' files, once)
+        migrate.run()                                            # (the files of the earlier tools of the project, once)
     except OSError as e:
-        print("split_famicom:", e)
+        print("migrate:", e)
+    if not a.resume:
+        threading.Thread(target=install.install_modules, daemon=True).start()       # (the list of modules changed by an update)
     if os.name == "nt" and not a.resume:                         # (shortcuts made before 2026-12-06: without a console now; not at a reload)
-        from . import install
         threading.Thread(target=install.refresh_shortcuts, daemon=True).start()
     server, url, api = serve(a.port)
     api.mode, api.ui = mode, ui

@@ -12,7 +12,7 @@ import re
 _FIELD = re.compile(r"@[0-9abc]?")                      # message fields of DQ IV-VI: @a speaker @b text @c0@ end, @1 label...
 _BRACES = re.compile(r"\{[a-z_]+\}")                    # codes of the Dragon Warrior texts ({hero}, {wait}...)
 _ANY_BRACES = re.compile(r"\{(?![a-z_]+(?:\.\w+)+\|)[^{}\n]*\}")    # (not a game's thing named: {item.06|Erdrick's Sword})
-# Dragon Warrior: the codes the port knows (dw_pc.texts.CODES, {empty}); those any dialog takes; the others the game
+# Dragon Warrior: the codes the port knows (ports.dw.texts.CODES, {empty}); those any dialog takes; the others the game
 # fills only where it sets them (an enemy, an item, a number...)
 _DW_CODES = {"{indent}", "{blank}", "{s}", "{points}", "{a_enemy}", "{a_item}", "{amount_points}", "{enemy}", "{amount}",
              "{spell}", "{item}", "{hero}", "{copy}", "{end_sub}", "{wait}", "{nop}", "{empty}"}

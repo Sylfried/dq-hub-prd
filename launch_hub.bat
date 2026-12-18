@@ -31,16 +31,16 @@ if not exist ".venv\Scripts\python.exe" (
   if errorlevel 1 ( echo The Python environment could not be created. & pause & exit /b 1 )
 )
 
-rem --- the modules (optional: without the window module the page opens in Edge or the browser); installed again when
-rem     hub\requirements.txt changed (.venv\hub_modules_ok.txt keeps a copy of the list installed)
-fc /b "hub\requirements.txt" ".venv\hub_modules_ok.txt" >nul 2>nul
+rem --- the modules; installed again when requirements.txt
+rem     changed (.venv\hub_modules_ok.txt keeps a copy of the list installed)
+fc /b "requirements.txt" ".venv\hub_modules_ok.txt" >nul 2>nul
 if errorlevel 1 (
   echo Installing the modules of the hub ^(internet needed^)...
-  ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r "hub\requirements.txt"
+  ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r "requirements.txt"
   if errorlevel 1 (
-    echo The modules could not all be installed: the hub opens in Edge instead, or without the games' fonts.
+    echo The modules could not all be installed: the hub opens in Edge instead, and the games cannot start.
   ) else (
-    copy /y "hub\requirements.txt" ".venv\hub_modules_ok.txt" >nul
+    copy /y "requirements.txt" ".venv\hub_modules_ok.txt" >nul
   )
 )
 

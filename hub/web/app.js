@@ -812,7 +812,6 @@ function arrowList(box, sel, pick, across) {
 
 function padAction(k) {
   const modalBox = document.querySelector(".modal");
-  if (!modalBox && typeof GL !== "undefined" && GL.room && GL.room.stream && (k !== "B" || GL.room.stream())) return;     // (a battle shown in the page: the gamepad is its)
   if (modalBox) {                                                   // a window over the page: only its own buttons
     const dirs = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
     if (dirs[k]) return moveFocus(...dirs[k]);

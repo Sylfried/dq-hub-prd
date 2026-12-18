@@ -1,9 +1,8 @@
 """The phone (Android, by cable, with adb) for DQ IV, V and VI: the programs it needs, the game installed on it, and the
-steps that DQ456_Tool does, in the hub: copy the original APK files, back up the adventure logs, sign and install the
+steps of its installation: copy the original APK files, back up the adventure logs, sign and install the
 patched version, restore the adventure logs.
 
-Programs, downloaded once into data/programs/ (those DQ456_Tool already downloaded, in
-projects/dq456-translate/dependencies/, are used as they are): SDK Platform-Tools (adb), Java 17 (portable Temurin),
+Programs, downloaded once into data/programs/: SDK Platform-Tools (adb), Java 17 (portable Temurin),
 uber-apk-signer.
 Backups of the phone's adventure logs: data/saves/mobile/dqN/phone/<date>/ (data1.dat... and manifest.json).
 """
@@ -22,7 +21,6 @@ URLS = {
     "signer": os.environ.get("DQ_URL_SIGNER", "https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar"),
 }
 NAMES = {"adb": "SDK Platform-Tools (adb)", "java": "Java 17 (Temurin)", "signer": "uber-apk-signer"}
-OLD_DEPS = sources.ROOT / "projects" / "dq456-translate" / "dependencies"
 ADB_ERRORS = [
     (r"no devices/emulators found|device '.*' not found|no devices found|device not found", "no phone: plug it in by cable, with USB debugging on"),
     (r"unauthorized", "the phone has not allowed this computer: unlock it and accept the USB debugging question"),
@@ -48,28 +46,25 @@ def _exe(name):
 
 # --- programs ---
 def find_adb():
-    for d in (programs_dir() / "platform-tools", OLD_DEPS / "platform-tools"):
-        if (d / _exe("adb")).is_file():
-            return d / _exe("adb")
+    adb = programs_dir() / "platform-tools" / _exe("adb")
+    if adb.is_file():
+        return adb
     w = shutil.which("adb")
     return Path(w) if w else None
 
 
 def find_java():
-    for root in (programs_dir() / "java", OLD_DEPS / "java"):
-        if root.is_dir():
-            for d in sorted(root.iterdir()):
-                if (d / "bin" / _exe("java")).is_file():
-                    return d / "bin" / _exe("java")
+    root = programs_dir() / "java"
+    for d in sorted(root.iterdir()) if root.is_dir() else []:
+        if (d / "bin" / _exe("java")).is_file():
+            return d / "bin" / _exe("java")
     w = shutil.which("java")
     return Path(w) if w else None
 
 
 def find_signer():
-    for p in (programs_dir() / "uber-apk-signer.jar", OLD_DEPS / "uber-apk-signer.jar"):
-        if p.is_file() and p.stat().st_size > 100_000:
-            return p
-    return None
+    p = programs_dir() / "uber-apk-signer.jar"
+    return p if p.is_file() and p.stat().st_size > 100_000 else None
 
 
 def programs():
@@ -476,7 +471,7 @@ def restore_saves(job, n, name, force=False):
 # --- adventure logs between the phone and the PC port ---
 def port_saves_dir(n):
     """The PC port's adventure logs the phone exchanges with: the normal game's (the phone's game)."""
-    return sources.ROOT / "projects" / "dq456-portage" / "data" / "saves" / f"dq{n}" / "normal"
+    return sources.DATA / "saves" / "mobile" / f"dq{n}" / "normal"
 
 
 def phone_to_pc(job, n, name):

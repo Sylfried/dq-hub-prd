@@ -1,16 +1,13 @@
 """Bonus's points: the achievements of a game give points, its bonuses cost points. Everything can be
-bought: the tabs (the Designer, the battles, the jukebox, the glossary, the map, the quizzes), the journal's history and each next step
+bought: the tabs (the Designer, the jukebox, the glossary, the map, the quizzes), the journal's history and each next step
 (JOURNALS), and each map, monster, music and sound effect; nothing is open for nothing, but what was met playing (hub/progress.py seen:
 the maps entered, the enemies met, the musics and sounds heard) is free. The achievements
-pay for the tabs and the journal, not for everything: the rushes' and the quizzes' points, and more ways later for the
-rest. Their name follows the game and its platform (POINTS_NAMES: DW1N, DQ1F, DQ4M). The hub's battles one at a
-time (its Bestiary tab, the hero of the save chosen there) give none, the hero dead there costs 10
-points (at most those left; "duel": {fees, count}, duel_lost); its rushes, battles in a row, their points by the battles passed and how the rush ended, each rush paid first
-("rush": {points, runs, fees, heals}; rush_start, rush_heal, rush_end); its quizzes, their points by the right answers, each set paid first
+pay for the tabs and the journal, not for everything: the quizzes' points for the
+rest. Their name follows the game and its platform (POINTS_NAMES: DW1N, DQ1F, DQ4M). Its quizzes: their points by the right answers, each set paid first
 ("quiz": {points, runs, fees}; quiz_start, quiz_end).
 
-Dragon Warrior and Dragon Quest (Famicom: the same port, a game of its own): their achievements are the port's (projects/
-dw-nes-portage/dw_pc/achievements.py: what unlocks each and its points; their names in the port's language files), noted by the
+Dragon Warrior and Dragon Quest (Famicom: the same port, a game of its own): their achievements are the port's (ports/dw/
+achievements.py: what unlocks each and its points; their names in the port's language files), noted by the
 port in data/progress.json (Dragon Quest: progress-ja.json); the bonuses bought are the hub's (data/progress/<platform>.<game>.json,
 "bought": {bonus: when}). The progression reset empties both: the port follows it (a new "reset" mark in its file).
 An achievement obtained in an adventure where a cheat was used gives no points ("unearned": shown dashed, its points
@@ -25,12 +22,13 @@ import os
 import re
 import time
 
+from translation import sources
 from . import edition, progress
 from .gallery import DW_BLOCKS, DW_BOSSES, DW_CHARACTERS, DW_ITEM_NAMES, japanese_names
 
-PORT = progress.ROOT / "projects" / "dw-nes-portage"
+PORT = sources.PORTS / "dw"
 # what each bonus costs (everything to buy, the achievements no longer paying for all of it): the
-# Designer, the battles of the monsters' close-ups, the resources, the messages, the quizzes (their tab; each set paid too:
+# Designer, the resources, the messages, the quizzes (their tab; each set paid too:
 # quiz_start), the journal (JOURNALS: its history, each next step), their sum less than the
 # achievements' (tests: translation/tests/test_progress.py); the maps' tab (60), each map not explored
 # (10 points, his price: bought in its Libre display only), monster (a boss 20, his price)
@@ -45,18 +43,18 @@ ITEMS = {"map": (range(0x01, 0x1D + 1), 10), "enemy": (range(40), 10), "music": 
 BOSS_PRICE = 20                            # (a boss, hub/gallery.py DW_BOSSES: twice a monster's)
 SOUND_BASE = 0x7F                          # (SE<n>: the sound effect $7F + n the port notes heard)
 # (reviewed: no farming; a first adventure's achievements, about 460 to 700 points, open every
-# tab; the battles and the quizzes first and cheap, as they earn the points of the rest: rushes and quiz sets)
-# (his list: the battles 100; the quizzes with their first module, the silhouettes, each other module 20; the
+# tab; the quizzes first and cheap, as they earn the points of the rest)
+# (the quizzes with their first module, the silhouettes, each other module 20; the
 # messages one of the Designer's parts: the Designer 30, the quizzes 60, the map 50, the jukebox 30, the glossary
 # 40, the journal's history 20; the Resources removed, what they cost given back)
 QUIZ_MODULES = ("silhouette", "sound", "monsters", "items")
-TABS = {"designer": 30, "battles": 100, "quiz": 60, "maps": 50, "jukebox": 30, "glossary": 40, **{f"quiz.{m}": 20 for m in QUIZ_MODULES[1:]}}     # (every game's)
+TABS = {"designer": 30, "quiz": 60, "maps": 50, "jukebox": 30, "glossary": 40, **{f"quiz.{m}": 20 for m in QUIZ_MODULES[1:]}}     # (every game's)
 PRICES = {"nes/dq1": {**TABS, **{f"{kind}.{n}": BOSS_PRICE if kind == "enemy" and n in DW_BOSSES else price
                                  for kind, (numbers, price) in ITEMS.items() for n in numbers}}}
 # The journal (the walkthrough becomes a journal, Dragon Warrior and Dragon Quest first; its content
 # checked against the game: the community disassembly's TreasureTbl, MapEntryTbl, searches (DoSearch), fixed fights and old
 # men, the hub's maps read from the ROM, and mikesrpgcenter.com's walkthrough): the quest's steps in order, each done by
-# what the adventure played last did (its record, the port's dw_pc/progress.py: its facts, flags and maps, and when they
+# what the adventure played last did (its record, the port's ports/dw/progress.py: its facts, flags and maps, and when they
 # came), one not done passed once its `until` is (an optional one, or one the game let the player go round); the next
 # step: the first neither done nor passed. Its history 20 points, each next step 20, bought again for each new one: hub
 # texts gl.journal.<step> (done) and gl.journal.<step>.do (what to do). Conditions: ("owned", key), ("flag", byte, mask),
@@ -89,8 +87,8 @@ JOURNALS = {"nes/dq1": DW_JOURNAL, "famicom/dq1": DW_JOURNAL}
 PRICES["nes/dq1"].update({"journal": JOURNAL_PRICE, **{f"journal.{s}": JOURNAL_STEP_PRICE for s, _, _ in DW_JOURNAL}})
 PRICES["famicom/dq1"] = dict(PRICES["nes/dq1"])          # (the same game, the same achievements)
 # Dragon Quest IV (its Bonus, DQ4M): its achievements first (the dq456 port's persistence/achievements.py, noted in its
-# data/saves/dq4/progress.json, their descriptions with the game's names kept there by the port, "texts"); its other bonuses to come (no price: open).
-DQ456 = progress.ROOT / "projects" / "dq456-portage"
+# data/saves/mobile/dq4/progress.json, their descriptions with the game's names kept there by the port, "texts"); its other bonuses to come (no price: open).
+DQ456 = sources.PORTS / "dq456"
 # Its journal (the walkthrough made Dragon Warrior's journal): the steps of each chapter, done by the game's own story switches (the port
 # notes them, core/progress.py; each one read in the game's scripts: what sets it), a step passed once the next chapter began or its `until` came (an optional one);
 # its texts gl.journal.dq4.<step>, the game's names in them ({bXXXXXXX#N}: journal_names). (Its tracks' prices: the jukebox's list, _dq456_prices.)
@@ -116,8 +114,8 @@ PRICES["mobile/dq4"] = {**TABS, "journal": JOURNAL_PRICE, **{f"journal.{s}": JOU
 # Dragon Quest V and VI (the rules the same for the three games at once, their bonuses added one by one): the same prices; their jukebox for now
 # (_dq456_prices), free once heard in the enhanced game; a tab shows once the game has it (CLAUDE.md, the rules every game follows)
 PRICES["mobile/dq5"], PRICES["mobile/dq6"] = dict(TABS), dict(TABS)
-MODULES = {"nes/dq1": PORT / "dw_pc" / "achievements.py", "famicom/dq1": PORT / "dw_pc" / "achievements.py",
-           **{f"mobile/dq{n}": DQ456 / "dq456_pc" / "persistence" / f"achievements{'' if n == 4 else f'_dq{n}'}.py" for n in (4, 5, 6)}}
+MODULES = {"nes/dq1": PORT / "achievements.py", "famicom/dq1": PORT / "achievements.py",
+           **{f"mobile/dq{n}": DQ456 / "persistence" / f"achievements{'' if n == 4 else f'_dq{n}'}.py" for n in (4, 5, 6)}}
 FINISHED = "dragonlord"                                    # (the game finished once: the achievements' contents shown)
 FINISHED_OF = {"mobile/dq4": "psaro", "mobile/dq5": "nimzo", "mobile/dq6": "mortamor"}
 ULTIMATE_OF = {"mobile/dq4": "aamon", "mobile/dq5": "estark_5", "mobile/dq6": "nokturnus"}     # (the last hidden boss: the published edition's jukebox whole)
@@ -144,7 +142,7 @@ def _names(lang, key="nes/dq1"):
         out = {}
         for code in ("en-us", lang):
             try:
-                doc = json.loads((DQ456 / "dq456_pc" / "languages" / key.split("/")[1] / f"{code}.json").read_text("utf-8"))   # (each game its own texts)
+                doc = json.loads((DQ456 / "languages" / key.split("/")[1] / f"{code}.json").read_text("utf-8"))   # (each game its own texts)
             except (OSError, ValueError):
                 continue
             out.update({e["key"].replace("_desc", ".desc") if e["key"].endswith("_desc") else e["key"]: e.get("text") or e.get("en")
@@ -162,7 +160,7 @@ def _names(lang, key="nes/dq1"):
 
 
 DQ456_GAMES = progress.DQ456_PROGRESS
-NAMED = re.compile(r"\{([a-z_]+(?:\.\w+)+)\|([^{}]*)\}")     # (a game's thing in a text: {item.06|Erdrick's Sword}, dw_pc/language.py)
+NAMED = re.compile(r"\{([a-z_]+(?:\.\w+)+)\|([^{}]*)\}")     # (a game's thing in a text: {item.06|Erdrick's Sword}, ports/dw/language.py)
 
 
 def _port(key):
@@ -171,8 +169,8 @@ def _port(key):
 
 def state(platform, game, lang="en-us"):
     """{achievements: [{id, points, name, desc, done (when) or None, progress [done, total] or None, section}], earned (the
-    achievements', the rushes' and the quizzes'), spent, left, total (the achievements'), prices, bought: {bonus: when}, rush,
-    quiz (their points), finished, free} or None for a game without points."""
+    achievements' and the quizzes'), spent, left, total (the achievements'), prices, bought: {bonus: when},
+    quiz (its points), finished, free} or None for a game without points."""
     key = f"{platform}/{game}"
     if key not in PRICES:
         return None
@@ -209,21 +207,20 @@ def state(platform, game, lang="en-us"):
     cost = lambda b: paid[b] if isinstance(paid.get(b), int) else LEGACY.get(b, full.get(b, 0))    # noqa: E731
     if not edition.PRD and "messages" in every and "designer" not in bought:      # (the messages bought: now a part of the Designer)
         bought["designer"], paid = every["messages"], {**paid, "designer": 0}
-    rush = _rush(hub).get("points", 0)
-    quiz = _rush(hub, "quiz").get("points", 0)
+    quiz = _part(hub, "quiz").get("points", 0)
     free = _dq456_free(data, facts) if key in DQ456_GAMES else _free(platform, game, set(unlocked) | set(unearned), facts)
     ultimate = ULTIMATE_OF.get(key, FINISHED)
     opened = (("map.", "ach.") if finished else ()) + (("music.", "sound.") if edition.PRD and (ultimate in unlocked or ultimate in unearned) else ())
     if opened:                                                # (the game finished once: every map and hidden achievement)
         free = list(dict.fromkeys([*free, *(b for b in price if b.startswith(opened))]))
-    earned = sum(a.POINTS.get(n, 0) for n in unlocked) + (0 if edition.PRD else rush + quiz)     # (the published edition: the achievements' points alone)
+    earned = sum(a.POINTS.get(n, 0) for n in unlocked) + (0 if edition.PRD else quiz)     # (the published edition: the achievements' points alone)
     purchases = [[when, b, cost(b)] for b, when in {**every, **bought}.items() if b in price or b in LEGACY]
-    spent = sum(c for _, _, c in purchases) + sum(_rush(hub, k).get("fees", 0) for k in ("rush", "quiz", "reveal", "duel")) + _rush(hub).get("heals", 0)
+    spent = sum(c for _, _, c in purchases) + sum(_part(hub, k).get("fees", 0) for k in ("quiz", "reveal"))
     if edition.PRD:                                           # (nothing spent: what is revealed costs nothing)
         purchases, spent = [], 0
     return {"achievements": items, "earned": earned, "spent": spent, "left": earned - spent, "total": a.TOTAL,
             "purchases": purchases,
-            "prices": price, "bought": bought, "rush": rush, "quiz": quiz, "finished": finished, "free": free,
+            "prices": price, "bought": bought, "quiz": quiz, "finished": finished, "free": free,
             "reveal": 0 if edition.PRD else _sale(REVEAL, finished), "revealed": _revealed(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game),
             "journal_texts": JOURNAL_TEXTS.get(key, "gl.journal"), "names": journal_names(key, lang) if key in JOURNAL_TEXTS else refs,
             "quiz_scores": _quiz_scores(hub)}
@@ -231,7 +228,7 @@ def state(platform, game, lang="en-us"):
 
 def sp():
     """The SP (success points): the points of the achievements unlocked, every game's together (not the
-    rushes' nor the quizzes'). -> {earned, total, games: [{key, earned, total, done, count: its achievements unlocked, all of them}]}"""
+    quizzes'). -> {earned, total, games: [{key, earned, total, done, count: its achievements unlocked, all of them}]}"""
     games = []
     for key in MODULES:
         a, data = achievements(key), _port(key)
@@ -351,16 +348,16 @@ def _revealed(hub):
     return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
 
 
-def _rush(hub, kind="rush"):
+def _part(hub, kind):
     r = hub.get(kind)
     return {k: v for k, v in r.items() if isinstance(v, int)} if isinstance(r, dict) else {}
 
 
 # The points' history (clicking a game's points, what gave them and what they paid, when): the
-# achievements and purchases carry their time; the rushes', quizzes', maps' and Bestiary's points are noted as they change
+# achievements and purchases carry their time; the quizzes' and maps' points are noted as they change
 # ("log": [time, kind, points]); what they came to before that, undated.
-LOGGED = {"rush": ("rush", "points", 1), "rush.fee": ("rush", "fees", -1), "rush.heal": ("rush", "heals", -1), "quiz": ("quiz", "points", 1), "quiz.fee": ("quiz", "fees", -1),
-          "reveal": ("reveal", "fees", -1), "duel": ("duel", "fees", -1)}
+LOGGED = {"quiz": ("quiz", "points", 1), "quiz.fee": ("quiz", "fees", -1),
+          "reveal": ("reveal", "fees", -1)}
 
 
 def _log(data, kind, points):
@@ -380,7 +377,7 @@ def history(platform, game, lang="en-us"):
     out += [{"at": at, "kind": "buy", "id": b, "points": -c} for at, b, c in s["purchases"]]
     out += [{"at": at, "kind": k, "id": "", "points": p} for at, k, p in log]
     for k, (field, part, sign) in LOGGED.items():
-        rest = _rush(hub, field).get(part, 0) - sum(abs(p) for _, kind, p in log if kind == k)
+        rest = _part(hub, field).get(part, 0) - sum(abs(p) for _, kind, p in log if kind == k)
         if rest:
             out.append({"at": None, "kind": k, "id": "", "points": sign * rest})
     if edition.PRD:                                           # (the published edition: the achievements' alone)
@@ -407,7 +404,7 @@ def reveal(platform, game, key=None):
     if s["left"] < s["reveal"]:
         raise ValueError("not enough points")
     data = progress._hub(platform, game)
-    r = _rush(data, "reveal")
+    r = _part(data, "reveal")
     data["reveal"] = {**r, "fees": r.get("fees", 0) + s["reveal"], "count": r.get("count", 0) + 1,
                       "keys": _revealed(data) + ([key] if key else [])}
     _log(data, "reveal", -s["reveal"])
@@ -415,133 +412,7 @@ def reveal(platform, game, key=None):
     return state(platform, game)
 
 
-DUEL_LOSS = 10
-
-
-def duel_lost(platform, game):
-    """The hero dead in a battle of the Bestiary alone (not a rush): DUEL_LOSS points lost, at most those left. -> state() and "lost"."""
-    _dev_only()
-    s = state(platform, game)
-    if s is None:
-        raise LookupError(game)
-    data = progress._hub(platform, game)
-    r = _rush(data, "duel")
-    lost = max(0, min(DUEL_LOSS, s["left"]))
-    data["duel"] = {**r, "fees": r.get("fees", 0) + lost, "count": r.get("count", 0) + 1}
-    _log(data, "duel", -lost)
-    progress._hub_write(platform, game, data)
-    return {**state(platform, game), "lost": lost}
-
-
-def _port_battles(key):
-    """What the dq456 port's battles came to (DQ IV's are fought there: its progress.json): {rush: the rushes' points, lost: the battles lost alone, heals: the points their healings cost}."""
-    data = _port(key) if key in DQ456_GAMES else {}
-    return {"rush": _rush(data).get("points", 0), "lost": _rush(data, "duels").get("lost", 0), "heals": _rush(data).get("heals", 0)}
-
-
-def unsettled(platform, game):
-    """Battles of the port the hub has not counted yet (settle; the published edition has none)."""
-    if edition.PRD:
-        return False
-    known = progress._hub(platform, game).get("port")
-    return _port_battles(f"{platform}/{game}") != {"rush": 0, "lost": 0, "heals": 0, **(known if isinstance(known, dict) else {})}
-
-
-def settle(platform, game):
-    """The port's battles since the last time counted as the hub's own are (Dragon Warrior's): a rush's points, DUEL_LOSS lost a battle alone lost,
-    at most the points left then; in the points' history."""
-    data, now = progress._hub(platform, game), _port_battles(f"{platform}/{game}")
-    before = data.get("port") if isinstance(data.get("port"), dict) else {}
-    gained, battles, heals = (max(0, now[k] - before.get(k, 0)) for k in ("rush", "lost", "heals"))
-    lost = max(0, min(DUEL_LOSS * battles, state(platform, game)["left"] + gained - heals))
-    data["port"] = now
-    for kind, part, points in (("rush", "points", gained), ("rush.heal", "heals", heals), ("duel", "fees", lost)):
-        if points:
-            field = LOGGED[kind][0]
-            r = _rush(data, field)
-            data[field] = {**r, part: r.get(part, 0) + points}
-            _log(data, kind, points if part == "points" else -points)
-    progress._hub_write(platform, game, data)
-
-
-def rush_start(platform, game, fee):
-    """A rush begins: its entry `fee` paid with the points left (as at the casino, by what it can win;
-    hub/web/battles.js glRushFee). -> state()."""
-    _dev_only()
-    s = state(platform, game)
-    if s is None or not isinstance(fee, int) or isinstance(fee, bool) or fee < 0:
-        raise LookupError(fee)
-    if fee > s["left"]:
-        raise ValueError("not enough points")
-    data = progress._hub(platform, game)
-    r = _rush(data)
-    data["rush"] = {**r, "fees": r.get("fees", 0) + fee}
-    _log(data, "rush.fee", -fee)
-    progress._hub_write(platform, game, data)
-    return state(platform, game)
-
-
-# A rush (his rules of the evening, as "Who wants to be a millionaire"): the battle at position k of the
-# session gives 5 x k points; every 5 battles a step secures what was won so far; it can be stopped only there (all of it
-# kept), or at its end (all of it); the hero dead or the rush given up (RUN): half of what the last step secured. The hero
-# healed at each battle: half the points; at each step: three quarters; never: all of them. In a random order: half as much
-# again (its entry too).
-RUSH_STEP, RUSH_GAIN, RUSH_RANDOM = 5, 5, 150
-RUSH_OUTCOMES = ("end", "stop", "out")
-RUSH_HEALS = {"none": 100, "five": 75, "each": 50, "choice": 100}
-# (healed as the player chooses, "choice": asked between two battles, 5 points at first, 5 more every 5 battles;
-# all the points: "rush": {heals}; DQ IV's: its port's core/rush.py)
-RUSH_HEAL = 5
-
-
-def rush_points(done, heal, random=False):
-    """What `done` battles of a rush have won (5 x 1 + 5 x 2 + ...), by its healing (RUSH_HEALS) and its order."""
-    return RUSH_GAIN * done * (done + 1) // 2 * RUSH_HEALS[heal] * (RUSH_RANDOM if random else 100) // 10000
-
-
-def rush_kept(done, outcome, heal, random=False):
-    """What a rush gives: all it won at its end or stopped at a step, else half of what its last step secured."""
-    if outcome == "out":
-        return rush_points(done // RUSH_STEP * RUSH_STEP, heal, random) // 2
-    return rush_points(done, heal, random)
-
-
-def rush_heal(platform, game, done):
-    """The hero healed in a rush after `done` battles: its price paid with the points left. -> state()."""
-    _dev_only()
-    s = state(platform, game)
-    if s is None or not isinstance(done, int) or isinstance(done, bool) or done < 1:
-        raise LookupError(done)
-    price = RUSH_HEAL * (1 + done // RUSH_STEP)
-    if price > s["left"]:
-        raise ValueError("not enough points")
-    data = progress._hub(platform, game)
-    r = _rush(data)
-    data["rush"] = {**r, "heals": r.get("heals", 0) + price}
-    _log(data, "rush.heal", -price)
-    progress._hub_write(platform, game, data)
-    return state(platform, game)
-
-
-def rush_end(platform, game, done, outcome, heal="none", random=False, adventure=None):
-    """A rush ended (hub/web/battles.js): `done` battles passed, `outcome` how (RUSH_OUTCOMES: "stop" only at a step), `heal`
-    its healing (RUSH_HEALS), `random` its order shuffled, `adventure` its hero's (the ID of the save's adventure, or none:
-    the game's start). -> state() and "gained". A hero of an adventure where a cheat was used: none (the port's rule)."""
-    _dev_only()
-    key = f"{platform}/{game}"
-    if key not in PRICES or outcome not in RUSH_OUTCOMES or heal not in RUSH_HEALS or not isinstance(done, int) or \
-            isinstance(done, bool) or done < 0 or (outcome == "stop" and done % RUSH_STEP):
-        raise LookupError(outcome)
-    gained = 0 if progress.cheated(platform, game, adventure) else rush_kept(done, outcome, heal, bool(random))
-    data = progress._hub(platform, game)
-    r = _rush(data)
-    data["rush"] = {**r, "points": r.get("points", 0) + gained, "runs": r.get("runs", 0) + 1}
-    _log(data, "rush", gained)
-    progress._hub_write(platform, game, data)
-    return {**state(platform, game), "gained": gained}
-
-
-# The quizzes (his rules of the evening): a set of 5, 10, 15... questions (at most as many as what was
+# The quizzes: a set of 5, 10, 15... questions (at most as many as what was
 # discovered; hub/web/quiz.js) costs a point a question; each right answer 5 points, more with more answers to choose
 # from (3: as they are, 6: x1.25, 9: x1.5), and all of them right x1.5. Timed (5 to 30 seconds a question, his
 # choice): always more, the more the shorter (30 s: x1.25, 5 s: x2.5).
@@ -598,7 +469,7 @@ def quiz_start(platform, game, questions, module=QUIZ_MODULES[0]):
     if questions > s["left"]:
         raise ValueError("not enough points")
     data = progress._hub(platform, game)
-    q = _rush(data, "quiz")
+    q = _part(data, "quiz")
     data["quiz"] = {**q, "fees": q.get("fees", 0) + questions}
     _log(data, "quiz.fee", -questions)
     progress._hub_write(platform, game, data)
@@ -621,7 +492,7 @@ def quiz_end(platform, game, questions, good, choices=3, timer=None, module=None
         data["quiz_scores"] = best
         progress._hub_write(platform, game, data)
         return {**state(platform, game), "gained": gained, "kept": mine in best[module or QUIZ_MODULES[0]]}
-    q = _rush(data, "quiz")
+    q = _part(data, "quiz")
     data["quiz"] = {**q, "points": q.get("points", 0) + gained, "runs": q.get("runs", 0) + 1}
     _log(data, "quiz", gained)
     progress._hub_write(platform, game, data)
@@ -634,7 +505,7 @@ ACHIEVEMENT_PRICE = 5                       # (a hidden achievement's content)
 # Every price 25 % off once the game is finished (the Dragonlord defeated once); what was bought keeps
 # what it cost ("paid": {bonus: points}; bought before: its price then, LEGACY for those that changed)
 SALE = 75
-LEGACY = {"battles": 50, "designer": 150, "messages": 60}
+LEGACY = {"designer": 150, "messages": 60}
 
 
 def _sale(price, finished):
