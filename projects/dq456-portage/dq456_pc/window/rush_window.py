@@ -89,8 +89,8 @@ class RushMixin:
         return self._hub_shown and self.engine.state.part == ENGINE.PART_BATTLE and self._hub_view is None
 
     def hub_hidden(self):
-        """The viewer's battle on its way, not shown yet (the log put back, the party free, the battle's start): at full speed, silent (Sylfried,
-        2026-12-09: a monster's sheet long to come)."""
+        """The viewer's battle on its way, not shown yet (the log put back, the party free, the battle's start): at full speed, silent
+        (a monster's sheet long to come)."""
         if self.hub_stream is None or not (self._hub_view is not None or (self._hub_plan or {}).get('view')): return False
         return self.hub_state().get('state') != 'view'
 
@@ -266,7 +266,7 @@ class RushMixin:
             if (self._hub_free >= WAIT or self._hub_arena > 0) and self._hub_ready(eng):
                 view = bool(self._hub_plan.get('view')) and GM.profile().key == 'dq4'
                 plan, goal = self._hub_plan, None
-                if view and plan.get('fights'):                             # (a battle starts with the first form, as the game's: a later one reached by its changes, Sylfried, 2026-12-10)
+                if view and plan.get('fights'):                             # (a battle starts with the first form, as the game's: a later one reached by its changes)
                     goal = plan['fights'][0].get('monster'); first = ENGINE.first_form(goal)
                     plan = {**plan, 'fights': [{**plan['fights'][0], 'monster': first}] + plan['fights'][1:]}; goal = goal if goal != first else None
                 self._hub_view = {'plan': self._hub_plan, 'acts': {}, 'i': {}, 'event': None, 'to': None, 'queue': [], 'busy': False, 'hit': 0, 'goal': goal} if view else None
@@ -279,7 +279,7 @@ class RushMixin:
                 self.rush = RU.from_hub({**plan, 'duel': True, 'groups': None} if view else plan, cheated=self.game_rules.cheated()); self._hub_plan = None          # (a boss: its own fight, as the game's; a monster: alone)
                 if self.rush is None: self._hub_over, self._hub_quit = {'state': 'over'}, None if self.hub_stream is not None else 1
         r, v = self.rush, self._hub_view
-        if self.hub_stream is not None:                                     # (the viewer's battles without their music unless its sheet asks for it, Sylfried, 2026-12-09; nothing heard before they show)
+        if self.hub_stream is not None:                                     # (the viewer's battles without their music unless its sheet asks for it; nothing heard before they show)
             R, view, hidden = self.reg, v is not None or (self._hub_plan or {}).get('view'), self.hub_hidden()
             want = {'music': (not view or self._view_music and not hidden) and bool(R['music_enabled']), 'jingles': not hidden and bool(R['jingles_enabled']), 'effects': not hidden and bool(R['sfx_enabled'])}
             if any(self.sound.mix.active.get(k) != x for k, x in want.items()): self.sound.set_mix(active_flags=want)

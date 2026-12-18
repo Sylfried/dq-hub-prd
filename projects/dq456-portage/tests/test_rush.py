@@ -214,7 +214,7 @@ class RealEngine(unittest.TestCase):
         self.assertEqual(groups(), [(179, 1)])
 
     def test_a_battle_starts_with_the_first_form(self):
-        """(2026-12-10) The viewer's battle of a later form starts with the first one, as the game's (its changes then played out of sight)."""
+        """The viewer's battle of a later form starts with the first one, as the game's (its changes then played out of sight)."""
         from dq456_pc.core import engine as E
         self.assertEqual([E.first_form(n) for n in (304, 307, 309, 210, 174, 3)], [304, 304, 304, 174, 174, 3])
 
