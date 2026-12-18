@@ -1,5 +1,5 @@
 """Where DQ IV, V and VI play their sound effects, read from the player's own files, and the titles the jukebox makes
-from it (Sylfried, 2026-11-27: a title for every sound, from where the game plays it).
+from it (a title for every sound, from where the game plays it).
 
 The game code plays about a hundred sounds itself (their titles are hub texts, sfx.mobile.<game>.<n>); the others come
 from the game's data, read here:

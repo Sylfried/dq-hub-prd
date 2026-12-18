@@ -4,7 +4,7 @@ check(method, source, text, info, measure) -> [(level, code, values)]: level "pr
 at all) or "potential" (worth a look: it may be right); code names the rule (the hub's texts "chk.<code>" say it to the
 translator, MESSAGES in English); values fill it in. measure: the width check of the text (Project.measure), or None.
 Nothing is ever changed here. A mark of the game used otherwise than in the source, left out, or added where the game
-takes it (a pause, a bubble, a name, a sign) is the translator's choice, never a check (Sylfried, 2026-11-25); a code the
+takes it (a pause, a bubble, a name, a sign) is the translator's choice, never a check; a code the
 game cannot fill there is one.
 """
 import re

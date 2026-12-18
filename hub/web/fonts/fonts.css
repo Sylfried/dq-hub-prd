@@ -1,0 +1,41 @@
+/* made by tools/web_fonts.py */
+@font-face{font-family:"Barlow";font-weight:400;font-display:block;src:url(barlow-400.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:500;font-display:block;src:url(barlow-500.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:600;font-display:block;src:url(barlow-600.woff2) format("woff2")}
+@font-face{font-family:"Barlow";font-weight:700;font-display:block;src:url(barlow-700.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:600;font-display:block;src:url(barlowcondensed-600.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:block;src:url(barlowcondensed-700.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:400 600;font-display:block;src:url(ibmplexsans-400.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Sans Condensed";font-weight:600;font-display:block;src:url(ibmplexsanscondensed-600.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Sans Condensed";font-weight:700;font-display:block;src:url(ibmplexsanscondensed-700.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:500;font-display:block;src:url(ibmplexmono-500.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:700;font-display:block;src:url(ibmplexmono-700.woff2) format("woff2")}
+@font-face{font-family:"DotGothic16";font-weight:400;font-display:block;src:url(dotgothic16-400.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:400;font-display:block;src:url(atkinsonhyperlegible-400.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:700;font-display:block;src:url(atkinsonhyperlegible-700.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:400 700;font-display:block;src:url(inter-400.woff2) format("woff2")}
+@font-face{font-family:"Lexend";font-weight:400 700;font-display:block;src:url(lexend-400.woff2) format("woff2")}
+@font-face{font-family:"M PLUS Rounded 1c";font-weight:500;font-display:block;src:url(mplusrounded1c-500.woff2) format("woff2")}
+@font-face{font-family:"M PLUS Rounded 1c";font-weight:700;font-display:block;src:url(mplusrounded1c-700.woff2) format("woff2")}
+@font-face{font-family:"M PLUS Rounded 1c";font-weight:800;font-display:block;src:url(mplusrounded1c-800.woff2) format("woff2")}
+@font-face{font-family:"Source Sans 3";font-weight:400 700;font-display:block;src:url(sourcesans3-400.woff2) format("woff2")}
+@font-face{font-family:"Alegreya";font-weight:400 700;font-display:block;src:url(alegreya-400.woff2) format("woff2")}
+@font-face{font-family:"Nunito";font-weight:500 800;font-display:block;src:url(nunito-500.woff2) format("woff2")}
+@font-face{font-family:"Rubik";font-weight:400 700;font-display:block;src:url(rubik-400.woff2) format("woff2")}
+@font-face{font-family:"Fira Sans";font-weight:400;font-display:block;src:url(firasans-400.woff2) format("woff2")}
+@font-face{font-family:"Fira Sans";font-weight:500;font-display:block;src:url(firasans-500.woff2) format("woff2")}
+@font-face{font-family:"Fira Sans";font-weight:600;font-display:block;src:url(firasans-600.woff2) format("woff2")}
+@font-face{font-family:"Fira Sans";font-weight:700;font-display:block;src:url(firasans-700.woff2) format("woff2")}
+@font-face{font-family:"Merriweather";font-weight:400 700;font-display:block;src:url(merriweather-400.woff2) format("woff2")}
+@font-face{font-family:"Quicksand";font-weight:500 700;font-display:block;src:url(quicksand-500.woff2) format("woff2")}
+@font-face{font-family:"VT323";font-weight:400;font-display:block;src:url(vt323-400.woff2) format("woff2")}
+@font-face{font-family:"Cinzel";font-weight:600 700;font-display:block;src:url(cinzel-600.woff2) format("woff2")}
+@font-face{font-family:"Cinzel Decorative";font-weight:700;font-display:block;src:url(cinzeldecorative-700.woff2) format("woff2")}
+@font-face{font-family:"Alegreya SC";font-weight:500;font-display:block;src:url(alegreyasc-500.woff2) format("woff2")}
+@font-face{font-family:"Alegreya SC";font-weight:700;font-display:block;src:url(alegreyasc-700.woff2) format("woff2")}
+@font-face{font-family:"Marcellus";font-weight:400;font-display:block;src:url(marcellus-400.woff2) format("woff2")}
+@font-face{font-family:"Uncial Antiqua";font-weight:400;font-display:block;src:url(uncialantiqua-400.woff2) format("woff2")}
+@font-face{font-family:"MedievalSharp";font-weight:400;font-display:block;src:url(medievalsharp-400.woff2) format("woff2")}
+@font-face{font-family:"Oswald";font-weight:500 700;font-display:block;src:url(oswald-500.woff2) format("woff2")}
+@font-face{font-family:"Bebas Neue";font-weight:400;font-display:block;src:url(bebasneue-400.woff2) format("woff2")}
+@font-face{font-family:"Press Start 2P";font-weight:400;font-display:block;src:url(pressstart2p-400.woff2) format("woff2")}

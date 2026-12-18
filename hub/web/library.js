@@ -1,18 +1,18 @@
-// The sheet of a game, the library's "Play" tab (Sylfried, 2026-11-29: the library and Bonus one page, gallery.js;
-// #/library/<platform>/<game>[/<section>]): its box in 3D, its title and description, play with its game mode and language
-// beside it (2026-12-05), export the patched game, extract the saves, its videos and pictures in a carousel under them; its
-// sections (display and sound settings of the port, controls, files, phone) tabs of their own (2026-12-02). A game with several versions (the original Japanese
-// one, the English one) shows the version of the language chosen.
+// The sheet of a game: its Play tab (its box in 3D, what it is about, its last save to go on from, its game mode and language, its parts one
+// click away, its videos and pictures) and its settings (the port's display, sound and keys, the game's files and pictures, what leaves the
+// hub). A game with several versions (the original Japanese one, the English one) shows the version of the language chosen.
 "use strict";
 
 const LIB = { data: null, platform: null, focus: {}, info: {}, turn: { rx: -8, ry: 28 }, zoom: 1, pan: [0, 0], zoomKey: null, shownKey: null, shownVersion: null,
-  vmuted: true, frames: {} };                               // (the videos without their sound until it is asked: Sylfried, 2026-12-06)
+  vmuted: true, frames: {} };                               // (the videos without their sound until it is asked)
 const art = (key, file) => `/art/${key}/${encodeURIComponent(file)}`;
-const VIDEO_VOLUME = 0.5;                                  // the videos' volume by default: half (Sylfried, 2026-11-27)
+const VIDEO_VOLUME = 0.5;                                  // the videos' volume by default: half
 // line icons; the speaker (with its waves, or crossed out: the sound cut) of the videos and of the ports' volumes
 const lineIcon = (d, n = 22) => `<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const speakerIcon = (on, n = 22) => lineIcon('<path d="M4 9h4l5-4v14l-5-4H4z"/>' + (on ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'), n);
-const STATUS_DOT = { playable: "var(--accent)", files: "var(--muted)", source: "var(--text)", soon: "var(--line)" };
+// the parts' icons (the Play tab's tiles)
+const TILE_ICONS = { journal: '<path d="M6 3h9l4 4v14H6zM9 9h7M9 13h7M9 17h4"/>', maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>', achievements: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8"/>',
+  monsters: '<path d="M5 4h14v16H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6"/>', jukebox: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>', quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>', tiles: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>' };
 
 function shortPlatform(p) {
   return p.short || p.name;                                   // the catalogue's short name of the platform (tabs)
@@ -135,13 +135,13 @@ async function gameInfo(key, fresh) {
   return LIB.info[key];
 }
 
-// (the game set up and launched: a ring on its button until its window shows, Sylfried, 2026-12-02; no window over the page)
-async function playGame(key, language, btn) {
+// (the game set up and launched: a ring on its button until its window shows; no window over the page)
+async function playGame(key, language, btn, slot = 0) {
   const v = $("vid"); if (v) v.pause();
   const ring = btn && document.createElement("span");
   if (btn) { ring.className = "jspin"; ring.setAttribute("aria-hidden", "true"); btn.append(ring); btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
   try {
-    await runJob("play", { game: key, code: language }, t("play.in", { lang: inSentence(langName(language)) }), true, true, !!btn);
+    await runJob("play", { game: key, code: language, ...(slot ? { slot } : {}) }, t("play.in", { lang: inSentence(langName(language)) }), true, true, !!btn);
     APP.settings = await api("settings");
     toast(t("launched"));
   } catch (e) {
@@ -160,7 +160,7 @@ async function provideFiles(g, version) {
   return r.imported.length > 0;
 }
 
-// The Famicom's games are played in their own language only (Sylfried, 2026-11-29: no room in them for other letters): no
+// The Famicom's games are played in their own language only (no room in them for other letters): no
 // language to choose, no patch.
 const ONE_LANGUAGE = new Set(["famicom"]);
 
@@ -182,15 +182,9 @@ function mainAction(g, info, code) {
   return { label: t("play"), act: "play" };
 }
 
-// The sections of a game's sheet, in order: [id, label] of those it has.
-function sheetTabs(g) {
-  const tabs = [];
-  if (g.port) tabs.push(["settings", t("nav.settings")]);      // (display, sound and controls in one tab, as the hub's settings: 2026-12-07)
-  tabs.push(["files", t("manage")]);
-  return tabs;
-}
-
-// A port's setting as a row of its sheet (a slider, a list; a volume's mute button beside it, Sylfried, 2026-11-30), and its
+// A row of settings: its name, what it is about, its control
+const settingLine = (label, sub, ctl) => `<div class="srow"><span class="srowl"><span class="strong">${esc(label)}</span>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</span>${ctl}</div>`;
+// A port's setting as a row of its sheet (a slider, a list; a volume's mute button beside it), and its
 // changes written into the port's file
 function settingRow(it) {
   let ctl;
@@ -198,13 +192,13 @@ function settingRow(it) {
   if (it.kind === "toggle") {                                  // (as the hub's switches)
     ctl = `<button type="button" role="switch" class="switch" aria-checked="${pick(it.values[1])}" data-toggle="${esc(it.key)}" aria-label="${esc(it.label)}"><span></span></button>`;
   } else if (it.kind === "choice" && it.values.length <= 3) {   // (a few: side by side, as the hub's; more: a list)
-    ctl = `<span class="seg" role="radiogroup" aria-label="${esc(it.label)}">${it.values.map((v, i) => `<button type="button" role="radio" aria-checked="${pick(v)}" aria-pressed="${pick(v)}" data-choice="${esc(it.key)}" data-value='${esc(JSON.stringify(v))}'>${esc(it.names[i])}</button>`).join("")}</span>`;
+    ctl = `<span class="seg" role="radiogroup" aria-label="${esc(it.label)}">${it.values.map((v, i) => `<button type="button" role="radio" aria-checked="${pick(v)}" data-choice="${esc(it.key)}" data-value='${esc(JSON.stringify(v))}'>${esc(it.names[i])}</button>`).join("")}</span>`;
   } else if (it.kind === "slider") {
     const scale = it.values[1] <= 2 ? 100 : 1, pct = scale === 100 || it.values[1] === 100;      // (a percentage: 0 to 1, or 0 to 100)
-    ctl = `<span class="slider"><input type="range" min="${it.values[0] * scale}" max="${it.values[1] * scale}" step="${scale === 100 ? 5 : 1}" value="${it.value * scale}" data-set="${esc(it.key)}" data-scale="${scale}" data-pct="${pct ? 1 : ""}"><span class="muted small">${Math.round(it.value * scale)}${pct ? " %" : ""}</span></span>`;
+    ctl = `<span class="slider"><input type="range" min="${it.values[0] * scale}" max="${it.values[1] * scale}" step="${scale === 100 ? 5 : 1}" value="${it.value * scale}" data-set="${esc(it.key)}" data-scale="${scale}" data-pct="${pct ? 1 : ""}" aria-label="${esc(it.label)}"><span class="muted small">${Math.round(it.value * scale)}${pct ? " %" : ""}</span></span>`;
   } else {                                                    // (a list, as the hub's lists)
     const i = Math.max(0, it.values.findIndex(pick));
-    ctl = `<button type="button" class="btn dd" data-list="${esc(it.key)}" aria-haspopup="listbox" aria-label="${esc(it.label)}"><span class="strong">${esc(it.names[i])}</span><span class="caret">▾</span></button>`;
+    ctl = `<button type="button" class="btn dd" data-list="${esc(it.key)}" aria-haspopup="listbox"><span class="sr">${esc(it.label)}</span><span class="strong">${esc(it.names[i])}</span><span class="caret">▾</span></button>`;
   }
   const mute = it.mute ? `<button type="button" class="btn small ghost pmute" data-mute="${esc(it.mute.key)}" aria-pressed="${!it.mute.on}" title="${esc(t(it.mute.on ? "video.sound.off" : "video.sound.on"))}">${speakerIcon(it.mute.on, 18)}</button>` : "";
   return `<div class="srow pset${it.mute && !it.mute.on ? " muted-row" : ""}"><span class="srowl"><span class="strong">${esc(it.label)}</span></span><span class="pctl">${ctl}${mute}</span></div>`;
@@ -230,7 +224,7 @@ function bindSettings(box, g, items) {
   }));
   box.querySelectorAll("[data-choice]").forEach((b) => (b.onclick = async () => {
     if (!(await save(b.dataset.choice, JSON.parse(b.dataset.value)))) return;
-    b.parentElement.querySelectorAll("button").forEach((x) => { const on = x === b; x.setAttribute("aria-checked", on); x.setAttribute("aria-pressed", on); });
+    b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", x === b));
   }));
   box.querySelectorAll("[data-list]").forEach((b) => (b.onclick = () => {
     const it = items.find((x) => x.key === b.dataset.list);
@@ -267,6 +261,14 @@ function pygletKey(ev) {
   return PYGLET_CHARS[ev.key] || null;
 }
 
+// When something was done, in the hub's language: the hour for today and yesterday, else the date
+function whenText(sec) {
+  const d = new Date(sec * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.round((day(d) - day(new Date())) / 864e5);
+  return n >= -1 ? `${new Intl.RelativeTimeFormat(LANG, { numeric: "auto" }).format(n, "day")} ${d.toLocaleTimeString(LANG, { timeStyle: "short" })}` : d.toLocaleDateString(LANG, { dateStyle: "medium" });
+}
+// the save Continue goes on from: its hero, its chapter, when (hub/progress.py _resume)
+const resumeText = (r) => [r.hero, r.chapter && t("gl.ach.s.chapter", { n: r.chapter }), whenText(r.time)].filter(Boolean).join(" · ");
+
 // The title of a game in the list: the version of the language chosen for it, when it is one of its versions.
 function listTitle(x) {
   const code = (APP.settings.game_languages || {})[x.key];
@@ -298,7 +300,7 @@ function videoFrame(url) {
     v.src = url;
   }));
 }
-// The video of the sheet shown and no other (Sylfried, 2026-11-27): the one of a sheet that went is stopped for good.
+// The video of the sheet shown and no other: the one of a sheet that went is stopped for good.
 function stopVideo() {
   clearTimeout(LIB.slideTimer);
   const v = LIB.video;
@@ -315,13 +317,17 @@ const SHEET = {
     LIB.turn.ry += x * 4; LIB.turn.rx = Math.max(-70, Math.min(70, LIB.turn.rx - y * 3));
     this.turnBox();
   },
-  // What the sheet shows read before it shows (Sylfried, 2026-11-29: in one block): the game's state, its box's net
+  // What the sheet shows read before it shows (in one block): the game's state, its box's net
   // picture, its port's settings.
   async prepare(key) {
     const info = await gameInfo(key);
     const code = gameLanguage(info.key, info.languages.map((l) => l.code)), net = pic(info, "net", versionOf(info, code).id, code);
-    await Promise.all([net ? loadNet(net) : null, info.port ? this.portData(info).catch(() => null) : null]);
+    await Promise.all([net ? loadNet(net) : null, info.port ? this.portData(info).catch(() => null) : null, info.port ? this.playData(info).catch(() => null) : null]);
     return info;
+  },
+  async playData(g) {                                      // (its modes and times, its last save: hub/progress.py play_options)
+    LIB.play = LIB.play || {};
+    return (LIB.play[g.key] = await api("play_options", { platform: g.platform, game: g.id }));
   },
   portData(g) {                                            // (read once a game and language; changed here, kept so)
     LIB.ports = LIB.ports || {};
@@ -340,24 +346,20 @@ const SHEET = {
     const { g } = this.selected();
     if (LIB.big) this.closeUp(false);
     stopVideo();
-    // the sheet (Sylfried, 2026-12-03; 2026-12-05): the box on the left; its title, details, description, then Play with its
-    // game mode and language joined to it, the other actions under them; its videos and pictures in a carousel below
     $("sheet").innerHTML = `<div class="sheet-hero" id="hero">
         <div class="boxarea sk-empty" id="boxarea"></div>
         <div class="sheet-head">
           <div class="titlebox" id="titlebox"></div>
-          <div class="playopts" id="playopts"${g.port ? "" : " hidden"}>${g.port ? `<div class="playfacts">${'<span><span class="sk sk-word">&nbsp;</span></span>'.repeat(3)}</div>` : ""}</div>
           <div class="about sk-wait" id="about"></div>
-          <div class="playbar" role="group" aria-label="${esc(t("play"))}">
-            <button type="button" class="btn btn-a" id="main" data-pad="A" disabled><span class="cur">▶</span>${key("A")}<span id="main-l">${esc(t("play"))}</span></button>
-            <div id="gl-mode" class="playsel"${g.port ? "" : " hidden"}>${g.port ? '<span class="btn dd skdd skmode"><span class="sk sk-word">&nbsp;</span></span>' : ""}</div><div class="langrow playsel" id="langrow"><span class="btn dd skdd sklang"><span class="sk sk-word">&nbsp;</span></span></div>
+          <div class="playbar" id="playbar" role="group" aria-label="${esc(t("play"))}">
+            <button type="button" class="btn btn-a" id="main" data-pad="A" data-first>${key("A")}<span id="main-l"></span></button>
+            <button type="button" class="btn" id="main-title" data-pad="X" hidden>${key("X")}<span>${esc(t("play.title"))}</span></button>
+            <div id="gl-mode" class="playsel" hidden></div><div class="langrow playsel" id="langrow" hidden></div>
           </div>
-          <div class="acts mainrow">
-            ${ONE_LANGUAGE.has(g.platform_id) ? "" : `<button type="button" class="btn small" id="export" data-pad="X" disabled>${key("X")}<span id="export-l">${esc(t(g.platform_id === "mobile" ? "export.apks" : "rom.patch"))}</span></button>`}
-            <button type="button" class="btn small" id="saves-out" data-pad="START" ${g.port ? "" : "disabled"}>${key("START")}<span>${esc(t("saves.extract"))}</span></button>
-          </div>
+          <div class="playopts" id="playopts" hidden></div>
         </div>
       </div>
+      <nav class="gtiles" id="gtiles" aria-label="${esc(t("key.section"))}" hidden></nav>
       <section class="carousel" id="carousel" aria-label="${esc(t("media.carousel"))}"><div class="media sk-wait${store("hub.media." + g.key) === "1" ? "" : " none"}" id="media"></div><div class="cthumbs" id="cthumbs"></div></section>`;
     if (animate) animateIn($("sheet"), dir || 0);
     $("sheet").classList.add("loading");                     // (until the game's own state is there)
@@ -366,89 +368,99 @@ const SHEET = {
     this.fill(g.key);
   },
   // What depends on the language chosen: the version shown (title, release, box), the language list, the buttons (the
-  // language and the game mode beside Play, 2026-12-05).
-  head(g, info) {
+  // language and the game mode beside Play).
+  head(g, info, again) {
     const { p } = this.selected();
     const code = info ? gameLanguage(info.key, info.languages.map((l) => l.code)) : null;
     const v = info ? versionOf(info, code) : { id: "", title: g.title, subtitle: g.subtitle, released: g.released, region: g.region };
     const about = TEXTS["about." + ((info && info.description) || g.id)] ? t("about." + ((info && info.description) || g.id)) : "";
     const logo = pic(info || g, "logo", v.id, code), art0 = pic(info || g, "cover", v.id, code) || pic(info || g, "icon", v.id, code);
-    // the title (or logo) with its subtitle, then the platform, release and region just under it
+    // its logo (its title is the page's), its subtitle, then the platform, release and region just under it
     const meta = [p.name, released(v.released) + (v.region ? " · " + t("region." + v.region) : "")].filter(Boolean).join(" · ");
-    if ($("titlebox")) $("titlebox").innerHTML = `<div class="tline">${logo ? `<img class="logo" src="${logo}" alt="${esc(v.title)}">` : `<h1 class="t sheet-title">${esc(v.title)}</h1>`}${v.subtitle ? `<span class="muted big-sub">${esc(v.subtitle)}</span>` : ""}</div>` +
-      `<div class="muted meta">${esc(meta)}</div>`;
-    if ($("langrow") && info) $("langrow").hidden = false;   // (every game: its own language alone, greyed; its place there meanwhile)
-    if (info) { this.playOptions(info); this.language(info, code); }
+    if ($("titlebox")) $("titlebox").innerHTML = `${logo ? `<img class="logo" src="${logo}" alt="">` : ""}${v.subtitle ? `<span class="big-sub">${esc(v.subtitle)}</span>` : ""}<div class="muted meta">${esc(meta)}</div>`;
+    if (info && !again) this.playOptions(info);
+    if (info) { $("langrow").hidden = !info.port; this.language(info, code); }
     if (!$("hero")) return;                                   // (another tab than Play: no sheet)
     $("hero").style.setProperty("--hero", art0 ? `url('${art0}')` : "none");
     const facts = [];
     if (info && info.reference_for) facts.push(t("line.source", { platform: "Mobile" }));
-    if (info && !info.port && info.status !== "source") facts.push(t("not.supported"));
+    if (info && !info.port && !info.reference_for) facts.push(t(g.provided ? "not.supported" : "not.yet"));
     $("about").innerHTML = (about ? `<p>${esc(about)}</p>` : "") + `<div class="muted small">${facts.map((f) => `<div>${esc(f)}</div>`).join("")}</div>`;
     if (v.id !== LIB.shownVersion || g.key !== LIB.shownKey || code !== LIB.shownLang) { LIB.shownVersion = v.id; LIB.shownKey = g.key; LIB.shownLang = code; this.drawBox(g, p, v.id, info, code); }
-    const m = mainAction(g, info, code);
-    $("main").disabled = !!m.disabled || !info; $("main-l").textContent = m.label;
+    const m = mainAction(g, info, code), o = info && info.port && m.act === "play" ? (LIB.play || {})[g.key] : null, r = o && o.resume;
+    $("playbar").hidden = !!m.disabled;                       // (nothing to do with it yet: no button)
+    $("main").disabled = !info;
+    $("main-l").innerHTML = r ? `<span class="two"><span class="strong">${esc(t("play.continue"))}</span><span class="cap">${esc(resumeText(r))}</span></span>` : esc(m.label);
     $("main").onclick = async () => {
       if (m.act === "provide") { if (await provideFiles(info, m.version)) this.refresh(info); return; }
-      await playGame(info.key, code, $("main"));
+      await playGame(info.key, code, $("main"), r ? r.slot : 0);
     };
-    if (!info) return;
-    // export the patched game: the APK files of a phone game (a folder chosen by the player), Dragon Warrior's patched ROM
-    const L = info.languages.find((l) => l.code === code) || {};
-    const ex = $("export");
-    if (!ex) { /* (a game in its own language only) */ } else if (info.platform === "mobile") {   // (the APK files and the phone, in a window: apks)
-      ex.disabled = !(L.kind === "patch" && info.provided && info.rom) && !(info.port && info.translation);
-      ex.title = L.kind === "patch" ? t("export.apk", { lang: inSentence(langName(code)) }) : t("export.apk.original");
-      ex.onclick = () => this.apks(info, code);
-    } else if (info.rom_patch) {
-      // Dragon Warrior: the player's ROM with the texts of a language pack, where the player chooses, in the ROM's own format
-      const name = info.rom_patch[code];
-      ex.disabled = !name;
-      ex.title = L.kind === "port" ? t("export.rom.lang", { lang: inSentence(langName(code)) }) : t("export.apk.original");
-      ex.onclick = async () => {
-        const dest = await api("choose_save", { title: t("rom.patch"), name });
-        if (!dest) return;
-        try { const r = await runJob("rom_patch", { game: info.key, code, dest }, t("rom.patch")); toast(t("exported", { where: r.file })); } catch (e) { /* in the task window */ }
-      };
-    } else { ex.disabled = true; ex.title = t("export.rom"); }
-    $("saves-out").onclick = async () => {               // (the game mode played's, Sylfried, 2026-12-07: hub/library.py save_files)
-      const o = info.port ? await api("play_options", { platform: info.platform, game: info.id }).catch(() => null) : null;
-      const r = await api("export_saves", { platform: info.platform, game: info.id, title: t("saves.extract"), mode: o ? o.key : null,
-        name: `${v.title} - ${t("saves")}${o ? ` (${playModeName(o.key)})` : ""}.zip` });
-      if (r) toast(t("exported", { where: r.file }));
-    };
+    $("main-title").hidden = !r;
+    $("main-title").onclick = () => playGame(info.key, code, $("main-title"));
+    this.tiles();
   },
-  // The Play tab's choices of a game the port plays (Sylfried, 2026-12-01; hub/progress.py play_options): the game mode
+  // The game's parts one click away, under its sheet: what each holds and how much of it is found
+  tiles() {
+    const box = $("gtiles");
+    if (!box || !GL.data) return;
+    const have = glKinds().filter((k) => !["play", "settings"].includes(k)), counts = glCounts();
+    const sub = (k) => (counts[k] ? t("count.of", { n: counts[k][0], all: counts[k][1] }) : t("tile." + k));
+    const html = have.map((k) => `<a class="gtile" href="#/library/${GL.key}/${k}">${lineIcon(TILE_ICONS[k])}<span><span class="strong">${esc(glTabName(k))}</span><span class="muted small">${esc(sub(k))}</span></span></a>`).join("");
+    box.hidden = !have.length;
+    if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+  },
+  // What leaves the hub: the patched game (a phone game's APK files, in a window; Dragon Warrior's ROM with a pack's texts, where the player
+  // chooses, in the ROM's own format) -> {label, why, run} or none for a game in its own language only
+  exported(info, code) {
+    const L = info.languages.find((l) => l.code === code) || {}, lang = inSentence(langName(code));
+    if (ONE_LANGUAGE.has(info.platform) || !info.port) return null;
+    if (info.platform === "mobile") {
+      const can = (L.kind === "patch" && info.provided && info.rom) || (info.port && info.translation);
+      return { label: t("export.apks"), why: t(L.kind === "patch" ? "export.apk" : "export.apk.original", { lang }), run: can ? () => this.apks(info, code) : null };
+    }
+    const name = (info.rom_patch || {})[code];
+    return { label: t("rom.patch"), why: !info.rom_patch ? t("export.rom") : t(L.kind === "port" ? "export.rom.lang" : "export.apk.original", { lang }), run: name ? async () => {
+      const dest = await api("choose_save", { title: t("rom.patch"), name });
+      if (!dest) return;
+      try { const r = await runJob("rom_patch", { game: info.key, code, dest }, t("rom.patch")); toast(t("exported", { where: r.file })); } catch (e) { /* in the task window */ }
+    } : null };
+  },
+  async exportSaves(info, title) {                          // (the game mode played's: hub/library.py save_files)
+    const o = info.port ? await this.playData(info).catch(() => null) : null;
+    const r = await api("export_saves", { platform: info.platform, game: info.id, title: t("saves.extract"), mode: o ? o.key : null,
+      name: `${title} - ${t("saves")}${o ? ` (${playModeName(o.key)})` : ""}.zip` });
+    if (r) toast(t("exported", { where: r.file }));
+  },
+  // The Play tab's choices of a game the port plays (hub/progress.py play_options): the game mode
   // (enhanced: everything the port adds, its Speedrun challenge timing an adventure; normal: the game as on the console, or the phone),
-  // the speedrun option (2026-12-07: of either mode, each new adventure timed, its time always shown at the game's top left; each
+  // the speedrun option (of either mode, each new adventure timed, its time always shown at the game's top left; each
   // mode, timed or not, its own saves), the best time of each mode ("--": none yet), the time the game ran in all.
-  // The game mode (a list beside Play, 2026-12-05); the options and the best times (in the sheet).
-  async playOptions(info) {
-    const seg = $("gl-mode");
-    if (!seg) return;
+  // The game mode (a list beside Play); the options and the best times (in the sheet).
+  async playOptions(info, again) {
     const [platform, game] = info.key.split("/");
     const seq = (LIB.playSeq = (LIB.playSeq || 0) + 1);                            // (only the last one asked draws: two at once doubled the Studio's switch)
-    const o = await api("play_options", { platform, game }).catch(() => null);
-    if (!$("gl-mode") || GL.key !== info.key || seq !== LIB.playSeq) return;
+    const o = info.port && info.provided ? (!again && (LIB.play || {})[info.key]) || (await this.playData(info).catch(() => null)) : null, seg = $("gl-mode");
+    if (!seg || GL.key !== info.key || seq !== LIB.playSeq) return;
+    if (again) this.head(this.selected().g, info, true);
     seg.hidden = !o;
     if ($("playopts")) $("playopts").hidden = !o;
     if (!o) { seg.innerHTML = ""; return; }
     const time = (sec) => (sec == null ? "--" : glClock(sec));
     const hours = (sec) => { const m = Math.floor((sec || 0) / 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
     const desc = (m) => t("play.mode." + m + ".desc" + (m !== "normal" ? "" : info.key.startsWith("mobile/") ? "_phone" : info.key.startsWith("famicom/") ? "_famicom" : ""));   // (a phone's or the Famicom's normal game)
-    seg.innerHTML = `<button type="button" class="btn dd" id="mode-btn" aria-haspopup="listbox" aria-label="${esc(t("play.mode"))}" title="${esc(desc(o.mode))}"><span class="two"><span class="cap">${esc(t("play.mode"))}</span><span class="strong">${esc(t("play.mode." + o.mode))}</span></span><span class="caret">▾</span></button>`;
+    seg.innerHTML = `<button type="button" class="btn dd" id="mode-btn" aria-haspopup="listbox" title="${esc(desc(o.mode))}"><span class="two"><span class="cap">${esc(t("play.mode"))}</span><span class="strong">${esc(t("play.mode." + o.mode))}</span></span><span class="caret">▾</span></button>`;
     const sw = (on, label, title) => `<div class="playswitch" title="${esc(title)}"><button type="button" role="switch" class="switch" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button><span>${esc(label)}</span></div>`;
-    // (DQ V and VI: no speedrun yet; only the enhanced game, timed or not, counts for the Bonus: always said, 2026-12-07)
+    // (DQ V and VI: no speedrun yet; only the enhanced game, timed or not, counts for the Bonus: always said)
     const best = (m) => `<span>${esc(t("play.best", { mode: t("play.mode." + m) }))} <b>${esc(time(o.best[m]))}</b></span>`;
     const runs = o.runs.filter((r) => r.moments.length);
     if ($("playopts")) $("playopts").innerHTML = `<div class="playfacts">${o.timed ? best("enhanced") + best("normal") : ""}
         <span>${esc(t("play.time"))} <b>${esc(o.played == null ? "--" : hours(o.played))}</b></span></div>
-        <div class="small playbonus${o.mode === "normal" ? "" : " muted"}">${esc(t("play.bonus", { mode: t("play.mode.enhanced") }))}</div>${o.timed ? sw(o.speedrun, t("play.mode.speedrun"), t("play.mode.speedrun.desc")) : ""}${runs.length ? `<button type="button" class="btn small" id="play-moments">${esc(t("play.moments"))}</button>` : ""}`;
+        <div class="small playbonus${o.mode === "normal" ? "" : " muted"}">${esc(tx("play.bonus", { mode: t("play.mode.enhanced") }))}</div>${o.timed ? sw(o.speedrun, t("play.mode.speedrun"), t("play.mode.speedrun.desc")) : ""}${runs.length ? `<button type="button" class="btn small" id="play-moments">${esc(t("play.moments"))}</button>` : ""}`;
     if ($("play-moments")) $("play-moments").onclick = () => playMoments(runs);
     const set = async (key, value) => {
       try { await api("set_port_setting", { game: info.key, key, value }); } catch (e) { toast(e.message, true); }
       if (LIB.ports) for (const k of Object.keys(LIB.ports)) if (k.startsWith(info.key + "|")) delete LIB.ports[k];
-      this.playOptions(info);
+      this.playOptions(info, true);
     };
     $("mode-btn").onclick = () => dropdown($("mode-btn"), ["enhanced", "normal"].map((m) => ({ value: m, label: t("play.mode." + m), sub: desc(m) })), o.mode, (m) => {
       $("mode-btn").querySelector(".strong").textContent = t("play.mode." + m);     // (the button changed at once, the setting written meanwhile)
@@ -456,7 +468,7 @@ const SHEET = {
     });
     const speed = $("playopts") && $("playopts").querySelector(".playswitch .switch");
     if (speed) speed.onclick = () => { speed.setAttribute("aria-checked", !o.speedrun); set("play.speedrun", !o.speedrun); };
-    // The Studio's title screen in the game (Sylfried, 2026-12-07: as the translations, an option for each game mode; the port
+    // The Studio's title screen in the game (as the translations, an option for each game mode; the port
     // and the exported ROM take it): shown when the game's language has one
     if (ST_IN_GAME.includes(info.key)) {
       const code = gameLanguage(info.key, info.languages.map((l) => l.code));
@@ -503,9 +515,9 @@ const SHEET = {
     if (LIB.zoomKey !== g.key) { LIB.zoom = 1; LIB.pan = [0, 0]; LIB.zoomKey = g.key; if (LIB.big) this.closeUp(false); }  // another game: seen whole again
     this.turnBox();
     // In the box's own room (nothing else moves, nothing takes the focus): the wheel on the box zooms toward the pointer
-    // (elsewhere in its room, the page scrolls; in close-up, anywhere: Sylfried, 2026-11-27), the left
+    // (elsewhere in its room, the page scrolls; in close-up, anywhere), the left
     // button held turns the box, the wheel's button held moves it; a double click brings it back whole and from the front,
-    // smoothly (.boxarea.settle; a click of the wheel no more: Sylfried, 2026-12-07); a click shows it in close-up, another
+    // smoothly (.boxarea.settle; a click of the wheel no more); a click shows it in close-up, another
     // one as before.
     const turns = d && !APP.settings.box_fixed, room = () => { const r = area.getBoundingClientRect(); return [r, [r.width, r.height]]; };
     const keep = (pan, z) => pan.map((t, i) => Math.max(-z * room()[1][i] / 2, Math.min(z * room()[1][i] / 2, t)));
@@ -583,18 +595,17 @@ const SHEET = {
     if (this.selected().g.key !== key || !$("sheet")) return;
     this.head(this.selected().g, info);
     this.video(info);
-    setTimeout(layoutKeep, 1500);                           // (its parts' sizes once all there: its places loading next time)
   },
   // The language the game will start in (a list of the languages in their own names) and how far its translation
   // is, or that it is the game's own language.
-  // The game's language (2026-12-03): a list, each with how far it is translated (a version of the game: whole), its
+  // The game's language: a list, each with how far it is translated (a version of the game: whole), its
   // button as wide as the longest language name (app.js langWidth); alone, greyed.
   language(info, code) {
     const box = $("langrow");
     if (!box) return;
     const L = info.languages.find((l) => l.code === code) || info.languages[0];
     const pc = (l) => (l.kind === "version" ? 100 : l.percent);
-    box.innerHTML = `<button type="button" class="btn dd langdd" id="lang-btn" data-pad="Y" data-hint="${esc(t("language"))}" aria-label="${esc(t("game.language"))}" ${info.languages.length < 2 ? "disabled" : ""}>${key("Y")}<span class="two"><span class="cap">${esc(t("game.language"))}</span><span class="tline"><span class="strong">${esc(langName(L.code))}</span>${pctTag(pc(L))}</span></span><span class="caret">▾</span></button>`;
+    box.innerHTML = `<button type="button" class="btn dd langdd" id="lang-btn" data-pad="Y" data-hint="${esc(t("language"))}" aria-haspopup="listbox" ${info.languages.length < 2 ? "disabled" : ""}>${key("Y")}<span class="two"><span class="cap">${esc(t("game.language"))}</span><span class="tline"><span class="strong">${esc(langName(L.code))}</span>${pctTag(pc(L))}</span></span><span class="caret">▾</span></button>`;
     $("lang-btn").onclick = () => dropdown($("lang-btn"), info.languages.map((l) => ({ value: l.code, label: langName(l.code), sub: pc(l) == null ? "" : pc(l) + " %", subCls: pctCls(pc(l)) })), L.code,
       async (c) => {
         await saveSettings({ game_languages: { ...(APP.settings.game_languages || {}), [info.key]: c } });
@@ -603,14 +614,14 @@ const SHEET = {
         $("lang-btn").focus();
       });
   },
-  // The game's videos and pictures in a carousel under its hero (Sylfried, 2026-12-05): its videos
+  // The game's videos and pictures in a carousel under its hero: its videos
   // (data/artwork/<platform>/<game>/videos), from one taken at random, then its pictures (screens), each in turn, their
   // thumbnails under them (a click shows one); a picture stays 6 s, a video until its end. A video with its sound (one volume
-  // and one sound for every video; its volume in a small upright bar over the sound's button: Sylfried, 2026-11-29), its
+  // and one sound for every video; its volume in a small upright bar over the sound's button), its
   // progress bar; the arrows and the button that enlarges it over the page (its frame at its own size; the arrow keys go
   // from one to another); closing it (the cross, the dimmed page, Escape) brings it back as it was, sound and volume too.
   // A click on a video pauses it or plays it again (and stops the turning); paused or muted, the videos of the other
-  // games and pages stay so (Sylfried, 2026-11-27).
+  // games and pages stay so.
   video(info) {
     const box = $("media"), strip = $("cthumbs");
     stopVideo(); clearTimeout(LIB.slideTimer);
@@ -619,13 +630,8 @@ const SHEET = {
     const vids = (info.videos || []).map((f) => ({ kind: "video", file: "videos/" + f })), pics = (info.screens || []).map((f) => ({ kind: "picture", file: "screens/" + f }));
     const slides = [...vids, ...pics];
     store("hub.media." + info.key, slides.length ? "1" : "0");   // (its panel's size while the sheet loads next time)
-    if (!slides.length) {
-      if (strip) strip.innerHTML = "";
-      box.innerHTML = `<div class="novideo"><span class="muted small">${esc(t("carousel.none"))}</span><span class="acts"><button type="button" class="btn small" id="add-video">${esc(t("video.add"))}</button><button type="button" class="btn small" id="add-screens">${esc(t("screens.add"))}</button></span></div>`;
-      $("add-video").onclick = () => this.addVideos(info);
-      $("add-screens").onclick = () => this.addScreens(info);
-      return;
-    }
+    $("carousel").hidden = !slides.length;                    // (none: added from the game's settings)
+    if (!slides.length) { box.innerHTML = strip.innerHTML = ""; return; }
     const icon = lineIcon, ICON = { on: speakerIcon(true), off: speakerIcon(false), pause: icon('<path d="M8 5v14M16 5v14"/>'), play: icon('<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>') };
     box.innerHTML = `<div class="vframe"><video id="vid" playsinline preload="auto"></video><img class="cpic" alt="" hidden>` + (slides.length > 1
       ? `<button type="button" class="vnav prev" title="${esc(t("carousel.prev"))}">${icon('<path d="M15 5l-7 7 7 7"/>')}</button>
@@ -719,42 +725,41 @@ const SHEET = {
     });
     if (LIB.videoSound) LIB.videoSound();
   },
-  async addVideos(info) {
-    const r = await api("import_videos", { platform: info.platform, game: info.id, title: t("video.add") });
-    if (r) { LIB.info[info.key] = { ...info, videos: r }; this.video(LIB.info[info.key]); }
+  async addMedia(info, kind, title) {
+    const r = await api("import_" + kind, { platform: info.platform, game: info.id, title });
+    if (r) { LIB.info[info.key] = { ...info, [kind]: r }; toast(t("media.added")); }
   },
-  async addScreens(info) {
-    const r = await api("import_screens", { platform: info.platform, game: info.id, title: t("screens.add") });
-    if (r) { LIB.info[info.key] = { ...info, screens: r }; this.video(LIB.info[info.key]); }
+  // The game's settings: the port's (its display, its sound, its keys in a window), what the hub shows of it, then its files, what leaves
+  // the hub and its pictures: a card each, in two columns.
+  async settings(g, box) {
+    const st = g.port ? await this.portData(g) : null, code = gameLanguage(g.key, g.languages.map((l) => l.code)), v = versionOf(g, code);
+    if (!box.isConnected) return;
+    const card = (title, body, id = "") => (body ? `<section class="panel gcard"${id ? ` id="${id}"` : ""}><h2 class="t">${esc(title)}</h2>${body}</section>` : "");
+    const btn = (id, label, on = true) => `<button type="button" class="btn small" id="${id}"${on ? "" : " disabled"}>${esc(label)}</button>`;
+    const sw = (id, on, label) => `<button type="button" role="switch" class="switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
+    const items = st ? st.sections.map((x) => x.items) : [], out = g.port ? this.exported(g, code) : null;
+    const all = glRevealedAll(), some = !all && ((APP.settings.unlocked || {})[g.key] || []).length > 0;
+    const bonus = !GL.bonus ? "" : (PRD ? settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
+        [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span></span>`) : "")
+      + settingLine(t("ach.cards"), t("ach.cards.d") + " " + t("ach.cards.all"), sw("gs-cards", APP.settings.achievement_cards !== false, t("ach.cards")))
+      + settingLine(t("gl.ach.reset"), t("gl.reset.keep"), `<button type="button" class="btn small danger" id="gs-reset">${esc(t("gl.reset"))}</button>`);
+    box.innerHTML = `<div class="gcards"><div>${items[0] ? card(t("tab.display"), items[0].map(settingRow).join(""), "gs-display") : ""}${items[1] ? card(t("tab.sound"), items[1].map(settingRow).join(""), "gs-sound") : ""}${
+        st ? card(t("tab.controls"), settingLine(t("controls.keys"), t("controls.keys.d"), btn("gs-keys", t("configure")))) : ""}${card(t("settings.bonus"), bonus)}</div>
+      <div>${card(t("files.title"), this.files(g))}${g.port ? card(t("take.title"), (out ? settingLine(t(g.platform === "mobile" ? "take.phone" : "take.rom"), out.why, btn("gs-export", out.label, !!out.run)) : "")
+        + settingLine(t("saves"), t("take.saves"), btn("gs-saves", t("saves.extract")))) : ""}${card(t("set.media"), this.pictures(g, code, v))}</div></div>`;
+    if (items[0]) bindSettings($("gs-display"), g, items[0]);
+    if (items[1]) bindSettings($("gs-sound"), g, items[1]);
+    const on = (id, f) => { const x = $(id); if (x) x.onclick = f; }, again = () => glCards(false);
+    on("gs-keys", () => this.portControls(g, modal(`<h2 class="t h2">${esc(t("tab.controls"))}</h2><div class="stack"></div>`, "wide").querySelector(".stack")));
+    box.querySelectorAll("[data-reveal]").forEach((b) => (b.onclick = async () => { if (b.getAttribute("aria-checked") !== "true") { await glRevealAll(!!b.dataset.reveal); again(); } }));
+    on("gs-hide", async () => { await glRevealAll(false); again(); });
+    on("gs-cards", async (ev) => { const b = ev.currentTarget, x = b.getAttribute("aria-checked") !== "true"; b.setAttribute("aria-checked", x); await saveSettings({ achievement_cards: x }); });
+    on("gs-reset", glReset);
+    on("gs-export", () => out.run());
+    on("gs-saves", () => this.exportSaves(g, v.title));
+    this.bindFiles(g, box);
   },
-  // The game's settings (Sylfried, 2026-12-07: one tab, as the hub's settings): its sections as tabs (display, sound,
-  // controls: the port's pages), each in blocks of rows as the hub's; the section shown kept in this browser.
-  tab_settings(g, box) {
-    const secs = ["display", "sound", "controls"], kept = store("hub.game.settings");
-    const show = (sec, first) => {
-      store("hub.game.settings", sec);
-      box.querySelectorAll(".gsnav .stab").forEach((b) => b.setAttribute("aria-selected", b.dataset.sec === sec));
-      placeMarker(box.querySelector(".gsnav"), box.querySelector(".gsnav .stab[aria-selected=true]"), "x", first);
-      const main = box.querySelector(".gsmain");
-      return hold(main, () => {                             // (the section before shown until this one is all there, app.js hold, 2026-12-10)
-        main.innerHTML = "";
-        return sec === "controls" ? this.portControls(g, main) : this.portSettings(g, main, sec === "display" ? 0 : 1);
-      });
-    };
-    box.innerHTML = `<div class="page settings gsettings"><nav class="stabs-in snavs gsnav" role="tablist" aria-label="${esc(t("nav.settings"))}"><span class="marker"></span>${
-      secs.map((x) => `<button type="button" class="stab" role="tab" data-sec="${x}" aria-selected="false">${esc(t("tab." + x))}</button>`).join("")}</nav><div class="smain gsmain"></div></div>`;
-    box.querySelectorAll(".gsnav .stab").forEach((b) => (b.onclick = () => show(b.dataset.sec)));
-    return show(secs.includes(kept) ? kept : "display", true);
-  },
-  async portSettings(g, main, n) {
-    const st = await this.portData(g);
-    if (!main.isConnected) return;
-    const items = st.sections[n] ? st.sections[n].items : [];
-    main.innerHTML = `<section class="sblock">${items.map(settingRow).join("")}</section>`;
-    bindSettings(main, g, items);
-    skKeep(main, g.key + "|settings." + (n ? "sound" : "display"), "settings");
-  },
-  // The port's keys (Sylfried, 2026-11-30: changed from here too), as its Controls page: a key's button waits for the key
+  // The port's keys (changed from here too), as its Controls page: a key's button waits for the key
   // pressed (Escape: nothing changed), its cross takes it off; a key leaves the action that had it, as in the port.
   async portControls(g, box) {
     let c;
@@ -771,7 +776,6 @@ const SHEET = {
       cb.innerHTML = c.sections.map((s) => `<section class="sblock"><h2 class="lbl">${esc(s.label)}</h2>` + s.actions.map(row).join("") + s.speeds.map(settingRow).join("") + `</section>`).join("")
         + `<div class="acts"><button type="button" class="btn small ghost" id="ctl-reset">${esc(c.labels.reset)}</button></div>`;
       bindSettings(cb, g, c.sections.flatMap((s) => s.speeds));
-      skKeep(cb, g.key + "|settings.controls", "settings");
       const set = async (a, i, key) => {
         try { c = await api("set_port_key", { game: g.key, action: a, slot: +i, key, language: LANG }); draw(); toast(t("saved")); }
         catch (e) { toast(e.message, true); }
@@ -793,7 +797,7 @@ const SHEET = {
     };
     draw();
   },
-  // A phone game's APK files and its phone (Sylfried, 2026-12-07: the Play tab's "Export the APKs" opens them, in a window
+  // A phone game's APK files and its phone (the Play tab's "Export the APKs" opens them, in a window
   // for now): the patched APK files written into a folder; the phone's state, the game installed on it; the adventure logs
   // between the phone and the PC.
   apks(info, code) {
@@ -809,23 +813,25 @@ const SHEET = {
     };
     if ($("phone-box")) { this.phone(info); this.phoneSaves(info); }
   },
-  // The game's files, version by version (a ROM, a disc image, the APK files), its pictures, its folders (videos, files).
-  tab_files(g, box) {
-    const mobile = g.platform === "mobile";
-    const code = gameLanguage(g.key, g.languages.map((l) => l.code)), shown = versionOf(g, code);
+  // The game's files, version by version: a ROM, a disc image, the APK files.
+  files(g) {
+    const mobile = g.platform === "mobile", line = (name, ok, more) => `<div class="fline"><span class="dot" style="background:${ok ? "var(--accent)" : "var(--line)"}"></span><span class="strong">${esc(name)}</span><span class="muted small">${esc(more || t(ok ? "files.found" : "files.missing"))}</span></div>`;
     let h = "";
     for (const f of g.files) {
       const label = f.version && g.versions.length > 1 ? `${f.title} · ${t("region." + f.region)}${f.original ? " · " + t("version.original") : ""}` : "";
       h += `<div class="lbl">${esc(t("kind." + f.kind))}${label ? " · " + esc(label) : ""}</div>`;
-      if (mobile) h += f.found.concat(f.missing).map((n) => `<div class="fline"><span class="dot" style="background:${f.found.includes(n) ? "var(--accent)" : "var(--line)"}"></span><span class="strong">${esc(n)}</span><span class="muted small">${esc(t(f.found.includes(n) ? "files.found" : "files.missing"))}</span></div>`).join("");
-      else h += `<div class="fline"><span class="dot" style="background:${f.found.length ? "var(--accent)" : "var(--line)"}"></span><span class="strong">${esc(f.found.join(", ") || t("files.missing"))}</span><span class="muted small">${esc(f.extensions.join(" "))}</span></div>`;
-      h += `<div class="acts">${g.importable ? `<button type="button" class="btn small" data-import="${esc(f.version)}">${esc(t("import"))}</button>` : ""}
-        ${mobile && g.translation ? `<button type="button" class="btn small" id="extract">${esc(t("phone.get.apks"))}</button>` : ""}</div>`;
+      h += mobile ? f.found.concat(f.missing).map((n) => line(n, f.found.includes(n))).join("") : line(f.found.join(", ") || t("files.missing"), f.found.length, f.extensions.join(" "));
+      h += `<div class="acts">${g.importable ? `<button type="button" class="btn small" data-import="${esc(f.version)}">${esc(t("import"))}</button>` : ""}${
+        mobile && g.translation ? `<button type="button" class="btn small" id="extract">${esc(t("phone.get.apks"))}</button>` : ""}</div>`;
     }
-    if (mobile && g.translation) h += `<div class="lbl sep">${esc(t("kind.rom"))} · ${esc(t("ds.rom"))}</div><div class="fline"><span class="dot" style="background:${g.rom ? "var(--accent)" : "var(--line)"}"></span><span class="strong">${esc(t("ds.rom.role"))}</span><span class="muted small">${esc(g.rom ? t("files.found") : t("files.missing"))}</span></div>`;
+    if (mobile && g.translation) h += `<div class="lbl sep">${esc(t("kind.rom"))} · ${esc(t("ds.rom"))}</div>${line(t("ds.rom.role"), g.rom)}`;
+    return h + `<div class="acts"><button type="button" class="btn small" data-open="${esc(g.folder || "")}">${esc(t("game.folders"))}</button></div>`;
+  },
+  // Its pictures (the ones of the language shown, else the nearest one's) and its videos.
+  pictures(g, code, shown) {
     const tag = picTags(g, shown.id, code)[0];                                         // the pictures of the language shown
     const bx = shown.box || g.box || [], kinds = bx.length && !bx[2] ? ["cover", "logo", "icon"] : ["net", "cover", "logo", "icon"];
-    h += `<div class="lbl sep">${esc(t("pictures"))}${tag ? " · " + esc(tag === "." + shown.id ? shown.title : langName(code)) : ""}</div><div class="arts">` +
+    return `<div class="lbl">${esc(t("pictures"))}${tag ? " · " + esc(tag === "." + shown.id ? shown.title : langName(code)) : ""}</div><div class="arts">` +
       kinds.map((k) => {
         // the picture used: the language's own, else the nearest one's (shown faded, with whose it is)
         const own = g.artwork[k + tag], used = own ? art(g.key, own) : pic(g, k, shown.id, code);
@@ -834,11 +840,13 @@ const SHEET = {
         (own ? `<button type="button" class="btn small ghost" data-art-delete="${k + tag}">${esc(t("art.delete"))}</button>` : "") + `</div>`;
       }).join("") +
       `</div><div class="muted small">${esc(t(bx.length && !bx[2] ? "art.help.tile" : "art.help", { w: bx[0], h: bx[1], d: bx[2] }))}</div>
-      <div class="acts"><button type="button" class="btn small" id="art-refresh">${esc(t("refresh"))}</button><button type="button" class="btn small" data-open="${esc(g.art_folder || "")}">${esc(t("open.folder"))}</button></div>
-      <div class="lbl sep">${esc(t("folders"))}</div>
-      <div class="acts"><button type="button" class="btn small" data-open="${esc(g.video_folder || "")}">${esc(t("videos.folder"))}</button><button type="button" class="btn small" data-open="${esc(g.screen_folder || "")}">${esc(t("screens.folder"))}</button><button type="button" class="btn small" data-open="${esc(g.folder || "")}">${esc(t("game.folders"))}</button></div>`;
-    box.innerHTML = h;
-    this.bindCommon(g, box);
+      <div class="acts"><button type="button" class="btn small" data-open="${esc(g.art_folder || "")}">${esc(t("open.folder"))}</button><button type="button" class="btn small ghost" id="art-refresh">${esc(t("refresh"))}</button></div>
+      <div class="lbl sep">${esc(t("media.carousel"))}</div>
+      <div class="acts"><button type="button" class="btn small" id="add-video">${esc(t("video.add"))}</button><button type="button" class="btn small" id="add-screens">${esc(t("screens.add"))}</button></div>
+      <div class="acts"><button type="button" class="btn small ghost" data-open="${esc(g.video_folder || "")}">${esc(t("videos.folder"))}</button><button type="button" class="btn small ghost" data-open="${esc(g.screen_folder || "")}">${esc(t("screens.folder"))}</button></div>`;
+  },
+  bindFiles(g, box) {
+    box.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => api("open_folder", { path: b.dataset.open || g.folder })));
     const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
     box.querySelectorAll("[data-import]").forEach((b) => (b.onclick = async () => { if (await provideFiles(g, b.dataset.import)) this.refresh(g); }));
     on("extract", async () => { try { await runJob("get_apks", { n: +g.id.slice(2) }, t("phone.get.apks")); } catch (e) { return; } this.refresh(g); });
@@ -858,8 +866,9 @@ const SHEET = {
       pictures(await api("delete_artwork", { platform: g.platform, game: g.id, kind: b.dataset.artDelete }));
     }));
     on("art-refresh", () => this.refresh(g));                            // (pictures and videos put in its folder by hand)
+    on("add-video", () => this.addMedia(g, "videos", t("video.add")));
+    on("add-screens", () => this.addMedia(g, "screens", t("screens.add")));
   },
-  bindCommon(g, box) { box.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => api("open_folder", { path: b.dataset.open || g.folder }))); },
   // After a change of the game's files: everything again (its state may have changed).
   async refresh(g) {
     delete LIB.info[g.key];
@@ -939,7 +948,7 @@ async function addLanguage(game, scripts, then) {
     then(b.dataset.code);
   }));
 }
-// The key moments of the timed adventures (Sylfried, 2026-12-08): the time of each since the start, and since the one before;
+// The key moments of the timed adventures: the time of each since the start, and since the one before;
 // the newest adventure first, the others in a list.
 function playMoments(runs) {
   const box = modal(`<h2 class="t h2">${esc(t("play.moments"))}</h2><p></p><div></div>`);

@@ -49,6 +49,12 @@ class HubCardTest(unittest.TestCase):
             with mock.patch.object(hub_card, "_fonts", []), mock.patch.object(hub_card, "pyglet", pyglet):
                 self.assertEqual(hub_card._load_fonts()["semibold"], semibold)
 
+    def test_no_points_in_the_published_edition(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(hub_card, "ROOT", Path(folder)):
+            self.assertTrue(hub_card.scored(), "no edition file: the development one")
+            (Path(folder) / "edition.json").write_text('{"edition": "prd"}', "utf-8")
+            self.assertFalse(hub_card.scored())
+
     def test_its_fonts_and_where_it_leads(self):
         self.assertEqual(sorted(f.name for f in hub_card.FONTS.glob("Barlow-*.ttf")), ["Barlow-Regular.ttf", "Barlow-SemiBold.ttf"])
         self.assertTrue((hub_card.FONTS / "OFL.txt").is_file(), "the font's licence with it")

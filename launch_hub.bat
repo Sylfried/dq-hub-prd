@@ -44,11 +44,11 @@ if errorlevel 1 (
   )
 )
 
-rem --- the hub without a console (Sylfried, 2026-12-06): its window (--browser: the browser); it closes with it, every
+rem --- the hub without a console: its window (--browser: the browser); it closes with it, every
 rem     process it started too; an error is shown in a message (details in data\logs\hub.log). In a console, with its
 rem     questions and Ctrl+C: ".venv\Scripts\python.exe" -m hub
 rem     This console says where the hub is once its page is shown (its address, port...: data\logs\hub-start.log), then
-rem     closes at once (Sylfried, 2026-12-06).
+rem     closes at once.
 del "data\logs\hub-start.log" >nul 2>nul
 start "" ".venv\Scripts\pythonw.exe" -m hub %*
 echo Starting the hub...

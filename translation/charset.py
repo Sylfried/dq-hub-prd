@@ -3,7 +3,7 @@
 
     charset(project) -> [{"kind": "message" | "menu" | "dialog", "png": data URL, "chars": the characters}]
 
-DQ IV-VI (2026-11-25, the game's code: libdqNcore.so): the messages are drawn with English.font (and the letters the
+DQ IV-VI (the game's code: libdqNcore.so): the messages are drawn with English.font (and the letters the
 patch adds to it), the menus and lists with the Unity bitmap font SE-GARRIR (base.apk). Dragon Warrior: the 8x8 letters
 of the ROM (pattern table 1) and the accented letters the port draws from them (dw_pc.translation)."""
 import base64, io, struct, unicodedata, zipfile

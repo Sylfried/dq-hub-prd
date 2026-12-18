@@ -1,13 +1,13 @@
 """python -m hub: the hub (hub/server.py) in a process of its own, started again when it asks: Ctrl+R in its console or
-its page reloads it with its code as it is now, its page where it was (Sylfried, 2026-11-27). Its arguments: hub/server.py's.
+its page reloads it with its code as it is now, its page where it was. Its arguments: hub/server.py's.
 
-The hub's window is this process's (Sylfried, 2026-12-06: the hub sooner, its reload too): shown at once with a screen of
+The hub's window is this process's (the hub sooner, its reload too): shown at once with a screen of
 its own (the hub loading), while hub/server.py starts beside it; the page loaded as soon as it serves. A reload keeps the
 window (its screen: the hub reloading) and loads the page again where it was. In the browser (the page's button,
 hub_switch): the window hidden, shown again when the hub comes back in it (made then if there was none). Without
 pywebview, hub/server.py opens the page its own way (Edge in app mode, else the browser).
 
-The shortcuts start it with pythonw, without a console (Sylfried, 2026-12-06). However it ends (its window closed, its page
+The shortcuts start it with pythonw, without a console. However it ends (its window closed, its page
 closed, an error, the process ended by Windows or the Task Manager), every process it started ends with it: on Windows they
 are all in a job that closes with this process (the games it launches, and the browser it opens, leave it: hub/games.py,
 hub/server.py). Where the hub is (its address, port, mode...) is written in data/logs/hub-start.log, which launch_hub.bat
@@ -22,9 +22,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def maximize():
-    """The hub's console maximized, as its window (Sylfried, 2026-11-29), however it was started: the classic console only
+    """The hub's console maximized, as its window, however it was started: the classic console only
     (conhost). In Windows Terminal, the console's window is a hidden stand-in (PseudoConsoleWindow): shown maximized, it
-    covered the screen and took every click (Sylfried, 2026-11-30); there the terminal's own window is left as
+    covered the screen and took every click; there the terminal's own window is left as
     launch_hub.bat opened it (start /max)."""
     if os.name != "nt":
         return
@@ -78,7 +78,7 @@ RUNNING = os.path.join(ROOT, "data", "logs", "hub-running.json")   # (the hub ru
 
 def note(text):
     """What the hub's start did, in data/logs/hub-start.log (written again at each start): without a console, the only
-    trace of a start that fails before the hub's own log (Sylfried, 2026-12-06)."""
+    trace of a start that fails before the hub's own log."""
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as f:
@@ -105,14 +105,14 @@ def _ask(text):
         return True
 
 
-# --- the screen of its window while the hub starts or reloads: the loading screens' slime (2026-12-09: kept by hub/gallery.py slime,
-# drawn at random; without it, the hub's logo, a bar going by), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look; Sylfried, 2026-12-06) ---
+# --- the screen of its window while the hub starts or reloads: the loading screens' slime (kept by hub/gallery.py slime,
+# drawn at random; without it, the hub's logo, a bar going by), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look) ---
 LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="lf" x="2" y="2" width="60" height="60" rx="13"/>'
         '<rect fill="#0E1118" x="6" y="6" width="52" height="52" rx="9.5"/><path fill="#F3F4F6" fill-rule="evenodd" d="M11.5 19h5a11 11 0 0 1 0 '
         '22h-5zM16.5 24v12a6 6 0 0 0 0-12zM41 19a11 11 0 1 1 0 22a11 11 0 1 1 0-22zM41 24a6 6 0 1 0 0 12a6 6 0 1 0 0-12z"/>'
         '<path stroke="#F3F4F6" stroke-width="5" fill="none" d="M44.5 35.5l7.5 7.5"/><rect class="lf" x="17" y="47.5" width="30" height="3" rx="1"/></svg>')
 BAR = '<div class="bar"><i></i></div>'
-LOOK = {"bg": "#EAEFF8", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light, 2026-12-07)
+LOOK = {"bg": "#EAEFF8", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light)
 
 
 def settings():
@@ -140,15 +140,21 @@ def hex_colour(css, default="#EAEFF8"):
     return "#%02X%02X%02X" % tuple(min(255, int(x)) for x in m.groups()) if m else css if re.fullmatch(r"#[0-9A-Fa-f]{6}", css or "") else default
 
 
-def fonts():
-    """The page's web fonts (hub/web/index.html's), loaded without holding the screen back."""
+def fonts(stack):
+    """The first font of `stack` (hub/web/fonts), inside the screen itself: it shows before the hub serves anything."""
+    import base64
     import re
+    folder, family = os.path.join(ROOT, "hub", "web", "fonts"), stack.split(",")[0].strip(" '\"")
+
+    def inside(m):
+        with open(os.path.join(folder, m[1]), "rb") as f:
+            return f"url(data:font/woff2;base64,{base64.b64encode(f.read()).decode()})"
     try:
-        with open(os.path.join(ROOT, "hub", "web", "index.html"), encoding="utf-8") as f:
-            m = re.search(r'href="(https://fonts\.googleapis\.com/css2\?[^"]+)"', f.read())
+        with open(os.path.join(folder, "fonts.css"), encoding="utf-8") as f:
+            faces = "".join(line for line in f if f'font-family:"{family}"' in line)
+        return f"<style>{re.sub(r'url\(([\w-]+\.woff2)\)', inside, faces)}</style>" if faces else ""
     except OSError:
-        m = None
-    return f'<link rel="stylesheet" href="{m.group(1).replace("display=block", "display=swap")}" media="print" onload="this.media=\'all\'">' if m else ""
+        return ""
 
 
 _SLIME = []
@@ -194,8 +200,8 @@ def screen(words, look=LOOK):
     from html import escape
     picture, words = slime() if words else "", words.rstrip(".… ")
     dots = '<span class="dots"></span>' if words else ""
-    return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title>' + fonts() + '<style>'
-            f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's: Sylfried, 2026-12-18)
+    return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title>' + fonts(look["font"]) + '<style>'
+            f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's)
             'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:112px;height:112px}'
             f'.lf{{fill:{look["accent"]}}}.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
@@ -342,7 +348,7 @@ class Hub:
     # --- its window ---
     def open_window(self, key):
         import webview
-        if os.name == "nt":                             # (a taskbar button of its own, with the hub's icon, not Python's: 2026-12-06)
+        if os.name == "nt":                             # (a taskbar button of its own, with the hub's icon, not Python's)
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DQ.HUB")
         self.window = webview.create_window("DQ HUB", html=screen(text(key, self.language), self.look), width=1440, height=900,
@@ -360,7 +366,7 @@ class Hub:
         url, _, part = at.partition("#")                # (an address of its own each time: WebView2 does not load again the one it shows, a reload stayed on its screen)
         self.window.load_url(f"{url}?n={time.monotonic_ns()}" + (f"#{part}" if part else ""))
         self.window.show()                              # (hidden while the hub was in the browser)
-        hub.to_front(self.window)                       # (back from the browser: the focus, Sylfried, 2026-12-07)
+        hub.to_front(self.window)                       # (back from the browser: the focus)
         self.window.events.loaded.wait(20)              # (its page there: launch_hub.bat's console closes)
 
     def hide(self):
@@ -404,7 +410,7 @@ class Hub:
                 self.language, self.look = language(saved), look_of(saved)
                 self.window.load_html(screen(text("launch.reloading", self.language), self.look))
             elif self.window is not None and not self.closed:
-                hub.let_front()                         # (to the browser: it takes the focus as it opens, Sylfried, 2026-12-07)
+                hub.let_front()                         # (to the browser: it takes the focus as it opens)
             self.start()
 
     def windowed(self):

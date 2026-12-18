@@ -47,11 +47,9 @@ class Catalog(unittest.TestCase):
                 self.assertEqual(len({v["id"] for v in g["versions"]}), len(g["versions"]), key)
                 self.assertTrue(re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", g["released"]), key)
                 self.assertIn(g["region"], ("na", "eu", "west", "ww", "jp"), key)
-        # the library's families of platforms, each one's platforms one after the other, its name a hub text
+        # the families of platforms, each one's platforms one after the other
         groups = [p["group"] for p in cat["platforms"]]
         self.assertEqual([g for i, g in enumerate(groups) if i == 0 or groups[i - 1] != g], ["nintendo", "playstation", "other"])
-        for g in set(groups):
-            self.assertIn("group." + g, texts)
 
 
 if __name__ == "__main__":

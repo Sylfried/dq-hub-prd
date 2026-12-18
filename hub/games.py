@@ -280,7 +280,7 @@ def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
         rom = sources.famicom_rom() if platform == "famicom" else sources.nes_rom()
         if platform == "famicom" and sources.nes_rom():
             env["DW_US_ROM"] = str(sources.nes_rom())                       # (the letters and names of the port's menu)
-        launcher, args = PORTS[platform] / "launch_dw.bat", [str(rom), f"--language={code}"]   # (the game sheet's, 2026-12-06)
+        launcher, args = PORTS[platform] / "launch_dw.bat", [str(rom), f"--language={code}"]   # (the game sheet's)
         from . import progress, studio
         if studio.in_game_on(game, (progress.play_options(platform, name) or {}).get("key", "enhanced")):
             args.append(f"--studio={studio._folder(platform, name)}")          # (the Studio's title screens: the port takes its language's)
@@ -309,7 +309,7 @@ def _mobile_launch(game, st, code, slot, saves):
     if code not in official_languages(game) and code not in st["patch_languages"]:
         raise ValueError(f"{game}: neither a language of the game nor one the patch makes: {code}")
     n = _n(game)
-    env = dict(os.environ, PYTHONUTF8="1",           # (its output in UTF-8, as its log is written, whatever the Windows code page: 2026-12-02)
+    env = dict(os.environ, PYTHONUTF8="1",           # (its output in UTF-8, as its log is written, whatever the Windows code page)
                DQ_GAME=f"dq{n}", DQ_APK_EN_US=str(sources.mobile_dir(n)))      # (the original files, the port's name for them)
     args = [f"--language={code}"] + ([f"--slot={int(slot)}"] if slot else [])
     from . import progress
@@ -318,7 +318,7 @@ def _mobile_launch(game, st, code, slot, saves):
     return PORTS["mobile"] / f"launch_dq{n}.bat", args, env
 
 
-# The Bestiary's battles of DQ IV in the hub's page (Sylfried, 2026-12-09): its port fights them without a window (its
+# The Bestiary's battles of DQ IV in the hub's page: its port fights them without a window (its
 # window/hub_stream.py): what it draws is shown by the page, whose keys it is given. It stays a few minutes for other battles
 # from the same log, in the same language.
 BATTLES = {"key": None, "proc": None, "address": None}
@@ -425,7 +425,7 @@ def watch_launch(job, proc, log, new_windows, result, timeout=1200):
         raise
 
 
-# A game's window in front with the keyboard (Sylfried, 2026-12-05: Dragon Warrior in a window took no key). Windows gives the
+# A game's window in front with the keyboard (Dragon Warrior in a window took no key). Windows gives the
 # foreground only to the process that has it: the hub (its window, where Play was clicked) lets the game take it, then gives it.
 def allow_front():
     if os.name == "nt":

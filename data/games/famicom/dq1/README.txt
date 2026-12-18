@@ -1,7 +1,7 @@
 Dragon Quest (Famicom): the game file
 =====================================
 
-The hub's Import button (Manage section of the game's sheet) will check a file and copy it here; it keeps its own name.
+The hub's Import button (Settings tab of the game's page) will check a file and copy it here; it keeps its own name.
 
 The ROM of your cartridge (Famicom, iNES .nes file), or a .zip that holds it, with any name.
 Supported: Dragon Quest (Japan) (CRC32 0141cbe6 without the iNES header).
@@ -10,7 +10,7 @@ Your files stay on your computer: git ignores this folder (only this README.txt 
 
 -- Français --
 
-Le bouton Importer du hub (section Gérer de la fiche du jeu) vérifiera un fichier et le copiera ici ; il garde son propre nom.
+Le bouton Importer du hub (onglet Réglages de la fiche du jeu) vérifiera un fichier et le copiera ici ; il garde son propre nom.
 
 La ROM de votre cartouche (Famicom, fichier .nes au format iNES), ou un .zip qui la contient, avec n'importe quel nom.
 Version prise en charge : Dragon Quest (Japon) (CRC32 0141cbe6 sans l'en-tête iNES).

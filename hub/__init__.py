@@ -4,7 +4,7 @@ import os
 
 __version__ = "0.2.0"
 
-# The loading screens' slime (Sylfried, 2026-12-17): a game drawn among those whose slimes are made, then one of its slime family, each one
+# The loading screens' slime: a game drawn among those whose slimes are made, then one of its slime family, each one
 # possible, one per start of the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster
 # whose animation it moves with, its slots in the game's random encounter tables (one never met there: 1), its power: HP + attack + defence
 # (at most 255), its experience)}}: the games' own numbers (hub/gallery.py slime draws them).
@@ -16,12 +16,12 @@ SLIMES = {"mobile/dq4": {0: (0, 16, 22, 1), 9: (9, 10, 32, 6), 12: (12, 8, 37, 7
                          69: (15, 17, 299, 1350), 84: (23, 8, 362, 150), 92: (92, 4, 341, 82), 95: (1, 5, 262, 75), 106: (106, 8, 425, 240), 112: (47, 6, 315, 144),
                          122: (1, 2, 340, 112), 133: (106, 1, 427, 416), 137: (14, 6, 314, 10050), 151: (106, 2, 426, 30010), 181: (92, 4, 279, 144)},
           "nes/dq1": {0: (0, 15, 11, 1), 1: (1, 35, 14, 1), 16: (16, 3, 269, 115)}, "famicom/dq1": {0: (0, 15, 11, 1), 1: (1, 35, 14, 1), 16: (16, 3, 269, 115)}}
-# (each game's Slime as tall as DQ IV's at 4 times its pixels, 25 -> 100; the others of its family as big beside it: Sylfried, 2026-12-17)
+# (each game's Slime as tall as DQ IV's at 4 times its pixels, 25 -> 100; the others of its family as big beside it)
 SLIME_SCALE = {"mobile/dq4": 4, "mobile/dq5": 4, "mobile/dq6": 4, "nes/dq1": 6, "famicom/dq1": 6}
 
 
 def slime_weight(slots, power, exp):
-    """How often a slime shows (Sylfried, 2026-12-17: by its rarity, its power and its interest): more as the game puts it in more encounters
+    """How often a slime shows (by its rarity, its power and its interest): more as the game puts it in more encounters
     (softened: the square root), less as it is stronger and as it gives more experience (the metal ones: rare)."""
     import math
     return math.sqrt(slots) / math.log2(4 + power / 8) / math.log2(4 + exp) ** 1.25
@@ -59,7 +59,7 @@ def system_language():
     return code if code in have else next((c for c in have if c[:2] == code[:2]), "en-us")
 
 
-# The hub's window maximized on the screen of its console (Sylfried, 2026-11-30), not the one of the mouse: the classic
+# The hub's window maximized on the screen of its console, not the one of the mouse: the classic
 # console's window, or Windows Terminal's (the console's window there is a hidden stand-in owned by it).
 def console_area():
     """The work area (left, top, right, bottom) of the screen the hub's console is on, in this process's coordinates; None
@@ -110,7 +110,7 @@ def on_console_screen(window):
 
 def let_front():
     """Windows gives the focus only to the program in front, or to one it allows: the hub's window, when the player moves the
-    hub to the browser, lets the browser about to open take it (Sylfried, 2026-12-07)."""
+    hub to the browser, lets the browser about to open take it."""
     if os.name == "nt":
         import ctypes
         ctypes.windll.user32.AllowSetForegroundWindow(-1)        # (ASFW_ANY: until the player's next input)
@@ -137,7 +137,7 @@ def to_front(window):
 
 
 def devtools(window):
-    """WebView2's developer tools for pywebview's window (the hub's debugger, F1: Sylfried, 2026-12-07)."""
+    """WebView2's developer tools for pywebview's window (the hub's debugger, F1)."""
     try:
         from System import Action
         form = window.native
@@ -153,7 +153,7 @@ def devtools(window):
 
 def started(seconds=120):
     """launch_hub.bat: waits for the hub it started (data/logs/hub-start.log, hub/__main__.py), says where it is, then the
-    console closes at once (Sylfried, 2026-12-06) -> 0 once its page is shown, 1 when it stopped first."""
+    console closes at once -> 0 once its page is shown, 1 when it stopped first."""
     import time
     log = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "logs", "hub-start.log")
     end = time.time() + seconds

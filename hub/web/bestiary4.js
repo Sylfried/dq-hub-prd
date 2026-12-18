@@ -1,31 +1,31 @@
-// DQ IV's Bestiary (Sylfried, 2026-12-09): its cards and its sheet in the game's own look (its windows, its buttons, its letters, the bar
-// of its book of monsters). A monster stands on a scenery where it is met (hub/gallery.py _dq4_places: those only), at the time of
+// DQ IV's Bestiary: its cards and its sheet in the game's own look (its windows, its buttons, its letters, the bar
+// of its book of monsters). A monster stands on a scenery where it is met (hub/gallery4.py _dq4_places: those only), at the time of
 // day chosen (as the game has it: dawn's, the night's); its idle animation plays under the pointer in the list; "Action", as in the
-// game's book, plays what it does, one after the other (hub/gallery.py _dq4_actions: its animation, its effect, its sound).
+// game's book, plays what it does, one after the other (hub/gallery4.py _dq4_actions: its animation, its effect, its sound).
 const B4 = { scene: {}, acts: {}, img: {}, form: {} };
 const b4Time = () => Math.max(1, Math.min(4, +store("hub.gallery.b4time") || 2));
 const b4SceneOf = (m) => (m.scenes || []).find((x) => x.id === B4.scene[m.id]) || (m.scenes || [])[0] || null;
-// the time of day a scenery is shown at: the one chosen, else the day (one it lacks: the day's, 2026-12-09), and its picture
+// the time of day a scenery is shown at: the one chosen, else the day (one it lacks: the day's), and its picture
 const b4TimeOf = (S, time = b4Time()) => (S.times[time] ? time : S.times[2] ? 2 : +Object.keys(S.times)[0]);
 const b4Src = (id, time) => { const S = id && GL.data.battle.scenes[id]; return S ? S.times[b4TimeOf(S, time)] : null; };
 // (its own name in the game: the battle fought there)
 const b4Scenery = (m) => { const x = b4SceneOf(m), name = x && /scene\.(btl\w+)\.jpg/.exec(b4Src(x.id, b4Time()) || ""); return name ? name[1] : null; };
-// (the one shown kept until the next one is loaded, then let go: Sylfried, 2026-12-09)
+// (the one shown kept until the next one is loaded, then let go)
 const b4Back = (el, src, then) => {
   el.dataset.want = src || "";
   if (!src) { el.style.backgroundImage = ""; if (then) then(); return; }
   waitFor(picture(src)).then(() => { if (el.dataset.want !== src) return; el.style.backgroundImage = `url("${src}")`; if (then) then(); });
 };
 const b4Load = (src) => picture(src);
-// a look of the mimic: the member of the party it copies (hub/gallery.py DQ4_LOOKS, in DQ4_WEARERS' order: the hero, the heroine...)
+// a look of the mimic: the member of the party it copies (hub/gallery4.py DQ4_LOOKS, in DQ4_WEARERS' order: the hero, the heroine...)
 const b4LookName = (k) => (GL.data.wearers[k] || {}).name || t(k ? "gl.map4.heroine" : "gl.map4.hero");
-// a card of several forms (DQ IV's): the one shown (a boss's phase, the mimic's look; hub/gallery.py _dq4_phases)
-// (a monster of two stances, not a boss that changes: one sheet, the actions of both, each by its own form; hub/gallery.py DQ4_CHANGES)
+// a card of several forms (DQ IV's): the one shown (a boss's phase, the mimic's look; hub/gallery4.py _dq4_phases)
+// (a monster of two stances, not a boss that changes: one sheet, the actions of both, each by its own form; hub/gallery4.py DQ4_CHANGES)
 const b4ActionsOf = (m, f) => (!m.battles ? b4Actions(f) : Promise.all(m.forms.map((n) => GL.data.models.find((x) => x.n === n && (x.kind === "forms" || x === m))).filter(Boolean)
   .map((x) => b4Actions(x).then((l) => l.map((a) => ({ ...a, of: x }))))).then((ls) => ls.flat()));
 const b4Form = (m) => (m.forms && GL.data.models.find((x) => x.n === B4.form[m.id] && (x.kind === "forms" || x === m))) || m;
 // a boss's sheet: its fight's monsters (hub/gallery.py party: the boss first, then its allies), each with its "Action"; a boss's ally that is a boss too has no
-// card of its own, its name with the boss's (ally_of; Sylfried, 2026-12-14: the sheet is what its battle shows)
+// card of its own, its name with the boss's (ally_of: the sheet is what its battle shows)
 const b4Party = (m) => [...new Set([m.n, ...(m.party || []).map((p) => p.n)])].map((n) => (n === m.n ? m : GL.data.models.find((x) => x.kind === "monsters" && x.n === n))).filter(Boolean);
 const b4Title = (m, own = m) => new Intl.ListFormat(document.documentElement.lang || "en", { type: "conjunction" }).format([glName(own), ...b4Party(m).filter((x) => x.ally_of === m.n).map(glName)]);
 
@@ -48,7 +48,7 @@ function b4Cards(fresh) {
     : `<button type="button" class="glfcard b4card unmet" data-i="${i}" title="${esc(glBuyHint("enemy." + m.n, t("gl.unmet")))}" aria-label="${esc(t("gl.unmet"))}"><span class="b4pic"><canvas></canvas></span><span class="b4btn b4name"><span class="mystery">${GL_UNKNOWN}</span></span>${glTag("enemy." + m.n)}</button>`)).join("");
   glShopBind(box);
   glArenaDraw(box);
-  const draw = (b) => {                                       // (a card drawn once in sight: the light sweeping over it until its scenery and its picture are there, 2026-12-09)
+  const draw = (b) => {                                       // (a card drawn once in sight: the light sweeping over it until its scenery and its picture are there)
     const m = list[+b.dataset.i], cv = b.querySelector("canvas"), met = glMet(m), all = b4Party(m), ready = all.every((x) => !x.atlas || x._atlas), pic = b.querySelector(".b4pic");
     let left = 2;
     const one = () => { if (--left === 0) pic.classList.remove("sk"); };
@@ -78,7 +78,7 @@ function b4Cards(fresh) {
 function b4View(m, from, d) {
   if (d == null) delete B4.form[m.id];                      // (opened from the list: a boss at its first form)
   const old = d != null && GL.room, want = (GL.viewWant = {}), f = b4Form(m);
-  // (shown once all of it is there, its actions and its battle in the game too; the list, or the sheet before, kept meanwhile: Sylfried, 2026-12-10, app.js hold)
+  // (shown once all of it is there, its actions and its battle in the game too; the list, or the sheet before, kept meanwhile, app.js hold)
   holdCorner(1);
   Promise.all([glGameFontReady(), Promise.all(b4Party(m).map((x) => b4ActionsOf(x, x === m ? f : x)))]).finally(() => holdCorner(-1)).then(([, list]) => {
     if (GL.viewWant !== want) return;
@@ -96,7 +96,7 @@ function b4Build(m, from, d, old, f, list, shade, room) {
     const B = GL.data.battle;
     if (old && GL.room === old) { glDrop(old); old.closed(); GL.room = null; } else glClose(true);
     room.setAttribute("aria-label", b4Title(m));
-    // (a boss's phase: its own name, stats and drop; the mimic's look: its own picture alone, Sylfried, 2026-12-09)
+    // (a boss's phase: its own name, stats and drop; the mimic's look: its own picture alone)
     const own = m.looks ? m : f, party = b4Party(m), was = old && old.room.querySelector(".b4pic").style.backgroundImage, live = b4LiveCan();
     const many = glList().filter(glMet).length > 1, scenes = PRD ? [] : m.scenes || [], where = b4Where(m), drop = glDropOf(own), buy = !PRD && own.drop && drop === GL_UNKNOWN && !glOwned("drop." + own.n);
     const line = (k, v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
@@ -114,7 +114,7 @@ function b4Build(m, from, d, old, f, list, shade, room) {
     if (!old) $("app").append(shade, room);
     const $$ = (q) => room.querySelector(q), cv = $$("#gl-big"), pic = $$(".b4pic"), p = glPlayer(cv, f), act = { i: [], raf: 0 };
     if (was) pic.style.backgroundImage = was;               // (the last one shown until the next one is loaded)
-    // (the light sweeping over it until it is shown: the game's own when it can, else its picture, Sylfried, 2026-12-09)
+    // (the light sweeping over it until it is shown: the game's own when it can, else its picture)
     if (!(B4.keepLive && b4LiveOn())) pic.classList.add("sk");
     const shown = () => { if (!live) pic.classList.remove("sk"); };
     const pics = [f, ...party.filter((x) => x !== m)];
@@ -127,7 +127,7 @@ function b4Build(m, from, d, old, f, list, shade, room) {
       b4Back(pic, x ? b4Src(x.id, b4Time()) : null, () => { if (pics.every((y) => !y.atlas || y._atlas)) shown(); });
       if ($$("[data-pick=scene]")) $$("[data-pick=scene] output").textContent = x ? where[scenes.indexOf(x)] : "--";
       if (S) $$("[data-pick=time] output").textContent = t("gl.map4.time." + b4TimeOf(S));
-      if ($$("[data-pick=time]")) $$("[data-pick=time]").hidden = !times;     // (a scenery the same at any time: no choice, 2026-12-09)
+      if ($$("[data-pick=time]")) $$("[data-pick=time]").hidden = !times;     // (a scenery the same at any time: no choice)
       if (m.looks) $$("[data-pick=look] output").textContent = f === m ? glName(m) : b4LookName(f.n - forms[1].n);
       $$(".b4picks").hidden = !room.querySelector(".b4pick:not([hidden])");
     };
@@ -141,7 +141,7 @@ function b4Build(m, from, d, old, f, list, shade, room) {
     }));
     scene();
     if (live) b4Live(m, f, pic);
-    // (the next form: in the game, its own change of form when it has one; Sylfried, 2026-12-09)
+    // (the next form: in the game, its own change of form when it has one)
     // (in the game: asked once the one before is over, the sheet following the game's form once its change is over)
     if ($$(".b4phase")) $$(".b4phase").onclick = () => {
       B4.focus = ".b4phase";
@@ -200,7 +200,7 @@ function b4Build(m, from, d, old, f, list, shade, room) {
   }
 }
 
-// --- the sheet's monster in the game itself (Sylfried, 2026-12-09: a 3D space, the camera's moves, its effects and sounds, its changes of
+// --- the sheet's monster in the game itself (a 3D space, the camera's moves, its effects and sounds, its changes of
 // form as the game plays them): its battle alone in the port (hub/games.py battles, a plan "view": window/rush_window.py), never fought,
 // from the fights' adventure log; shown over the sheet's own picture once there, the same size (the sheet's own without a log) ---
 const B4V = { address: null, starting: null, on: false, cv: null, st: {}, fresh: false, took: false, quit: 0, plan: null };
@@ -229,7 +229,7 @@ function b4Live(m, f, pic) {
   if (B4V.address) { if (!B4V.on) b4LiveWatch(); return; }
   b4LiveStart(plan);
 }
-// the port started for the sheets (plan: a sheet's battle; none: ready for the next one, as soon as the bestiary shows, Sylfried, 2026-12-10)
+// the port started for the sheets (plan: a sheet's battle; none: ready for the next one, as soon as the bestiary shows)
 function b4LiveStart(plan) {
   if (B4V.address || B4V.starting || !b4LiveCan()) return;
   const pick = glFighterOf(), info = LIB.info[GL.key], code = info ? gameLanguage(GL.key, info.languages.map((l) => l.code)) : "en-us";
@@ -309,7 +309,7 @@ async function b4Play(cv, m, p, a, act, line, who) {
   act.raf = requestAnimationFrame(tick);
 }
 
-// --- its battles (Sylfried, 2026-12-09: in the hub's page): the game itself, run without a window by its port (hub/games.py
+// --- its battles (in the hub's page): the game itself, run without a window by its port (hub/games.py
 // battles; the port's window/hub_stream.py). It draws, the page shows; the page's keys and mouse go to it (the gamepad: it reads it
 // itself); it plays its sounds. A rush's questions are the page's. -> true once over, false when the page moved on. ---
 const B4_KEYS = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "RETURN", " ": "SPACE", Escape: "ESCAPE", Backspace: "BACKSPACE", Tab: "TAB", Shift: "LSHIFT" };

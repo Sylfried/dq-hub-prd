@@ -75,7 +75,7 @@ class ProgressTest(unittest.TestCase):
         self.assertFalse(bit(60 + 6, 60) or bit(60 + 4, 60 + 4) or bit(30, 30))
 
     def test_the_play_tabs_choices(self):
-        """The game mode (the speedrun mode, the normal game timed: 2026-12-02), the best time of each game (within the rules, over; a run
+        """The game mode (the speedrun mode, the normal game timed), the best time of each game (within the rules, over; a run
         given up: none), the play time."""
         from hub import ports
         rules = self.data / "savestates" / ROM / "rules"
@@ -88,11 +88,26 @@ class ProgressTest(unittest.TestCase):
         settings = self.data / "settings.json"
         settings.write_text(json.dumps({"play": {"mode": "enhanced", "speedrun": True}}))
         with mock.patch.object(ports, "_port", lambda key: ("dw", [], settings, None)):
-            self.assertEqual(P.play_options("nes", "dq1"), {"mode": "enhanced", "speedrun": True, "timed": True, "key": "enhanced_speedrun",
+            self.assertEqual(P.play_options("nes", "dq1"), {"mode": "enhanced", "speedrun": True, "timed": True, "key": "enhanced_speedrun", "resume": None,
                                                             "best": {"enhanced": 120.0, "normal": 300.0}, "runs": P.speedruns("nes", "dq1"), "played": 3725.5})
             ports.set_setting("nes/dq1", "play.mode", "normal"); ports.set_setting("nes/dq1", "play.speedrun", False)
             self.assertEqual(P.play_options("nes", "dq1")["key"], "normal")
         self.assertIsNone(P.play_options("mobile", "dq7"))
+
+    def test_continue_goes_on_from_the_newest_save(self):
+        """The newest log the game would load, of the mode played alone (hub/progress.py _resume)."""
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            for name, at in (("data1.dat", 100), ("data5.dat", 300), ("data2.dat", 400), ("normal/data1.dat", 900)):
+                f = data / "saves" / "dq5" / name
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(b"log")
+                os.utime(f, (at, at))
+            uid = lambda path, mtime, game: None if path.endswith("data2.dat") else 7          # noqa: E731 (data2: not a log)
+            with mock.patch.object(P, "DQ456_DATA", data), mock.patch.object(P, "_dq456_uid", uid), mock.patch.object(P, "_dq456_hero", lambda *a: "Abel"):
+                self.assertEqual(P._resume("dq5", "enhanced"), {"slot": 5, "hero": "Abel", "chapter": None, "time": 300})
+                self.assertEqual(P._resume("dq5", "normal")["slot"], 1)
+                self.assertIsNone(P._resume("dq5", "normal_speedrun"))
 
     def test_the_play_tabs_choices_dq4(self):
         """The dq456 port's: its flat settings, its rules' files in data/saves/dq4/rules, its running time beside them; a DQ IV run's key moments."""
@@ -103,14 +118,14 @@ class ProgressTest(unittest.TestCase):
                "moments": {"chapter_2": {"time": 1800.0, "name": "Chapitre 2"}, "chapter_1": {"time": 600.0, "name": "Chapitre 1"}, "x": None}}
         (saves / "rules" / "0000abcd.json").write_text(json.dumps({"speedrun": run, "mode": "enhanced"}))
         (saves / "rules" / "0000abce.json").write_text(json.dumps({"speedrun": dict(run, end=100.0, broken=["accelerator"])}))
-        (saves / "normal_speedrun" / "rules").mkdir(parents=True)                # (each game mode its saves and rules: 2026-12-02; timed or not: 2026-12-07)
+        (saves / "normal_speedrun" / "rules").mkdir(parents=True)                # (each game mode its saves and rules, timed or not)
         (saves / "normal_speedrun" / "rules" / "0000abcf.json").write_text(json.dumps({"speedrun": dict(run, end=3000.0), "mode": "normal"}))
         (saves / "data2.dat").write_bytes(b"x"); (saves / "normal_speedrun" / "data1.dat").write_bytes(b"x")
         (saves / "play_time.json").write_text(json.dumps({"format": 1, "seconds": 7200.0}))
         settings = self.data / "dq456" / "settings.json"
         settings.write_text(json.dumps({"play_mode": "normal", "play_speedrun": True}))
         with mock.patch.object(P, "DQ456_DATA", self.data / "dq456"), mock.patch.object(ports, "_port", lambda key: ("dq456", [], settings, None)):
-            self.assertEqual(P.play_options("mobile", "dq4"), {"mode": "normal", "speedrun": True, "timed": True, "key": "normal_speedrun",
+            self.assertEqual(P.play_options("mobile", "dq4"), {"mode": "normal", "speedrun": True, "timed": True, "key": "normal_speedrun", "resume": None,
                                                                "best": {"enhanced": 3990.5, "normal": 3000.0}, "runs": P.speedruns("mobile", "dq4"), "played": 7200.0})
             runs = P.speedruns("mobile", "dq4")
             self.assertEqual([r["id"] for r in runs], ["0000abcd", "0000abce", "0000abcf"]); self.assertEqual([(m["name"], m["time"]) for m in runs[0]["moments"]], [("Chapitre 1", 600.0), ("Chapitre 2", 1800.0)])
@@ -119,13 +134,13 @@ class ProgressTest(unittest.TestCase):
             o = P.play_options("mobile", "dq6")                        # (the same options: its own saves)
             self.assertEqual((o["mode"], o["speedrun"], o["timed"], o["key"], o["played"]), ("normal", True, True, "normal_speedrun", None))
             from hub import library
-            self.assertEqual([n for _, n in library.save_files("mobile", "dq4")], ["data1.dat"])          # (the export: the mode played's, 2026-12-07)
+            self.assertEqual([n for _, n in library.save_files("mobile", "dq4")], ["data1.dat"])          # (the export: the mode played's)
             self.assertEqual([n for _, n in library.save_files("mobile", "dq4", "enhanced")], ["data2.dat"])
             self.assertRaises(ValueError, library.save_files, "mobile", "dq4", "../x")
             self.assertEqual(runs[0]["hero"], "Solo")
             ports.set_setting("mobile/dq4", "play.mode", "enhanced"); ports.set_setting("mobile/dq4", "play.speedrun", False)
             self.assertEqual(json.loads(settings.read_text()), {"play_mode": "enhanced", "play_speedrun": False})
-            self.assertRaises(ValueError, ports.set_setting, "mobile/dq4", "play.mode", "speedrun")          # (an option since 2026-12-07)
+            self.assertRaises(ValueError, ports.set_setting, "mobile/dq4", "play.mode", "speedrun")          # (an option)
             settings.write_text(json.dumps({"play_mode": "speedrun"}))
             self.assertEqual(P.play_options("mobile", "dq4")["key"], "normal_speedrun")          # (the speedrun mode until then)
 
@@ -148,7 +163,7 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(P.seen("nes", "dq1")["story"], ["bridge", "dragonlord", "gwaelin"], "the log's and the savestate's")
         self.assertEqual(adventure["story"], ["bridge", "dragonlord", "gwaelin"], "the adventure's: the most advanced of its saves")
         for mode in ("normal", "normal_speedrun", "enhanced_speedrun"):      # (another game mode's battery save: its adventures too,
-            (self.data / "saves" / mode).mkdir()                             # but the normal game's, timed or not: Sylfried, 2026-12-07)
+            (self.data / "saves" / mode).mkdir()                             # but the normal game's, timed or not)
             (self.data / "saves" / mode / f"{ROM}.sav").write_bytes((self.data / "saves" / f"{ROM}.sav").read_bytes())
         ids = [(a["id"], a["log"], a["mode"]) for a in P.saves("nes", "dq1")["adventures"]]
         self.assertEqual(ids, [("0a0b0c0d", 1, "enhanced"), ("enhanced_speedrun.log1", 1, "enhanced_speedrun")])
@@ -208,13 +223,13 @@ class BonusTest(unittest.TestCase):
             self.assertEqual({k: kinds.count(k) for k in B.ITEMS}, {"map": 29, "enemy": 40, "music": 26, "sound": 22, "tile": 39, "char": 16, "item": 33})
             self.assertLess(sum(v for b, v in B.PRICES[key].items() if b.split(".")[0] not in B.ITEMS), B.achievements().TOTAL,
                             "the achievements pay for the tabs and the walkthrough")
-        for key in B.PRICES:                                      # (one price list, whatever the game: Sylfried, 2026-12-07)
+        for key in B.PRICES:                                      # (one price list, whatever the game)
             self.assertEqual({b: B.PRICES[key].get(b) for b in B.TABS}, B.TABS, key)
             self.assertIn(key, B.POINTS_NAMES)
         self.assertIsNone(B.state("mobile", "dq7"))
 
     def test_the_loading_slime(self):
-        """Sylfried, 2026-12-17: the loading screens' slime, one of those made, drawn by game then by its weight; other files left out."""
+        """The loading screens' slime, one of those made, drawn by game then by its weight; other files left out."""
         import hub
         folder = self.data / "slimes"
         folder.mkdir()
@@ -225,7 +240,7 @@ class BonusTest(unittest.TestCase):
         self.assertEqual(drawn, {"slime-dq4-0-x4.png", "slime-dq4-68-x4.png", "slime-nes-dq1-16-x6.png"})
 
     def test_the_logs_shown(self):
-        """Sylfried, 2026-12-17: the adventure logs alone in the menus, an automatic save (4, 5) in place of the log whose adventure it holds."""
+        """The adventure logs alone in the menus, an automatic save (4, 5) in place of the log whose adventure it holds."""
         folder = self.data / "dq456" / "saves" / "dq4"
         folder.mkdir(parents=True)
         for n in (1, 2, 4, 5):
@@ -235,7 +250,7 @@ class BonusTest(unittest.TestCase):
             self.assertEqual([(n, k) for _, n, k, _ in P._dq456_shown("dq4")], [(1, 1), (2, 5)])
 
     def test_dq4_dq5_dq6_the_same_rules(self):
-        """Sylfried, 2026-12-07: what DQ IV, V and VI have follows Dragon Warrior's rules: their sounds to buy, free once heard in the enhanced game; the points'
+        """What DQ IV, V and VI have follows Dragon Warrior's rules: their sounds to buy, free once heard in the enhanced game; the points'
         reset; DQ IV's battles, fought by its port, counted as the hub's are: 10 points a battle lost alone, at most those left then; a cheat used in a log's adventure known."""
         folder = self.data / "dq456" / "saves"
         with mock.patch.object(P, "DQ456_DATA", self.data / "dq456"), mock.patch.dict(B._tracks, {f"mobile/{g}": {"music.1": 10, "sound.300": 5} for g in ("dq4", "dq5", "dq6")}):
@@ -301,7 +316,7 @@ class BonusTest(unittest.TestCase):
             B.reset("mobile", "dq4"); self.assertIn("reset", json.loads((folder / "progress.json").read_text()))
 
     def test_the_published_edition(self):
-        """hub/edition.py prd: nothing to spend, every tab open, the achievements' points alone, their texts and the journal's steps
+        """Hub/edition.py prd: nothing to spend, every tab open, the achievements' points alone, their texts and the journal's steps
         revealed for free, the jukebox whole once the last hidden boss is beaten (the glossary: what was met only), the quizzes' best scores."""
         port = self.data / "port" / "progress.json"
         port.write_text(json.dumps({"achievements": {"bestiary": 2.0}, "facts": {"defeated": [0]}}))
@@ -414,7 +429,7 @@ class BonusTest(unittest.TestCase):
         self.assertEqual((s["lost"], s["left"]), (10, left - 14))
         B.rush_start("nes", "dq1", s["left"] - 3)
         self.assertEqual((B.duel_lost("nes", "dq1")["lost"], B.duel_lost("nes", "dq1")["left"]), (3, 0))
-        h = B.history("nes", "dq1")                               # (the points' history, 2026-12-07: everything, adding up to what is left)
+        h = B.history("nes", "dq1")                               # (the points' history: everything, adding up to what is left)
         self.assertEqual(sum(e["points"] for e in h["entries"]), h["left"])
         self.assertTrue({"ach", "buy", "quiz", "quiz.fee", "rush.fee", "reveal", "duel"} <= {e["kind"] for e in h["entries"]})
         self.assertEqual([e["at"] is None for e in h["entries"]], sorted(e["at"] is None for e in h["entries"]), "newest first, the undated last")
@@ -430,7 +445,7 @@ class BonusTest(unittest.TestCase):
         self.assertEqual(B.state("nes", "dq1")["free"], ["map.5", "map.28", "enemy.1", "sound.6", "char.hero"], "what was met playing: free")
 
     def test_the_journal(self):
-        """Sylfried, 2026-12-07: the walkthrough becomes a journal: the steps the adventure played last did (its record), when,
+        """The walkthrough becomes a journal: the steps the adventure played last did (its record), when,
         the next one; its history 30 points, each next step 20, bought again for each new one."""
         rules = self.data / "port" / "savestates" / ROM / "rules"
         rules.mkdir(parents=True)
@@ -451,14 +466,14 @@ class BonusTest(unittest.TestCase):
                              "Erdrick's cave left for Garinham; keys found elsewhere")
             self.assertEqual(j["next"], "flute")
             self.assertEqual((B.journal("nes", "dq1", "aaaa0002")["next"], B.journal("nes", "dq1", "aaaa0002")["adventure"]), ("throne", "aaaa0002"),
-                             "the adventure chosen (Sylfried, 2026-12-07): its own steps")
+                             "the adventure chosen: its own steps")
             s = B.state("nes", "dq1")
             self.assertEqual((s["prices"]["journal"], s["prices"]["journal.flute"], s["journal"]["next"], s["journal_texts"]), (20, 20, "flute", "gl.journal"))
             with self.assertRaises(ValueError):
                 B.buy("nes", "dq1", "journal.flute")              # (no points)
 
     def test_dq4_journal(self):
-        """Dragon Quest IV's (Sylfried, 2026-12-08: the walkthrough made Dragon Warrior's journal): the steps its story switches tell, the adventure
+        """Dragon Quest IV's (the walkthrough made Dragon Warrior's journal): the steps its story switches tell, the adventure
         named after the log that holds it; every step told in every language."""
         folder = self.data / "dq456" / "saves" / "dq4"
         (folder / "rules").mkdir(parents=True)

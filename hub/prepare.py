@@ -73,7 +73,7 @@ def texts():
 def pages():
     """What the hub's pages show: the games' fonts, sounds and Bonus, DQ IV's monsters and every one's actions, the loading screen's slimes and covers."""
     from translation.workshop import Workshop
-    from . import gallery, jukebox, library, media
+    from . import gallery, gallery4, jukebox, library, media
     work = Workshop()
     steps = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"))]
     steps += [lambda g=g: jukebox.tracks(g["platform"], g["game"]) for g in _list(_quietly(jukebox.games)) if g["ready"]]
@@ -83,14 +83,14 @@ def pages():
         _line(t("prep.pages"), i, len(steps))
         _quietly(step)
     _line(t("prep.pages"), len(steps), len(steps), end=True)
-    slimes = [(g, n) for g, family in SLIMES.items() for n in family]     # (the loading screens' slimes: made by the installer, Sylfried, 2026-12-18)
+    slimes = [(g, n) for g, family in SLIMES.items() for n in family]     # (the loading screens' slimes: made by the installer)
     for i, (g, n) in enumerate(slimes):
         _line(t("prep.slimes"), i, len(slimes))
         _quietly(gallery.slime, g, n)
     _line(t("prep.slimes"), len(slimes), len(slimes), end=True)
     lang = library.settings().get("language") or "en-us"
-    for key in gallery.DQ456_GALLERY:
-        if _quietly(gallery._dq456_ready, key) is not True:
+    for key in gallery4.DQ456_GALLERY:
+        if _quietly(gallery4._dq456_ready, key) is not True:
             continue
         platform, game = key.split("/")
         _line(t("prep.monsters"))
@@ -136,10 +136,10 @@ def _scenery(model, scenes):
 
 def battles():
     """The battles of DQ IV's bestiary, each kept by its port once its monster shows (from the most recent adventure log; none: kept as the sheets open)."""
-    from . import gallery, games, jobs, progress
+    from . import gallery, gallery4, games, jobs, progress
     key = "mobile/dq4"
     label = t("prep.battles")
-    if os.name != "nt" or _quietly(gallery._dq456_ready, key) is not True:
+    if os.name != "nt" or _quietly(gallery4._dq456_ready, key) is not True:
         _line(label + " : " + t("prep.skip", why="DQ IV"), end=True)
         return
     saves = _quietly(progress.saves, "mobile", "dq4")

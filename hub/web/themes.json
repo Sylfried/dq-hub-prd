@@ -212,185 +212,149 @@
  "fonts": {
   "barlow": [
    "Barlow",
-   "'Barlow',system-ui,sans-serif",
-   ""
+   "'Barlow',system-ui,sans-serif"
   ],
   "inter": [
    "Inter",
-   "'Inter',system-ui,sans-serif",
-   "Inter:wght@400;500;600;700"
+   "'Inter',system-ui,sans-serif"
   ],
   "ibm-plex": [
    "IBM Plex",
-   "'IBM Plex Sans',sans-serif",
-   ""
+   "'IBM Plex Sans',sans-serif"
   ],
   "lexend": [
    "Lexend",
-   "'Lexend',system-ui,sans-serif",
-   "Lexend:wght@400;500;600;700"
+   "'Lexend',system-ui,sans-serif"
   ],
   "lisible": [
    "",
-   "'Atkinson Hyperlegible',sans-serif",
-   ""
+   "'Atkinson Hyperlegible',sans-serif"
   ],
   "pixel": [
    "Pixel",
-   "'DotGothic16',sans-serif",
-   ""
+   "'DotGothic16',sans-serif"
   ],
   "arrondie": [
    "M PLUS Rounded",
-   "'M PLUS Rounded 1c',sans-serif",
-   "M+PLUS+Rounded+1c:wght@500;700;800"
+   "'M PLUS Rounded 1c',sans-serif"
   ],
   "source": [
    "Source Sans",
-   "'Source Sans 3',sans-serif",
-   "Source+Sans+3:wght@400;600;700"
+   "'Source Sans 3',sans-serif"
   ],
   "alegreya": [
    "Alegreya",
-   "'Alegreya',serif",
-   "Alegreya:wght@400;600;700"
+   "'Alegreya',serif"
   ],
   "nunito": [
    "Nunito",
-   "'Nunito',sans-serif",
-   "Nunito:wght@500;600;700;800"
+   "'Nunito',sans-serif"
   ],
   "rubik": [
    "Rubik",
-   "'Rubik',sans-serif",
-   "Rubik:wght@400;500;600;700"
+   "'Rubik',sans-serif"
   ],
   "fira": [
    "Fira Sans",
-   "'Fira Sans',sans-serif",
-   "Fira+Sans:wght@400;500;600;700"
+   "'Fira Sans',sans-serif"
   ],
   "merriweather": [
    "Merriweather",
-   "'Merriweather',serif",
-   "Merriweather:wght@400;700"
+   "'Merriweather',serif"
   ],
   "quicksand": [
    "Quicksand",
-   "'Quicksand',sans-serif",
-   "Quicksand:wght@500;600;700"
+   "'Quicksand',sans-serif"
   ],
   "vt323": [
    "VT323",
-   "'VT323',monospace",
-   "VT323"
+   "'VT323',monospace"
   ]
  },
  "titles": {
   "barlow": [
    "Barlow Condensed",
-   "'Barlow Condensed','Barlow',sans-serif",
-   ""
+   "'Barlow Condensed','Barlow',sans-serif"
   ],
   "texte": [
    "",
-   "var(--font)",
-   ""
+   "var(--font)"
   ],
   "inter": [
    "Inter",
-   "'Inter',system-ui,sans-serif",
-   "Inter:wght@400;500;600;700"
+   "'Inter',system-ui,sans-serif"
   ],
   "ibm-plex": [
    "IBM Plex Condensed",
-   "'IBM Plex Sans Condensed',sans-serif",
-   ""
+   "'IBM Plex Sans Condensed',sans-serif"
   ],
   "lexend": [
    "Lexend",
-   "'Lexend',system-ui,sans-serif",
-   "Lexend:wght@400;500;600;700"
+   "'Lexend',system-ui,sans-serif"
   ],
   "lisible": [
    "Atkinson",
-   "'Atkinson Hyperlegible',sans-serif",
-   ""
+   "'Atkinson Hyperlegible',sans-serif"
   ],
   "pixel": [
    "DotGothic",
-   "'DotGothic16',sans-serif",
-   ""
+   "'DotGothic16',sans-serif"
   ],
   "arrondie": [
    "M PLUS Rounded",
-   "'M PLUS Rounded 1c',sans-serif",
-   "M+PLUS+Rounded+1c:wght@500;700;800"
+   "'M PLUS Rounded 1c',sans-serif"
   ],
   "nunito": [
    "Nunito",
-   "'Nunito',sans-serif",
-   "Nunito:wght@500;600;700;800"
+   "'Nunito',sans-serif"
   ],
   "cinzel": [
    "Cinzel",
-   "'Cinzel',serif",
-   "Cinzel:wght@600;700"
+   "'Cinzel',serif"
   ],
   "cinzel-deco": [
    "Cinzel Decorative",
-   "'Cinzel Decorative',serif",
-   "Cinzel+Decorative:wght@700"
+   "'Cinzel Decorative',serif"
   ],
   "alegreya-sc": [
    "Alegreya SC",
-   "'Alegreya SC',serif",
-   "Alegreya+SC:wght@500;700"
+   "'Alegreya SC',serif"
   ],
   "marcellus": [
    "Marcellus",
-   "'Marcellus',serif",
-   "Marcellus"
+   "'Marcellus',serif"
   ],
   "uncial": [
    "Uncial Antiqua",
-   "'Uncial Antiqua',serif",
-   "Uncial+Antiqua"
+   "'Uncial Antiqua',serif"
   ],
   "medieval": [
    "MedievalSharp",
-   "'MedievalSharp',serif",
-   "MedievalSharp"
+   "'MedievalSharp',serif"
   ],
   "rubik": [
    "Rubik",
-   "'Rubik',sans-serif",
-   "Rubik:wght@400;500;600;700"
+   "'Rubik',sans-serif"
   ],
   "quicksand": [
    "Quicksand",
-   "'Quicksand',sans-serif",
-   "Quicksand:wght@500;600;700"
+   "'Quicksand',sans-serif"
   ],
   "oswald": [
    "Oswald",
-   "'Oswald',sans-serif",
-   "Oswald:wght@500;600;700"
+   "'Oswald',sans-serif"
   ],
   "bebas": [
    "Bebas Neue",
-   "'Bebas Neue',sans-serif",
-   "Bebas+Neue"
+   "'Bebas Neue',sans-serif"
   ],
   "press-start": [
    "Press Start",
-   "'Press Start 2P',monospace",
-   "Press+Start+2P"
+   "'Press Start 2P',monospace"
   ],
   "vt323": [
    "VT323",
-   "'VT323',monospace",
-   "VT323"
+   "'VT323',monospace"
   ]
  },
  "presets": {

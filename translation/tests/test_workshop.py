@@ -52,7 +52,7 @@ class Workshop(Made):
         path.write_text(json.dumps(cache), "utf-8")
         w = workshop.Workshop()
         self.assertEqual([f["id"] for f in w.summary("mobile/dq5", "fr-fr")["files"]][-1:], ["port"])
-        self.assertEqual(w.detail("mobile/dq5", "fr-fr", "port.common.yes")["english"], "added")   # (never moved to the game's, 2026-12-06)
+        self.assertEqual(w.detail("mobile/dq5", "fr-fr", "port.common.yes")["english"], "added")   # (never moved to the game's)
         p = w.project("mobile/dq5", "fr-fr")
         p.engine, p._final = SimpleNamespace(text=lambda *a: ("rom", None)), {}   # (the French patch's engine: the game's texts only)
         self.assertEqual(p.result("port.common.yes"), ("source", "Yes"))
@@ -418,7 +418,7 @@ class Library(Made):
         self.assertEqual((ds6["box"], ds6["versions"][0]["box"], ds6["edge"]), ([136, 123, 20], [136, 123, 20], "#dfe3e6"))
         self.assertEqual(library.game_info("ds", "dq9")["box"][2], 15)
         from hub import games
-        if os.name != "nt":                                                     # (Dragon Quest is played, 2026-11-29)
+        if os.name != "nt":                                                     # (Dragon Quest is played)
             with self.assertRaisesRegex(OSError, "on Windows"):
                 games.play(None, "famicom/dq1", "ja-jp")
         self.assertEqual(library.check_file("mobile", "dq5", apk), ("split_UnityDataAssetPack", "split_UnityDataAssetPack.apk"))
@@ -429,7 +429,7 @@ class Library(Made):
 
     def test_settings_and_marks(self):
         from hub import library
-        self.assertEqual(library.settings()["mode"], "clair", "light by default (2026-12-07)")
+        self.assertEqual(library.settings()["mode"], "clair", "light by default")
         self.assertEqual(library.set_settings(mode="sombre", nope=1)["mode"], "sombre")
         self.assertNotIn("nope", library.settings())
         kept = library.set_screen_look({"bg": "rgb(234, 239, 248)", "font": '"DotGothic16", monospace', "text": "red;}</style>", "x": "#fff"})
@@ -446,7 +446,7 @@ class Library(Made):
                          ["I", "I·II", "XI", "M2", "B2"])
 
     def test_look_left_on_the_old_defaults(self):
-        """(2026-12-05) A hub saved on the first look's defaults takes the new ones; a look chosen stays."""
+        """A hub saved on the first look's defaults takes the new ones; a look chosen stays."""
         from hub import library
         path = Path(self.tmp.name) / "data" / "settings" / "hub.json"
         path.parent.mkdir(parents=True)
@@ -459,7 +459,7 @@ class Library(Made):
         self.assertEqual(json.loads(path.read_text("utf-8"))["look"], 3)
 
     def test_look_made_of_its_elements(self):
-        """(2026-12-07) A look saved before: a theme becomes its elements, the Custom one's four settings the player's own (their
+        """A look saved before: a theme becomes its elements, the Custom one's four settings the player's own (their
         titles with their font); an option no longer there, the default one."""
         from hub import library
         path = Path(self.tmp.name) / "data" / "settings" / "hub.json"
@@ -478,7 +478,7 @@ class Library(Made):
             self.assertTrue(all(v[e] in library.THEMES["options"][e] for e in library.ELEMENTS), k)
 
     def test_hub_text_changes_noted_then_taken(self):
-        """(2026-12-05) The player's changes to the hub's texts noted with the text they replaced, dropped when it comes back;
+        """The player's changes to the hub's texts noted with the text they replaced, dropped when it comes back;
         an update takes them as the official texts."""
         from hub import library
         library.note_ui_change("fr-fr", "play", "Jouer", "Lancer")
@@ -498,8 +498,44 @@ class Library(Made):
         finally:
             library.PACKS = saved
 
+    def test_files_recognised(self):
+        """A folder, or files dropped on the page, without saying which game they are: each put with the one it belongs to."""
+        import urllib.error, urllib.request, zipfile
+        from hub import library
+        from hub.server import serve
+        mine = Path(self.tmp.name) / "downloads" / "phone"
+        mine.mkdir(parents=True)
+        with zipfile.ZipFile(mine / "split_config.arm64_v8a.apk", "w") as z:
+            z.writestr("AndroidManifest.xml", "com.square_enix.android_googleplay.dq5".encode("utf-16-le"))
+            z.writestr("lib/arm64-v8a/libdq5core.so", "x")
+        (mine.parent / "ds.nds").write_bytes(bytes(12) + b"YVIP")
+        (mine.parent / "other.nds").write_bytes(bytes(12) + b"ABCD")
+        (mine.parent / "holiday.zip").write_bytes(b"not a zip")
+        (mine.parent / "notes.txt").write_text("x", "utf-8")
+        job = mock.Mock()
+        r = library.add_files(job, [str(mine.parent)])
+        self.assertEqual(sorted((x["game"], x["name"]) for x in r["added"]), [("ds/dq6", "ds.nds"), ("mobile/dq5", "split_config.arm64_v8a.apk")])
+        self.assertEqual((r["refused"], r["unknown"]), ([], 2))
+        self.assertTrue((mine / "split_config.arm64_v8a.apk").is_file(), "the player's own files stay where they are")
+        self.assertEqual(library.add_files(job, [str(library.data())])["added"], [], "the hub's own files left alone")
+        server, url, _ = serve(warm=False)
+        try:
+            def drop(name, body, token):
+                return urllib.request.urlopen(urllib.request.Request(url + "api/drop?name=" + name, data=body, headers={"X-Token": token})).status
+            token = os.environ["DQ_HUB_TOKEN"]
+            for bad in (("a.nds", b"x", "wrong"), ("a.exe", b"x", token)):
+                with self.assertRaises(urllib.error.HTTPError):
+                    drop(*bad)
+            self.assertEqual(drop("..%2F..%2Fdq4.nds", bytes(12) + b"YIVP", token), 200)
+            self.assertEqual([f.name for f in library.dropped().glob("*/*")], ["dq4.nds"], "never out of its folder")
+            self.assertEqual(library.add_files(job)["added"], [{"name": "dq4.nds", "game": "ds/dq4"}])
+            self.assertFalse(library.dropped().exists())
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_screens_listed_and_imported(self):
-        """(2026-12-05) A game's screenshots: its screens folder, pictures only; the carousel's part in Settings › Pictures and videos."""
+        """A game's screenshots: its screens folder, pictures only; the carousel's part in Settings › Files and pictures."""
         from hub import library, media
         root = Path(self.tmp.name)
         shot = root / "shot.png"
@@ -573,7 +609,7 @@ class Library(Made):
             self.assertEqual(media._igdb({"client_id": "c"}, game), {"cover": ["https://images.igdb.com/igdb/image/upload/t_original/abc.jpg"]})
 
     def test_media_formats(self):
-        import shutil, subprocess
+        import subprocess
         from hub import media
         root = Path(self.tmp.name)
         heads = {".gif": b"GIF89a", ".bmp": b"BM", ".avi": b"RIFF\0\0\0\0AVI LIST", ".mkv": b"\x1a\x45\xdf\xa3\x93\x42\x82\x88matroska",
@@ -611,7 +647,7 @@ class Server(Made):
             server.server_close()
 
     def test_its_window_kept_by_hub_main(self):
-        """(2026-12-06) Its page in hub/__main__.py's window: the window brought in front when a port asks for the hub, the
+        """Its page in hub/__main__.py's window: the window brought in front when a port asks for the hub, the
         question asked before it closes, its close; the hub in the browser or back in its window (started again so)."""
         from hub.server import Api
         api, asked = Api(), []
@@ -619,7 +655,7 @@ class Server(Made):
         api.call("goto", {"hash": "#/library"})
         self.assertEqual((api.call("shell", {}), api.call("shell", {})), ({"front": True, "devtools": False}, {"front": False, "devtools": False}))
         api.mode = "app"
-        with mock.patch.dict(os.environ, {"DQ_HUB_SHELL": "1"}):                   # (F1, 2026-12-07: its developer tools, once)
+        with mock.patch.dict(os.environ, {"DQ_HUB_SHELL": "1"}):                   # (F1: its developer tools, once)
             self.assertTrue(api.call("devtools", {}))
         self.assertEqual((api.call("shell", {})["devtools"], api.call("shell", {})["devtools"]), (True, False))
         api.mode = "browser"
@@ -633,7 +669,7 @@ class Server(Made):
         self.assertTrue(api.quit.is_set())
 
     def test_a_picture_kept_by_the_browser(self):
-        """(2026-12-10) A picture the page has already: 304, nothing sent again; its tag changes with the file."""
+        """A picture the page has already: 304, nothing sent again; its tag changes with the file."""
         from hub.server import serve
         art = sources.DATA / "artwork"
         art.mkdir(parents=True)
@@ -653,7 +689,7 @@ class Server(Made):
             server.server_close()
 
     def test_the_warm_up_after_the_pages_calls(self):
-        """(2026-12-09) The warm-up waits for the page's calls to be over for a second (Api.idle)."""
+        """The warm-up waits for the page's calls to be over for a second (Api.idle)."""
         from hub.server import Api
         api, done = Api(), []
         api.asked(1)
@@ -664,7 +700,7 @@ class Server(Made):
         self.assertGreaterEqual(done[0] - end, 0.9)
 
     def test_the_hub_closes_with_its_page(self):
-        """(2026-12-06) The page's goodbye, its token in the address: the hub closes a few seconds after it, unless a page
+        """The page's goodbye, its token in the address: the hub closes a few seconds after it, unless a page
         pings again (a reload); without a console, no page for two minutes closes it too."""
         from hub import server as hub_server
         server, url, api = hub_server.serve(warm=False)
@@ -687,7 +723,7 @@ class Server(Made):
             server.server_close()
 
     def test_the_tasks_stopped_when_it_closes(self):
-        """(2026-12-06) The hub closing stops its tasks and waits for them; a game being launched goes on."""
+        """The hub closing stops its tasks and waits for them; a game being launched goes on."""
         from hub import jobs
         seen = []
 
@@ -720,7 +756,8 @@ class Server(Made):
                 return json.loads(urllib.request.urlopen(req).read())
             self.assertEqual(call("summary", {"game": "mobile/dq5", "language": "fr-fr"})["result"]["total"], 3)
             self.assertFalse(call("detail", {"game": "mobile/dq5", "language": "fr-fr", "key": "nope"})["ok"])
-            st = call("game_status", {"game": "mobile/dq5"})["result"]                  # no game file in the made-up data folder
+            from hub import games
+            st = games.status("mobile/dq5")                                             # no game file in the made-up data folder
             self.assertEqual((st["play"], st["missing"], st["patch_languages"]), (False, ["base.apk", "split_config.arm64_v8a.apk", "split_UnityDataAssetPack.apk"], []))
             jid = call("job", {"task": "patch", "game": "mobile/dq5", "code": "fr-fr"})["result"]
             for _ in range(50):
@@ -900,7 +937,7 @@ class Ports(Made):
             self.assertFalse({i["key"]: i for i in ports.settings("mobile/dq5")["sections"][1]["items"]}["music_volume"]["mute"]["on"])
             with self.assertRaises(ValueError):
                 ports.set_setting("mobile/dq5", "sound.pulse1_enabled", False)
-            # (the keys, Sylfried, 2026-11-30: from the sheet too; a key leaves the action that had it, as in the ports)
+            # (the keys: from the sheet too; a key leaves the action that had it, as in the ports)
             c = ports.set_key("nes/dq1", "a", 1, "Z")
             keys = json.loads((root / "dw" / "data" / "settings.json").read_text("utf-8"))["keys"]
             self.assertEqual((keys["a"], keys["up"]), (["SPACE", "Z"], ["UP", "W"]))

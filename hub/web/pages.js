@@ -1,11 +1,10 @@
-// The settings of the hub (#/settings/<section>): appearance (the language of the hub, the themes and the Custom one's
-// settings, the help for the eyes
-// and the hands there), controls, folders, pictures and videos (downloaded from the catalogue's links), programs, updates.
+// The settings of the hub (#/settings/<section>), its sections on the left: general (its language), appearance (its themes, then each element
+// of the look), accessibility, controls, files (its folders, the pictures and videos it downloads), programs.
 "use strict";
 
 const openBtn = (path, label) => `<button type="button" class="btn small" data-open="${esc(path)}">${esc(label || t("open.folder"))}</button>`;
 function bindOpen() { $("view").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => api("open_folder", { path: b.dataset.open }))); }
-// A theme or an element of the look being applied (Sylfried, 2026-12-07): a small wheel on its choice (after .15 s, as the
+// A theme or an element of the look being applied: a small wheel on its choice (after .15 s, as the
 // jukebox's: nothing when it is at once), on its new button once the page is drawn again, until the page shows the look
 // with its fonts; `done(button)` ends it.
 function lookWait(el) {
@@ -20,9 +19,6 @@ function lookWait(el) {
   wheel(el);
   return async (b) => {
     if (b && !b.querySelector(".lkspin")) wheel(b);
-    const sheets = [...document.querySelectorAll("link[data-fonts]")].filter((l) => !l.sheet)
-      .map((l) => new Promise((ok) => { l.addEventListener("load", ok, { once: true }); l.addEventListener("error", ok, { once: true }); }));
-    await Promise.race([Promise.all(sheets), new Promise((ok) => setTimeout(ok, 3000))]);
     await uiFonts();
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
     const ms = performance.now() - t0;
@@ -39,36 +35,42 @@ const GLYPHS = {
 };
 
 APP.views.settings = {
-  sections: ["appearance", "controls", "folders", "media", "programs", "updates"],
+  sections: ["general", "appearance", "access", "controls", "files", "programs"],
+  // what the search leads to: [its text, its section]
+  finds: [["set.language", "general"], ["mode", "appearance"], ["th.group.windows", "appearance"], ["look.fonts", "appearance"], ["look.colours", "appearance"], ["text.size", "access"], ["a11y.contrast", "access"], ["anim.reduce", "access"],
+          ["a11y.focus", "access"], ["a11y.speak", "access"], ["folders", "files"], ["set.media", "files"]],
   async show(args) {
-    this.section = this.sections.includes(args[0]) ? args[0] : "appearance";
+    const was = { folders: "files", media: "files", updates: "general" }[args[0]] || args[0];      // (the former sections)
+    this.section = this.sections.includes(was) ? was : "general";
     APP.system = APP.system || await api("system");
-    if (this.section === "media") this.md = await api("media");
+    if (this.section === "files") this.md = await api("media");
     if (APP.views[APP.current] !== this) return;              // (another page was opened meanwhile: it stays)
     this.render();
   },
   render() {
     const s = APP.settings, sec = this.section;
-    // (its sections as tabs in its header, 2026-12-02, as the library's and the translator's)
-    const nav = this.sections.map((x) => `<a href="#/settings/${x}" class="stab" role="tab" aria-selected="${x === sec}">${esc(t("set." + x))}</a>`).join("");
+    const nav = this.sections.map((x) => `<a href="#/settings/${x}" class="nav"${x === sec ? ' aria-current="page"' : ""}>${esc(t("set." + x))}</a>`).join("");
     const opt = (group, value, label, on, extra) => `<button type="button" role="radio" class="opt" aria-checked="${on}" data-set="${group}" data-value="${value}">${extra || ""}${esc(label)}</button>`;
     let m = "";
-    if (sec === "appearance") {
+    const card = (title, html) => `<section class="panel gcard"><h2 class="t">${esc(title)}</h2>${html}</section>`;
+    const flag = (k, label, desc) => settingLine(label, desc, `<button type="button" role="switch" class="switch" aria-checked="${!!s[k]}" data-flag="${k}" aria-label="${esc(label)}"><span></span></button>`);
+    const seg = (group, list, label) => `<span class="seg" role="radiogroup" aria-label="${esc(label)}">${list.map(([v, name]) => `<button type="button" role="radio" aria-checked="${s[group] === v}" data-set="${group}" data-value="${v}">${esc(name)}</button>`).join("")}</span>`;
+    if (sec === "general") {
       // the language of the hub: a list, as the games' (how far each is translated, in the list; English: the original one)
       const cur = APP.languages.find((l) => l.code === LANG) || APP.languages[0];
-      m += `<section class="sblock"><h2 class="lbl">${esc(t("set.language"))}</h2><div class="row-wrap langpick">
-        <button type="button" class="btn dd langdd" id="hub-lang"><span class="strong">${esc(cur.name)}</span>${pctTag(cur.code === "en-us" ? 100 : cur.percent || 0)}<span class="caret">▾</span></button></div></section>`;
-      // the themes first (Sylfried, 2026-12-05), each shown as it is (a preview is a small .dq of it); a theme chooses every
-      // element under them at once, each of them then changed as the player likes (2026-12-07: "Custom", the player's own).
-      // The elements (his review of 2026-12-07): grouped by what they change, their choices on the left, one preview on the
+      m += card(t("set.general"), settingLine(t("set.language"), "", `<button type="button" class="btn dd langdd" id="hub-lang" aria-haspopup="listbox"><span class="sr">${esc(t("set.language"))}</span><span class="strong">${esc(cur.name)}</span>${pctTag(cur.code === "en-us" ? 100 : cur.percent || 0)}<span class="caret">▾</span></button>`)
+        + settingLine("DQ HUB", t("upd.version", { v: APP.system.version }), ""));
+    } else if (sec === "appearance") {
+      // the themes first, each shown as it is (a preview is a small .dq of it); a theme chooses every
+      // element under them at once, each of them then changed as the player likes ("Custom", the player's own).
+      // The elements: grouped by what they change, their choices on the left, one preview on the
       // right, the look with the choice under the pointer (or in focus); a click applies it.
       const row = (label, html) => `<div class="lkrow"><span class="strong">${esc(label)}</span>${html}</div>`;
       const mine = lookValues(s, ""), attrs = (look) => Object.entries(look).map(([k, v]) => (v ? ` data-${k}="${v === true ? 1 : esc(v)}"` : "")).join("");
       const with_ = (over) => attrs(lookOf({ ...mine, ...over }, ""));
-      const seg = (group, list) => `<span class="seg" role="radiogroup">${list.map(([v, label]) => `<button type="button" role="radio" aria-pressed="${s[group] === v}" aria-checked="${s[group] === v}" data-set="${group}" data-value="${v}">${esc(label)}</button>`).join("")}</span>`;
       const swatch = (group, id, label, cls, over) => `<button type="button" role="radio" class="swatchbtn" aria-checked="${s[group] === id}" data-set="${group}" data-value="${id}" title="${esc(label)}" aria-label="${esc(label)}"${
         group === "ground" && s[group] === id && s.invert === "on" ? " data-inverted" : ""}><span class="dq swatch${cls}"${with_({ ...over, [group]: id })}></span></button>`;
-      // a background's or a colour's name as it shows in the mode chosen (his review: no "Black" for a white background)
+      // a background's or a colour's name as it shows in the mode chosen (no "Black" for a white background)
       const shownName = (prefix, id) => { const k = `${prefix}${id}.${shownMode(mine.mode)}`; return t(k) !== k ? t(k) : t(prefix + id); };
       const swatches = (group, prefix, cls = "", over = {}) => `<div class="swatches" role="radiogroup">${LOOKS.options[group].map((id) => swatch(group, id, shownName(prefix, id), cls, { anim: "aucune", invert: "off", ...over })).join("")}</div>`;
       const chips = (group, prefix) => `<div class="lkchips" role="radiogroup">${LOOKS.options[group].map((id) => `<button type="button" role="radio" class="opt lkchip" aria-checked="${s[group] === id}" data-set="${group}" data-value="${id}">${esc(t(prefix + id))}</button>`).join("")}</div>`;
@@ -76,15 +78,16 @@ APP.views.settings = {
       const fontOpts = (group, kind) => `<div class="lkchips" role="radiogroup">${LOOKS.options[group].map((id) => `<button type="button" role="radio" class="opt lkchip font-opt" aria-checked="${s[group] === id}" data-set="${group}" data-value="${id}"${
         kind === "fonts" && t("f." + id) !== "f." + id ? ` title="${esc(t("f." + id))}"` : ""}><span style="font-family:${esc(LOOKS[kind][id][1])}">${esc(fontName(kind, id))}</span></button>`).join("")}</div>`;
       const onOff = (group, label) => `<button type="button" role="switch" class="switch" aria-checked="${s[group] === "on"}" data-set="${group}" data-value="${s[group] === "on" ? "off" : "on"}" aria-label="${esc(label)}"><span></span></button>`;
-      [...Object.values(LOOKS.fonts), ...Object.values(LOOKS.titles)].forEach((f) => fontLink(f[2]));
       const thName = (id) => (id === "defaut" ? t("th.none") : id === "fenetres-classiques" ? t("th.dw") : t("th." + id));
       const thDesc = (id) => (id === "defaut" ? t("th.none.d") : id === "fenetres-classiques" ? t("th.dw.d") : t("th." + id + ".d"));
-      m += `<section class="sblock"><h2 class="lbl">${esc(t("th.group.windows"))}</h2><div class="themes" role="radiogroup" aria-label="${esc(t("th.group.windows"))}">` +
-        THEMES.map((id) => `<button type="button" role="radio" class="theme-card" aria-checked="${s.theme === id}" data-set="theme" data-value="${id}">
+      // (the player's own, then a few, the one chosen among them; all of them asked for)
+      const some = this.every ? THEMES : [...new Set(["defaut", s.theme, ...THEMES])].filter((id) => THEMES.includes(id)).slice(0, 6);
+      m += card(t("set.appearance"), settingLine(t("mode"), "", seg("mode", [["clair", t("light")], ["sombre", t("dark")], ["systeme", t("look.mode.system")]], t("mode"))) +
+        `<div class="themes" role="radiogroup" aria-label="${esc(t("th.group.windows"))}">` + some.map((id) => `<button type="button" role="radio" class="theme-card" aria-checked="${s.theme === id}" data-set="theme" data-value="${id}">
           <span class="dq thprev"${attrs(lookOf(lookValues(s, id), id))} aria-hidden="true"><span class="panel thpanel"><span class="t">${esc(t("nav.library"))}</span><span class="cur">▶</span><span class="btn btn-a small">${esc(t("play"))}</span></span></span>
           <span class="strong">${esc(thName(id))}</span><span class="muted small">${esc(thDesc(id))}</span></button>`).join("") +
-        `</div><label class="check"><input type="checkbox" id="follow" ${s.follow_game ? "checked" : ""}><span>${esc(t("follow"))}</span></label>
-        <div class="acts"><button type="button" class="btn small" id="look-reset">${esc(t("look.reset"))}</button></div></section>`;
+        `</div><div class="acts"><button type="button" class="btn small" id="th-every" aria-expanded="${!!this.every}">${esc(t(this.every ? "look.fewer" : "look.every", { n: THEMES.length }))}</button>
+        <button type="button" class="btn small" id="th-own" aria-expanded="${!!this.own}">${esc(t("look.own"))}</button><button type="button" class="btn small ghost" id="look-reset">${esc(t("look.reset"))}</button></div>` + flag("follow_game", t("follow")));
       const group = (label, rows) => `<section class="lkgroup"><h2 class="lbl">${esc(label)}</h2>${rows}</section>`;
       // the preview: a small hub with every part the look changes
       const preview = `<div class="dq lkpv" id="lkpv"${with_({})} aria-hidden="true">
@@ -100,58 +103,48 @@ APP.views.settings = {
             <div class="pvbtns"><span class="btn btn-a">${esc(t("play"))}</span><span class="btn">${esc(t("close"))}</span></div>
           </div>
         </div></div>`;
-      m += `<div class="lkgrid"><div class="lkopts" id="lkopts">` +
-        group(t("look.colours"), row(t("mode"), seg("mode", [["clair", t("light")], ["sombre", t("dark")], ["systeme", t("look.mode.system")]]))
-          + row(t("ground"), swatches("ground", "gr.", " gr", { pattern: "aucun" })) + row(t("colour"), swatches("accent", "ac.", " acc")))
+      if (this.own) m += `<div class="lkgrid"><div class="lkopts" id="lkopts">` +
+        group(t("look.colours"), row(t("ground"), swatches("ground", "gr.", " gr", { pattern: "aucun" })) + row(t("colour"), swatches("accent", "ac.", " acc")))
         + group(t("look.screen"), row(t("look.pattern"), swatches("pattern", "pat.", " pat")) + row(t("look.anim"), chips("anim", "anim.")))
         + group(t("look.windows"), row(t("look.frame"), chips("frame", "fr.")) + row(t("look.corners"), chips("corners", "co."))
           + row(t("look.lines"), chips("lines", "li.")) + row(t("look.shadow"), onOff("shadow", t("look.shadow"))))
         + group(t("look.controls"), row(t("look.button"), chips("button", "bt.")) + row(t("look.select"), chips("select", "sel."))
           + row(t("look.cursor"), onOff("cursor", t("look.cursor"))))
         + group(t("look.fonts"), row(t("font"), fontOpts("font", "fonts")) + row(t("look.title"), fontOpts("title", "titles"))
-          + row(t("look.case"), seg("case", [["normale", t("case.normale")], ["capitales", t("case.capitales")]]))
-          + row(t("look.ui"), seg("ui", [["texte", t("ui.texte")], ["titres", t("look.title")]])))
+          + row(t("look.case"), seg("case", [["normale", t("case.normale")], ["capitales", t("case.capitales")]], t("look.case")))
+          + row(t("look.ui"), seg("ui", [["texte", t("ui.texte")], ["titres", t("look.title")]], t("look.ui"))))
         + `</div><div class="lkside">${preview}</div></div>`;
-      // the help for the eyes and the hands (his request: high contrast, a mode for the visually impaired with Windows' dictation)
-      // (his request, 2026-12-07: less height) side by side, each its name, what it does under it, its control on the right
-      const item = (label, html, desc) => `<div class="a11yitem"><span class="srowl"><span class="strong">${esc(label)}</span>${desc ? `<span class="muted small">${esc(desc)}</span>` : ""}</span>${html}</div>`;
-      const flag = (k, label, desc) => item(label, `<button type="button" role="switch" class="switch" aria-checked="${!!s[k]}" data-flag="${k}" aria-label="${esc(label)}"><span></span></button>`, desc);
-      m += `<section class="sblock"><h2 class="lbl">${esc(t("set.access"))}</h2><div class="a11ygrid">
-        ${item(t("text.size"), seg("scale", [["m", "100 %"], ["l", "115 %"], ["xl", "130 %"]]))}
-        ${flag("contrast", t("a11y.contrast"), t("a11y.contrast.d"))}${flag("reduce_motion", t("anim.reduce"))}${flag("focus_ring", t("a11y.focus"), t("a11y.focus.d"))}
-        ${flag("box_fixed", t("box.fixed"))}${flag("achievement_cards", t("ach.cards"), t("ach.cards.d"))}${flag("speak", t("a11y.speak"), t("a11y.speak.d"))}
-        ${APP.system.os === "win32" ? flag("dictation", t("a11y.dictation"), t("a11y.dictation.d")) + item(t("a11y.narrator"), `<button type="button" class="btn small" id="narrator">${esc(t("a11y.narrator.start"))}</button>`, t("a11y.narrator.d")) : ""}</div></section>`;
+    } else if (sec === "access") {
+      m += card(t("set.access"), settingLine(t("text.size"), "", seg("scale", [["m", "100 %"], ["l", "115 %"], ["xl", "130 %"]], t("text.size")))
+        + flag("contrast", t("a11y.contrast"), t("a11y.contrast.d")) + flag("focus_ring", t("a11y.focus"), t("a11y.focus.d")) + flag("reduce_motion", t("anim.reduce")) + flag("box_fixed", t("box.fixed")) + flag("speak", t("a11y.speak"), t("a11y.speak.d"))
+        + (APP.system.os === "win32" ? flag("dictation", t("a11y.dictation"), t("a11y.dictation.d")) + settingLine(t("a11y.narrator"), t("a11y.narrator.d"), `<button type="button" class="btn small" id="narrator">${esc(t("a11y.narrator.start"))}</button>`) : ""));
     } else if (sec === "controls") {
       const rows = [["ctl.confirm", "A", t("keys.enter")], ["ctl.back", "B", t("keys.escape")], ["ctl.second", "X", ""], ["ctl.third", "Y", ""], ["ctl.platform", "LB", t("keys.pages")],
-                    ["ctl.game", "LT", ""], ["ctl.saves", "START", ""], ["ctl.select", "SELECT", ""], ["ctl.box", "RS", ""], ["ctl.move", "", t("keys.arrows")], ["ctl.save", "", "Ctrl + " + t("keys.enter")],
+                    ["ctl.game", "LT", ""], ["ctl.saves", "START", ""], ["ctl.select", "SELECT", ""], ["ctl.box", "RS", ""], ["ctl.move", "", t("keys.arrows")], ["search", "", "Ctrl + K"], ["ctl.save", "", "Ctrl + " + t("keys.enter")],
                     ["ctl.undo", "", "Ctrl + Z / Ctrl + Y"], ["edit.toggle", "", "F4"], ["debug.title", "", "F1"], ["ctl.jukebox", "X", "K / " + t("keys.space")],
                     ["ctl.media.seek10", "", "J / L"], ["ctl.media.seek5", "", "← / →"], ["ctl.media.volume", "", "↓ / ↑"], ["ctl.media.mute", "", "M"], ["ctl.media.restart", "", "R"],
                     ["ctl.media.step", "", `${t("keys.shift")} + P / ${t("keys.shift")} + N`], ["ctl.media.speed", "", "< / >"], ["ctl.media.jump", "", `0–9, ${t("keys.home")} / ${t("keys.end")}`]];
       const g = (type, k) => k === "LB" ? `<span class="glyph">${GLYPHS[type].LB}</span><span class="glyph">${GLYPHS[type].RB}</span>` : k === "LT" ? `<span class="glyph">${GLYPHS[type].LT}</span><span class="glyph">${GLYPHS[type].RT}</span>` : k ? `<span class="glyph">${GLYPHS[type][k]}</span>` : "";
-      m += `<p class="muted intro">${esc(t("ctl.intro"))}</p><table class="simple keys"><thead><tr><th>${esc(t("ctl.action"))}</th><th>Xbox</th><th>PlayStation</th><th>Switch</th><th>${esc(t("ctl.keys"))}</th></tr></thead><tbody>` +
-        rows.map(([a, k, kb]) => `<tr><td>${esc(t(a))}</td><td>${g("xbox", k) || (a === "ctl.move" ? esc(t("keys.stick")) : "")}</td><td>${g("ps", k) || (a === "ctl.move" ? esc(t("keys.stick")) : "")}</td><td>${g("switch", k) || (a === "ctl.move" ? esc(t("keys.stick")) : "")}</td><td>${esc(kb)}</td></tr>`).join("") + `</tbody></table>`;
-    } else if (sec === "folders") {
+      m += card(t("set.controls"), `<p class="muted">${esc(t("ctl.intro"))}</p><table class="simple keys"><thead><tr><th>${esc(t("ctl.action"))}</th><th>Xbox</th><th>PlayStation</th><th>Switch</th><th>${esc(t("ctl.keys"))}</th></tr></thead><tbody>` +
+        rows.map(([a, k, kb]) => `<tr><td>${esc(t(a))}</td><td>${g("xbox", k) || (a === "ctl.move" ? esc(t("keys.stick")) : "")}</td><td>${g("ps", k) || (a === "ctl.move" ? esc(t("keys.stick")) : "")}</td><td>${g("switch", k) || (a === "ctl.move" ? esc(t("keys.stick")) : "")}</td><td>${esc(kb)}</td></tr>`).join("") + `</tbody></table>`);
+    } else if (sec === "files") {
       const d = APP.system.data, j = (x) => d + (d.includes("\\") ? "\\" : "/") + x;      // (the system's own separator: C:\...\data\games)
-      m += `<table class="simple">` + [["folders.data", d], ["folders.games", j("games")], ["folders.saves", j("saves")], ["folders.artwork", j("artwork")], ["folders.exports", j("exports")],
+      m += card(t("folders"), `<table class="simple">` + [["folders.data", d], ["folders.games", j("games")], ["folders.saves", j("saves")], ["folders.artwork", j("artwork")], ["folders.exports", j("exports")],
         ["folders.packs", j("language-packs")], ["folders.programs", j("programs")]]
-        .map(([k, p]) => `<tr><td class="strong">${esc(t(k))}</td><td class="muted small">${esc(p)}</td><td>${openBtn(p)}</td></tr>`).join("") + `</table>`;
-    } else if (sec === "media") {
-      m += this.mediaHtml();
+        .map(([k, p]) => `<tr><td class="strong">${esc(t(k))}</td><td class="muted small">${esc(p)}</td><td>${openBtn(p)}</td></tr>`).join("") + `</table>`);
+      m += card(t("set.media"), this.mediaHtml());
     } else if (sec === "programs") {
       const y = APP.system;
-      m += `<table class="simple"><tr><td class="strong">${esc(t("prog.python"))}</td><td>${esc(y.python)}</td></tr>
+      m += card(t("set.programs"), `<table class="simple"><tr><td class="strong">${esc(t("prog.python"))}</td><td>${esc(y.python)}</td></tr>
         <tr><td class="strong">${esc(t("prog.window"))}</td><td>${esc(y.window ? t("prog.ok") : t("prog.window.no"))}</td></tr>
         <tr><td class="strong">${esc(t("prog.webview2"))}</td><td>${esc(y.webview2 || t("prog.missing"))}</td></tr></table>
-        <h2 class="lbl section">${esc(t("prog.phone.title"))}</h2><div id="progs" class="muted small">${esc(t("phone.reading"))}</div>`;
-    } else if (sec === "updates") {
-      m += `<p class="strong">${esc(t("upd.version", { v: APP.system.version }))}</p><p class="muted">${esc(t("upd.text"))}</p>`;
+        <h2 class="lbl section">${esc(t("prog.phone.title"))}</h2><div id="progs" class="muted small">${esc(t("phone.reading"))}</div>`);
     }
     const again = this.shown === sec && document.querySelector("#view .settings");
     const scroll = again ? document.querySelector("#view .smain").scrollTop : 0;
     const first = !document.querySelector("#view .settings");
-    $("view").innerHTML = `<div class="page settings"><header class="ghead"><div class="ghtop"><h1 class="t page-title">${esc(t("nav.settings"))}</h1></div>
-      <nav class="stabs-in snavs" role="tablist" data-t-label="nav.settings"><span class="marker"></span>${nav}</nav></header><div class="smain">${m}</div></div>`;
-    placeMarker(document.querySelector(".snavs"), document.querySelector(".snavs .stab[aria-selected=true]"), "x", first);
+    $("view").innerHTML = `<div class="page settings"><div class="snavs"><h1 class="t page-title" tabindex="-1">${esc(t("nav.settings"))}</h1><nav aria-label="${esc(t("nav.settings"))}">${nav}</nav></div>
+      <div class="smain" tabindex="0" role="region" aria-label="${esc(t("set." + sec))}">${m}</div></div>`;
     if (again) document.querySelector("#view .smain").scrollTop = scroll;
     else if (!first) animateIn(document.querySelector("#view .smain"), Math.sign(this.sections.indexOf(sec) - this.sections.indexOf(this.shown)) || 0);
     this.shown = sec;
@@ -181,13 +174,12 @@ APP.views.settings = {
         const again = find(); if (again) again.focus({ preventScroll: true });
       } finally { if (done) done(find()); }
     }));
-    if ($("follow")) $("follow").onchange = async () => { await saveSettings({ follow_game: $("follow").checked }); };
+    for (const [id, k] of [["th-every", "every"], ["th-own", "own"]]) if ($(id)) $(id).onclick = () => { this[k] = !this[k]; this.render(); $(id).focus(); };
     const pv = $("lkpv");
     if (pv) {
       const base = lookOf(lookValues(APP.settings, ""), "");
       const show = (k, v) => {                               // (the look with this choice)
         setLook(pv, k ? lookOf({ ...lookValues(APP.settings, ""), [k]: v }, "") : base);
-        if (k === "font" || k === "title") themeFonts({ font: k === "font" ? v : base.font, title: k === "title" ? v : base.title });
       };
       $("lkopts").querySelectorAll("[data-set]").forEach((b) => {
         b.onmouseenter = b.onfocus = () => show(b.dataset.set, b.dataset.value);
@@ -195,7 +187,7 @@ APP.views.settings = {
       $("lkopts").onmouseleave = () => show(null);
       $("lkopts").addEventListener("focusout", (ev) => { if (!$("lkopts").contains(ev.relatedTarget)) show(null); });
     }
-    // every element of the look back to the hub's default one, Custom too (Sylfried, 2026-12-07), once the player agrees
+    // every element of the look back to the hub's default one, Custom too, once the player agrees
     if ($("look-reset")) $("look-reset").onclick = () => {
       const box = modal(`<h2 class="t h2">${esc(t("look.reset"))}</h2><p>${esc(t("look.reset.ask"))}</p>`, "ask");
       const close = box.querySelector("[data-close]"), ok = document.createElement("button");
@@ -221,9 +213,9 @@ APP.views.settings = {
       APP.languages.map((l) => { const p = l.code === "en-us" ? 100 : l.percent || 0; return { value: l.code, label: l.name, sub: p + " %", subCls: pctCls(p) }; }), LANG,
       async (code) => { await saveSettings({ language: code }); await setLanguage(code); this.render(); $("hub-lang").focus(); });
     if ($("progs")) this.programs();
-    if (sec === "media") this.mediaBind();
+    if (sec === "files") this.mediaBind();
   },
-  // Pictures and videos (Sylfried, 2026-12-03): the catalogue's links downloaded for everything, a platform, a group of
+  // Pictures and videos: the catalogue's links downloaded for everything, a platform, a group of
   // games, a game, a part of every game (all the logos) or one part of one game; the hub's files deleted, the player's
   // never touched; "Refresh" reads the folders again (files put there by hand).
   mf: { platform: "", group: "", part: "" },

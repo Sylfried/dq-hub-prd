@@ -1,4 +1,4 @@
-/* The hub's look (Sylfried, 2026-12-07: every element of every theme a choice of its own; a theme only chooses each of them
+/* The hub's look (every element of every theme a choice of its own; a theme only chooses each of them
    at once, then any can be changed). Its elements, each a data attribute on an element of class "dq" (hub/web/themes.json:
    the elements, their options, the themes): data-mode (sombre, clair), data-ground (the background and its windows' colours,
    each in both modes), data-accent, data-pattern (the background's pattern), data-frame (the windows' style), data-corners,
@@ -10,7 +10,7 @@
    read the root rules' --bg, --surface, --line, --text, --muted, --accent and --radius (hex, px, var() or
    color-mix(in srgb, a, b N%) only). This file is written from themes.json's lists: an option added to one is added to the other. */
 .dq{--bg:#0B1020;--surface:color-mix(in srgb,var(--bg),#fff 5%);--surface2:color-mix(in srgb,var(--bg),#fff 10%);--line:color-mix(in srgb,var(--bg),#fff 16%);
-  --text:#EEF1F7;--muted:#A3ABBF;--dim:#838BA0;--accent:#E8B54A;--on-accent:color-mix(in srgb,var(--bg) 55%,#000);--radius:3px;--radius-l:6px;--pill:3px;--bw:1px;--k:1;
+  --text:#EEF1F7;--muted:#A3ABBF;--dim:#8B93A7;--accent:#E8B54A;--on-accent:color-mix(in srgb,var(--bg) 55%,#000);--radius:3px;--radius-l:6px;--pill:3px;--bw:1px;--k:1;
   --font:'Barlow',system-ui,sans-serif;--title:'Barlow Condensed','Barlow',sans-serif;--tt:uppercase;--ls:.04em;--page:none;--page-size:auto;--screen:#0B0C0E;
   background:var(--page),var(--bg);background-size:var(--page-size);color:var(--text);font-family:var(--font)}
 .dq[data-mode=clair]{--bg:#EAEFF8;--surface:color-mix(in srgb,var(--bg),#fff 80%);--surface2:color-mix(in srgb,var(--bg),#000 6%);--line:color-mix(in srgb,var(--bg),#000 17%);
@@ -40,43 +40,43 @@
 .dq[data-mode=sombre][data-ground=verre]{--bg:#0A0E16;--surface:#1A2233;--surface2:#26314A;--line:#DDE4F2;--text:#FFFFFF;--muted:#C6D0E3;--dim:#97A3BC}
 .dq[data-mode=clair][data-ground=verre]{--bg:#E9EEF6;--surface:#F8FAFD;--surface2:#DCE3EE;--line:#5B6B86;--text:#0E1522;--muted:#3A475E;--dim:#56637A}
 .dq[data-mode=sombre][data-ground=or-nuit]{--bg:#0b1028;--surface:#121a3c;--surface2:#1b2552;--line:#c9a24a;--text:#efe6cf;--muted:#c9c2ad;--dim:#9a9eb8}
-.dq[data-mode=clair][data-ground=or-nuit]{--bg:#F3EEDF;--surface:#FBF8EF;--surface2:#E8DFC6;--line:#9A7A2E;--text:#1A1F3A;--muted:#424866;--dim:#5E6480}
+.dq[data-mode=clair][data-ground=or-nuit]{--bg:#F3EEDF;--surface:#FBF8EF;--surface2:#E8DFC6;--line:#9A7A2E;--text:#1A1F3A;--muted:#424866;--dim:#5B617D}
 .dq[data-mode=sombre][data-ground=parchemin]{--bg:#241a10;--surface:#2e2216;--surface2:#3a2c1c;--line:#c9b48a;--text:#f1e6cc;--muted:#cdbb98;--dim:#a8946f}
 .dq[data-mode=clair][data-ground=parchemin]{--bg:#efe4c8;--surface:#f6eed8;--surface2:#e8d7ac;--line:#3a2a18;--text:#2e2114;--muted:#5a4630;--dim:#6e5a3e}
 .dq[data-mode=sombre][data-ground=ciel]{--bg:#0A1A2E;--surface:#10253F;--surface2:#173252;--line:#2D5784;--text:#E8F3FF;--muted:#A9C6E6;--dim:#7FA0C4}
-.dq[data-mode=clair][data-ground=ciel]{--bg:#EAF4FF;--surface:#FFFFFF;--surface2:#D8EAFE;--line:#A7CBEF;--text:#0F2C4A;--muted:#3E5F80;--dim:#56769A}
+.dq[data-mode=clair][data-ground=ciel]{--bg:#EAF4FF;--surface:#FFFFFF;--surface2:#D8EAFE;--line:#A7CBEF;--text:#0F2C4A;--muted:#3E5F80;--dim:#4B6A8D}
 .dq[data-mode=sombre][data-ground=charbon]{--bg:#120C0B;--surface:#1D1412;--surface2:#2A1C19;--line:#4B2C26;--text:#F7ECE8;--muted:#CDB0A8;--dim:#A0827A}
 .dq[data-mode=clair][data-ground=charbon]{--bg:#F6EEEC;--surface:#FFFFFF;--surface2:#EADCD8;--line:#C9A59C;--text:#2A1512;--muted:#5E3F38;--dim:#7A5951}
 .dq[data-mode=sombre][data-ground=sylve]{--bg:#0B140F;--surface:#122019;--surface2:#1A2C22;--line:#2F4B3B;--text:#ECF5EE;--muted:#A9C3B2;--dim:#809D8B}
-.dq[data-mode=clair][data-ground=sylve]{--bg:#EDF4EE;--surface:#FAFDF9;--surface2:#DCE9DE;--line:#9DB9A4;--text:#102016;--muted:#3C5A45;--dim:#56735E}
+.dq[data-mode=clair][data-ground=sylve]{--bg:#EDF4EE;--surface:#FAFDF9;--surface2:#DCE9DE;--line:#9DB9A4;--text:#102016;--muted:#3C5A45;--dim:#506C58}
 .dq[data-mode=sombre][data-ground=crepuscule]{--bg:#140F24;--surface:#1D1633;--surface2:#281F45;--line:#43386A;--text:#F2EDFF;--muted:#BDB2DF;--dim:#9087B4}
 .dq[data-mode=clair][data-ground=crepuscule]{--bg:#F4EFFC;--surface:#FDFBFF;--surface2:#E8DEF7;--line:#BBAAD9;--text:#1C1430;--muted:#4A3D6B;--dim:#655887}
-.dq[data-mode=sombre][data-ground=gameboy]{--bg:#0F380F;--surface:#1A4A1A;--surface2:#306230;--line:#8BAC0F;--text:#9BBC0F;--muted:#8BAC0F;--dim:#6E9A1E}
-.dq[data-mode=clair][data-ground=gameboy]{--bg:#9BBC0F;--surface:#8BAC0F;--surface2:#7A9A0E;--line:#0F380F;--text:#0F380F;--muted:#1F4A1F;--dim:#306230}
+.dq[data-mode=sombre][data-ground=gameboy]{--bg:#0F380F;--surface:#154215;--surface2:#1B4D1B;--line:#8BAC0F;--text:#9BBC0F;--muted:#9BBC0F;--dim:#93B40F}
+.dq[data-mode=clair][data-ground=gameboy]{--bg:#9BBC0F;--surface:#93B40F;--surface2:#8BAC0F;--line:#0F380F;--text:#0A2A0A;--muted:#0C2E0C;--dim:#123812}
 .dq[data-mode=sombre][data-ground=neige]{--bg:#15181E;--surface:#1C2028;--surface2:#252A34;--line:#363D4A;--text:#F2F4F8;--muted:#B4BCC9;--dim:#8A93A3}
 .dq[data-mode=clair][data-ground=neige]{--bg:#F6F7F9;--surface:#FFFFFF;--surface2:#ECEFF3;--line:#D3D9E1;--text:#141820;--muted:#4A5361;--dim:#626C7B}
-.dq[data-mode=sombre][data-ground=pierre]{--bg:#15161A;--surface:#1F2026;--surface2:#2A2C33;--line:#4A4D57;--text:#E9E6DF;--muted:#B7B2A6;--dim:#8E8A80}
-.dq[data-mode=clair][data-ground=pierre]{--bg:#E7E5E0;--surface:#F3F2EF;--surface2:#D9D6CF;--line:#8E8A80;--text:#1D1E22;--muted:#45464D;--dim:#5E5F66}
+.dq[data-mode=sombre][data-ground=pierre]{--bg:#15161A;--surface:#1F2026;--surface2:#2A2C33;--line:#4A4D57;--text:#E9E6DF;--muted:#B7B2A6;--dim:#97938A}
+.dq[data-mode=clair][data-ground=pierre]{--bg:#E7E5E0;--surface:#F3F2EF;--surface2:#D9D6CF;--line:#8E8A80;--text:#1D1E22;--muted:#45464D;--dim:#5B5C63}
 .dq[data-mode=sombre][data-ground=abysses]{--bg:#031419;--surface:#082129;--surface2:#0D2E38;--line:#1F5563;--text:#E2F7F8;--muted:#9FCFD4;--dim:#6FA4AA}
-.dq[data-mode=clair][data-ground=abysses]{--bg:#E3F4F5;--surface:#F6FCFC;--surface2:#CDE8EA;--line:#7EB5BB;--text:#062A31;--muted:#2B5A61;--dim:#46767D}
-.dq[data-mode=sombre][data-ground=desert]{--bg:#2A1E12;--surface:#352617;--surface2:#43311D;--line:#7A5A35;--text:#F3E6CB;--muted:#CDB590;--dim:#A68E6A}
-.dq[data-mode=clair][data-ground=desert]{--bg:#F1E3C6;--surface:#F8EEDB;--surface2:#E6D2A9;--line:#B48A55;--text:#3B2614;--muted:#6B4F33;--dim:#83674A}
+.dq[data-mode=clair][data-ground=abysses]{--bg:#E3F4F5;--surface:#F6FCFC;--surface2:#CDE8EA;--line:#7EB5BB;--text:#062A31;--muted:#2B5A61;--dim:#3D6B72}
+.dq[data-mode=sombre][data-ground=desert]{--bg:#2A1E12;--surface:#352617;--surface2:#43311D;--line:#7A5A35;--text:#F3E6CB;--muted:#CDB590;--dim:#AF9976}
+.dq[data-mode=clair][data-ground=desert]{--bg:#F1E3C6;--surface:#F8EEDB;--surface2:#E6D2A9;--line:#B48A55;--text:#3B2614;--muted:#6B4F33;--dim:#70563C}
 .dq[data-mode=sombre][data-ground=lave]{--bg:#160807;--surface:#240D0B;--surface2:#34130F;--line:#6B2418;--text:#FFEDE6;--muted:#E0A99A;--dim:#B47C6E}
 .dq[data-mode=clair][data-ground=lave]{--bg:#FBEDE8;--surface:#FFF8F5;--surface2:#F2D9D0;--line:#D69A88;--text:#2E0D08;--muted:#6A2D22;--dim:#874A3E}
 .dq[data-mode=sombre][data-ground=glacier]{--bg:#071B26;--surface:#0C2633;--surface2:#123343;--line:#2B6380;--text:#E6F7FF;--muted:#A6D3E8;--dim:#78A8BF}
-.dq[data-mode=clair][data-ground=glacier]{--bg:#EAF6FB;--surface:#F9FDFF;--surface2:#D6ECF6;--line:#9CCBE0;--text:#0B2A3A;--muted:#345D72;--dim:#4F798E}
+.dq[data-mode=clair][data-ground=glacier]{--bg:#EAF6FB;--surface:#F9FDFF;--surface2:#D6ECF6;--line:#9CCBE0;--text:#0B2A3A;--muted:#345D72;--dim:#456E82}
 .dq[data-mode=sombre][data-ground=phosphore]{--bg:#050805;--surface:#0A110A;--surface2:#0F1A0F;--line:#1F6B2A;--text:#9CFF9C;--muted:#6FD46F;--dim:#4FA84F}
-.dq[data-mode=clair][data-ground=phosphore]{--bg:#EAF5E6;--surface:#F7FCF5;--surface2:#D6EBCF;--line:#6FAF6F;--text:#0B2A0B;--muted:#2B5A2B;--dim:#437343}
-.dq[data-mode=sombre][data-ground=sepia]{--bg:#2B2117;--surface:#342820;--surface2:#403226;--line:#7A6046;--text:#EFE3CC;--muted:#C9B595;--dim:#A08E72}
-.dq[data-mode=clair][data-ground=sepia]{--bg:#E9DCC3;--surface:#F2E8D5;--surface2:#DCCBAA;--line:#8A6E4B;--text:#3A2A1A;--muted:#6A5238;--dim:#7F6950}
+.dq[data-mode=clair][data-ground=phosphore]{--bg:#EAF5E6;--surface:#F7FCF5;--surface2:#D6EBCF;--line:#6FAF6F;--text:#0B2A0B;--muted:#2B5A2B;--dim:#417041}
+.dq[data-mode=sombre][data-ground=sepia]{--bg:#2B2117;--surface:#342820;--surface2:#403226;--line:#7A6046;--text:#EFE3CC;--muted:#C9B595;--dim:#AB9A7F}
+.dq[data-mode=clair][data-ground=sepia]{--bg:#E9DCC3;--surface:#F2E8D5;--surface2:#DCCBAA;--line:#8A6E4B;--text:#3A2A1A;--muted:#6A5238;--dim:#66523D}
 .dq[data-mode=sombre][data-ground=celeste]{--bg:#101530;--surface:#171E40;--surface2:#202952;--line:#5A6290;--text:#F4F0E0;--muted:#C8C6D8;--dim:#9C9AB4}
-.dq[data-mode=clair][data-ground=celeste]{--bg:#F4F1E6;--surface:#FFFDF6;--surface2:#E9E3CC;--line:#C2AE72;--text:#1E2440;--muted:#4A5070;--dim:#646A88}
+.dq[data-mode=clair][data-ground=celeste]{--bg:#F4F1E6;--surface:#FFFDF6;--surface2:#E9E3CC;--line:#C2AE72;--text:#1E2440;--muted:#4A5070;--dim:#5E6482}
 .dq[data-mode=sombre][data-ground=bonbon]{--bg:#23101C;--surface:#2E1526;--surface2:#3B1B31;--line:#6E3558;--text:#FFE8F3;--muted:#E7B3CE;--dim:#BE87A5}
-.dq[data-mode=clair][data-ground=bonbon]{--bg:#FFF0F6;--surface:#FFFFFF;--surface2:#FFDDEB;--line:#F2A9C8;--text:#3A1328;--muted:#7A4060;--dim:#95587A}
+.dq[data-mode=clair][data-ground=bonbon]{--bg:#FFF0F6;--surface:#FFFFFF;--surface2:#FFDDEB;--line:#F2A9C8;--text:#3A1328;--muted:#7A4060;--dim:#905475}
 .dq[data-mode=sombre][data-ground=marais]{--bg:#10140C;--surface:#181D12;--surface2:#222919;--line:#3E4A2B;--text:#EEF0E2;--muted:#BCC3A2;--dim:#929979}
-.dq[data-mode=clair][data-ground=marais]{--bg:#EEF0E4;--surface:#FAFBF5;--surface2:#DFE3CF;--line:#A5AE88;--text:#1A1F12;--muted:#474F35;--dim:#616A4D}
+.dq[data-mode=clair][data-ground=marais]{--bg:#EEF0E4;--surface:#FAFBF5;--surface2:#DFE3CF;--line:#A5AE88;--text:#1A1F12;--muted:#474F35;--dim:#5E674B}
 .dq[data-mode=sombre][data-ground=acier]{--bg:#121417;--surface:#1B1E22;--surface2:#25292F;--line:#454B55;--text:#ECEEF1;--muted:#B3B9C2;--dim:#8A9099}
-.dq[data-mode=clair][data-ground=acier]{--bg:#E9EBEE;--surface:#F6F7F9;--surface2:#DADDE2;--line:#9AA1AB;--text:#15181C;--muted:#434A53;--dim:#5D646D}
+.dq[data-mode=clair][data-ground=acier]{--bg:#E9EBEE;--surface:#F6F7F9;--surface2:#DADDE2;--line:#9AA1AB;--text:#15181C;--muted:#434A53;--dim:#5C626B}
 /* --- a background inverted (data-invert=on): its page's colour and its windows' swapped --- */
 .dq[data-mode=sombre][data-ground=nuit][data-invert=on]{--bg:color-mix(in srgb,#0B1020,#fff 5%);--surface:#0B1020}
 .dq[data-mode=clair][data-ground=nuit][data-invert=on]{--bg:color-mix(in srgb,#EAEFF8,#fff 80%);--surface:#EAEFF8}
@@ -140,7 +140,7 @@
 .dq[data-mode=clair][data-ground=acier][data-invert=on]{--bg:#F6F7F9;--surface:#E9EBEE}
 /* --- the colours: lighter on dark (a dark text on them), darker on light (a light text on them) --- */
 .dq[data-mode=sombre][data-accent=or]{--accent:#E8B54A}.dq[data-mode=sombre][data-accent=laiton]{--accent:#E6C46A}.dq[data-mode=sombre][data-accent=soleil]{--accent:#FFE27A}.dq[data-mode=sombre][data-accent=ambre]{--accent:#F5A33B}.dq[data-mode=sombre][data-accent=cuivre]{--accent:#E0915A}.dq[data-mode=sombre][data-accent=vermillon]{--accent:#F0603C}.dq[data-mode=sombre][data-accent=corail]{--accent:#FF8A7A}.dq[data-mode=sombre][data-accent=carmin]{--accent:#FF4F5E}.dq[data-mode=sombre][data-accent=rose]{--accent:#FF7AC6}.dq[data-mode=sombre][data-accent=lavande]{--accent:#C9B6FF}.dq[data-mode=sombre][data-accent=violet]{--accent:#A98BFF}.dq[data-mode=sombre][data-accent=cobalt]{--accent:#6F8FFF}.dq[data-mode=sombre][data-accent=azur]{--accent:#4FA8FF}.dq[data-mode=sombre][data-accent=glace]{--accent:#7FD4FF}.dq[data-mode=sombre][data-accent=turquoise]{--accent:#2EC4C4}.dq[data-mode=sombre][data-accent=menthe]{--accent:#6EE7C8}.dq[data-mode=sombre][data-accent=emeraude]{--accent:#2FBF7A}.dq[data-mode=sombre][data-accent=feuille]{--accent:#86DB97}.dq[data-mode=sombre][data-accent=lime]{--accent:#9BD13A}.dq[data-mode=sombre][data-accent=phosphore]{--accent:#5CFF5C}.dq[data-mode=sombre][data-accent=sapin]{--accent:#8BAC0F}.dq[data-mode=sombre][data-accent=argent]{--accent:#C8D0DC}.dq[data-mode=sombre][data-accent=blanc]{--accent:#FFFFFF}
-.dq[data-mode=clair][data-accent=or]{--accent:#8A6200}.dq[data-mode=clair][data-accent=laiton]{--accent:#7A5C10}.dq[data-mode=clair][data-accent=soleil]{--accent:#8A6D00}.dq[data-mode=clair][data-accent=ambre]{--accent:#9A5400}.dq[data-mode=clair][data-accent=cuivre]{--accent:#8C4A1C}.dq[data-mode=clair][data-accent=vermillon]{--accent:#A8402A}.dq[data-mode=clair][data-accent=corail]{--accent:#C2412D}.dq[data-mode=clair][data-accent=carmin]{--accent:#B4232A}.dq[data-mode=clair][data-accent=rose]{--accent:#AF2A63}.dq[data-mode=clair][data-accent=lavande]{--accent:#6D4BC9}.dq[data-mode=clair][data-accent=violet]{--accent:#5A3FD0}.dq[data-mode=clair][data-accent=cobalt]{--accent:#3B5BDB}.dq[data-mode=clair][data-accent=azur]{--accent:#1E7FE0}.dq[data-mode=clair][data-accent=glace]{--accent:#0A6FA3}.dq[data-mode=clair][data-accent=turquoise]{--accent:#0E7C80}.dq[data-mode=clair][data-accent=menthe]{--accent:#0F766E}.dq[data-mode=clair][data-accent=emeraude]{--accent:#14794A}.dq[data-mode=clair][data-accent=feuille]{--accent:#2E7D3F}.dq[data-mode=clair][data-accent=lime]{--accent:#4D7A0C}.dq[data-mode=clair][data-accent=phosphore]{--accent:#1F7A1F}.dq[data-mode=clair][data-accent=sapin]{--accent:#0F380F}.dq[data-mode=clair][data-accent=argent]{--accent:#4B5563}.dq[data-mode=clair][data-accent=blanc]{--accent:#000000}
+.dq[data-mode=clair][data-accent=or]{--accent:#8A6200}.dq[data-mode=clair][data-accent=laiton]{--accent:#7A5C10}.dq[data-mode=clair][data-accent=soleil]{--accent:#8A6D00}.dq[data-mode=clair][data-accent=ambre]{--accent:#9A5400}.dq[data-mode=clair][data-accent=cuivre]{--accent:#8C4A1C}.dq[data-mode=clair][data-accent=vermillon]{--accent:#A8402A}.dq[data-mode=clair][data-accent=corail]{--accent:#C2412D}.dq[data-mode=clair][data-accent=carmin]{--accent:#B4232A}.dq[data-mode=clair][data-accent=rose]{--accent:#AF2A63}.dq[data-mode=clair][data-accent=lavande]{--accent:#6D4BC9}.dq[data-mode=clair][data-accent=violet]{--accent:#5A3FD0}.dq[data-mode=clair][data-accent=cobalt]{--accent:#3B5BDB}.dq[data-mode=clair][data-accent=azur]{--accent:#1968B8}.dq[data-mode=clair][data-accent=glace]{--accent:#0A6FA3}.dq[data-mode=clair][data-accent=turquoise]{--accent:#0E7C80}.dq[data-mode=clair][data-accent=menthe]{--accent:#0F766E}.dq[data-mode=clair][data-accent=emeraude]{--accent:#14794A}.dq[data-mode=clair][data-accent=feuille]{--accent:#2E7D3F}.dq[data-mode=clair][data-accent=lime]{--accent:#4D7A0C}.dq[data-mode=clair][data-accent=phosphore]{--accent:#1F7A1F}.dq[data-mode=clair][data-accent=sapin]{--accent:#0F380F}.dq[data-mode=clair][data-accent=argent]{--accent:#4B5563}.dq[data-mode=clair][data-accent=blanc]{--accent:#000000}
 /* --- the background's pattern (drawn with the look's own colours) --- */
 .dq[data-pattern=quadrillage]{--page:repeating-linear-gradient(0deg,transparent 0 63px,color-mix(in srgb,var(--line) 7%,transparent) 63px 64px),repeating-linear-gradient(90deg,transparent 0 63px,color-mix(in srgb,var(--line) 7%,transparent) 63px 64px);--fall:64px}
 .dq[data-pattern=points]{--page:radial-gradient(circle,color-mix(in srgb,var(--text) 12%,transparent) 1.2px,transparent 1.7px);--page-size:22px 22px;--fall:22px}
@@ -265,7 +265,7 @@
 @scope (.dq[data-shadow=on]) to (.dq) { :is(.panel,.side,.pvside,.btn){text-shadow:1px 1px 0 color-mix(in srgb,var(--bg),#000 60%)} }
 @scope (.dq[data-ground=gameboy]) to (.dq) { ::selection{background:var(--dim);color:var(--bg)} }
 
-/* --- the background's motion (2026-12-07): its pattern on a layer of its own (::before), under everything the look holds ---
+/* --- the background's motion: its pattern on a layer of its own (::before), under everything the look holds ---
    drifting, falling one tile at a time (--fall: the pattern's period), its light pulsing or twinkling (a second layer,
    ::after, in turn), a light sweeping over it; none when the player reduces the animations or the page is behind another window */
 @keyframes dq-drift{from{background-position:0 0}to{background-position:46px 30px}}
@@ -283,7 +283,7 @@
 .dq[data-anim=scintillement]::after{background-position:calc(var(--fall,95px) / 2) calc(var(--fall,95px) / 3);animation:dq-twinkle 2.6s ease-in-out -1.3s infinite}
 .dq[data-anim=reflet]::after{background:linear-gradient(105deg,transparent 42%,color-mix(in srgb,var(--text) 7%,transparent) 50%,transparent 58%);background-size:300% 100%;
   animation:dq-sheen 10s linear infinite}
-/* --- the selection's motion (2026-12-07: the same controls everywhere and the same marks of the one chosen: current, selected,
+/* --- the selection's motion (the same controls everywhere and the same marks of the one chosen: current, selected,
    checked, pressed, in focus): the ▶ cursor and the chosen one's ring blinking, a ring pulsing out of it, the controls bouncing
    under the pointer and the chosen one as it is chosen, a light sweeping over them under the pointer and over the chosen one --- */
 @keyframes dq-blink{50%{opacity:0}}
@@ -294,10 +294,10 @@
 @keyframes dq-sheen-btn{0%{background-position:160% 0}45%,100%{background-position:-60% 0}}
 @scope (.dq[data-select=clignotement]) to (.dq) {
   .cur{animation:dq-blink 1.1s steps(1) infinite}
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){outline:2px solid var(--accent);outline-offset:2px;animation:dq-blink-ring 1.1s steps(1) infinite}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){outline:2px solid var(--accent);outline-offset:2px;animation:dq-blink-ring 1.1s steps(1) infinite}
 }
 @scope (.dq[data-select=pulsation]) to (.dq) {
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){animation:dq-ring 1.8s ease-out infinite}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){animation:dq-ring 1.8s ease-out infinite}
 }
 /* (in a joined bar or a list that scrolls, where a ring outside would be cut: the same ring, inside) */
 @keyframes dq-ring-in{from{outline:2px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:-2px}to{outline:2px solid transparent;outline-offset:-9px}}
@@ -308,17 +308,17 @@
   :is(.playbar .btn,.playbar>#main,.sgames .sgame,.pvside .pvnav,.sttools .btn):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){outline-offset:-3px}
 }
 @scope (.dq[data-select=rebond]) to (.dq) {
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip){transition:background-color .15s,border-color .15s,color .15s,opacity .15s,transform .15s ease}
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):not(:disabled):hover{transform:translateY(-2px)}
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):not(:disabled):active{transform:translateY(1px)}
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){animation:dq-bounce-once .45s ease-out}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip){transition:background-color .15s,border-color .15s,color .15s,opacity .15s,transform .15s ease}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):not(:disabled):hover{transform:translateY(-2px)}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):not(:disabled):active{transform:translateY(1px)}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){animation:dq-bounce-once .45s ease-out}
 }
 @scope (.dq[data-select=reflet]) to (.dq) {
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):is(:hover,[aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){background-image:linear-gradient(105deg,transparent 35%,color-mix(in srgb,var(--text) 16%,transparent) 50%,transparent 65%);
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):is(:hover,[aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible){background-image:linear-gradient(105deg,transparent 35%,color-mix(in srgb,var(--text) 16%,transparent) 50%,transparent 65%);
     background-size:250% 100%;background-repeat:no-repeat}
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):hover{animation:dq-sheen-btn .9s ease-out 1}
-  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible):not(:hover){animation:dq-sheen-btn 3.2s linear infinite}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):hover{animation:dq-sheen-btn .9s ease-out 1}
+  :is(.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip):is([aria-current=page],[aria-selected=true],[aria-checked=true],[aria-pressed=true],.on,:focus-visible):not(:hover){animation:dq-sheen-btn 3.2s linear infinite}
 }
 @scope (.dq[data-select=reflet][data-button=degrade]) to (.dq) { .btn-a{background-image:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent),#8a6cff 55%))!important;animation:none!important} }
 .app[data-motion=reduced]::before,.app[data-motion=reduced]::after,.app[data-motion=reduced] .dq::before,.app[data-motion=reduced] .dq::after{animation:none!important}
-.app[data-idle]::before,.app[data-idle]::after,.app[data-idle] .dq::before,.app[data-idle] .dq::after,.app[data-idle] :is(.cur,.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.tilebtn,.theme-card,.seg button,.glcard,.lkchip){animation-play-state:paused!important}
+.app[data-idle]::before,.app[data-idle]::after,.app[data-idle] .dq::before,.app[data-idle] .dq::after,.app[data-idle] :is(.cur,.btn,.opt,.stab,.sgame,.side .nav,.pvnav,.swatchbtn,.theme-card,.seg button,.glcard,.lkchip){animation-play-state:paused!important}

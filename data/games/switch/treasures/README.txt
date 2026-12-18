@@ -1,7 +1,7 @@
 Dragon Quest Treasures (Nintendo Switch): the game file
 =======================================================
 
-The hub's Import button (Manage section of the game's sheet) will check a file and copy it here; it keeps its own name.
+The hub's Import button (Settings tab of the game's page) will check a file and copy it here; it keeps its own name.
 
 The dump of your own copy: an .nsp or an .xci, with any name.
 This game is not supported yet: the hub will only show that you have it.
@@ -10,7 +10,7 @@ Your files stay on your computer: git ignores this folder (only this README.txt 
 
 -- Français --
 
-Le bouton Importer du hub (section Gérer de la fiche du jeu) vérifiera un fichier et le copiera ici ; il garde son propre nom.
+Le bouton Importer du hub (onglet Réglages de la fiche du jeu) vérifiera un fichier et le copiera ici ; il garde son propre nom.
 
 La copie de votre propre jeu : un .nsp ou un .xci, avec n'importe quel nom.
 Ce jeu n'est pas encore pris en charge : le hub indiquera seulement que vous l'avez.

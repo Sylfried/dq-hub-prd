@@ -1,5 +1,5 @@
 "use strict";
-// Dragon Quest IV's maps (Sylfried, 2026-12-08), as Dragon Warrior's (gallery.js): a journal's, as its latest save has it (the
+// Dragon Quest IV's maps, as Dragon Warrior's (gallery.js): a journal's, as its latest save has it (the
 // maps it explored, its party where and as the game has it: its order, its dead in their coffins, its guests, its wagon), or
 // Libre's (every map, walked freely by the characters chosen, with the wagon or not). The towns, castles and dungeons in 3D
 // as the game shows them (its own maps, its camera, turned and leaned at will), the three worlds from above, revealed as
@@ -734,7 +734,7 @@ async function m4Show(fresh, at) {
   if (!id) { m4None(box); return; }
   const want = (M4.want = {}), other = GL.mapId !== id || !M4.shown || M4.shown.id !== id;
   GL.mapId = id;
-  if (!box.contains(M4.cv)) { box.innerHTML = skeleton.map(); m4Unbind(box); }
+  if (!box.contains(M4.cv)) { box.innerHTML = skeleton.block(); m4Unbind(box); }
   let S = null, moment = M4_LATER;
   const told = m4Moment(id, at), here = () => M4.want === want && GL.kind === "maps" && $("gl-grid");
   try { const p = Promise.all([m4Load(id), Promise.race([told, new Promise((ok) => setTimeout(ok, 600, M4_LATER))])]); await busy(box, p); [S, moment] = await p; } catch (e) { if (M4.want === want) { box.innerHTML = ""; toast(e.message, true); } return; }
@@ -913,7 +913,7 @@ function m4Draw(S, fresh, at) {
     box.classList.toggle("revealing", on && !!f); box.classList.toggle("gljournal", !!f);
     chestEls.forEach((b, i) => {
       const x = things[i], was = !x.p && m4Taken(S, x) ? "taken" : glRevealed(key(x)) ? "known" : "unknown", now = !f || on || was === "taken" ? was : "left";
-      b.hidden = !on && (f ? !!x.p : x.kind !== "chest");     // (a journal: whether it took each container, always: Sylfried, 2026-12-18)
+      b.hidden = !on && (f ? !!x.p : x.kind !== "chest");     // (a journal: whether it took each container, always)
       b.title = f ? t("gl.rv." + now) : "";
       if (b.dataset.rv !== now) { b.dataset.rv = now; b.firstChild.innerHTML = RV[now] ? glIcon(RV[now], 10) : now === "left" ? "" : "?"; }
     });
@@ -1176,7 +1176,7 @@ function m4Who(btn, S) {
   });
   mark();
 }
-// its keys, held: the arrows or W A S D (gallery.js glWalking: Libre, walking), Q and E turn the sight
+// its keys, held: the arrows or W A S D (maps.js glWalking: Libre, walking), Q and E turn the sight
 window.addEventListener("keydown", (ev) => {
   if (!GL.data || !GL.data.maps4 || GL.kind !== "maps" || !M4.shown) return;
   if (glWalking() && ev.code in GL_WALK_KEYS) M4.keys.add(GL_WALK_KEYS[ev.code]);

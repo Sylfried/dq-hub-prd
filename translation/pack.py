@@ -73,7 +73,7 @@ def content(text):
 
 def translates(entry, key="", silent=()):
     """An entry gives a translation: the official text (corrected, or one that is not silent: keys whose official text
-    says nothing), or an own text, even one left empty on purpose (Sylfried, 2026-11-25: saved empty, it is done)."""
+    says nothing), or an own text, even one left empty on purpose (saved empty, it is done)."""
     f = fields(entry)
     if "official" in f:
         return bool(f.get("edits")) or official_key(entry, key) not in silent

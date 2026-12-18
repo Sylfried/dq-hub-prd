@@ -1,6 +1,6 @@
-// The jukebox (a tab of the library since 2026-11-29: #/library/<platform>/<game>/jukebox; gallery.js): the music and sounds of a game, read from the player's own files
+// The jukebox (a tab of the library: #/library/<platform>/<game>/jukebox; gallery.js): the music and sounds of a game, read from the player's own files
 // (hub/jukebox.py), by kind (music, jingles and fanfares, ambiences, sound effects), played as in the game: with their
-// loop, at the volume the game gives them (Sylfried, 2026-11-27: everything unlocked for now; points to unlock them
+// loop, at the volume the game gives them (everything unlocked for now; points to unlock them
 // later, with the ports' achievements). The sound goes on from page to page: elsewhere, a mini player at the bottom
 // right (a tab that opens); while it plays, the videos have no sound, and giving a video its sound pauses it.
 "use strict";
@@ -26,7 +26,7 @@ const JB_ICON = {
   mode_stop: jbIcon('<path d="M3 12h13"/><path d="m11 7 5 5-5 5"/><path d="M20 5v14"/>'),
 };
 const EQ = '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>';
-// The sound chosen being read and decoded (a long piece can take a moment, Sylfried, 2026-11-27): a ring that turns, in
+// The sound chosen being read and decoded (a long piece can take a moment): a ring that turns, in
 // the play buttons, its row and the mini player's tab (shown after a short delay: a sound already decoded does not blink).
 const JB_SPIN = '<span class="jspin" aria-hidden="true"></span>';
 
@@ -63,12 +63,12 @@ async function jbBuffer(k, tr) {
   return buf;
 }
 
-// --- modes (Sylfried, 2026-11-27, as a music player's): loop (a piece's own loop again and again, as the game plays it),
+// --- modes (as a music player's): loop (a piece's own loop again and again, as the game plays it),
 // auto (the next sound of the list follows), stop (nothing more). Outside the loop mode, a piece with a loop plays it
 // twice, then fades out. ---
 const MODES = ["loop", "next", "stop"];
 const LOOPS = 2, FADE = 5;                                         // (times through the loop; seconds of the fade, whatever the speed)
-// The mode by the sound (Sylfried, 2026-11-27): a sound with its own loop loops by default (loop, auto, stop); a sound
+// The mode by the sound: a sound with its own loop loops by default (loop, auto, stop); a sound
 // without one cannot loop and stops at its end by default (auto, stop). A mode chosen goes on for the sounds of the same
 // sort until the hub is closed. The mode shown: the sound chosen's, else the first of the list shown's.
 JB.modes = { looped: "loop", once: "stop" };
@@ -124,7 +124,7 @@ function jbSchedule() {
   JB.src.stop(now + Math.max(0, P.end - u) / r);
 }
 
-// --- the speed (Sylfried, 2026-11-27): x0.25 to x8, the pitch with it (as a tape's); until the hub is closed ---
+// --- the speed: x0.25 to x8, the pitch with it (as a tape's); until the hub is closed ---
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4, 6, 8];
 const jbSpeedText = (r) => "×" + new Intl.NumberFormat(LANG, { maximumFractionDigits: 2 }).format(r);
 function jbRate(r) {
@@ -211,21 +211,21 @@ function jbTick() {
   JB.raf = requestAnimationFrame(loop);
 }
 
-// --- the page, as the library's (Sylfried, 2026-11-27): the platforms in their families, the platform's games on the
+// --- the page, as the library's: the platforms in their families, the platform's games on the
 // left; on the right the game's kinds of sounds as tabs, their list, the player ---
 const jbList = () => JB.tracks.filter((x) => x.kind === JB.kind && jbHeard(x));
-// What was heard playing (Sylfried, 2026-11-29: the music unlocked as it is played; hub/progress.py, Dragon Warrior for now):
+// What was heard playing (the music unlocked as it is played; hub/progress.py, Dragon Warrior for now):
 // the others, a row without a name and without a sound; all of them when Bonus's jukebox tab is unlocked (unlocked()).
 const jbAll = () => unlocked(JB.key, "jukebox") || !JB.seen;
 const jbSeenId = (x) => (x.id.startsWith("BGM") ? ["musics", x.n] : ["sounds", x.n + seenSoundBase(JB.seen)]);
 // (heard in the game, not played in the hub yet: new)
 const jbNew = (x) => { const [k, n] = jbSeenId(x); return !!(JB.seen && JB.viewed && JB.seen[k].includes(n) && !JB.viewed[k].includes(n)); };
-// (or bought in its game's Bonus, Sylfried, 2026-11-29: each music and sound to buy; hub/bonus.py music.<n>, sound.<n>)
+// (or bought in its game's Bonus: each music and sound to buy; hub/bonus.py music.<n>, sound.<n>)
 const jbBonus = (x) => (x.id.startsWith("BGM") ? "music." : "sound.") + x.n;
 const jbBought = (x) => typeof glOwned === "function" && GL.key === JB.key && !!GL.bonus && glOwned(jbBonus(x));
 const jbPlayed = (x) => !!JB.seen && (x.id.startsWith("BGM") ? JB.seen.musics.includes(x.n) : JB.seen.sounds.includes(x.n + seenSoundBase(JB.seen)));
 const jbHeard = (x) => jbAll() || jbPlayed(x) || jbBought(x);
-// (there only because the tab was unlocked by hand: it comes in, and goes out when hidden again; gallery.js glCame)
+// (there only because the tab was unlocked by hand: it comes in, and goes out when hidden again; bonus.js glCame)
 const jbByHand = (x) => !!JB.seen && !jbPlayed(x) && (PRD ? unlocked(JB.key, "jukebox") || unlocked(JB.key, jbBonus(x)) : unlocked(JB.key, "jukebox") && !jbBought(x));
 const jbCame = (x) => (typeof glCame === "function" && GL.key === JB.key && glCame(jbBonus(x), jbByHand(x)) ? " glreveal" : "");
 
@@ -281,7 +281,7 @@ function jbMount(box, k) {
   return jbLoad(k);
 }
 
-// The record scratched with the mouse, as a DJ's (Sylfried, 2026-12-18): held, it stops; the point held follows the pointer, the record as
+// The record scratched with the mouse, as a DJ's: held, it stops; the point held follows the pointer, the record as
 // far as the hand goes (near its middle: as the hand moves along it), the sound with it, forwards or backwards at the speed of the hand (a
 // turn: the record's turn while it plays), in short pieces of the sound; let go, it turns and plays on from there.
 const JB_TURN = 2.2;                                                  // (seconds of sound a turn: .jdisc's turn, style.css jspin)
@@ -325,7 +325,7 @@ function jbScratch(wrap) {
     held = null;
     disc.style.transform = ""; disc.style.animation = ""; disc.style.transition = "";
     disc.style.animationDelay = `${-(((turn / (2 * Math.PI)) % 1 + 1) % 1) * JB_TURN}s`;     // (it turns on from where the hand left it)
-    jbStart(JB.base); jbShow();                                // (let go: it turns and plays again, Sylfried, 2026-12-18)
+    jbStart(JB.base); jbShow();                                // (let go: it turns and plays again)
   };
 }
 
@@ -342,17 +342,17 @@ function jbTabs() {
 }
 
 
-// The rows of the kind shown: its number, its name alone (the official title, else "Music 12"; "???" until heard or bought:
-// Sylfried, 2026-12-08), a loop mark, its length.
+// The rows of the kind shown: its number, its name alone (the official title, else "Music 12"; "???" until heard or bought),
+// a loop mark, its length.
 function jbRows(fresh) {
   const box = $("jb-list");
   if (!box || !JB.tracks.length) return;
   const list = jbList(), on = JB.cur && JB.curKey === JB.key ? JB.cur.id : "";
   if (fresh || box.dataset.kind !== JB.kind || box.dataset.key !== JB.key) {
     box.dataset.kind = JB.kind; box.dataset.key = JB.key;
-    // (one not heard: its tag where the others show their length (gallery.js glTag, 2026-12-07), bought at once with a click; 2026-11-29)
+    // (one not heard: its tag where the others show their length (bonus.js glTag), bought at once with a click)
     const shop = !PRD && typeof glBuy === "function" && GL.key === JB.key && !!GL.bonus;     // (the published edition: heard in the game only, or the last hidden boss beaten)
-    const hint = (x) => (shop ? glBuyHint(jbBonus(x), t("jb.unheard")) : PRD ? t("bonus.unveil") : t("jb.unheard"));     // (the published edition: a click reveals it, Sylfried, 2026-12-18)
+    const hint = (x) => (shop ? glBuyHint(jbBonus(x), t("jb.unheard")) : PRD ? t("bonus.unveil") : t("jb.unheard"));     // (the published edition: a click reveals it)
     box.innerHTML = JB.tracks.filter((x) => x.kind === JB.kind && (typeof glShows !== "function" || GL.key !== JB.key || glShows(jbHeard(x)))).map((x) => !jbHeard(x) ? `<button type="button" class="jrow unheard${jbCame(x)}" data-b="${jbBonus(x)}" data-v="${jbBonus(x)}" title="${esc(hint(x))}">
       <span class="jn"><span class="num">${x.n}</span></span><span class="jt"><span class="jname"><span class="mystery">???</span></span></span>${shop ? glTag(jbBonus(x)) : ""}</button>`
       : `<button type="button" class="jrow${jbNew(x) ? " fresh" : ""}${jbByHand(x) ? " glmanual" : ""}${jbCame(x)}" data-i="${list.indexOf(x)}" data-id="${x.id}" data-v="${jbBonus(x)}"${PRD && jbByHand(x) ? ` title="${esc(t("jb.hide"))}"` : ""}>
@@ -364,6 +364,7 @@ function jbRows(fresh) {
       ev.preventDefault(); glHide(b.dataset.v, JB.tracks.map(jbBonus));
     }));
     box.scrollTop = 0; box.dataset.on = "";
+    arrowList(box, "button.jrow");
     if (fresh) animateIn(box, 0);
   }
   box.querySelectorAll("button.jrow:not(.unheard)").forEach((b) => {
@@ -371,7 +372,7 @@ function jbRows(fresh) {
     b.classList.toggle("on", me); b.classList.toggle("playing", me && JB.playing); b.classList.toggle("loading", me && JB.wait);
     if (me) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
   });
-  // the list follows the sound chosen (previous, next, the auto mode: Sylfried, 2026-11-27)
+  // the list follows the sound chosen (previous, next, the auto mode)
   const row = on && on !== box.dataset.on && box.querySelector(`.jrow[data-id="${on}"]`);
   if (row) row.scrollIntoView({ block: box.dataset.on ? "nearest" : "center", behavior: box.dataset.on && $("app").dataset.motion !== "reduced" ? "smooth" : "auto" });
   box.dataset.on = on;
@@ -416,7 +417,7 @@ function jbShow() {
   jbProgress();
   if (typeof LIB !== "undefined" && LIB.videoSound) LIB.videoSound();      // (music playing: the videos without sound)
 }
-// The jukebox's viewer (Sylfried, 2026-12-17): a record turning while the sound plays, the game's logo on its label (its title without one)
+// The jukebox's viewer: a record turning while the sound plays, the game's logo on its label (its title without one)
 function jbLogo(k) {
   const lib = (typeof GL !== "undefined" && GL.lib) || (typeof LIB !== "undefined" && LIB.data) || (typeof SIDE !== "undefined" && SIDE.lib) || null;
   const g = lib && lib.platforms && lib.platforms.flatMap((x) => x.games).find((x) => x.key === k);
@@ -450,7 +451,7 @@ function jbProgress() {
 }
 
 // The mini player, wherever the jukebox is not shown while a sound is chosen: a tab at the bottom right, which opens.
-// On the maps (Sylfried, 2026-12-07): always there, their music without previous and next, its play / pause on the tab too
+// On the maps: always there, their music without previous and next, its play / pause on the tab too
 // (glMapToggle: the map's own button gone); none playing: the map's music named.
 const jbMapPage = () => typeof GL !== "undefined" && GL.kind === "maps" && !GL.peek && !!document.querySelector("#gl-grid .glmbar");
 const jbMapOff = () => jbMapPage() && !JB.cur;
@@ -524,7 +525,7 @@ async function jbLoad(k) {
   jbTabs(); jbRows(true); jbShow();
 }
 
-// The former page of the jukebox: its tab in Bonus (Sylfried, 2026-11-29).
+// The former page of the jukebox: its tab in Bonus.
 APP.views.jukebox = {
   show(args) { location.replace("#/library/" + (args.length >= 2 ? `${args[0]}/${args[1]}/` : JB.curKey ? JB.curKey + "/" : "") + "jukebox"); },
 };
@@ -532,9 +533,9 @@ APP.views.jukebox = {
 // The mini player follows the pages.
 window.addEventListener("hashchange", () => setTimeout(jbMini));       // (once the page has changed)
 
-// --- the keyboard, as YouTube's (Sylfried, 2026-11-27), for the sound or video in sight: the sheet's video in the library,
+// --- the keyboard, as YouTube's, for the sound or video in sight: the sheet's video in the library,
 // else the jukebox's sound. K (Space on the jukebox's page or in a player): play / pause; J / L: 10 s back / on; M: sound
-// off / on; R: again from the start, playing (Sylfried, 2026-11-27); Shift+P / Shift+N: previous / next; < / >: slower / faster (the jukebox); 0-9: at 0 %-90 %; Home / End: start / end; in a player (its buttons
+// off / on; R: again from the start, playing; Shift+P / Shift+N: previous / next; < / >: slower / faster (the jukebox); 0-9: at 0 %-90 %; Home / End: start / end; in a player (its buttons
 // focused): ← / → 5 s back / on, ↑ / ↓ the volume. Not while typing, in a window over the page, nor in the translation. ---
 function jbMedia() {
   const v = APP.current === "library" && $("vid");

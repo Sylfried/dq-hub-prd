@@ -111,8 +111,8 @@ _FOLDERS = "@([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderP
 
 
 def shortcuts():
-    """Creates the shortcuts (Desktop, Start menu) that start the hub without a console, in its window (Sylfried,
-    2026-12-06; it closes with its window). -> their paths"""
+    """Creates the shortcuts (Desktop, Start menu) that start the hub without a console, in its window
+    (it closes with its window). -> their paths"""
     remove_shortcuts(OLD_SHORTCUTS)
     script = ("$s = New-Object -ComObject WScript.Shell\n"
               f"foreach ($dir in {_FOLDERS}) {{\n"
@@ -180,7 +180,7 @@ def install(auto=False):
     print("   " + t("data.ok", path=sources.DATA))
 
     print("\n " + t("step", i=5, n=n, what=t("files")))
-    library.split_famicom()                                       # (the Famicom's games: their own folders, 2026-11-29)
+    library.split_famicom()                                       # (the Famicom's games: their own folders)
     old = library.old_files()
     if old:
         print("   " + t("files.old", n=len(old)))
@@ -205,7 +205,7 @@ def install(auto=False):
 
     print("\n " + t("step", i=6, n=n, what=t("prepare")))
     from . import prepare, system_language
-    if not library.settings().get("language"):                  # (the hub's language settled now, as it would choose it: what is made in it is ready, 2026-12-18)
+    if not library.settings().get("language"):                  # (the hub's language settled now, as it would choose it: what is made in it is ready)
         library.set_settings(language=system_language())
     prepare.prepare()
 

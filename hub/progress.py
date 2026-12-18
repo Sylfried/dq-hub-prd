@@ -1,4 +1,4 @@
-"""What the player has seen of a game, and the state of its saves (Sylfried, 2026-11-29: the gallery becomes a part of bonuses
+"""What the player has seen of a game, and the state of its saves (the gallery becomes a part of bonuses
 unlocked by playing; its maps as the latest save shows them). Dragon Warrior, and Dragon Quest (Famicom: the same port, a
 game of its own: its own files, written as the US game's), from the port's files (projects/dw-nes-portage/data), only read:
 - data/progress.json (Dragon Quest: data/progress-ja.json), written by the port as it is played (dw_pc/progress.py): the enemies
@@ -7,7 +7,7 @@ game of its own: its own files, written as the US game's), from the port's files
   anything): the adventure logs of the battery save (data/saves/<ROM name>.sav: the story's flags, the bosses defeated) and the
   savestates of each adventure (data/savestates/<ROM name>/<ID>/slot<N>.dwstate: the map and the square where it was made).
 
-What the saves show, for the maps (names of the community disassembly; Sylfried, 2026-11-30: the maps as everything played left
+What the saves show, for the maps (names of the community disassembly: the maps as everything played left
 them, whichever save, the hero where the latest save has him): an adventure log holds no place (the game always starts again
 before the king: the throne room, as a new quest), its equipment (EqippedItems: the hero's look) and its flags (ModsnSpells: the
 rainbow bridge, the passage behind the Dragonlord's throne; PlayerFlags: Gwaelin carried, brought back; StoryFlags: the
@@ -60,7 +60,7 @@ GOT_GWAELIN = 0x01                          # (PlayerFlags: carrying her)
 # in the swamp cave; the passage found and the Dragonlord defeated in his castle
 MET = (("story", 0x02, (0x18,)), ("story", 0x40, (0x1E,)), ("story", 0x04, (0x26, 0x27)))
 ENTERED = (("player", 0x03, (SWAMP_CAVE,)), ("mods", 0x04, (CHARLOCK,)), ("story", 0x04, (CHARLOCK, CHARLOCK_LORD)))
-# (what the game never plays, SFX_PLYR_HIT2 ($8B): no longer open for nothing; Sylfried, 2026-11-29: everything to buy,
+# (what the game never plays, SFX_PLYR_HIT2 ($8B): no longer open for nothing: everything to buy,
 # what was met playing free)
 
 
@@ -100,11 +100,11 @@ def _state(path):
     return {"time": document.get("time"), "thumbnail": raw(document.get("thumbnail")), "ram": ram, "cart": cart}
 
 
-# each game mode its own saves (Sylfried, 2026-12-02; 2026-12-07: the speedrun an option of either mode, 4 folders): the enhanced
+# each game mode its own saves (the speedrun an option of either mode, 4 folders): the enhanced
 # game's where they always were, the others' in a folder of their own (the ports' settings.saves_mode, paths.battery_file,
 # savestates.logs_file; dq456: paths.mode_key, Folders.mode_saves); the hub follows every mode's
 MODES = ("enhanced", "normal", "enhanced_speedrun", "normal_speedrun")
-# the normal game, timed or not, gives nothing to the bonus (Sylfried, 2026-12-07): no achievement, nothing seen, its adventures in no
+# the normal game, timed or not, gives nothing to the bonus: no achievement, nothing seen, its adventures in no
 # journal, map or battle; the modes whose saves count
 BONUS_MODES = ("enhanced", "enhanced_speedrun")
 
@@ -123,7 +123,7 @@ def _dq456_logs(game):
 
 
 def _dq456_shown(game):
-    """The adventure logs 1 to 3 of a game of the dq456 port as the hub's menus show them (Sylfried, 2026-12-17: the logs only, an
+    """The adventure logs 1 to 3 of a game of the dq456 port as the hub's menus show them (the logs only, an
     automatic save in place of the log whose adventure it holds, not beside it): [(mode, the log's number, the number of the file shown,
     that file)], the file shown the most recent automatic save (4: suspend, 5: auto-save) of the log's adventure, else the log."""
     logs = _dq456_logs(game)
@@ -225,7 +225,7 @@ def _states(key):
 
 def stamp(platform, game):
     """A mark of the port's files of a game: what it notes, its battery save, its adventures' logs, savestates and rules (another
-    mark: something was played or saved; the hub follows it at once, Sylfried, 2026-11-29). None for a game nothing notes."""
+    mark: something was played or saved; the hub follows it at once). None for a game nothing notes."""
     key, dq456 = f"{platform}/{game}", f"{platform}/{game}" in DQ456_PROGRESS
     if key not in GAMES and not dq456:
         return None
@@ -253,7 +253,7 @@ def stamp(platform, game):
 def seen(platform, game):
     """{enemies, maps, musics, sounds: [numbers of the game], chests, doors: [[map, x, y]] opened, story: [the triggers ever
     made, whichever adventure, deleted or not], world: base64 of the overworld's squares discovered (a bit each) or "",
-    achievements: [unlocked]}: what the port noted, and what the saves show (Sylfried, 2026-11-30). None for a game nothing
+    achievements: [unlocked]}: what the port noted, and what the saves show. None for a game nothing
     notes."""
     key = f"{platform}/{game}"
     if key in DQ456_PROGRESS:                                    # (DQ IV-VI: the dq456 port's progress.json; their maps by name, their sounds by their own numbers)
@@ -317,7 +317,7 @@ def seen(platform, game):
             "achievements": sorted(unlocked), "items": sorted(items)}
 
 
-# the items a hero holds (the glossary, Sylfried 2026-12-07): their index in ItemCostTbl's order (hub/gallery.py
+# the items a hero holds (the glossary): their index in ItemCostTbl's order (hub/gallery.py
 # DW_ITEM_NAMES): his weapon, armour and shield (0-6, 7-13, 14-16), herbs (17), keys (18), the bag's (its codes 1-14: 19-32)
 def _items(equipment, keys, herbs, bag):
     out = set()
@@ -353,7 +353,7 @@ def _done(f):
     return out
 
 
-# --- the hero of a save (Sylfried, 2026-11-29: the hub's battles take the chosen save's): {level, strength, agility, max_hp,
+# --- the hero of a save (the hub's battles take the chosen save's): {level, strength, agility, max_hp,
 # max_mp, attack, defense, equipment, keys, herbs, mods (ModsnSpells), spells (SpellFlags, then ModsnSpells' 2 bits), exp,
 # gold, items: [the bag's items]}. A savestate's: its RAM (the same zero page in both versions; names of the community
 # disassembly: DisplayedLevel... ExpLB/UB); a log's: as the game makes him when it continues (LoadStats: his level by his
@@ -457,9 +457,9 @@ def cheated(platform, game, adventure):
 
 
 def speedruns(platform, game):
-    """The timed adventures of a game (Sylfried, 2026-11-30; the ports' speedrun.py, in their rules' files): [{id, hero, started, time,
+    """The timed adventures of a game (the ports' speedrun.py, in their rules' files): [{id, hero, started, time,
     end (seconds; none: not reached), broken: [the rules broken], mode: "enhanced" or "normal" (the game it was played in), saved_at,
-    moments: [{name, time (seconds)}] (2026-12-08: its key moments, as they came)}], the newest first; None for a game no port times."""
+    moments: [{name, time (seconds)}] (its key moments, as they came)}], the newest first; None for a game no port times."""
     key = f"{platform}/{game}"
     if key in GAMES:
         name = _rom_name(key)
@@ -489,11 +489,26 @@ def speedruns(platform, game):
 PLAY_TIME_FILES = {"nes/dq1": "play_time.json", "famicom/dq1": "play_time-ja.json"}     # (the port's: dw_pc/paths.py)
 
 
+def _resume(game, mode):
+    """The newest save of a game of the dq456 port in a game mode, to go on from it at once (its launcher's --slot): {slot (1 to 5), hero, chapter
+    (DQ IV) or none, time}, or None."""
+    files = [(f.stat().st_mtime, n, f) for n in range(1, 6) for f in [_dq456_saves(game, mode) / f"data{n}.dat"] if f.is_file()]
+    for mtime, n, f in sorted(files, reverse=True):
+        if _dq456_uid(str(f), mtime, game) is None:              # (not a log the game would load)
+            continue
+        if game == "dq4":
+            from . import maps4
+            state = maps4.log(str(f), mtime) or {}
+            return {"slot": n, "hero": state.get("hero"), "chapter": state.get("chapter"), "time": mtime}
+        return {"slot": n, "hero": _dq456_hero(str(f), mtime, game), "chapter": None, "time": mtime}
+    return None
+
+
 def play_options(platform, game):
-    """The Play tab's choices of a game a port plays and times (Sylfried, 2026-12-01): {mode: "enhanced" or "normal", speedrun: its option
-    (2026-12-07: of either mode, its new adventures timed), key: the mode whose saves are played (MODES), best: {mode: the fastest run over
+    """The Play tab's choices of a game a port plays and times: {mode: "enhanced" or "normal", speedrun: its option
+    (of either mode, its new adventures timed), key: the mode whose saves are played (MODES), best: {mode: the fastest run over
     within the rules (seconds) or none}, runs: its timed adventures (speedruns), timed: the speedrun option is the game's (not yet DQ V's and VI's), played: the port's running time
-    (seconds, every session) or none}; None for another game. The dq456
+    (seconds, every session) or none, resume: its newest save (_resume) or none}; None for another game. The dq456
     port: one settings file for its three games (their mode and timer together), its running time in data/saves/<game>/play_time.json."""
     key = f"{platform}/{game}"
     if key not in GAMES and key not in DQ456_PROGRESS:
@@ -514,7 +529,8 @@ def play_options(platform, game):
     mode, speedrun = ("normal", True) if mode == "speedrun" else ("normal" if mode == "normal" else "enhanced", speedrun is True)   # (the speedrun mode until 2026-12-07)
     timed = key in GAMES or key in DQ456_TIMED
     speedrun = speedrun and timed
-    return {"mode": mode, "speedrun": speedrun, "timed": timed, "key": mode + ("_speedrun" if speedrun else ""),
+    played_mode = mode + ("_speedrun" if speedrun else "")
+    return {"mode": mode, "speedrun": speedrun, "timed": timed, "key": played_mode, "resume": _resume(game, played_mode) if key in DQ456_PROGRESS else None,
             "best": {m: best.get(m) for m in ("enhanced", "normal")}, "runs": runs,
             "played": float(played) if isinstance(played, (int, float)) and not isinstance(played, bool) else None}
 
@@ -534,7 +550,7 @@ def _from_state(doc, japanese=False):
 
 
 def _explored(platform, game, adventure, flags, states, jp):
-    """What an adventure explored and opened (Sylfried, 2026-12-01: the hub's maps show a save's): {maps: [numbers], world:
+    """What an adventure explored and opened (the hub's maps show a save's): {maps: [numbers], world:
     base64 of its overworld's squares or "", doors, chests: [[map, x, y]]}: its record (the port's, its rules' file), and what its
     logs' flags and savestates show (an adventure played before the port kept it)."""
     record = (_rules(platform, game, adventure).get("achievements") or {})
@@ -569,7 +585,7 @@ def _explored(platform, game, adventure, flags, states, jp):
 
 
 def _story(platform, game, adventure):
-    """The triggers an adventure made (Sylfried, 2026-12-07: its save or a savestate, the most advanced; a savestate deleted
+    """The triggers an adventure made (its save or a savestate, the most advanced; a savestate deleted
     takes nothing away): its saves' and what its record noted (the port's, every flag it ever set)."""
     record = _rules(platform, game, adventure["id"]).get("achievements") or {}
     noted = (record.get("facts") or {}).get("flags") if isinstance(record.get("facts"), dict) else None
@@ -605,7 +621,7 @@ def saves(platform, game, lang="en-us"):
             for a, (mode, n, k, f) in zip(out, shown):
                 state = a["saves"][0]["state"] = maps4.log(str(f), f.stat().st_mtime)
                 a.update(hero=state["hero"] if state else None, explored=maps4.explored(_rules(platform, game, a["id"]).get("achievements"), state))
-        else:                                                    # (DQ V, VI: their hero's name, the adventure's in the menus; Sylfried, 2026-12-17)
+        else:                                                    # (DQ V, VI: their hero's name, the adventure's in the menus)
             for a, (mode, n, k, f) in zip(out, shown):
                 a["hero"] = _dq456_hero(str(f), f.stat().st_mtime, game)
         latest = max(out, key=lambda a: a["saves"][0]["time"]) if out else None
@@ -660,7 +676,7 @@ def saves(platform, game, lang="en-us"):
     return {"adventures": out, "latest": list(latest) if latest else None}
 
 
-# --- what the player has looked at in the hub (Sylfried, 2026-11-29: what is new shown as new, until seen or "everything
+# --- what the player has looked at in the hub (what is new shown as new, until seen or "everything
 # discovered"): data/progress/<platform>.<game>.json, the hub's own (data: sources.DATA) ---
 VIEWED_KINDS = ("enemies", "musics", "sounds", "achievements")
 

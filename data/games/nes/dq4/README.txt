@@ -1,7 +1,7 @@
 Dragon Warrior IV (NES): the game file
 ======================================
 
-The hub's Import button (Manage section of the game's sheet) will check a file and copy it here; it keeps its own name.
+The hub's Import button (Settings tab of the game's page) will check a file and copy it here; it keeps its own name.
 
 The ROM of your cartridge (iNES .nes file), or a .zip that holds it, with any name.
 This game is not supported yet: the hub will only show that you have it.
@@ -10,7 +10,7 @@ Your files stay on your computer: git ignores this folder (only this README.txt 
 
 -- Français --
 
-Le bouton Importer du hub (section Gérer de la fiche du jeu) vérifiera un fichier et le copiera ici ; il garde son propre nom.
+Le bouton Importer du hub (onglet Réglages de la fiche du jeu) vérifiera un fichier et le copiera ici ; il garde son propre nom.
 
 La ROM de votre cartouche (fichier .nes au format iNES), ou un .zip qui la contient, avec n'importe quel nom.
 Ce jeu n'est pas encore pris en charge : le hub indiquera seulement que vous l'avez.

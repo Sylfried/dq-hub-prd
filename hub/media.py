@@ -1,4 +1,4 @@
-"""The pictures and videos of the games' sheets (Settings › Pictures and videos; Sylfried, 2026-12-03), downloaded into
+"""The pictures and videos of the games' sheets (Settings › Files and pictures), downloaded into
 data/artwork from the sources the player chooses: the hub's catalogue (games/catalog.json: a game's "media", {kind: link or
 [link, ...] tried in turn, "videos" and "screens": [link or [link, ...], ...]}; a platform's {"logo": ...}) and the scrapers he connects
 to (ScreenScraper, TheGamesDB, SteamGridDB, IGDB): one source for every game, the others when it has nothing.
@@ -16,7 +16,7 @@ from translation import sources
 
 from . import library, phone
 
-PARTS = library.ART + ("videos", "screens")                 # (screens: the screenshots of the sheet's carousel, 2026-12-05)
+PARTS = library.ART + ("videos", "screens")                 # (screens: the screenshots of the sheet's carousel)
 
 PICTURE_IN = library.IMAGES[:-1] + (".tif", ".tiff")      # (no SVG from a link or the player)
 VIDEO_IN = library.VIDEOS + (".avi", ".mkv", ".mov", ".wmv", ".flv", ".mpg", ".mpeg", ".m2ts", ".ts", ".3gp", ".ogv", ".vob")
@@ -554,7 +554,7 @@ def _entries(key, part, order, cat, arts):
 
 
 def media():
-    """What Settings › Pictures and videos shows: for each platform (its logo) and game (its parts), how many files can
+    """What Settings › Files and pictures shows: for each platform (its logo) and game (its parts), how many files can
     be downloaded and how many are there, downloaded by the hub or the player's; the sources and their accounts."""
     ledger, order, cat, arts = _ledger(), _order(), library.catalog(), {}
 

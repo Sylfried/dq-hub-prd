@@ -5,7 +5,7 @@ import base64, importlib.util, io, json, struct, tempfile, types, unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import gallery as G
+from hub import gallery as G, gallery4 as G4
 
 
 def made_up_rom():
@@ -382,10 +382,10 @@ class StudioTest(unittest.TestCase):
 
 
 class Dq4MonsterTest(unittest.TestCase):
-    """DQ IV's monsters (hub/gallery.py _dssa): a DSSA block's pieces and frames as the game lays them out."""
+    """DQ IV's monsters (hub/gallery4.py _dssa): a DSSA block's pieces and frames as the game lays them out."""
     def test_a_map_named_by_its_code(self):
         names = ["maout", "mak1f1", "mam1f1", "mam2f1", "may1f1", "may1f2", "mai1f1", "maa1f1", "cbf1", "cbf2", "dab1", "tatop", "ev03"]
-        label = lambda n: {k: v for k, v in G.dq4_map_label(n, names).items() if v not in (None, 0, "")}   # noqa: E731
+        label = lambda n: {k: v for k, v in G4.dq4_map_label(n, names).items() if v not in (None, 0, "")}   # noqa: E731
         self.assertEqual(label("maout"), {"x": "A", "part": "out"})
         self.assertEqual(label("mak1f1"), {"x": "A", "part": "church"})
         self.assertEqual(label("mam2f1"), {"x": "A", "part": "house", "n": 2})
@@ -436,24 +436,24 @@ class Dq4MonsterTest(unittest.TestCase):
         self.assertEqual((seen["maps"], seen["won"], world[1], world[2:4], any(base64.b64decode(seen["worlds"][1]))), (["caf1"], True, 0, b"\xff\xff", False))      # (the veil's second square)
 
     def test_what_is_kept_of_its_files(self):
-        """What the gallery reads of DQ IV's files (hub/gallery.py _dq4_kept): read once, again when they or its version change (not the hub's code);
+        """What the gallery reads of DQ IV's files (hub/gallery4.py _dq4_kept): read once, again when they or its version change (not the hub's code);
         kept in memory once read, on the disk for the next start."""
         made = []
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(G.sources, "DATA", Path(t)), mock.patch.dict(G.DQ4_KEPT, {"x": 1}), \
-                mock.patch.dict(G._DQ4_KEPT_MEM, clear=True):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(G.sources, "DATA", Path(t)), mock.patch.dict(G4.DQ4_KEPT, {"x": 1}), \
+                mock.patch.dict(G4._DQ4_KEPT_MEM, clear=True):
             apk = Path(t) / "x.apk"
-            read = lambda: G._dq4_kept("x", (apk,), lambda: made.append(1) or [len(made)])        # noqa: E731
+            read = lambda: G4._dq4_kept("x", (apk,), lambda: made.append(1) or [len(made)])        # noqa: E731
             apk.write_bytes(b"1")
             self.assertEqual((read(), read()), ([1], [1]))
             apk.write_bytes(b"22")
             self.assertEqual(read(), [2])
-            G._DQ4_KEPT_MEM.clear()                                                  # (the next start: from the disk)
+            G4._DQ4_KEPT_MEM.clear()                                                  # (the next start: from the disk)
             self.assertEqual(read(), [2])
             (Path(t) / "cache/gallery/mobile-dq4/x.pickle").write_bytes(b"?")
             self.assertEqual(read(), [2])                                            # (in memory: the disk not read again)
-            G._DQ4_KEPT_MEM.clear()                                                  # (unreadable at the next start: made again)
+            G4._DQ4_KEPT_MEM.clear()                                                  # (unreadable at the next start: made again)
             self.assertEqual(read(), [3])
-            G.DQ4_KEPT["x"] = 2
+            G4.DQ4_KEPT["x"] = 2
             self.assertEqual((read(), read()), ([4], [4]))
 
     def test_other_battles_of_a_monster_are_not_phases(self):
@@ -461,12 +461,12 @@ class Dq4MonsterTest(unittest.TestCase):
         engine.TRANSFORMS: the first form of each change) keeps its phases."""
         import re
         m = lambda n, name, scenes: {"n": n, "name": name, "boss": True, "scenes": [{"id": x, "at": [""]} for x in scenes]}     # noqa: E731
-        out = {x["n"]: x for x in G._dq4_phases([m(300, "Foo", ["btl_a"]), m(301, "Foo", ["btl_b", "btl_a"]), m(304, "Aamon", ["btlc"]), m(305, "Aamon", ["btlc"])])}
+        out = {x["n"]: x for x in G4._dq4_phases([m(300, "Foo", ["btl_a"]), m(301, "Foo", ["btl_b", "btl_a"]), m(304, "Aamon", ["btlc"]), m(305, "Aamon", ["btlc"])])}
         self.assertEqual((out[300].get("battles"), [x["id"] for x in out[300]["scenes"]], out[301].get("phase")), (True, ["btl_a", "btl_b"], None))
         self.assertEqual((out[304].get("battles"), out[304]["forms"], out[305]["phase"]), (None, [304, 305], 2))
         engine = (Path(__file__).resolve().parents[2] / "projects" / "dq456-portage" / "dq456_pc" / "core" / "engine.py").read_text(encoding="utf-8")
         changes = {int(a): int(b) for a, b in re.findall(r"(\d+): (\d+)", re.search(r"^TRANSFORMS = \{(.*)\}", engine, re.M).group(1))}
-        self.assertEqual(G.DQ4_CHANGES, set(changes) - set(changes.values()))
+        self.assertEqual(G4.DQ4_CHANGES, set(changes) - set(changes.values()))
 
     def test_a_scenery_the_same_at_every_time_has_no_choice_of_time(self):
         """A battle scenery whose files of each time of day hold the same scenery (indoors) is offered once, the day's; another keeps its times."""
@@ -474,7 +474,7 @@ class Dq4MonsterTest(unittest.TestCase):
             for x in "nde":
                 Path(t, f"map15_btlin_{x}.pkl").write_bytes(b"same")
                 Path(t, f"map15_btlout_{x}.pkl").write_bytes(x.encode())
-            self.assertEqual(G._dq4_scenes({"btlin", "btlout"}), {"btlin": {2: "btlin_d"}, "btlout": {1: "btlout_n", 2: "btlout_d", 3: "btlout_e", 4: "btlout_n"}})
+            self.assertEqual(G4._dq4_scenes({"btlin", "btlout"}), {"btlin": {2: "btlin_d"}, "btlout": {1: "btlout_n", 2: "btlout_d", 3: "btlout_e", 4: "btlout_n"}})
 
     def test_its_battles_prepared_as_the_sheets_ask_them(self):
         """hub/prepare.py: a monster's battle as its sheet asks it (its scenery at the day's time, else the first time it has; none without a scenery), in the
@@ -528,7 +528,7 @@ class Dq4MonsterTest(unittest.TestCase):
                  "var": {(0, 5): {"spans": [(7, 6, 3)], "images": [{"pos": np.zeros((2, 3, 3), np.float32), "uv": None, "col": None}]}}, "imgobj": {}, "pamdef": {}, "pam": [], "sra": [], "sra_plages": [],
                  "groups": {7: (pos, np.zeros((9, 2), np.float32), np.ones((9, 4), np.float32))}, "textures": {7: np.zeros((2, 2, 4), np.uint8)},
                  "tabs": [[(0, -1, -1), (5, 0, -1)]], "motions": [], "sequences": [], "sequence_entries": [], "ean": []}
-        with mock.patch.object(G, "_dq4_map_cache", lambda *_, **__: cache), mock.patch.object(G, "_dq4_cache_folders", lambda: []):
+        with mock.patch.object(G4, "_dq4_map_cache", lambda *_, **__: cache), mock.patch.object(G4, "_dq4_cache_folders", lambda: []):
             raw = M.geometry("x")
         size, = struct.unpack_from("<I", raw)
         head = json.loads(raw[4:4 + size])
@@ -543,7 +543,7 @@ class Dq4MonsterTest(unittest.TestCase):
         first = pairs({0: (0, 4), 2: (2, 30), 3: (3, 100), 20: (9, 500)})             # (a town: its inn, two weapons, a casino's prize)
         later = pairs({0: (0, 6), 2: (3, 120), 28: (12, 350)})                        # (an item again: its first price; another shop's)
         with mock.patch.object(sound_contexts, "_dq4_table", lambda lib, x: {"shop": [first] * 19, "shop5": [first] * 35 + [later]}[x]):
-            self.assertEqual(G._dq4_shops(b""), {2: 30, 3: 100, 12: 350})
+            self.assertEqual(G4._dq4_shops(b""), {2: 30, 3: 100, 12: 350})
         rows = [[struct.unpack("<104H", first)] * 19, [struct.unpack("<104H", first)] * 35 + [struct.unpack("<104H", later)]]
         with mock.patch.object(M, "_shops", lambda: rows):
             self.assertEqual(M.service("haout", 1, 2), {"kind": "weapons", "items": [[2, 30], [3, 100]]})
@@ -552,19 +552,19 @@ class Dq4MonsterTest(unittest.TestCase):
 
     def test_what_an_item_does(self):
         """The glossary's items: the game's words without its codes, an action told in numbers, a text of the hub for each effect."""
-        self.assertEqual(G._dq4_words("@aTorneko@bUne épéeⓠ\r\n Vraimentⓡ\n@c0@"), "Une épée\xa0! Vraiment\xa0?")
-        self.assertEqual((G._dq4_words("@a@bトルネコ「ふむ。\n@c2@"), G._dq4_words("@a@b%0%a00220 can wear it.@c0@"), G._dq4_words(None)), ("ふむ。", "", ""))
+        self.assertEqual(G4._dq4_words("@aTorneko@bUne épéeⓠ\r\n Vraimentⓡ\n@c0@"), "Une épée\xa0! Vraiment\xa0?")
+        self.assertEqual((G4._dq4_words("@a@bトルネコ「ふむ。\n@c2@"), G4._dq4_words("@a@b%0%a00220 can wear it.@c0@"), G4._dq4_words(None)), ("ふむ。", "", ""))
 
         def action(what, who, many, *values):
             r = bytearray(0x48)
             r[0x38], r[0x43], r[0x44] = what, who << 5, many
             struct.pack_into("<4H", r, 0x2C, *values)
             return bytes(r)
-        self.assertEqual(G._dq4_used(action(1, 3, 2, 30, 42, 22, 34), 0), ["use.hit2", 30, 42])
-        self.assertEqual([G._dq4_used(action(2, w, 1, 75, 95, 75, 95), out) for w, out in ((1, 0), (2, 0), (2, 1))], [["use.heal0", 75, 95], ["use.heal1", 75, 95], ["heal1", 75, 95]])
-        self.assertEqual((G._dq4_used(action(5, 1, 1, 20, 30, 20, 30), 1), G._dq4_used(action(2, 2, 3, 1023, 1023, 1023, 1023), 1)), (["mp0", 20, 30], None))
+        self.assertEqual(G4._dq4_used(action(1, 3, 2, 30, 42, 22, 34), 0), ["use.hit2", 30, 42])
+        self.assertEqual([G4._dq4_used(action(2, w, 1, 75, 95, 75, 95), out) for w, out in ((1, 0), (2, 0), (2, 1))], [["use.heal0", 75, 95], ["use.heal1", 75, 95], ["heal1", 75, 95]])
+        self.assertEqual((G4._dq4_used(action(5, 1, 1, 20, 30, 20, 30), 1), G4._dq4_used(action(2, 2, 3, 1023, 1023, 1023, 1023), 1)), (["mp0", 20, 30], None))
         texts = json.loads((Path(G.__file__).parents[1] / "translation/packs/hub/ui/en-us.json").read_text("utf-8"))["texts"]
-        told = {f[0] for t in (G.DQ4_FX, G.DW_ITEM_FX) for fx in t.values() for f in fx} | {"raise", "cursed", "heal1", "mp0", "mp1", "use.heal0", "use.heal1", "use.heal3", "use.hit1", "use.hit2", "use.hit3"}
+        told = {f[0] for t in (G4.DQ4_FX, G.DW_ITEM_FX) for fx in t.values() for f in fx} | {"raise", "cursed", "heal1", "mp0", "mp1", "use.heal0", "use.heal1", "use.heal3", "use.hit1", "use.hit2", "use.hit3"}
         self.assertEqual([k for k in sorted(told) if f"gl.ifx.{k}" not in texts], [])
 
     def test_a_frame_of_pieces(self):
@@ -574,24 +574,24 @@ class Dq4MonsterTest(unittest.TestCase):
         head = b"DSSA" + struct.pack("<HH8x", 5, 1) + struct.pack("<II8x", 3, 1)
         table_at = len(head) + len(cells) + 8
         block = head + cells + bytes(8) + struct.pack("<II", table_at + 8, len(frame)) + frame
-        got_cells, frames, nulls = G._dssa(block, 0)
+        got_cells, frames, nulls = G4._dssa(block, 0)
         self.assertEqual((got_cells, nulls), ({1: [40, 8, 16, 16, 8, 8]}, {5: (3, -26)}))          # (x, y, w, h, its middle x, y; the point left out)
         self.assertEqual(frames, [[[0, 1, 2, -3, 0, 0, 0, 31], [1, 0x10, 3, -9, 4096, 4096, 0, 31]]])
-        pieces = G._dq4_pieces(got_cells, frames[0])                         # (the part of kind 1 moves the whole monster: its jumps)
+        pieces = G4._dq4_pieces(got_cells, frames[0])                         # (the part of kind 1 moves the whole monster: its jumps)
         self.assertEqual(pieces, [[1, 0x10, 5, -12, 4096, 4096, 0, 31]])
-        self.assertEqual(G._dq4_box(got_cells, [pieces]), (-3, -20, 13, -4))
-        self.assertEqual(G._dq4_parts([[1, 0, 2, 3, 4096, 2048, -4096, 31]], {1: 0}, 1, 1), [[0, 0, 1, 2, 1.0, 0.5, 1.0, 1.0]])      # (turned clockwise)
+        self.assertEqual(G4._dq4_box(got_cells, [pieces]), (-3, -20, 13, -4))
+        self.assertEqual(G4._dq4_parts([[1, 0, 2, 3, 4096, 2048, -4096, 31]], {1: 0}, 1, 1), [[0, 0, 1, 2, 1.0, 0.5, 1.0, 1.0]])      # (turned clockwise)
 
     def test_a_triangle_behind_the_camera_is_cut(self):
         import numpy as np
         pos = np.array([[0, 0, 1], [0, 0, -1], [2, 0, 1], [0, 0, -1], [1, 0, -1], [0, 1, -1]], float)      # (one that passes behind it, one behind it)
-        got, uv, _ = G._dq4_near(pos, pos[:, :2], np.ones((6, 4)), np.array([0, 0, 1, 0]), 0)
+        got, uv, _ = G4._dq4_near(pos, pos[:, :2], np.ones((6, 4)), np.array([0, 0, 1, 0]), 0)
         self.assertEqual((len(got), got[:, 2].min(), sorted(set(got[:, 0]))), (6, 0, [0, 1, 2]))
 
     def test_the_feet_where_the_battle_camera_sees_them(self):
         """A monster's feet (the engine's mesh, a battle of the port: 9.95 units before the camera, 1.19 under it) on the DS's screen."""
         import numpy as np
-        M, _ = G._dq4_camera(4 / 3)
+        M, _ = G4._dq4_camera(4 / 3)
         v = M @ np.array([0.0, 3.562, -29.859, 1.0])
-        x, y = (v[0] / v[3] * 0.5 + 0.5) * G.DQ4_SCENE[0], (0.5 - v[1] / v[3] * 0.5) * G.DQ4_SCENE[1]
-        self.assertEqual((round(x), round(y)), G.DQ4_FEET)
+        x, y = (v[0] / v[3] * 0.5 + 0.5) * G4.DQ4_SCENE[0], (0.5 - v[1] / v[3] * 0.5) * G4.DQ4_SCENE[1]
+        self.assertEqual((round(x), round(y)), G4.DQ4_FEET)

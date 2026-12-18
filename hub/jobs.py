@@ -77,7 +77,7 @@ def busy():
 
 
 def stop_all(wait=5.0):
-    """The hub closing (Sylfried, 2026-12-06: closed cleanly, whatever closes it): every task asked to stop, then a few
+    """The hub closing (closed cleanly, whatever closes it): every task asked to stop, then a few
     seconds for them to tidy their files; a game being launched goes on."""
     jobs = [j for j in list(_JOBS.values()) if j.state == "running" and not j.lasting]
     for j in jobs:

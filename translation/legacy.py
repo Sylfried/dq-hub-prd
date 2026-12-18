@@ -1,9 +1,9 @@
 """The language packs -> the files the ports read at each launch. The workshop writes them after every change.
 
 - Dragon Warrior (projects/dw-nes-portage/languages/<code>.json): their "game" part, and their "menus", the port's own
-  texts, the pack's "port.<key>" (since 2026-12-03).
+  texts, the pack's "port.<key>".
 - DQ IV, V, VI (projects/dq456-portage/dq456_pc/languages/<game>/<code>.json, each game its own): their "entries", the
-  port's own texts, the pack's "port.<key>" (since 2026-12-03), for the languages a pack has. Their game texts: the patch
+  port's own texts, the pack's "port.<key>", for the languages a pack has. Their game texts: the patch
   reads the pack itself (build_patch.py --pack).
 
     python -m translation.legacy export    packs -> the ports' files

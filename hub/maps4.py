@@ -13,7 +13,7 @@ import zipfile
 import zlib
 
 from translation import sources
-from . import gallery, progress
+from . import gallery4, progress
 
 KEY = "mobile/dq4"
 WORLDS = ("field", "field_gott", "field_yami")               # (the main world, the island of Zenithia's tower, Nadiria)
@@ -37,7 +37,7 @@ NIGHT = (1, 4)                                                # the time of day:
 
 
 def _apk():
-    return gallery._dq456_files(KEY)[0]
+    return gallery4._dq456_files(KEY)[0]
 
 
 @functools.lru_cache(maxsize=2)
@@ -137,7 +137,7 @@ SHOP_ROWS = (dict(zip("ma mb mc md me sb hc cc tb mf mg cd mh mi ce mj mk en".sp
 @functools.lru_cache(maxsize=1)
 def _shops():
     from . import sound_contexts
-    with zipfile.ZipFile(gallery._dq456_files(KEY)[1]) as z:
+    with zipfile.ZipFile(gallery4._dq456_files(KEY)[1]) as z:
         lib = z.read("lib/arm64-v8a/libdq4core.so")
     return [[struct.unpack("<104H", r) for r in sound_contexts._dq4_table(lib, x)] for x in ("shop", "shop5")]
 
@@ -258,7 +258,7 @@ def stage(name):
             (ax, _, az), (bx, _, bz) = max(((p, q) for p in points for q in points), key=lambda s: (s[0][0] - s[1][0]) ** 2 + (s[0][2] - s[1][2]) ** 2)
             ys = [p[1] for p in points]
             out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
-    c = gallery._dq4_map_cache(name, day_first=False)
+    c = gallery4._dq4_map_cache(name, day_first=False)
     rows = furniture(d)
     things = {}
     for o in (c or {}).get("objects", ()):
@@ -299,7 +299,7 @@ def _turn(x, y, z):
 
 def _untinted():
     """The textures the time of day does not tint (the port's world/map_tint.py)."""
-    for d in gallery._dq4_cache_folders():
+    for d in gallery4._dq4_cache_folders():
         try:
             with open(f"{d}/tz_cles.json", encoding="utf-8") as f:
                 return set(json.load(f)["ids"])
@@ -317,7 +317,7 @@ def geometry(name):
     world/map_objects.py, whose rules the page follows, images: [[an object, its model or -1, first vertex, count, frames, where its
     places are, its uv or -1, its colours or -1]], colours: [{event, delay, loop_delay, repeat, end, keys, parts: [[first vertex, count, its alpha]]}]."""
     import numpy as np
-    c = gallery._dq4_map_cache(name, day_first=False)
+    c = gallery4._dq4_map_cache(name, day_first=False)
     if c is None:
         raise LookupError(name)
     objects, untinted = c["objects"], _untinted()
@@ -455,20 +455,20 @@ def world(n):
 # --- the list of its maps, for their menu ---
 def listing(lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
-    label (hub/gallery.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters)};
+    label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters)};
     none without the port's maps."""
     from . import sound_contexts
-    all_ = gallery.dq4_map_names()
+    all_ = gallery4.dq4_map_names()
     names = [n for n in all_ if n in links() and not n.startswith("ev") and _there(f"map/{n}.stg")]      # (ev: the story's scenes)
     if not names:
         return None
     named = lambda keys: {**sound_contexts.game_names(KEY, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(KEY, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
-    places = named([f"b1007000#{n}" for n in gallery.DQ4_PLACE_OF.values()])
+    places = named([f"b1007000#{n}" for n in gallery4.DQ4_PLACE_OF.values()])
     groups = {}
     for name in names:
-        n = gallery.DQ4_PLACE_OF.get(name[:2])
+        n = gallery4.DQ4_PLACE_OF.get(name[:2])
         place = places.get(f"b1007000#{n}") if n is not None else None
-        label = gallery.dq4_map_label(name, all_)
+        label = gallery4.dq4_map_label(name, all_)
         if place:
             label["place"] = place[:1].upper() + place[1:]
         g = groups.setdefault(n if place else name[:2], {"place": label.get("place"), "kind": label["kind"], "x": label["x"], "maps": []})

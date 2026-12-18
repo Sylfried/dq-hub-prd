@@ -5,15 +5,15 @@
     python -m hub --browser    the default browser
     python -m hub --port N     a fixed port (default: any free one)
 
-The shortcuts start it without a console (pythonw, Sylfried, 2026-12-06): it closes with its window, or a few seconds after
+The shortcuts start it without a console (pythonw): it closes with its window, or a few seconds after
 its page in a browser is closed (the page says goodbye: bye); the tasks running are stopped first (asked when its window
 closes), and every process it started ends with it (hub/__main__.py: a job of Windows), the games it launched excepted.
 Without a console, an error that stops it is shown in a message, its details in data/logs/hub.log.
 Ctrl+C in the console closes the hub (the window, and the port), as closing its window does. Ctrl+R there, or in its
-page, reloads it (Sylfried, 2026-11-27; Ctrl+R rather than R alone since 2026-11-29): python -m hub (hub/__main__.py) runs this one in a process of its own and starts it again
+page, reloads it (Ctrl+R rather than R alone): python -m hub (hub/__main__.py) runs this one in a process of its own and starts it again
 with its code as it is now (on the same port, in the same console), and the page opens again where it was: its page,
 the hub's choices kept in the browser, what its view keeps (the page tells the hub where it is: ping, here; the hub
-started again gives it back once: resume). Its window is hub/__main__.py's (2026-12-06): kept, its page loaded again
+started again gives it back once: resume). Its window is hub/__main__.py's: kept, its page loaded again
 (DQ_HUB_SHELL: this process opens no window, it says where it serves in DQ_HUB_READY); without it, this process's own
 window opens again; a page in the browser or Edge reloads itself when it finds the hub again. The page's button moves the
 hub between its window and the browser (hub_switch: started again there, the page left behind closed).
@@ -31,7 +31,7 @@ from translation import workshop as workshop_module
 from translation.pack import fields
 from translation.workshop import Workshop
 
-from . import bonus, edition, gallery, games, jobs, jukebox, library, maps4, media, phone, ports, progress, studio
+from . import bonus, edition, gallery, gallery4, games, jobs, jukebox, library, maps4, media, phone, ports, progress, studio
 from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime, system_language
 
 TASKS = {                                   # long tasks (hub/jobs.py): name -> function(job, **args)
@@ -39,7 +39,7 @@ TASKS = {                                   # long tasks (hub/jobs.py): name -> 
     "title_modules": games.install_title_modules,
     "get_apks": phone.get_apks, "backup_saves": phone.backup_saves, "install": phone.install, "restore_saves": phone.restore_saves,
     "phone_to_pc": phone.phone_to_pc, "pc_to_phone": phone.pc_to_phone,
-    "media_download": media.download, "media_convert": media.convert, "ffmpeg": media.install_ffmpeg,
+    "add_files": library.add_files, "media_download": media.download, "media_convert": media.convert, "ffmpeg": media.install_ffmpeg,
 }
 
 WEB = Path(__file__).resolve().with_name("web")
@@ -94,7 +94,7 @@ workshop_module.ON_CHANGE.append(_hub_text_changed)
 class Api:
     """The methods the page may call."""
     WORKSHOP = ("projects", "set_words", "summary", "check_counts", "values", "rows", "facets", "find", "detail", "charset", "change", "read_files", "add_language", "measure", "marks", "set_mark")
-    LIBRARY = ("library", "saves", "packs", "settings", "set_settings", "set_screen_look", "system", "open_folder", "exports", "gather_list", "gather", "delete_artwork", "windows_assist")
+    LIBRARY = ("library", "saves", "packs", "settings", "set_settings", "set_screen_look", "system", "open_folder", "delete_artwork", "windows_assist")
     MEDIA = {"media": media.media, "media_delete": media.delete, "media_account": media.set_account, "media_forget": media.forget_account,
              "media_test": media.test_account, "media_site": media.open_site}
 
@@ -119,13 +119,13 @@ class Api:
             self.last_call = time.time()
 
     def idle(self):
-        """Back once the page has asked nothing for a second: the warm-up after its calls, not beside them (Sylfried, 2026-12-09:
-        a game's page long to come while the hub had just started)."""
+        """Back once the page has asked nothing for a second: the warm-up after its calls, not beside them
+        (a game's page long to come while the hub had just started)."""
         while self.calls or time.time() - self.last_call < 1:
             time.sleep(0.2)
 
     def warm(self):
-        """What the pages show read before they are opened (Sylfried, 2026-11-29: everything loaded from the start, every
+        """What the pages show read before they are opened (everything loaded from the start, every
         count there at once): the font of the library's game windows, each game's sounds and Bonus, then the checks of every translation (a few seconds each the
         first time; a few texts at a time, between the pages' own calls)."""
         def quietly(f, *args):
@@ -133,7 +133,7 @@ class Api:
                 return f(*args)
             except Exception:                                   # (a game's files missing or unreadable: its page says so)
                 return None
-        self.booted.wait(5)                                     # (the page's first calls first: it shows sooner, 2026-12-06)
+        self.booted.wait(5)                                     # (the page's first calls first: it shows sooner)
         quietly(media.loading_covers)                            # (the next start's loading screen)
         for game, kind in (("nes/dq1", "nes"), ("famicom/dq1", "famicom")):     # (the games' fonts of the library's windows first: it shows them)
             self.idle()
@@ -149,8 +149,8 @@ class Api:
             if g["ready"]:
                 self.idle()
                 quietly(gallery._read, g["platform"], g["game"])
-        for key in gallery.DQ456_GALLERY:                       # (DQ IV's Bonus: its models, then each monster's actions, ready before they are asked)
-            if quietly(gallery._dq456_ready, key):
+        for key in gallery4.DQ456_GALLERY:                       # (DQ IV's Bonus: its models, then each monster's actions, ready before they are asked)
+            if quietly(gallery4._dq456_ready, key):
                 platform, game = key.split("/")
                 self.idle()
                 quietly(gallery.models, platform, game, library.settings().get("language") or "en-us")
@@ -401,9 +401,6 @@ class Api:
             with self.lock:
                 got = getattr(bonus, name.removeprefix("bonus_"))(**args)
                 return {**got, **bonus.state(args["platform"], args["game"], lang)}      # (its names in the hub's language)
-        if name == "game_status":
-            with self.lock:
-                return games.status(**args)
         if name == "game":
             with self.lock:
                 return library.game_info(**args)
@@ -420,7 +417,7 @@ class Api:
 
 class Server(ThreadingHTTPServer):
     """The hub's server: a page that goes away meanwhile (moved on, its window closed, the hub closing) is no error
-    (Sylfried, 2026-11-29: errors on closing the hub; Windows: ConnectionAbortedError)."""
+    (errors on closing the hub; Windows: ConnectionAbortedError)."""
     request_queue_size = 128                                     # (a page asking for many pictures at once: none refused, its ping neither)
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
@@ -431,7 +428,7 @@ _SLIME = []
 
 
 def _slime():
-    """The loading screens' slime of this start of the hub (Sylfried, 2026-12-17: the same from the window's screen to the page's last loading):
+    """The loading screens' slime of this start of the hub (the same from the window's screen to the page's last loading):
     the one its window drew (hub/__main__.py, DQ_HUB_SLIME), else one drawn once (hub/__init__.py pick_slime); its path, or None."""
     if not _SLIME:
         f = os.environ.get("DQ_HUB_SLIME")
@@ -492,9 +489,18 @@ def _games_stamp():
 
 def make_handler(api, token):
     class Handler(BaseHTTPRequestHandler):
+        def parse_request(self):
+            """Only what is asked at the hub's own address: never under another site's name made to lead here (DNS rebinding)."""
+            if not super().parse_request():
+                return False
+            if self.headers.get("Host") != "127.0.0.1:%d" % self.server.server_address[1]:
+                self.send_error(403)
+                return False
+            return True
+
         def _kept(self, tag):
             """A picture, sound or font the page already has (its tag the same: the hub's code and the games' files unchanged): 304, nothing
-            sent again, the browser's own copy shown at once (Sylfried, 2026-12-10: the hub's loadings as short as can be)."""
+            sent again, the browser's own copy shown at once (the hub's loadings as short as can be)."""
             self.tag = '"%s"' % tag
             if self.headers.get("If-None-Match") != self.tag:
                 return False
@@ -636,18 +642,44 @@ def make_handler(api, token):
                 given = (urllib.parse.parse_qs(query).get("t") or [None])[0]
             if given != token or not path.startswith("/api/"):
                 return self._send(403, b"forbidden", "text/plain")
+            if path == "/api/drop":
+                return self._dropped((urllib.parse.parse_qs(query).get("name") or [""])[0])
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             mine = path[5:] not in QUIET
             if mine:
                 api.asked(1)
             try:
                 result = {"ok": True, "result": api.call(path[5:], json.loads(body or b"{}") if path != "/api/bye" else {})}
-            except Exception as e:                       # shown by the page
-                result = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            except Exception as e:                       # shown by the page ("said"), but for one the hub did not foresee
+                foreseen = isinstance(e, (ValueError, RuntimeError, OSError)) or type(e) is LookupError
+                result = {"ok": False, "error": f"{type(e).__name__}: {e}", "said": str(e) if foreseen else ""}
             finally:
                 if mine:
                     api.asked(-1)
             self._send(200, json.dumps(result, ensure_ascii=False).encode("utf-8"), "application/json")
+
+        def _dropped(self, name):
+            """A file dropped on the page, written as it comes beside the others (library.add_files then puts them with their games)."""
+            name, left = re.split(r"[\\/]", name)[-1], int(self.headers.get("Content-Length") or 0)
+            if not name.lower().endswith(library.GIVEN) or not left:
+                return self._send(400, b"not a game file", "text/plain")
+            folder = library.dropped()
+            folder.mkdir(parents=True, exist_ok=True)
+            part = folder / (secrets.token_hex(6) + ".part")
+            with open(part, "wb") as f:
+                while left:
+                    block = self.rfile.read(min(left, 1 << 20))
+                    if not block:
+                        break
+                    f.write(block)
+                    left -= len(block)
+            if left:                                         # (the page closed, or the copy was stopped)
+                part.unlink()
+                return self._send(400, b"incomplete", "text/plain")
+            place = folder / part.stem / name                # (two files of the same name: each its own folder)
+            place.parent.mkdir()
+            part.replace(place)
+            self._send(200, b'{"ok": true}', "application/json")
 
         def log_message(self, *args):
             pass
@@ -725,7 +757,7 @@ class _Both:
 
 
 def _log():
-    """The errors the console shows, also in data/logs/hub.log: the hub's last start (Sylfried, 2026-11-29: errors on
+    """The errors the console shows, also in data/logs/hub.log: the hub's last start (errors on
     closing the hub, gone too quickly to copy)."""
     try:
         folder = library.data() / "logs"
@@ -783,7 +815,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     # (whether it has a console: as hub/__main__.py says, else its input; Windows' NUL, given without a console, says it is one)
     console = os.environ["DQ_HUB_CONSOLE"] == "1" if os.environ.get("DQ_HUB_CONSOLE") in ("0", "1") else bool(sys.stdin and sys.stdin.isatty())
-    if not console:                                              # (pythonw: nobody reads it, and it may not be writable; 2026-12-06)
+    if not console:                                              # (pythonw: nobody reads it, and it may not be writable)
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     ui = _texts()
     if os.name == "nt" and console:
@@ -794,7 +826,7 @@ def main(argv=None):
         return 0
     _log()
     try:
-        library.split_famicom()                                  # (the Famicom's games' files, once: 2026-11-29)
+        library.split_famicom()                                  # (the Famicom's games' files, once)
     except OSError as e:
         print("split_famicom:", e)
     if os.name == "nt" and not a.resume:                         # (shortcuts made before 2026-12-06: without a console now; not at a reload)
@@ -802,7 +834,7 @@ def main(argv=None):
         threading.Thread(target=install.refresh_shortcuts, daemon=True).start()
     server, url, api = serve(a.port)
     api.mode, api.ui = mode, ui
-    shell = mode == "app" and os.environ.get("DQ_HUB_SHELL") == "1"     # (its page in hub/__main__.py's window, 2026-12-06)
+    shell = mode == "app" and os.environ.get("DQ_HUB_SHELL") == "1"     # (its page in hub/__main__.py's window)
     try:
         api.resume = json.loads(a.resume) if a.resume else None
     except ValueError:
@@ -840,7 +872,7 @@ def main(argv=None):
         if mode == "app":
             try:
                 import webview                                  # pywebview: a real window (it closes on Ctrl+C)
-                if os.name == "nt":                             # (a taskbar button of its own, with the hub's icon, not Python's: 2026-12-06)
+                if os.name == "nt":                             # (a taskbar button of its own, with the hub's icon, not Python's)
                     import ctypes
                     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DQ.HUB")
                 api.window = webview.create_window("DQ HUB", at, width=1440, height=900, min_size=(1000, 680), maximized=True)

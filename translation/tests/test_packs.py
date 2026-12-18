@@ -68,7 +68,7 @@ class Packs(unittest.TestCase):
         self.assertEqual(L.dw_dumps(doc), f.read_text("utf-8"))
 
     def test_dragon_warrior_menus_from_the_pack(self):
-        # (the port's own texts in the pack as "port.<key>", 2026-12-03: a change there goes to the file's "menus", never to its "game")
+        # (the port's own texts in the pack as "port.<key>": a change there goes to the file's "menus", never to its "game")
         doc = {"name": "x", "help": "", "menus": [{"key": "menu.title", "en": "Menu", "text": ""}], "game": [{"key": "dialog.01.00", "text": "A"}]}
         p = L.dw_to_pack(doc, "fr-fr")
         self.assertEqual(p.texts, {"dialog.01.00": "A", "port.menu.title": None})

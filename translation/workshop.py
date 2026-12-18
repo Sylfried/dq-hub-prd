@@ -35,7 +35,7 @@ def language_name(code):
 # --- the editor's form: the parts of a text the translator types, without the codes the game always has ---
 _DIALOG = re.compile(r"@a([^@]*)@b(.*?)(\r?\n@c\d+@)", re.S)
 
-# DQ IV-VI, what the game's code says (2026-11-25: libdqNcore.so and the Unity data of the APK). The messages (files
+# DQ IV-VI, what the game's code says (libdqNcore.so and the Unity data of the APK). The messages (files
 # b0...) are drawn by the game's TextCanvas with English.font, the only font it loads in English (Large.font is the
 # Japanese one); its message windows break their lines themselves (CTextAutoReturn) at 410 units (field, shops) or 470
 # (battle). The menus and lists (files b1...) are drawn by Unity with the bitmap font SE-GARRIR (data.unity3d), whose
@@ -85,7 +85,7 @@ def split_form(text, like=""):
     return {"kind": "raw", "text": text}
 
 
-# The codes of a DQ IV-VI text the translator never types (2026-11-25, what the game's code does with them,
+# The codes of a DQ IV-VI text the translator never types (what the game's code does with them,
 # libdqNcore.so: ardq::MessageMacro::processMessage, ardq::TextAPI::getMessage, CTextAutoReturn::AutoReturn):
 # - variants %A0120%X…%Y…%Z (the game keeps one: for one hero, one count...): ⟨…|…⟩, their conditions (A0120) kept
 #   aside in the form ("conds", in order; "conds_en": the English's);
@@ -347,7 +347,7 @@ class Project:
         others = {}
         self.english = english(self.source, self.official_en, self.canon, others) if self.method == "official-alignment" else {}
         for k in [k for k in others if k.startswith(sources.PORT)]:     # (the port's own texts: not the game's, never moved
-            others.pop(k)                                                 # to one of its keys, 2026-12-06)
+            others.pop(k)                                                 # to one of its keys)
             self.english[k] = "added"
         self.moved = {k: self._nearest(k, keys) for k, keys in others.items()}
         self.moved = {k: v for k, v in self.moved.items() if v}
@@ -692,7 +692,7 @@ class Project:
         if key in self._final:
             return self._final[key]
         e = self.pack.texts.get(key)
-        if self.engine and "#" in key:                          # (the port's own texts: not the patch's, 2026-12-06)
+        if self.engine and "#" in key:                          # (the port's own texts: not the patch's)
             f, i = key.split("#")
             origin, text = self.engine.text(f + ".mpt", int(i), self.source[key], e)
             out = ({"rom": "official", "patch": "own"}.get(origin, "source"), self.source[key] if text is None else text)
@@ -711,7 +711,7 @@ class Project:
 
     def _ref(self, key):
         """The official key the text takes or would take: the pack's; else, its English moved, the key of the official
-        version with the same English (2026-11-25, Sylfried's); else the same key."""
+        version with the same English; else the same key."""
         return official_key(self.pack.texts.get(key), key) or self.moved.get(key) or (key if key in self.official else None)
 
     def _nearest(self, key, keys):
@@ -869,7 +869,7 @@ class Project:
         return keys
 
     def facets(self, english=(), translation=(), checks=(), problems="", **_):
-        """What the filters keep, every file together (Sylfried, 2026-11-29): {files: [{id, label, count}] the files holding
+        """What the filters keep, every file together: {files: [{id, label, count}] the files holding
         texts they keep (every file when none is chosen), with how many; english, translation, checks: {value: the texts
         that value would keep with the other filters as they are}; checks: None while the checks of every text are not
         known (the first time: counted aside)."""
@@ -899,8 +899,7 @@ class Project:
 
     def find(self, find="", all_files=False, **filters):
         """Where a text is found in the list the filters make (the search moves, never filters): {count: texts in the
-        list, at: the places (0, 1...) of those that hold it, keys: their keys, files: their files}. With all_files
-        (Sylfried, 2026-11-25), in every file's list (the other filters kept): at, each one's place in its own file's."""
+        list, at: the places (0, 1...) of those that hold it, keys: their keys, files: their files}. With all_files, in every file's list (the other filters kept): at, each one's place in its own file's."""
         keys = self._view(**{**filters, "search": ""} if not all_files else {**filters, "file": "", "search": ""})
         find = find.replace("\u00a0", " ").lower()
         seen, at, hits = {}, [], []
@@ -959,7 +958,7 @@ class Project:
             if not self.pack.official:
                 raise ValueError("this pack names no official version")
             e = {**keep, "official": True if change["official"] in (True, key) else change["official"]}
-        if "text" in change:                                # (saved empty: left empty on purpose, done; Sylfried, 2026-11-25)
+        if "text" in change:                                # (saved empty: left empty on purpose, done)
             text = change["text"] or ""
             if not content(text):
                 e = {**keep, "text": "{empty}" if self.game.startswith("nes/") else text}      # (Dragon Warrior's port: its mark)
@@ -1048,7 +1047,7 @@ class Workshop:
             self._open[(game, language)].words = self.words
         return self._open[(game, language)].fresh()
 
-    # --- bookmarks: one per tab of the workshop (Sylfried, 2026-11-25), kept in the player's data (never in git) ---
+    # --- bookmarks: one per tab of the workshop, kept in the player's data (never in git) ---
     def _marks_path(self):
         return sources.DATA / "settings" / "workshop-marks.json"
 
@@ -1074,7 +1073,7 @@ class Workshop:
         """The web font of a game (translation/gamefont.py) made from the player's files, or None."""
         from . import gamefont
         if (game, kind) in (("nes/dq1", "nes"), ("famicom/dq1", "famicom")):     # (made from the ROM alone: no project to read,
-            from types import SimpleNamespace                                     # the hub's start not slowed; 2026-12-06)
+            from types import SimpleNamespace                                     # the hub's start not slowed)
             return gamefont.font_file(SimpleNamespace(game=game), kind)
         entry = next((x for x in self.projects() if x["game"] == game), None)
         if not entry or not entry["languages"] or game == sources.HUB:

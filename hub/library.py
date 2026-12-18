@@ -4,7 +4,7 @@ imported under the right name), their pictures, saves and language packs, and th
 Everything the player owns is in data/ (README.txt in each folder); the hub only reads it, and writes there when the
 player imports a file, changes a setting or makes a patch.
 """
-import json, os, re, shutil, subprocess, sys, time, zipfile
+import copy, json, os, re, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
 
 from translation import sources
@@ -198,6 +198,60 @@ def import_files(platform, game, paths, version=None):
     return out
 
 
+# --- files given without saying which game they are: recognised by what is in them ---
+GIVEN = (".apk", ".nes", ".nds", ".zip")
+
+
+def recognise(path):
+    """(platform, game) of a file of a game the hub plays, or of a DS ROM the translations read; None for another one."""
+    from .phone import PACKAGES
+    ext = Path(path).suffix.lower()
+    if ext == ".apk":                                            # (its package, named in its manifest)
+        try:
+            with zipfile.ZipFile(path) as z:
+                manifest = z.read("AndroidManifest.xml")
+        except (zipfile.BadZipFile, KeyError, OSError):
+            return None
+        return next((("mobile", f"dq{n}") for n, name in PACKAGES.items() if name.encode() in manifest or name.encode("utf-16-le") in manifest), None)
+    inner = [n.lower() for n in _zip_names(path) or []] if ext == ".zip" else [str(path).lower()]
+    if any(n.endswith(".nes") for n in inner):
+        version = _dw_version(path)
+        return version and ("famicom" if version.startswith("Dragon Quest") else "nes", "dq1")
+    if any(n.endswith(".nds") for n in inner):
+        n = sources.DS_CODES.get(sources._ds_code(Path(path)))
+        return n and ("ds", f"dq{n}")
+    return None
+
+
+def add_files(job, paths=None):
+    """Files, or folders looked into, each put with the game it belongs to; without paths, those the page was given (dropped(), then
+    removed). -> {added: [{name, game}], refused: [reasons], unknown: how many files of these kinds belong to none of these games}"""
+    drop = dropped()
+    found = [f for p in map(Path, paths if paths is not None else [drop]) for f in (sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else [p]) if f.suffix.lower() in GIVEN]
+    out = {"added": [], "refused": [], "unknown": 0}
+    try:
+        for i, f in enumerate(found):
+            job.progress(i / len(found), f.name)
+            if data().resolve() in f.resolve().parents and drop not in f.resolve().parents:      # (the hub's own folder: those it has already)
+                continue
+            game = recognise(f)
+            if not game:
+                out["unknown"] += 1
+                continue
+            r = import_files(*game, [f])
+            out["added"] += [{"name": n, "game": "/".join(game)} for n in r["imported"]]
+            out["refused"] += r["refused"]
+    finally:
+        if paths is None:
+            shutil.rmtree(drop, ignore_errors=True)
+    return out
+
+
+def dropped():
+    """The folder of the files the page is given, until they are with their game (hub/server.py /api/drop)."""
+    return (data() / "cache" / "dropped").resolve()
+
+
 def videos(platform, game):
     """The gameplay videos the player gave for a game (data/artwork/<platform>/<game>/videos)."""
     folder = data() / "artwork" / platform / game / "videos"
@@ -353,7 +407,7 @@ def game_info(platform, game):
 
 
 def file_code(code):
-    """A language in a file's name (Sylfried, 2026-12-01: "Dragon Warrior (USA) (FR).zip"): its language part, or its whole code
+    """A language in a file's name ("Dragon Warrior (USA) (FR).zip"): its language part, or its whole code
     when another language of the list has the same language part and the region is not the language's own (FR-CA, PT-BR)."""
     lang, _, region = code.partition("-")
     others = [c["code"] for c in sources.languages() if c["code"] != code and c["code"].partition("-")[0] == lang]
@@ -379,10 +433,6 @@ def exports():
                     "files": sorted(f.name for f in folder.glob("*.apk")),
                     "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp.stat().st_mtime))})
     return out
-
-
-def gather_list():
-    return [{"source": str(src.relative_to(ROOT)), "game": f"{platform}/{game}"} for src, platform, game in old_files()]
 
 
 def _brief(p, g):
@@ -421,7 +471,7 @@ def saves(platform, game):
 
 def save_files(platform, game, mode=None):
     """The game's own save files kept by its port, in the format the game writes them (the 8 KB battery RAM of the
-    cartridge, the phone's adventure logs), of one game mode (progress.MODES; Sylfried, 2026-12-07: the one the Play tab has
+    cartridge, the phone's adventure logs), of one game mode (progress.MODES: the one the Play tab has
     chosen, by default): [(path, name in a zip)]."""
     from . import progress
     mode = mode or (progress.play_options(platform, game) or {}).get("key", "enhanced")
@@ -451,7 +501,18 @@ def export_saves(platform, game, dest, mode=None):
 
 
 # --- language packs ---
+_stats = {}                                                     # (a pack counted once, until it or its game's texts change)
+
+
 def pack_stats(path):
+    path = Path(path)
+    now = (sources.stamp(path), sources.stamp(sources.cache_path(f"{path.parent.parent.name}/{path.parent.name}")))
+    if _stats.get(path, (None,))[0] != now:
+        _stats[path] = (now, _pack_stats(path))
+    return copy.deepcopy(_stats[path][1])
+
+
+def _pack_stats(path):
     p = Pack.load(path)
     count = {"total": len(p.texts), "official": 0, "corrected": 0, "own": 0, "none": 0, "empty": 0}
     known = p.game in sources.translatable()
@@ -506,7 +567,7 @@ def set_ui_source_text(key, text):
     return text
 
 
-# --- the player's own changes to the hub's texts (Sylfried, 2026-12-05): each one noted in data/settings/hub-texts.json with
+# --- the player's own changes to the hub's texts: each one noted in data/settings/hub-texts.json with
 # the official text it replaced, so that an update of the hub keeps them: they become its official texts, then the file
 # is emptied (take_ui_changes) ---
 def _ui_changes_path():
@@ -584,12 +645,12 @@ def import_pack(path):
 
 
 # --- settings ---
-# The look (Sylfried, 2026-12-07): its elements, each a setting of its own, their options and the themes, each a choice of
+# The look: its elements, each a setting of its own, their options and the themes, each a choice of
 # every element at once (hub/web/themes.json, read by the page too); "theme": the one chosen last, "defaut" once an element
 # is changed ("Custom": "custom", the player's own choices, kept when a theme is chosen).
 THEMES = json.loads((Path(__file__).with_name("web") / "themes.json").read_text("utf-8"))
 ELEMENTS = THEMES["elements"]
-DEFAULTS = {**THEMES["presets"]["defaut"], "scale": "m", "theme": "defaut", "custom": {}, "follow_game": True, "language": "",
+DEFAULTS = {**THEMES["presets"]["defaut"], "scale": "m", "theme": "defaut", "custom": {}, "follow_game": False, "language": "",
             "last_game": "", "view": "list", "game_languages": {}, "video_muted": False,
             "reduce_motion": False, "box_fixed": False, "achievement_cards": True, "contrast": False, "focus_ring": False, "speak": False, "dictation": False, "unlocked": {},
             "media_source": "hub", "media_fallback": True,           # pictures and videos: the source used first, the others after
@@ -635,8 +696,8 @@ def set_settings(**changes):
     return s
 
 
-# The look of the hub's own screens while it starts or reloads (hub/__main__.py's window, before its page: Sylfried,
-# 2026-12-06): the theme the page showed last, its colours and font as the page computed them (CSS values, nothing else).
+# The look of the hub's own screens while it starts or reloads (hub/__main__.py's window, before its page):
+# the theme the page showed last, its colours and font as the page computed them (CSS values, nothing else).
 # Its attributes too ("attrs": the theme, or its mode, ground, accent, font): the page's first look (hub/server.py: index.html).
 LOOK_KEYS, LOOK_VALUE = ("bg", "page", "size", "text", "accent", "font"), re.compile(r"[#\w\s.,%()'\"/+-]{0,1500}")
 LOOK_ATTRS, LOOK_ATTR = ("theme", *ELEMENTS, "light", "pcmode"), re.compile(r"[a-z0-9-]{1,40}")
@@ -673,7 +734,7 @@ def first_look():
 
 
 def pc_mode():
-    """The PC's mode for the look that follows it ("systeme", 2026-12-07): Windows' apps' mode, else light."""
+    """The PC's mode for the look that follows it ("systeme"): Windows' apps' mode, else light."""
     if os.name != "nt":
         return "clair"
     import winreg
@@ -726,7 +787,7 @@ def open_folder(path):
     return str(p)
 
 
-# --- Windows' own help for the eyes and the hands (Sylfried, 2026-12-02: a mode for the visually impaired, Windows' dictation) ---
+# --- Windows' own help for the eyes and the hands (a mode for the visually impaired, Windows' dictation) ---
 def windows_assist(what):
     """Starts Windows' Narrator ("narrator"), or its voice typing in the text field the hub's page has chosen ("dictation":
     Win+H). False elsewhere than on Windows."""
@@ -747,8 +808,8 @@ def windows_assist(what):
     raise ValueError(what)
 
 
-# The gamepad read by Windows (XInput), for the hub's window: its WebView2 may give the page no gamepad at all (Sylfried,
-# 2026-12-05: the gamepad did nothing in the hub). The page asks while its own Gamepad API has none.
+# The gamepad read by Windows (XInput), for the hub's window: its WebView2 may give the page no gamepad at all
+# (the gamepad did nothing in the hub). The page asks while its own Gamepad API has none.
 XINPUT_BUTTONS = ((0x1000, 0), (0x2000, 1), (0x4000, 2), (0x8000, 3), (0x0100, 4), (0x0200, 5), (0x0020, 8), (0x0010, 9),
                   (0x0040, 10), (0x0080, 11), (0x0001, 12), (0x0002, 13), (0x0004, 14), (0x0008, 15))     # (bit, the standard mapping's button)
 _xinput = []

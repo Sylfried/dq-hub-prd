@@ -1,11 +1,11 @@
-// --- The Studio (Sylfried, 2026-12-07: a main tab between the Library and the Translator; hub/studio.py): a game's title
+// --- The Studio (a main tab between the Library and the Translator; hub/studio.py): a game's title
 // screen redrawn from what the hub reads in the player's own files (hub/gallery.py models: its title screen and its
 // animation, its logo, its graphics; the game's font), on as many frames as an animation needs. Dragon Warrior, Dragon
 // Quest (Famicom) and DQ IV for now; what each game does with a creation (put back in the game) comes later.
 // Tools: select (and move what is selected, cut, copy, paste), pencil, eraser, paint bucket, eyedropper, line, rectangle,
 // text in the game's font, the game's elements (a part of one of its pictures, placed as a selection); the frames under
 // the picture (added, copied, moved, removed, each its duration), the previous one seen through, played; undo and redo.
-// A title screen for each language, as the translations' packs (Sylfried, 2026-12-07 15:15): the language chosen in the bar
+// A title screen for each language, as the translations' packs: the language chosen in the bar
 // (those made, then another added); each one open stays as it is while the hub is open (ST.docs); saved, exported as
 // pictures or animations. ---
 const ST = { key: null, lang: null, data: null, list: [], docs: {}, tool: "pencil", color: "#FCFCFC", size: 1, filled: false, grid: true, onion: false, all: false, text: 1,
@@ -33,13 +33,13 @@ const stTip = (k, keys) => esc(t(k) + (keys ? ` (${keys})` : ""));
 const stNes = () => ST.key !== "mobile/dq4";
 const stDoc = () => ST.docs[ST.key + "|" + ST.lang];
 const stFrame = () => { const D = stDoc(); return D && D.frames[D.at]; };
-// the frames a change is made on (Sylfried, 2026-12-07: a title screen animated, its every frame changed at once): the one
+// the frames a change is made on (a title screen animated, its every frame changed at once): the one
 // shown, or all of them
 const stTargets = () => (ST.all ? stDoc().frames : [stFrame()]);
 const stCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 function stCopy(src) { const c = stCanvas(src.width, src.height); c.getContext("2d").drawImage(src, 0, 0); return c; }
 const stCtx = (cv) => { const g = cv.getContext("2d", { willReadFrequently: true }); g.imageSmoothingEnabled = false; return g; };
-// a frame: a drawing a layer (its cels; layers: Sylfried, 2026-12-07, D.layers from the bottom, D.layer the one drawn on),
+// a frame: a drawing a layer (its cels; layers, D.layers from the bottom, D.layer the one drawn on),
 // the elements added on a layer (a logo, a text: moved with the mouse until put in its drawing), its duration
 const stCel = (f, id = stDoc().layer) => f.cels[id] || (f.cels[id] = stCanvas(stDoc().w, stDoc().h));
 const stLayerOf = (id) => stDoc().layers.find((l) => l.id === id);
@@ -72,14 +72,15 @@ APP.views.studio = {
     if (APP.views[APP.current] !== this) return;
     store("hub.studio.game", key);
     if (SIDE.lib) sideAt(key);
-    $("view").innerHTML = `<div class="studio">
+    $("view").innerHTML = `<div class="studio"><h1 class="sr">${esc(t("nav.studio"))}</h1>
       <header class="ghead"><div class="ghrow"><div role="tablist" class="hscroll" id="st-plats" aria-label="${esc(t("platforms"))}"></div><span class="stwhat">${esc(t("st.title"))}</span></div></header>
       <div class="stbody" id="st-body"><div class="skel sk-cards"></div></div></div>`;
     if (SIDE.lib) platTabs($("st-plats"), sideVersions(key).filter((e) => ST_GAMES.includes(e.key)), key, (k) => go("#/studio/" + k));
     ST.key = key; stStop();
     const [platform, game] = key.split("/");
     let data = null, list = [];
-    try { [data, list] = await Promise.all([api("gallery_models", { platform, game, lang: LANG }), api("studio_designs", { platform, game })]); } catch (e) { data = null; }
+    const e = SIDE.lib && sideVersions(key).find((x) => x.key === key);
+    if (!e || e.provided) try { [data, list] = await Promise.all([api("gallery_models", { platform, game, lang: LANG }), api("studio_designs", { platform, game })]); } catch (e) { data = null; }
     if (APP.views[APP.current] !== this || ST.key !== key) return;
     if (!data) { $("st-body").innerHTML = `<p class="muted stnone">${esc(t("st.files"))}</p>`; return; }
     ST.data = data; ST.list = list;
@@ -161,7 +162,7 @@ async function stSave(quiet) {
     ST.list = await api("studio_designs", { platform, game });
     if (!quiet) toast(t("st.saved", { lang: langName(language) }));
     stHead();
-    if (ST_IN_GAME.includes(ST.key)) {                         // (what the console cannot show of it: said at once, Sylfried 2026-12-07)
+    if (ST_IN_GAME.includes(ST.key)) {                         // (what the console cannot show of it: said at once)
       const c = await api("studio_check", { platform, game, language }).catch(() => null);
       if (c && !c.ok) toast(t("st.game." + c.kind, c.values || {}), true);
     }
@@ -248,7 +249,7 @@ function stSide() {
   if (ST.seen) { ST.seen.disconnect(); ST.seen = null; }
   const sw = (c) => `<button type="button" class="stsw${c.toLowerCase() === ST.color.toLowerCase() ? " on" : ""}" data-c="${c}" style="--c:${c}" title="${c}" aria-label="${c}"></button>`;
   const own = stColours(), nes = stNes() && ST.data.maps ? [...new Set(ST.data.maps.fade.nes)] : [];
-  // (Sylfried, 2026-12-07: the side in tabs, Drawing, Layers, Elements; their parts folded or not, as they were left)
+  // (the side in tabs, Drawing, Layers, Elements; their parts folded or not, as they were left)
   const tab = ST.sideTab = ST.sideTab || store("hub.studio.tab") || "draw", shut = new Set(JSON.parse(store("hub.studio.shut") || "[]"));
   const group = (id, label, body, n) => `<section class="stsec"><button type="button" class="stgrp glgroup" data-g="${id}" aria-expanded="${!shut.has(id)}"><span>${esc(label)}${n != null ? `<span class="jcount">${n}</span>` : ""}</span><span class="caret"></span></button>
       <div class="stgrpbody"${shut.has(id) ? " hidden" : ""}>${body}</div></section>`;
@@ -290,7 +291,7 @@ function stSide() {
   if ($("st-filled")) $("st-filled").onchange = (ev) => { ST.filled = ev.target.checked; };
   stLayers();
 }
-// the layers (Sylfried, 2026-12-07): the top one first; the one drawn on chosen, each shown or hidden, added above the one
+// the layers: the top one first; the one drawn on chosen, each shown or hidden, added above the one
 // chosen, moved up or down, removed (its drawings and elements with it), renamed (a double click on its name)
 function stLayers() {
   const D = stDoc(), box = $("st-layers");
@@ -684,7 +685,7 @@ function stPaste(c, x, y) {
   stSelShow(); stDraw();
 }
 // a text in the game's letters, at the place clicked: typed on the picture itself (a field out of sight takes the keys; a
-// caret and the part selected drawn over the text, Sylfried, 2026-12-07), put down with Enter (Escape: dropped). A text put down is changed again (Sylfried, 2026-12-07): clicked with the text tool, or
+// caret and the part selected drawn over the text), put down with Enter (Escape: dropped). A text put down is changed again: clicked with the text tool, or
 // double-clicked with the move tool; its words, colour and size back in the field
 function stTextStart(p, it) {
   stTextCommit();
@@ -810,7 +811,7 @@ function stElement(m) {
 }
 
 // --- a picture of the player imported: only the format of the game's title screen (an animated GIF when it is animated,
-// else a PNG), its size, and on the NES its console's colours (Sylfried, 2026-12-07); its frames in place of the
+// else a PNG), its size, and on the NES its console's colours; its frames in place of the
 // creation's (undone as the rest) ---
 const stConsole = () => (stNes() && ST.data.maps ? ST.data.maps.fade.nes : null);
 function stForeign(frames, allowed) {                        // (the colours of the frames not allowed, transparent pixels left out)
@@ -837,7 +838,7 @@ function stImport() {
         if (r.wrong) { toast(t(gif ? "st.import.wrong.gif" : "st.import.wrong.png", { w: D.w, h: D.h }), true); return; }
         const frames = await stFramesOf(r.frames), foreign = stConsole() ? stForeign(frames, stConsole()) : [];
         if (foreign.length) { toast(t("st.import.wrong.colors", { list: foreign.slice(0, 5).join(", ") + (foreign.length > 5 ? ", …" : "") }), true); return; }
-        if (!(await stAsk(t("st.import.ask"), t("st.import.replace")))) return;      // (the whole creation replaced: asked first, Sylfried 2026-12-07)
+        if (!(await stAsk(t("st.import.ask"), t("st.import.replace")))) return;      // (the whole creation replaced: asked first)
         stStop(); stCommit(); stTextCommit(); stKeep("frames");
         D.frames = frames; D.layers = [{ id: 1 }]; D.layer = 1; D.at = 0; ST.item = null;     // (the creation replaced: one layer)
         stDirty(); stLayers(); stFrames(); stDraw();

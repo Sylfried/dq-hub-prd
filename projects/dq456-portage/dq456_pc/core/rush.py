@@ -4,7 +4,7 @@ the port closes once they are over (back to the hub).
 
 - A monster: its encounter row (forceBrew) with that monster alone (Engine.force_next); a boss: its own fight (FIGHTS), in its own scenery (the event battle map of the map where it is
   fought: param_map_floor.dat, set by StageStatus::setBtlMapName before the fight).
-- As "Who wants to be a millionaire" (hub/bonus.py, hub/web/gallery.js): the battle at position k gives 5 x k points; every 5 battles a step secures them and asks
+- As "Who wants to be a millionaire" (hub/bonus.py, hub/web/battles.js): the battle at position k gives 5 x k points; every 5 battles a step secures them and asks
   whether to go on (stopped there: all of them); at its end, all of them; the party wiped out, or running away (given up): half of what the last step secured. The party healed before each
   battle: half the points; at each step: three quarters; never: all of them; as the player chooses (asked between two battles, 5 points at first, 5 more every 5
   battles, paid with the points left the hub gives: progress.json "rush" "heals"): all of them. Shuffled: half as much again. An adventure where a cheat was used wins none. (progress.json "rush")

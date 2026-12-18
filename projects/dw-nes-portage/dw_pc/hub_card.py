@@ -93,6 +93,14 @@ def theme():
     return out
 
 
+def scored():
+    """The points shown on the cards: not in the hub's published edition, which has none (edition.json at its root, hub/edition.py)."""
+    try:
+        return json.loads((ROOT / "edition.json").read_text("utf-8")).get("edition") != "prd"
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
 def shown():
     """The achievements' cards on (the hub's settings: "achievement_cards", on by default)."""
     try:
@@ -246,7 +254,7 @@ class Cards:
                  (shapes.Star(ix + icon / 2, iy + icon / 2, icon * 0.32, icon * 0.14, 5, rotation=-90, color=c["accent"], batch=batch, group=front), 255)]
         tx, right = ix + icon + 12 * u, x + w - pad
         bold, plain = fonts["semibold"], fonts["normal"]
-        score = pyglet.text.Label(f"+{points} {self.points_name}" if points is not None else "", font_name=bold[0], weight=bold[1],
+        score = pyglet.text.Label(f"+{points} {self.points_name}" if points is not None and scored() else "", font_name=bold[0], weight=bold[1],
                                   font_size=11 * u, x=right, y=y + h - pad, anchor_x="right", anchor_y="top", color=(*c["accent"], 255),
                                   batch=batch, group=front)
         room = right - tx

@@ -475,7 +475,7 @@ def restore_saves(job, n, name, force=False):
 
 # --- adventure logs between the phone and the PC port ---
 def port_saves_dir(n):
-    """The PC port's adventure logs the phone exchanges with: the normal game's (Sylfried, 2026-12-02: the phone's game)."""
+    """The PC port's adventure logs the phone exchanges with: the normal game's (the phone's game)."""
     return sources.ROOT / "projects" / "dq456-portage" / "data" / "saves" / f"dq{n}" / "normal"
 
 

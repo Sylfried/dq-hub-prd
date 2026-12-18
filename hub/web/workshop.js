@@ -8,7 +8,7 @@ const S = { projects: [], platform: null, game: null, language: null, summary: n
             filters: { file: "", search: "", english: [], translation: [], checks: [] }, lastInput: null,
             findText: "", findAt: [], findKeys: [], findFiles: [], findAll: false, findPos: -1, values: null, vals: {}, groups: [], target: null, ctxOpen: new Set(), push: 0,
             tabs: {}, files: {}, drafts: {} };     // (where each tab was, each game's tab, what was typed and not saved: in memory only, gone when the hub is closed)
-// Where each tab (a game, a language, a file) was left (Sylfried, 2026-11-25): its text and where its card was scrolled;
+// Where each tab (a game, a language, a file) was left: its text and where its card was scrolled;
 // each game's tab; what was typed in a text and not saved. Kept while the hub is open, never on disk.
 const tabKey = () => `${S.game}|${S.language}|${S.filters.file}`;
 const draftKey = (key) => `${S.game}|${S.language}|${key}`;
@@ -87,26 +87,26 @@ function diff(a, b) {          // word by word: the words added underlined, thos
 const checkText = (c) => t("chk." + c.code, c.values || {}) === "chk." + c.code ? c.message : t("chk." + c.code, c.values || {});
 const level = (r) => r.checks.some((c) => c.level === "problem") ? "bad" : r.checks.some((c) => c.level === "potential") ? "warn" : "";
 
-// --- projects: the games chosen in the menu on the left (app.js, Sylfried, 2026-12-02: the hub's own texts no more here, the
-// edit mode changes them where they show; 2026-12-05: every game of every platform, those not translatable yet saying so),
+// --- projects: the games chosen in the menu on the left (app.js: the hub's own texts no more here, the
+// edit mode changes them where they show: every game of every platform, those not translatable yet saying so),
 // their platforms in the header ---
 async function loadProjects(game, language) {
   await api("set_words", { words: { name: t("chip.name"), hero: t("chip.hero"), number: t("chip.number") } });   // (the names in the editor)
   S.projects = (await api("projects")).filter((p) => p.platform !== "hub");
   if (APP.current !== "translation") return;
-  SIDE.go = (g) => openGame(g);                             // (every game in the menu: those it cannot translate yet say so)
+  SIDE.only = new Set(S.projects.map((p) => p.game)); SIDE.go = (g) => openGame(g);     // (the menu: the games it translates)
   const last = (store("hub.project") || "").split("|");
   const p = S.projects.find((x) => x.game === (game || last[0])) || S.projects[0];
   if (p) openGame(p.game, game ? language : last[1]);
 }
 
-// The header (as the library's, 2026-12-03: the game in the menu, no title here): its platforms, its language (how far each
+// The header (as the library's: the game in the menu, no title here): its platforms, its language (how far each
 // is translated, in the list) and Add beside it.
 function renderTabs() {
   const p = S.projects.find((x) => x.game === S.game) || {};
   const L = (p.languages || []).find((l) => l.code === S.language);
   platTabs($("w-plats"), sideVersions(S.game), S.game, (g) => openGame(g));
-  $("pick-lang").innerHTML = `${key("Y")}<span class="strong">${esc(L ? L.name : "—")}</span>${L ? pctTag(L.percent) : ""}<span class="caret">▾</span>`;
+  $("pick-lang").innerHTML = `${key("Y")}<span class="sr">${esc(t("language"))}</span><span class="strong">${esc(L ? L.name : "—")}</span>${L ? pctTag(L.percent) : ""}<span class="caret">▾</span>`;
   $("pick-lang").disabled = !(p.languages || []).length && !p.game;
   $("more").disabled = !p.game;                                 // (a game not translatable yet: nothing to add nor share)
   // its languages, and at the end of the list another one added
@@ -128,7 +128,7 @@ async function openGame(game, language) {
   const p = S.projects.find((x) => x.game === game);
   S.game = game;
   renderTabs();
-  if (!p) {                                                  // (a game the hub does not translate yet: no translation, Sylfried, 2026-12-05)
+  if (!p) {                                                  // (a game the hub does not translate yet: no translation)
     $("toolbar").hidden = $("ftabs").hidden = true;
     deckMessage(`<div class="empty"><p>${esc(t("w.unavailable"))}</p></div>`);
     return;
@@ -157,7 +157,7 @@ async function openGame(game, language) {
   }
   status(t("reading"));
   fontsReady();                                              // (asked first: the texts wait for them)
-  // everything the page shows read first (Sylfried, 2026-11-29: in one block, the loading animation until then): the
+  // everything the page shows read first (in one block, the loading animation until then): the
   // summary, the values, the checks' counts (a few seconds the first time: the hub reads them at its start), the texts
   const lang = S.language, [sm, values, checks, facets] = await Promise.all([api("summary", { game, language: lang }),
     api("values", { game, language: lang }).catch(() => ({})), api("check_counts", { game, language: lang }).catch(() => null),
@@ -183,7 +183,7 @@ async function countChecks() {
   const c = await api("check_counts", { game: sm.game, language: sm.language }).catch(() => null);
   if (c && S.summary === sm && $("f-filters")) { sm.checks = c; await facetsRead(); renderFilters(); }
 }
-// What the filters keep, every file together (Sylfried, 2026-11-29): only the files holding texts they keep, each with
+// What the filters keep, every file together: only the files holding texts they keep, each with
 // how many; beside each value of a filter, how many texts it would keep with the other filters as they are. A filter
 // changed: the file shown stays if it still holds texts, else the first that does.
 const fileTabs = () => (S.facets ? S.facets.files : S.summary.files);
@@ -200,11 +200,11 @@ async function refilter() {
   loadRows();
 }
 
-// The filters: one list, a part per kind of filter (several values at once; Sylfried, 2026-12-08: it stays open, its counts
+// The filters: one list, a part per kind of filter (several values at once: it stays open, its counts
 // and the texts follow each choice), beside the search: english (DQ IV-VI: how the
 // English stands against the DS's), translation (done, to do, nothing to do), checks (problems, notes); then the file,
 // the whole width under them (a tab each, scrolled sideways; the arrows or the wheel to the one before or after, a
-// trackpad's sideways stroke scrolls them; Sylfried, 2026-11-29). The filters work together; the values of one, any of
+// trackpad's sideways stroke scrolls them). The filters work together; the values of one, any of
 // them; its button shows the values chosen.
 const FILTERS = {
   english: (sm) => sm.english.map((e) => [e, t("eng." + e)]),
@@ -219,7 +219,7 @@ function filtersDraw() {
   else sm.table.forEach((r) => ["english", "translation"].forEach((k) => { counts[k + ":" + r[k]] = (counts[k + ":" + r[k]] || 0) + r.count; }));
   const list = $("f-file"), at = files.findIndex((x) => x.id === f.file);
   list.innerHTML = files.map((x) => `<button type="button" role="tab" class="ftab${x.id === f.file ? " on" : ""}" aria-selected="${x.id === f.file}" data-file="${esc(x.id)}">` +
-    `<span class="fid">${esc(x.id)}</span>${x.id === "port" ? `<span>${esc(t("file.port"))}</span>` : x.label ? `<span>${esc(x.label)}</span>` : ""}<span class="fn">${x.count.toLocaleString()}</span></button>`).join("");   // (the port's own texts, 2026-12-03)
+    `<span class="fid">${esc(x.id)}</span>${x.id === "port" ? `<span>${esc(t("file.port"))}</span>` : x.label ? `<span>${esc(x.label)}</span>` : ""}<span class="fn">${x.count.toLocaleString()}</span></button>`).join("");   // (the port's own texts)
   const pick = (id) => { if (!id || id === f.file) return; f.file = id; renderFilters(); loadRows(); };
   list.querySelectorAll("[data-file]").forEach((b) => (b.onclick = () => pick(b.dataset.file)));
   const on = list.querySelector(".on");                   // (the tab chosen in sight)
@@ -255,7 +255,7 @@ function filtersDraw() {
 
 // The texts the filters keep, a page at a time: the next page comes when the viewer gets near its end.
 async function loadRows(more, upTo, want) {    // upTo: as many rows as that (find); want: that text (else the one the tab was left on)
-  if (!more && !S.holding && document.querySelector(".wmain")) {      // (the texts before shown until these are all there, app.js hold, 2026-12-10)
+  if (!more && !S.holding && document.querySelector(".wmain")) {      // (the texts before shown until these are all there, app.js hold)
     S.holding = true;
     try { return await hold(document.querySelector(".wmain"), () => loadRows(more, upTo, want)); } finally { S.holding = false; }
   }
@@ -351,7 +351,7 @@ function winHtml(r, raw, base, mine, lang) {      // base: the text it is compar
 }
 
 // --- the viewer: the texts side by side, a card each (deckStrip below) ---
-// The keys a text's previews can fill with a value the translator picks (2026-11-25, Sylfried's request): Dragon
+// The keys a text's previews can fill with a value the translator picks: Dragon
 // Warrior's codes (the hero's name, a number, an item, an enemy, a spell); DQ IV-VI's names (the hero's name, a number,
 // a name from the game's lists: characters, monsters, items, spells, places, the likeliest first).
 const DW_KINDS = { hero: "hero", item: "item", a_item: "item", enemy: "enemy", a_enemy: "enemy", spell: "spell", amount: "number", amount_points: "number", points: "number" };
@@ -475,9 +475,9 @@ async function loadValues() {
 }
 
 // The windows of a text in its card: DQ IV-VI its four versions, a language's two side by side (DS, mobile), the English
-// above (Sylfried, 2026-11-25); Dragon Warrior the English above the translation; the windows whose text changes from the one beside it
+// above; Dragon Warrior the English above the translation; the windows whose text changes from the one beside it
 // outlined (the mobile's English against the DS's, the translation against the official text).
-// What is typed and not saved yet (Sylfried, 2026-11-25): the translation's window marks it against the text saved (the
+// What is typed and not saved yet: the translation's window marks it against the text saved (the
 // words added on a yellow ground, those removed struck), "Not saved" beside its title, until it is saved.
 function cardCells(r, live) {
   const aligned = S.summary.method === "official-alignment", L = S.summary.language_name;
@@ -498,8 +498,8 @@ function cardCells(r, live) {
 }
 // The strip: every text of the file side by side, a card each (only those near the view are drawn), the one in the
 // middle the text in the editor, the others dimmed (a click on one brings it there); it slides to the next or previous
-// one with the arrows, ← →, the gamepad, a swipe of a trackpad's two fingers or the wheel with Shift (Sylfried,
-// 2026-11-25), the wheel alone too (2026-11-27: away from the card in the middle, up the one before, down the one
+// one with the arrows, ← →, the gamepad, a swipe of a trackpad's two fingers or the wheel with Shift,
+// the wheel alone too (away from the card in the middle, up the one before, down the one
 // after; on it, its own text scrolls). The texts that go together share a bracket above their cards (textGroups).
 const CARD_GAP = 24, GROUP_TOP = 30;
 const isAligned = (game) => (S.summary && !game ? S.summary.method === "official-alignment" : (game ?? S.game ?? "").startsWith("mobile/"));
@@ -545,7 +545,7 @@ function geometry() {
   return { strip, w, pitch, pad, left: (i) => pad + i * pitch, at: (i) => pad + i * pitch + w / 2 - strip.clientWidth / 2 };
 }
 const cardsShown = () => [...(($("lane") || {}).children || [])].filter((c) => c.dataset && c.dataset.i != null);
-// Every change of size or place glides (Sylfried, 2026-11-25): what is drawn again is measured before and after, then
+// Every change of size or place glides: what is drawn again is measured before and after, then
 // grows, shrinks or moves from the one to the other; what comes new fades in (none with "reduce motion").
 const MORPH_CARD = ".ctop, .ctx, .cg, .vals, .cellsbox, .cell, .win";      // (not the part that scrolls: it would lose its place)
 function morph(roots, update, sel) {
@@ -578,7 +578,7 @@ function morph(roots, update, sel) {
 
 // A card: its top (ID, states, where the text shows, the values of its keys) stays while its windows scroll; the middle
 // one's values to fill in. Where it shows: its places side by side, each one's details (lines) behind its own arrow
-// (Sylfried, 2026-11-25; 2026-11-27: only the place clicked opens; S.ctxOpen: "<key>|<place>" of those shown).
+// (only the place clicked opens; S.ctxOpen: "<key>|<place>" of those shown).
 function ctxHtml(r) {
   const gs = r.where || [];
   return `<div class="ctx">${gs.map((g, i) => {
@@ -587,8 +587,8 @@ function ctxHtml(r) {
       more ? `<button type="button" class="ctog n" data-g="${i}" tabindex="-1" aria-hidden="true">${g.lines.length}</button>` : ""}</div>${g.lines.map((l) => `<div class="cl">${esc(ctxWord(l, r))}</div>`).join("")}</div>`;
   }).join("")}</div>`;
 }
-// A bookmark per tab (Sylfried, 2026-11-25): the ribbon of a card marks its text (again: no more mark; on every card, not
-// only the one in the middle: 2026-11-26), the button beside the filters slides back to it (slideTo);
+// A bookmark per tab: the ribbon of a card marks its text (again: no more mark; on every card, not
+// only the one in the middle), the button beside the filters slides back to it (slideTo);
 // kept by the hub in the player's data (Workshop.marks: tab -> key; the browser's own storage does not outlive the hub's
 // window).
 const RIBBON = `<svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h8v12.4l-4-3-4 3z"/></svg>`;
@@ -621,7 +621,7 @@ async function goMark() {                  // (the strip slides there; too far, 
   slideTo(i);
 }
 // The strip slides to card i at one speed (MARK_SPEED cards a second, eased at both ends): from near, all the way; when that
-// would take longer than MARK_TIME, the middle of the way is cut (a jump), the more cards cut the further it goes (Sylfried,
+// would take longer than MARK_TIME, the middle of the way is cut (a jump), the more cards cut the further it goes.
 // 2026-11-26).
 const MARK_SPEED = 14, MARK_TIME = 450;
 function slideTo(i) {
@@ -662,7 +662,7 @@ function bindCard(el, r, sel) {             // a card's arrow (where it shows) a
   el.querySelectorAll("[data-gender]").forEach((x) => (x.onchange = () => keep("hero_gender", x.value)));
   el.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => pickValue(b, rowVars(r)[+b.dataset.pick], (value) => { keep(rowVars(r)[+b.dataset.pick].id, value); drawCard(el, r, true, true); if (S.findText) markFind(); })));
 }
-// While the strip slides (Sylfried, 2026-11-27: no freeze), a card that becomes the middle one, or no more, only changes
+// While the strip slides (no freeze), a card that becomes the middle one, or no more, only changes
 // its look (the one that leaves the middle: its windows glide back to their top); once the card chosen stops in the
 // middle (settled), they are drawn again (its values to fill in), and its text's editor comes.
 function lookSel(el, sel) {
@@ -783,7 +783,7 @@ function centerOn(i, smooth) {             // the card i in the middle (sliding 
 }
 // Sideways (a trackpad's two fingers, the wheel with Shift): the strip follows the fingers; as soon as they leave the
 // trackpad (its glide begins: what follows slows down, ignored) or stop, it goes to a text further for each swipe (one
-// after the other, even while it still slides), further if they dragged it further (Sylfried, 2026-11-25: no glide that
+// after the other, even while it still slides), further if they dragged it further (no glide that
 // lasts after the fingers). A finger on a touch screen: where the strip stops, the card nearest the middle.
 function swipeTarget(push, swipes) {
   const g = geometry(), x = g.strip.scrollLeft, cur = S.rows.findIndex((r) => r.key === S.selected), dir = Math.sign(push);
@@ -803,7 +803,7 @@ function swipeEnd() {                       // the fingers left (or the wheel st
 }
 function swipe(ev) {
   // A gesture keeps its direction from its first moves (a pause starts another): upward, a card's own scroll, never taken
-  // for a swipe because the fingers drift a little sideways (Sylfried, 2026-11-25: the scroll of the cards, smooth).
+  // for a swipe because the fingers drift a little sideways (the scroll of the cards, smooth).
   const now = performance.now(), ax = S.axis && now - S.axis.at < 120 ? S.axis : (S.axis = { x: 0, y: 0, dir: null });
   ax.at = now;
   if (!ax.dir) { ax.x += Math.abs(ev.deltaX); ax.y += Math.abs(ev.deltaY); if (ax.x + ax.y > 6) ax.dir = ax.x > ax.y * 1.2 ? "x" : "y"; }
@@ -822,7 +822,7 @@ function swipe(ev) {
   $("strip").scrollLeft += d; g.sum += d; S.push = (S.push || 0) + d;
   clearTimeout(S.swipeT); S.swipeT = setTimeout(swipeEnd, 90);
 }
-// The wheel and a trackpad (Sylfried, 2026-11-27): in the part of the card chosen that scrolls (its windows, when they
+// The wheel and a trackpad: in the part of the card chosen that scrolls (its windows, when they
 // are longer than the card), once it is in the middle (not while it slides there), that part scrolls, and never goes
 // to another card; anywhere else in the strip, the card chosen's other parts too, from card to card (up, the one before;
 // down, the one after; a notch or a trackpad's stroke: one card), a stroke that goes from card to card going on so to
@@ -959,7 +959,7 @@ function findCount() {          // (the count inside the box, on its right: the 
   }
   if ($("find-next")) $("find-next").disabled = $("find-prev").disabled = !S.findAt.length;
 }
-// Where it looks (Sylfried, 2026-11-25): this tab, or every tab (the other filters kept; the arrows go from tab to tab).
+// Where it looks: this tab, or every tab (the other filters kept; the arrows go from tab to tab).
 function findScope() {
   const b = $("find-scope");
   if (!b) return;
@@ -998,7 +998,7 @@ async function findGo(step, here) {        // the next (step 1) or previous (-1)
 }
 // --- one text ---
 async function select(key, smooth) {        // smooth: the strip slides to it (false: it is there at once; null: it stays, the caller moves it)
-  // the values tried on a card (a name, a number...) go when it is no longer the one chosen (Sylfried, 2026-11-27): the
+  // the values tried on a card (a name, a number...) go when it is no longer the one chosen: the
   // cards show their codes again once the strip stops
   if (key !== S.selected && Object.keys(S.vals || {}).length) { S.vals = {}; S.valsGone = true; }
   S.selected = key;
@@ -1027,7 +1027,7 @@ function scrollBack() {                     // the card in the middle scrolled w
 // What the source holds that the translation must keep: names, pauses, bubbles, special characters, codes in braces.
 // What the keyboard offers: the marks the game takes in this text (marks: Project.marks), then what its source holds.
 const MARK_KEYS = {
-  newline: () => ["\n", "↵ " + t("chip.break")], bubble: () => [" ㈡ ", t("chip.bubble")], pause: () => ["㈢ ", t("chip.pause")],   // (Sylfried's forms)
+  newline: () => ["\n", "↵ " + t("chip.break")], bubble: () => [" ㈡ ", t("chip.bubble")], pause: () => ["㈢ ", t("chip.pause")],
   wait: () => ["{wait}", "{wait}"], hero: () => ["{hero}", "{hero}"], indent: () => ["{indent}", "{indent}"], blank: () => ["{blank}", "{blank}"],
 };
 function insertables(source, form, marks) {
@@ -1104,11 +1104,11 @@ function fillForm(f) {                      // a form's values put back in the e
   else if (f.kind === "parts") (f.shown || []).forEach((i) => set(`[data-piece="${i}"]`, f.parts[i]));
   else set("[data-part=text]", unEmpty(f.text));
 }
-// Dragon Warrior's text left empty on purpose ({empty} in the port's files): shown as nothing, kept as it is (Sylfried,
-// 2026-11-25: not a code, just empty).
+// Dragon Warrior's text left empty on purpose ({empty} in the port's files): shown as nothing, kept as it is
+// (not a code, just empty).
 const EMPTY = /^\s*\{empty\}\s*$/, unEmpty = (x) => String(x ?? "").replace(/\{empty\}/g, "");
 
-// One text: on the right of the page, outside its card (Sylfried, 2026-11-25), its editor with the English above the
+// One text: on the right of the page, outside its card, its editor with the English above the
 // translation (as wide), its keyboard, its checks and its note.
 function renderDetail() {
   const d = S.detail, e = d.entry || {}, r = S.rows.find((x) => x.key === d.key);
@@ -1124,13 +1124,13 @@ function renderDetail() {
     <button type="button" class="btn btn-a small" id="savetext" data-pad="X">${key("X")}${esc(t("save.text"))}</button>
     ${Object.keys(e).length ? `<button type="button" class="btn small ghost" id="clear">${esc(t("clear"))}</button>` : ""}</div></div>`;
   h += `<div class="blk chkblk"><div class="lbl">${esc(t("checks"))}</div>${d.checks.length ? d.checks.map((c) => `<div class="chk ${c.level}"><span class="tag">${esc(t("lvl." + c.level))}</span> ${esc(checkText(c))}</div>`).join("") : `<div class="muted small">${esc(t("no.problem"))}</div>`}</div>`;
-  h += `<label class="blk notes"><span class="lbl">${esc(t("note"))}</span><input type="text" id="note" value="${esc(e.note || "")}"></label>`;      // (under the checks: Sylfried, 2026-11-26)
+  h += `<label class="blk notes"><span class="lbl">${esc(t("note"))}</span><input type="text" id="note" value="${esc(e.note || "")}"></label>`;      // (under the checks)
   morph($("editside"), () => ($("editside").innerHTML = h), ".editor, .ro, .mineform, textarea, .keyboard, .acts, .notes, .chkblk, .skel");      // (from one text's editor to the next: it glides)
   $("note").onchange = () => change({ note: $("note").value });
   const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
   on("savetext", () => change({ text: readForm() }));
   on("clear", () => change({ clear: true }));
-  // Back to the version saved (Sylfried, 2026-11-25: after a test): the editor and the card as they were, nothing sent.
+  // Back to the version saved (after a test): the editor and the card as they were, nothing sent.
   const typed = JSON.stringify(readForm());
   d.measure0 = d.measure0 === undefined ? d.measure : d.measure0;
   const dirty = () => {                     // (what is typed and not saved: kept for this text while the hub is open)
@@ -1215,7 +1215,7 @@ async function change(c, step, key) {
   undoButtons();
   if (step) move(step, true); else if (S.rows.some((r) => r.key === row.key)) select(row.key);
 }
-// Undo and redo (Sylfried, 2026-11-27): the changes saved since the hub was loaded (all gone at the next loading), on
+// Undo and redo: the changes saved since the hub was loaded (all gone at the next loading), on
 // every text of the translation shown; a change of another text than the one shown brings it there first (in its tab;
 // the filters may hide it). Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) outside the fields.
 const sameEntry = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
@@ -1365,11 +1365,11 @@ APP.views.translation = {
     right: () => { if (document.activeElement && document.activeElement.closest(".editside, .toolbar, .fbar, .card")) return false; move(1); return true; },
   },
   async show(args) {
-    if (S.projects.length) SIDE.go = (g) => openGame(g);      // (the menu: every game, on every platform)
-    $("view").innerHTML = `<div class="workshop">
+    if (S.projects.length) { SIDE.only = new Set(S.projects.map((p) => p.game)); SIDE.go = (g) => openGame(g); }
+    $("view").innerHTML = `<div class="workshop"><h1 class="sr">${esc(t("nav.translation"))}</h1>
       <header class="ghead">
         <div class="ghrow">${key("LB")}<div role="tablist" class="hscroll" id="w-plats" aria-label="${esc(t("platforms"))}"></div>${key("RB")}
-          <button type="button" class="btn dd langdd sk-empty" id="pick-lang" data-pad="Y" data-hint="${esc(t("language"))}" aria-label="${esc(t("language"))}"></button>
+          <button type="button" class="btn dd langdd sk-empty" id="pick-lang" data-pad="Y" data-hint="${esc(t("language"))}" aria-haspopup="listbox"></button>
           <button type="button" class="btn dd" id="more">${esc(t("more"))}<span class="caret">▾</span></button>
           <button type="button" class="btn" id="guide" data-pad="START">${key("START")}${esc(t("guide.title"))}</button></div>
       </header>

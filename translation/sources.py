@@ -31,9 +31,26 @@ DS_CODES = {"YIVP": 4, "YV5P": 5, "YVIP": 6}               # game codes of the E
 DS_FOLDERS = {"en-us": "EN", "fr-fr": "FR", "de-de": "DE", "es-es": "ES", "it-it": "IT"}
 
 
+def stamp(path):
+    """What tells a file from the one it was: its place, its date, its size; None for one that is not there."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return str(path), st.st_mtime_ns, st.st_size
+
+
+_catalog = (None, None)
+
+
 def catalog():
-    with open(CATALOG, encoding="utf-8") as f:
-        return json.load(f)
+    """The games' catalogue, read again only when its file changes (hundreds of calls a page): shared, so never changed by who reads it."""
+    global _catalog
+    now = stamp(CATALOG)
+    if now is None or _catalog[0] != now:
+        with open(CATALOG, encoding="utf-8") as f:
+            _catalog = (now, json.load(f))
+    return _catalog[1]
 
 
 HUB = "hub/ui"                                          # the hub's own interface: its English pack is the source
@@ -225,7 +242,7 @@ def contexts(game):
         return {}
 
 
-# --- the port's own texts (Sylfried, 2026-12-02: the texts a port adds to its game, its menus, in the translator too) ---
+# --- the port's own texts (the texts a port adds to its game, its menus, in the translator too) ---
 PORT = "port."                                       # (their keys in the game's packs: "port." + the port's own key)
 PORT_GAMES = ("nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6")   # (the games whose packs hold them)
 
@@ -237,7 +254,7 @@ DQ456_ENGLISH_ONLY = "new_language."                 # (the port's screens that 
 def port_texts(game):
     """{"port.<key>": English} of the texts a port adds to its game, read from the port's English file at each load:
     Dragon Warrior's languages/en-us.json "menus"; DQ IV, V, VI's dq456_pc/languages/<game>/en-us.json "entries" (each
-    game its own, Sylfried, 2026-12-03); {} for the other games."""
+    game its own); {} for the other games."""
     if game == "nes/dq1":
         path, part = DW / "languages" / "en-us.json", "menus"
     elif game in ("mobile/dq4", "mobile/dq5", "mobile/dq6"):

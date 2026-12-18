@@ -1,5 +1,5 @@
-"""The settings of the PC ports, shown and changed from the hub's game sheet: display, sound and controls (Sylfried,
-2026-11-30: the keys too), as their Esc menu has them, with the ports' own labels (their language files). The rest (the
+"""The settings of the PC ports, shown and changed from the hub's game sheet: display, sound and controls
+(the keys too), as their Esc menu has them, with the ports' own labels (their language files). The rest (the
 game's rules: difficulty, randomizer, cheats) can change from one adventure to another: it stays in the games (Dragon
 Warrior puts it back to its defaults at each new adventure log). The hub only writes the keys it shows; the port checks
 every value when it starts.
@@ -54,12 +54,12 @@ DW_SETTINGS = [
         *[(f"sound.{c}", f"sound.{c}", "slider", [0, 100], None) for c in ("pulse1", "pulse2", "triangle", "noise", "dmc")],      # (the console's five channels)
     ])
 ]
-# Each volume's sound on or off, as the ports' Sound pages have it (Sylfried, 2026-11-30: a mute button beside each volume
+# Each volume's sound on or off, as the ports' Sound pages have it (a mute button beside each volume
 # rather than a "Sound: Yes / No" line)
 MUTES = {"master_volume": "sound", "music_volume": "music_enabled", "sfx_volume": "sfx_enabled", "sound.volume": "sound.enabled",
          **{f"sound.{c}": f"sound.{c}_enabled" for c in ("pulse1", "pulse2", "triangle", "noise", "dmc")}}
-# set from elsewhere than the sheet's sections: the game mode (the Play tab's choice, Sylfried, 2026-12-01: hub/progress.py
-# play_options; 2026-12-07: the speedrun an option of either mode, timing every new adventure), the mute buttons
+# set from elsewhere than the sheet's sections: the game mode (the Play tab's choice: hub/progress.py
+# play_options: the speedrun an option of either mode, timing every new adventure), the mute buttons
 DW_OTHERS = [("play.mode", "play.mode", "choice", ["enhanced", "normal"], None), ("play.speedrun", "play.speedrun", "toggle", [False, True], None)]
 DQ456_OTHERS = {"play.mode": "play_mode", "play.speedrun": "play_speedrun"}      # (the dq456 port's names of the Play tab's choices: its settings.py)
 MUTE_ITEMS = [(m, m, "toggle", [False, True], None) for m in MUTES.values()]

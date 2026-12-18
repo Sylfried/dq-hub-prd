@@ -1,17 +1,17 @@
-"""The Studio (Sylfried, 2026-12-07: a main tab between the Library and the Translator): a game's title screen redrawn from
+"""The Studio (a main tab between the Library and the Translator): a game's title screen redrawn from
 what the hub reads in the player's own files (hub/gallery.py models: the title screen and its animation, the logo, the
 graphics; the game's font), on as many frames as an animation needs. Dragon Warrior, Dragon Quest (Famicom) and DQ IV
 for now (GAMES); what each game can do with its creation (put back in the game) to be decided with him.
 
-A title screen for each language, as the translations' packs (Sylfried, 2026-12-07): data/studio/<platform>.<game>/
-<language>.json {format, language, w, h, layers: [{id, name, hidden, opacity}] from the bottom (Sylfried, 2026-12-07), frames:
+A title screen for each language, as the translations' packs: data/studio/<platform>.<game>/
+<language>.json {format, language, w, h, layers: [{id, name, hidden, opacity}] from the bottom, frames:
 [{cels: {layer: a PNG data URL}, ms: how long it shows, items: the elements added on it, moved with the mouse until put
-in their layer's drawing (Sylfried, 2026-12-07): [{id, png, x, y, layer, text: a text's words, colour and size, to change
+in their layer's drawing: [{id, png, x, y, layer, text: a text's words, colour and size, to change
 it again}]}], updated}; a frame saved before the layers: {png, ms, items}, its drawing the first layer's. Nothing of them
 in git. Exported: a still picture through hub/gallery.py save_image; an
-animation as GIF or WebP in data/images (export_animation). Put into the game (Sylfried, 2026-12-07: as the translations, an
+animation as GIF or WebP in data/images (export_animation). Put into the game (as the translations, an
 option for each game mode, on unless turned off: the hub's settings, studio_titles): the port shows the language's title
-screen, the exported ROM carries it (Dragon Warrior: IN_GAME; check says what the NES cannot show of it). Imported (Sylfried, 2026-12-07): only the format the game's
+screen, the exported ROM carries it (Dragon Warrior: IN_GAME; check says what the NES cannot show of it). Imported: only the format the game's
 title screen has, an animated GIF when it is animated, else a PNG, of its size in pixels (import_picture)."""
 import base64
 import io
