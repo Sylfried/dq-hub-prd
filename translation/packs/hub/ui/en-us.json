@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "Reveal all",
   "bonus.hide": "Hide again",
   "bonus.unlock": "Unlock",
-  "bonus.hide.all": "Hide all again",
+  "bonus.hide.all": "Hide all",
   "bonus.ask.points": "Your points: {n} {p}",
   "bonus.ask.price": "Price: {price} {p}",
   "bonus.ask.left": "After this: {n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "This title screen has more than 4 colours, black included, in the 16 × 16 pixel square at x {x}, y {y}. The game cannot show it.",
   "st.game.palettes": "This title screen has too many colours. The console only holds 4 palettes of 3 colours, plus black.",
   "st.game.tiles": "This title screen needs {n} new 8 × 8 pixel tiles, but the cartridge only has room for {room}.",
-  "st.game.room": "This title screen is too detailed for the cartridge. It takes {size} bytes and there is only room for {room}."
+  "st.game.room": "This title screen is too detailed for the cartridge. It takes {size} bytes and there is only room for {room}.",
+  "unlock.free.reset": "Lock the free mode again",
+  "gl.item.found": "Found in",
+  "gl.lens": "Magnifier: see what is not explored yet"
  }
 }

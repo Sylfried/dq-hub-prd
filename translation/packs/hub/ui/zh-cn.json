@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "全部揭晓",
   "bonus.hide": "重新隐藏",
   "bonus.unlock": "解锁",
-  "bonus.hide.all": "全部重新隐藏",
+  "bonus.hide.all": "全部隐藏",
   "bonus.ask.points": "您的点数：{n} {p}",
   "bonus.ask.price": "价格：{price} {p}",
   "bonus.ask.left": "购买后：{n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "x {x}、y {y} 处的16 × 16像素区域超过4种颜色（含黑色），游戏无法显示。",
   "st.game.palettes": "颜色过多。主机只支持4组三色调色板和黑色。",
   "st.game.tiles": "需要{n}个新的8 × 8像素图块，但卡带只能容纳{room}个。",
-  "st.game.room": "画面过于精细，卡带放不下。需要{size}字节，只剩{room}字节。"
+  "st.game.room": "画面过于精细，卡带放不下。需要{size}字节，只剩{room}字节。",
+  "unlock.free.reset": "重新锁定自由模式",
+  "gl.item.found": "获得地点",
+  "gl.lens": "放大镜：查看尚未探索的地方"
  }
 }

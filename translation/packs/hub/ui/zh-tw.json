@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "全部揭曉",
   "bonus.hide": "重新隱藏",
   "bonus.unlock": "解鎖",
-  "bonus.hide.all": "全部重新隱藏",
+  "bonus.hide.all": "全部隱藏",
   "bonus.ask.points": "您的點數：{n} {p}",
   "bonus.ask.price": "價格：{price} {p}",
   "bonus.ask.left": "購買後：{n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "x {x}、y {y} 處的16 × 16像素區域超過4種顏色（含黑色），遊戲無法顯示。",
   "st.game.palettes": "顏色過多。主機只支援4組三色調色盤和黑色。",
   "st.game.tiles": "需要{n}個新的8 × 8像素圖塊，但卡帶只能容納{room}個。",
-  "st.game.room": "畫面過於精細，卡帶放不下。需要{size}位元組，只剩{room}位元組。"
+  "st.game.room": "畫面過於精細，卡帶放不下。需要{size}位元組，只剩{room}位元組。",
+  "unlock.free.reset": "重新鎖定自由模式",
+  "gl.item.found": "獲得地點",
+  "gl.lens": "放大鏡：查看尚未探索的地方"
  }
 }

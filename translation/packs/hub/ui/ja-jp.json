@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "すべて公開",
   "bonus.hide": "再び隠す",
   "bonus.unlock": "解放",
-  "bonus.hide.all": "すべて再び隠す",
+  "bonus.hide.all": "すべて隠す",
   "bonus.ask.points": "所持ポイント：{n} {p}",
   "bonus.ask.price": "価格：{price} {p}",
   "bonus.ask.left": "購入後：{n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "x {x}、y {y}の16×16ピクセルの範囲に、黒を含めて5色以上あります。ゲームでは表示できません。",
   "st.game.palettes": "色が多すぎます。本体で使えるのは3色のパレット4つと黒だけです。",
   "st.game.tiles": "8×8ピクセルの新しいタイルが{n}枚必要ですが、カートリッジには{room}枚分しか空きがありません。",
-  "st.game.room": "細かすぎてカートリッジに入りません。{size}バイト必要ですが、空きは{room}バイトです。"
+  "st.game.room": "細かすぎてカートリッジに入りません。{size}バイト必要ですが、空きは{room}バイトです。",
+  "unlock.free.reset": "フリーモードを再びロック",
+  "gl.item.found": "手に入る場所",
+  "gl.lens": "ルーペ：まだ探索していない場所を見る"
  }
 }

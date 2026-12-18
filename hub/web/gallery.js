@@ -228,12 +228,13 @@ function glFrame() {
   // the tab shown open whatever was played, or as it was again (Sylfried, 2026-11-29: that tab only)
   $("gl-all").onclick = async () => {
     if (!GL.data) return;
-    const tab = glUnlockTab(), on = glUnlockOn();
-    // (what changes goes out, then comes in as it is now: what was revealed by hand, or what was hidden; Sylfried, 2026-12-17, 2026-12-18)
+    const tab = glUnlockTab(), on = glUnlockOn(), was = new Set([...$("gl-grid").querySelectorAll(".glmanual[data-v]")].map((e) => e.dataset.v));
+    // (what changes goes out, then comes in as it is now: what was revealed by hand, or what was hidden; Sylfried, 2026-12-17, 2026-12-18;
+    // what was revealed already stays as it is)
     await glOut($("gl-grid").querySelectorAll(on ? ".glmanual" : ".hid[data-v], .unmet[data-v], .unheard[data-v]"));
-    if (PRD && on && GL_VEILS[tab]) await glVeil(GL_VEILS[tab]);     // (hidden again: those revealed one by one too)
+    if (PRD && on && tab !== "maps") await glVeil(tab);       // (hidden again: those revealed one by one too; the maps: Libre alone)
     else await setUnlocked(GL.key, tab, !on);
-    if (!on) GL.came = "*";
+    if (!on) GL.came = (b, byHand) => !!byHand && !was.has(b);
     glTabs(); glCards(false); GL.came = null;
   };
 }
@@ -589,19 +590,26 @@ const glItemPrice = (i) => (i.price ? (i.price[0] === i.price[1] ? String(i.pric
 // a cell of the game's icons (hub/gallery.py: 32 x 32 pixels, 32 a row), none in a game without any
 const glItemIcon = (cell, more = "") => (GL.data.icons ? `<span class="giicon" style="--x:${cell % 32};--y:${cell >> 5}" ${more}></span>` : "");
 // a place a shop is in, shown by its name once explored (DQ IV: any of its maps)
-const glPlaceSeen = (id) => !GL.seen || unlocked(GL.key, "maps") || m4Group(id).maps.some((m) => GL.seen.maps.includes(m.id));
+const glAllMaps = () => !PRD && unlocked(GL.key, "maps");       // (the published edition's button: Libre alone, nothing of a journal)
+const glPlaceSeen = (id) => !GL.seen || glAllMaps() || m4Group(id).maps.some((m) => GL.seen.maps.includes(m.id));
 const glHidden = (names) => [...new Set(names)].sort((a, b) => (a === GL_UNKNOWN) - (b === GL_UNKNOWN));      // (what is not known yet: last, once)
 function glSoldAt(i) {
   if (GL.data.maps4) return glHidden((i.sold || []).filter(m4Group).map((id) => (glPlaceSeen(id) ? m4Place(id) : GL_UNKNOWN)));
-  const seen = (m) => !GL.seen || unlocked(GL.key, "maps") || GL.seen.maps.includes(m.number);
+  const seen = (m) => !GL.seen || glAllMaps() || GL.seen.maps.includes(m.number);
   const sells = (n) => n.service && ["weapons", "tools", "keys", "fairy"].includes(n.service.kind) && (n.service.items || []).some((x) => x.name === i.name);
   return GL.data.maps ? glHidden(GL.data.maps.groups.flatMap((g) => g.maps).filter((m) => (m.npcs || []).some(sells)).map((m) => (seen(m) ? glMapName(m) : GL_UNKNOWN))) : [];
+}
+// where a chest (DQ IV: a chest, a jar, a drawer) holds it, its place named once seen
+function glFoundAt(i) {
+  if (GL.data.maps4) return glHidden((i.found || []).filter(m4Group).map((id) => (glPlaceSeen(id) ? m4Place(id) : GL_UNKNOWN)));
+  const seen = (m) => !GL.seen || glAllMaps() || GL.seen.maps.includes(m.number);
+  return GL.data.maps ? glHidden(GL.data.maps.groups.flatMap((g) => g.maps).filter((m) => (m.chests || []).some((c) => c.name === i.name)).map((m) => (seen(m) ? glMapName(m) : GL_UNKNOWN))) : [];
 }
 // (a question mark in the game's own letters, made big: the sheet of one not known yet, Sylfried, 2026-12-17)
 const glItemQ = () => `<span class="giq" style="font-family:${GL.key === "mobile/dq4" ? '"gf-dq4"' : '"gf-nes"'},serif" aria-hidden="true">?</span>`;
 function glItemUnknown() {
   const q = `<p class="mystery">${GL_UNKNOWN}</p>`, part = (k) => `<section><h4>${esc(t("gl.item." + k, { who: GL.data.wearers && GL.data.wearers[6] ? GL.data.wearers[6].name : "" }))}</h4>${q}</section>`;
-  return `<div class="gihead">${glItemQ()}<h3 class="mystery">${GL_UNKNOWN}</h3></div>${q}${["fx", "wear", "price", "sold", "drop"].map(part).join("")}`;
+  return `<div class="gihead">${glItemQ()}<h3>${GL_UNKNOWN}</h3></div>${q}${["fx", "wear", "price", "sold", "drop", "found"].map(part).join("")}`;
 }
 // The published edition's glossary (his rules, 2026-12-17, 2026-12-18): its sheets in a carousel in the middle, the one chosen in front, as wide
 // as they need; its list on the right, numbered (the items by kind), a click there brings its sheet. One not known: "???" in the list, its sheet
@@ -609,31 +617,48 @@ function glItemUnknown() {
 // rows: [{b: its bonus key, num, name: its name or null, icon: html, known, hand, head: a heading before it}]; o: {width, sheet(r), at, pick(r, card, chosen)}
 function glShelf(box, rows, o) {
   const tip = (r) => (!r.known ? ` title="${esc(t("bonus.unlock"))}"` : r.hand ? ` title="${esc(t("bonus.hide"))}"` : "");
-  box.innerHTML = `<div class="glshelf" style="--shelfw:${o.width}px">${glCarouselHtml(rows.map((r) => `<article class="gisheet panel${r.known ? "" : " unmet"}${r.known && !r.hand ? "" : " glclick"}${
-      glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}"${tip(r)}></article>`), o.label, false)}</div>
-    <aside class="glshelfl panel">${rows.map((r) => `${r.head || ""}<button type="button" class="glirow${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}">
+  const card = (r) => `<article class="gisheet panel${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${r.known && !r.hand ? "" : " glclick"}${
+    glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}"${tip(r)}></article>`;
+  const fill = (r, el) => { if (!el.dataset.ready) { el.dataset.ready = 1; el.innerHTML = r.known ? o.sheet(r) : glItemUnknownOf(r); } };
+  const aside = `<aside class="glshelfl panel">${rows.map((r) => `${r.head || ""}<button type="button" class="glirow${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}">
       <span class="ginum muted small">${r.num}</span><span class="giname">${r.icon || ""}${r.known ? `<span>${esc(r.name || GL_UNKNOWN)}</span>` : `<span class="mystery">${GL_UNKNOWN}</span>`}</span></button>`).join("")}</aside>`;
-  const list = [...box.querySelectorAll(".glshelfl button.glirow")], slots = [...box.querySelectorAll(".glcslot")];
+  box.classList.toggle("flat", !!o.flat);
   let at = -1;
+  const click = (ev, k) => {                                  // (the sheet in front: a click unlocks it, or hides it again)
+    const r = rows[k];
+    if (k !== at || ev.target.closest("button") || (r.known && !r.hand)) return;
+    if (!r.known) glBuy(r.b); else glHide(r.b, rows.map((x) => x.b));
+  };
+  if (o.flat) {                                               // (Dragon Warrior's items, Sylfried, 2026-12-18: the list on the left, the sheet on the right)
+    box.innerHTML = aside + `<div class="glshelf"></div>`;
+    const list = [...box.querySelectorAll(".glshelfl button.glirow")], place = box.querySelector(".glshelf");
+    const go = (k, first) => {
+      at = k; list.forEach((x, j) => x.setAttribute("aria-pressed", j === k)); list[k].scrollIntoView({ block: "nearest" });
+      place.innerHTML = card(rows[k]); const el = place.firstElementChild;
+      fill(rows[k], el); o.pick(rows[k], el, true);
+      if (!first) { el.classList.remove("glreveal"); void el.offsetWidth; el.classList.add("glreveal"); }
+      el.onclick = (ev) => click(ev, k);
+    };
+    list.forEach((x, k) => (x.onclick = () => go(k)));
+    if (rows.length) go(Math.max(0, o.at), true);
+    return null;
+  }
+  box.innerHTML = `<div class="glshelf" style="--shelfw:${o.width}px">${glCarouselHtml(rows.map(card), o.label, false)}</div>` + aside;
+  const list = [...box.querySelectorAll(".glshelfl button.glirow")], slots = [...box.querySelectorAll(".glcslot")];
   const car = glCarousel(box.querySelector(".glcar"), Math.max(0, o.at), (i) => {
     at = i;
     list.forEach((x, k) => x.setAttribute("aria-pressed", k === i));
     list[i].scrollIntoView({ block: "nearest" });
     for (let k = Math.max(0, i - 3); k <= Math.min(rows.length - 1, i + 3); k++) {     // (the sheets in sight only, made once)
-      const r = rows[k], card = slots[k].firstElementChild;
-      if (!card.dataset.ready) { card.dataset.ready = 1; card.innerHTML = r.known ? o.sheet(r) : glItemUnknownOf(r); }
-      o.pick(r, card, k === i);
+      fill(rows[k], slots[k].firstElementChild);
+      o.pick(rows[k], slots[k].firstElementChild, k === i);
     }
   });
   list.forEach((x, k) => (x.onclick = () => car.go(k)));
-  slots.forEach((slot, k) => (slot.firstElementChild.onclick = (ev) => {          // (the sheet in front: a click unlocks it, or hides it again)
-    const r = rows[k];
-    if (k !== at || ev.target.closest("button") || (r.known && !r.hand)) return;
-    if (!r.known) glBuy(r.b); else glHide(r.b, rows.map((x) => x.b));
-  }));
+  slots.forEach((slot, k) => (slot.firstElementChild.onclick = (ev) => click(ev, k)));
   return car;
 }
-const glItemUnknownOf = (r) => (r.b.startsWith("item.") ? glItemUnknown() : glBeastUnknown());
+const glItemUnknownOf = (r) => (r.b.startsWith("item.") ? glItemUnknown() : glBeastUnknown(r.num));
 function glItemSheet(i) {
   const list = (a) => (a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""), line = (a) => (a.length ? `<p>${esc(a.join(", "))}</p>` : ""), part = (k, html, vars) => (html ? `<section><h4>${esc(t("gl.item." + k, vars))}</h4>${html}</section>` : "");
   const does = GL_ITEM_STATS.filter((k) => i[k] != null).map((k) => `${glItemStat(k)} +${i[k]}`)
@@ -645,7 +670,7 @@ function glItemSheet(i) {
   return `<div class="gihead">${glItemIcon(i.icon)}<h3>${esc(i.name || GL_UNKNOWN)}</h3></div>${i.desc ? `<p>${esc(i.desc)}</p>` : ""}${
     part("fx", list(does))}${part("wear", wear && `<div class="giwear">${wear}</div>`)}${
     part("price", costs.length ? `<dl>${costs.map(([k, v]) => `<dt>${esc(t("gl.item." + k))}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "")}${
-    part("sold", line(glSoldAt(i)))}${part("drop", line(drops))}${(i.said || []).length ? part("said", `<p class="muted">${esc(i.said.join(" "))}</p>`, { who: GL.data.wearers[6].name }) : ""}`;
+    part("sold", line(glSoldAt(i)))}${part("drop", line(drops))}${part("found", line(glFoundAt(i)))}${(i.said || []).length ? part("said", `<p class="muted">${esc(i.said.join(" "))}</p>`, { who: GL.data.wearers[6].name }) : ""}`;
 }
 function glItems(fresh) {
   const box = $("gl-grid"), its = GL.data.items, top = box.scrollTop;
@@ -662,7 +687,7 @@ function glItems(fresh) {
       return all.map((i, j) => ({ b: "item." + i.n, num: i.n + one, name: i.name, icon: glItemIcon(i.icon), known: glItemKnown(i), hand: glItemKnown(i) && glByHand("items", glItemMine(i), "item." + i.n), i,
         head: j ? "" : `<h3 class="glirow"><span>${esc(t("gl.ikind." + k))}<span class="jcount">${all.filter(glItemKnown).length}/${all.length}</span></span></h3>` }));
     });
-    glShelf(box, rows, { width: 440, label: t("gl.items"), sheet: (r) => glItemSheet(r.i), at: rows.findIndex((r) => GL.item && GL.item.key === GL.key && r.i.n === GL.item.n),
+    glShelf(box, rows, { width: 440, label: t("gl.items"), flat: /^(nes|famicom)\//.test(GL.key), sheet: (r) => glItemSheet(r.i), at: rows.findIndex((r) => GL.item && GL.item.key === GL.key && r.i.n === GL.item.n),
       pick: (r, card, chosen) => { if (chosen) GL.item = { key: GL.key, n: r.i.n }; } });
     if (fresh) animateIn(box, 0);
     return;
@@ -770,30 +795,39 @@ function glBeastPic(cv, f, frame) {                         // (every monster at
   if (f.atlas && !f._atlas) glAtlases({ models: [f] }).then(go); else go();
 }
 const GL_GROUND = 0.88;                                       // (where the ground is, from the top of the monster's place)
-function glBeastSheet(m, form) {
-  const forms = glFormsOf(m), f = forms[form % forms.length] || m;
+function glBeastSheet(m, form, num) {
+  const forms = glFormsOf(m), f = forms[form % forms.length] || m, B = GL.data.battle;
+  const bgs = !B.scenes && m.scenes && m.scenes.length > 1 ? m.scenes : [];      // (Dragon Warrior: met outside and in the dungeons, its background chosen)
   const drop = !m.drop ? "--" : glDropKnown(m) ? esc(glDropOf(m)) : `<button type="button" class="btn small gldrop" data-d="${m.n}">${GL_UNKNOWN}</button>`;
-  const more = forms.length > 1 ? `<button type="button" class="btn small glform">${esc(t("gl.form.next"))}</button>` : "";
-  return `<div class="gihead"><h3>${esc(glName(f))}</h3></div><div class="gimon"><div class="gimonbox"><canvas></canvas></div></div>
+  const more = (forms.length > 1 ? `<button type="button" class="btn small glform">${esc(t("gl.form.next"))}</button>` : "") + (bgs.length ? `<div class="opts glbgs" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}" title="${esc(t("gl.view.bg"))}">${
+    bgs.map((k) => `<button type="button" role="radio" class="opt" aria-checked="${k === m.battle}" data-bg="${k}">${esc(t("gl.view.bg." + k))}</button>`).join("")}</div>` : "");
+  return `<div class="gihead"><span class="ginum">${num}</span><h3>${esc(glName(f))}</h3></div><div class="gimon"><div class="gimonbox"><canvas></canvas></div></div>
     <section><dl>${glStats().map((k) => `<dt>${esc(glStatLabel(k))}</dt><dd>${esc(glEnemyStat(f, k))}</dd>`).join("")}<dt>${esc(t("gl.stat.drop"))}</dt><dd>${drop}</dd></dl></section>
     ${more ? `<section class="giacts">${more}</section>` : ""}`;
 }
-const glBeastUnknown = () => `<div class="gihead">${glItemQ()}<h3 class="mystery">${GL_UNKNOWN}</h3></div><div class="gimon"><div class="gimonbox"></div></div>
+const glBeastUnknown = (num) => `<div class="gihead"><span class="ginum">${num}</span><h3>${GL_UNKNOWN}</h3></div><div class="gimon"><div class="gimonbox">${glItemQ()}</div></div>
   <section><dl>${glStats().concat("drop").map((k) => `<dt>${esc(k === "drop" ? t("gl.stat.drop") : glStatLabel(k))}</dt><dd class="mystery">${GL_UNKNOWN}</dd>`).join("")}</dl></section>`;
 function glBeasts(fresh) {
   const box = $("gl-grid"), list = glList();
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   glGameFont();
-  const forms = new Map();                                   // (the form each sheet shows)
+  const forms = new Map(), bgs = new Map(), B = GL.data.battle;     // (the form each sheet shows, Dragon Warrior's background)
   const rows = list.map((m, i) => ({ b: "enemy." + m.n, num: i + 1, name: glName(m), known: glMet(m), hand: glMet(m) && glByHand("monsters", glSeenAs(m, "seen"), "enemy." + m.n), m,
     head: i ? "" : `<h3 class="glirow"><span>${esc(t("gl.monsters"))}<span class="jcount">${list.filter(glMet).length}/${list.length}</span></span></h3>` }));
   const draw = (r, card) => {
-    const m = r.m, all = glFormsOf(m), form = forms.get(m.n) || 0;
-    card.querySelector(".gimonbox").innerHTML = "<canvas></canvas>";
-    glBeastPic(card.querySelector("canvas"), all[form % all.length] || m, card.querySelector(".gimonbox"));
+    const m = r.m, all = glFormsOf(m), form = forms.get(m.n) || 0, f = all[form % all.length] || m, place = card.querySelector(".gimonbox");
+    place.innerHTML = "<canvas></canvas>";
+    const cv = place.firstChild;
+    if (B.scenes) { glBeastPic(cv, f, place); return; }
+    // (Dragon Warrior, Dragon Quest: on its battle's background, as the game shows it, at the largest whole scale it holds; Sylfried, 2026-12-18)
+    const kinds = m.scenes || ["dungeon"], sc = B[kinds.includes(bgs.get(m.n)) ? bgs.get(m.n) : m.battle || kinds[0]] || B.dungeon;
+    cv.width = sc.w; cv.height = sc.h; cv.className = "hd glbd";
+    glPaintBattle(cv.getContext("2d"), sc, f);
+    const fit = () => { const k = glSnap(Math.max(1, Math.floor(Math.min(place.clientWidth * 0.94 / sc.w, place.clientHeight * 0.94 / sc.h)))); cv.style.width = sc.w * k + "px"; cv.style.height = sc.h * k + "px"; };
+    if (place.clientWidth) fit(); else requestAnimationFrame(fit);
   };
-  glShelf(box, rows, { width: 480, label: t("gl.monsters"), sheet: (r) => glBeastSheet(r.m, 0), at: rows.findIndex((r) => GL.beast && GL.beast.key === GL.key && r.m.n === GL.beast.n),
+  glShelf(box, rows, { width: 480, label: t("gl.monsters"), sheet: (r) => glBeastSheet(r.m, 0, r.num), at: rows.findIndex((r) => GL.beast && GL.beast.key === GL.key && r.m.n === GL.beast.n),
     pick: (r, card, chosen) => {
       if (r.known && !card.dataset.drawn) { card.dataset.drawn = 1; draw(r, card); }
       if (!chosen) return;
@@ -806,6 +840,11 @@ function glBeasts(fresh) {
         card.querySelectorAll("dd:not(:last-child)").forEach((dd, k) => (dd.textContent = glEnemyStat(g, glStats()[k])));
         draw(r, card);
       };
+      card.querySelectorAll(".glbgs .opt").forEach((o) => (o.onclick = () => {
+        bgs.set(r.m.n, o.dataset.bg);
+        card.querySelectorAll(".glbgs .opt").forEach((x) => x.setAttribute("aria-checked", x === o));
+        draw(r, card);
+      }));
       const d = card.querySelector(".gldrop");
       if (d) d.onclick = async () => {
         await setUnlocked(GL.key, "drop." + d.dataset.d, true);
@@ -863,11 +902,11 @@ function glCardOpen(m, b) {
 // leads in the game's window and font. Each map drawn once (its blocks in the palette of its kind). ---
 const GL_MAP_Z = 2;                                         // the maps' 100 %
 const GL_VEIL = "#8898a0";                                  // (the lands not explored: the grey of DQ IV's map)
-function glMapCanvas(m, inside) {
+function glMapCanvas(m, inside, clear) {
   const M = GL.data.maps;
   if (!GL.mapCache || GL.mapCache.key !== GL.dataKey) GL.mapCache = { key: GL.dataKey, imgs: {}, cvs: {} };
   const C = GL.mapCache;
-  const fog = glFog(m);
+  const fog = clear ? null : glFog(m);                       // (clear: under the magnifier)
   const key = m.id + "|" + (m.changes || []).filter((c) => glDone(c.when)).map((c) => c.when).join(",") + (inside ? "|in" : "") + "|" + glOpened(m).join(";") + (fog ? "|" + fog.key : "");
   if (C.cvs[key]) return C.cvs[key];
   if (!C.imgs[m.set]) {
@@ -916,7 +955,7 @@ const glReached = () => new Set((GL.seen && GL.seen.story) || []);
 function glFile() {
   const S = GL.saves, list = glLogs(), libre = glEnded();
   const want = GL.source && ((GL.source === "free" && libre) || list.some((a) => a.id === GL.source)) ? GL.source : null;
-  const id = want || (S && S.latest && list.some((a) => a.id === S.latest[0]) ? S.latest[0] : !libre && list.length ? list[0].id : "free");
+  const id = want || (S && S.latest && list.some((a) => a.id === S.latest[0]) ? S.latest[0] : list.length ? list[0].id : "free");     // (a journal while there is one: Libre opened changes nothing)
   const adventure = list.find((a) => a.id === id);
   return adventure ? { adventure, save: glLatestOf(adventure) } : null;
 }
@@ -982,7 +1021,7 @@ function glGameState(m) {
 const glChanged = (m) => (!glFile() && GL.freeStory.ids.size > 0) || (!!GL.opened && GL.opened.map === m.id && GL.opened.cells.size > 0);
 // the overworld discovered (Sylfried, 2026-11-30): where a file's hero walked, 5 blocks around him, its other lands grey; the
 // Dragonlord defeated (2026-12-08): a file's that did it, and Libre's (open since), shown whole, every map too
-const glWon = (f) => !f || unlocked(GL.key, "maps") || (f.adventure.story || f.save.state.story || []).includes("dragonlord");
+const glWon = (f) => !f || glAllMaps() || (f.adventure.story || f.save.state.story || []).includes("dragonlord");
 function glFog(m) {
   const f = glFile();
   if (m.number !== 1 || !GL.seen || glWon(f)) return null;
@@ -1063,6 +1102,24 @@ document.addEventListener("pointerover", (ev) => {
 // played too); off, nothing told. Free without points.
 const GL_EYE_ICON = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z";
 const glRevealOn = () => store("hub.gallery.reveal") === "1";
+// The magnifier (Sylfried, 2026-12-18): on, a round glass over the pointer shows a journal's lands not explored yet; move(x, y): where
+// it is in the box's pixels, or null (gone: the pointer out, the glass off)
+const GL_LENS = 90, GL_LENS_ICON = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8";
+const glLensOn = () => store("hub.gallery.lens") === "1";
+const glLensButton = () => `<button type="button" class="btn icon gllensbtn" aria-pressed="${glLensOn()}" title="${esc(t("gl.lens"))}" aria-label="${esc(t("gl.lens"))}">${glIcon(GL_LENS_ICON, 18)}</button>`;
+function glLens(box, move) {
+  const ring = document.createElement("div"), btn = box.querySelector(".gllensbtn");
+  ring.className = "gllens"; ring.hidden = true; box.append(ring);
+  const off = () => { ring.hidden = true; move(null); };
+  const on = (ev) => {
+    if (!ring.isConnected) return;
+    if (!glLensOn() || ev.target.closest(".glmbar, .glmzoom, .glpop")) return off();
+    const r = box.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    ring.hidden = false; ring.style.transform = `translate(${x - GL_LENS}px, ${y - GL_LENS}px)`; move(x, y);
+  };
+  for (const [k, f] of [["pointermove", on], ["pointerleave", off]]) { if (box["_" + k]) box.removeEventListener(k, box["_" + k]); box["_" + k] = f; box.addEventListener(k, f); }
+  if (btn) btn.onclick = () => { store("hub.gallery.lens", glLensOn() ? "0" : "1"); btn.setAttribute("aria-pressed", glLensOn()); btn.blur(); off(); };
+}
 const glMapFree = () => PRD || !GL.bonus || !glFile();       // (the published edition: always free)
 function glRevealButton() {
   const title = t("gl.reveal") + (glMapFree() ? "" : "\n" + t("gl.reveal.desc", { n: GL.bonus.reveal, p: glPointsName() }));
@@ -1357,7 +1414,7 @@ function glMaps(fresh, at, from) {
     }).join("")}${chests.map((c, i) => `<button type="button" class="glchest" data-i="${i}" aria-label="${esc(t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${doors.map((c, i) => `<button type="button" class="glchest gldoor" data-i="${i}" aria-label="${esc(t("gl.block.door"))}"></button>`).join("")}${trigs.map((x, i) => `<button type="button" class="gltrig" data-i="${i}" title="${esc(t("gl.trig." + x.id))}" aria-label="${esc(t("gl.trig." + x.id))}"></button>`).join("")}<div class="win w-nes glpop" hidden></div></div><div class="glblack" hidden></div>
     <div class="glmbar">${glFileMenu()}${glMapMenu(m)}
       <button type="button" class="btn small glreset"${glChanged(m) ? "" : " hidden"}>${esc(t("bonus.hide.all"))}</button>
-      ${glWalkButton()}${glRevealButton()}
+      ${glWalkButton()}${glRevealButton()}${fog ? glLensButton() : ""}
 </div>
     <div class="glmzoom"><div class="glzoom" title="${esc(t("gl.zoom"))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
         <input type="range" min="0" max="1" step="0.001" value="0" aria-label="${esc(t("gl.zoom"))}"><button type="button" class="glzv" title="${esc(t("gl.zoom.reset"))}">100 %</button></div></div>`;
@@ -1383,18 +1440,29 @@ function glMaps(fresh, at, from) {
   // is on the other side hidden, as the game does
   let me = null;
   let cv = null;
+  let lens = null;
   const paint = () => {
     const next = glMapCanvas(m, !!GL.mapInside);
     if (cv !== next) { if (cv) cv.replaceWith(next); else plane.prepend(next); cv = next; }
+    if (lens) {                                               // (under the magnifier: the same map, its clouds gone)
+      const c = glMapCanvas(m, !!GL.mapInside, true);
+      lens.width = c.width; lens.height = c.height; lens.getContext("2d").drawImage(c, 0, 0); cv.after(lens);
+    }
     box.style.backgroundImage = cv.dataset.beyond ? `url(${cv.dataset.beyond})` : "";
     const seen = (x, y) => !cover || under(x, y) === GL.mapInside;
     const lit = (h) => !fog || h.ring || [...Array(h.w * h.h).keys()].some((k) => fog.seen(h.x + k % h.w, h.y + Math.floor(k / h.w)));
     spots.forEach((s, i) => (s.hidden = (!hots[i].ring && !seen(hots[i].x, hots[i].y)) || !glExplored(glMapOf(hots[i].to[0])) || !lit(hots[i])));
     [[chestEls, chests], [doorEls, doors], [trigEls, trigs]].forEach(([els, list]) => els.forEach((s, i) => (s.hidden = !seen(list[i].x, list[i].y) ||
-      (list !== trigs && isOpen(list[i].x, list[i].y) && !(list === chests && file && glRevealOn() && taken(list[i]))))));     // (a journal revealing: the chests the game opened too)
+      (list !== trigs && isOpen(list[i].x, list[i].y) && !(list === chests && file && taken(list[i]))))));     // (a journal: the chests the game opened too, always)
     npcs.forEach((n) => (n.el.hidden = !seen(n.x, n.y)));
   };
   paint();
+  if (fog) glLens(box, (x, y) => {
+    if (x == null) { if (lens) { lens.remove(); lens = null; } return; }
+    if (!lens) { lens = document.createElement("canvas"); lens.className = "glmapcv gllenscv"; paint(); }
+    const v = GL.mapView;
+    lens.style.clipPath = `circle(${GL_LENS / v.z}px at ${(x - v.x) / v.z + 16}px ${(y - v.y) / v.z + 16}px)`;
+  });
   const size = () => [box.clientWidth, box.clientHeight];
   // the view: a point of the map at x + z * its place; the zoom from the whole map in sight (or 50 %) to 400 %
   const mw = m.w * 16, mh = m.h * 16;
@@ -1475,12 +1543,12 @@ function glMaps(fresh, at, from) {
   const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "" };
   const marks = () => {
     const on = glRevealOn();
-    box.classList.toggle("revealing", on && !!file);
+    box.classList.toggle("revealing", on && !!file); box.classList.toggle("gljournal", !!file);
     chestEls.forEach((el) => el.classList.toggle("inert", !!file && !on));
     npcs.forEach((n) => n.service && n.el.classList.toggle("inert", !!file && !on));
     chestEls.forEach((el, i) => {
       const c = chests[i], st = taken(c) ? "taken" : glRevealed(chestKey(c)) ? "known" : "unknown";
-      el.title = on && file ? t("gl.rv." + st) : "";
+      el.title = file && (on || st === "taken") ? t("gl.rv." + st) : "";
       if (el.dataset.rv === st) return;
       el.dataset.rv = st;
       el.firstChild.innerHTML = RV[st] ? glIcon(RV[st], 10) : "?";
@@ -3379,8 +3447,8 @@ const glBuyHint = (b, what) => (GL.bonus && GL.bonus.prices[b] ? what + "\n" + g
 const GL_UNLOCKS = ["achievements", "maps", "monsters", "jukebox", "tiles", "journal", "quiz"];
 // (the published edition, his rule of 2026-12-17: the button of each tab says what it does, and undoes it; what is revealed one
 // by one (an achievement, the journal's next step) kept with the tabs opened, hidden again with them)
-const GL_PRD_UNLOCK = { achievements: ["bonus.unveil.all", "bonus.hide.all"], journal: ["bonus.unveil.all", "bonus.hide.all"], maps: ["unlock.free", "unlock.reset"] };
-const GL_VEILS = { achievements: "ach.", journal: "journal." };
+const GL_PRD_UNLOCK = { achievements: ["bonus.unveil.all", "bonus.hide.all"], journal: ["bonus.unveil.all", "bonus.hide.all"], jukebox: ["bonus.unveil.all", "bonus.hide.all"],
+  maps: ["unlock.free", "unlock.free.reset"] };
 // (the glossary's button: its items' or its monsters', each its own; the published journal's: its step revealed by hand, Sylfried, 2026-12-17)
 const glUnlockTab = () => (GL.kind === "monsters" && glGloss() === "items" ? "items" : GL.kind);
 const glUnlockOn = () => (PRD && GL.kind === "journal" ? !glJourChain().next && glJourChain().shown.length > 0 : unlocked(GL.key, glUnlockTab()));     // (the journal: every step to do revealed)
@@ -3388,7 +3456,7 @@ const glUnlockOn = () => (PRD && GL.kind === "journal" ? !glJourChain().next && 
 // 2026-12-17). GL.came, while a tab is drawn again: a key's beginning (what was revealed), "*" (everything revealed by hand) or the keys
 // (data-v) of what was just hidden again; byHand: shown only because it was revealed by hand.
 GL.came = null;
-const glCame = (b, byHand) => { const c = GL.came; return !!c && (c instanceof Set ? c.has(b) : c === "*" ? !!byHand : b.startsWith(c)); };
+const glCame = (b, byHand) => { const c = GL.came; return !!c && (c instanceof Set ? c.has(b) : typeof c === "function" ? c(b, byHand) : b.startsWith(c)); };
 async function glOut(els) {
   els = [...els];
   GL.came = new Set(els.map((e) => e.dataset.v).filter(Boolean));
@@ -3406,9 +3474,9 @@ async function glHide(b, rest) {
   await saveSettings({ unlocked: all });
   GL.came = new Set([b]); glTabs(); glCards(false); GL.came = null;
 }
-async function glVeil(prefix) {
-  const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, tab = Object.keys(GL_VEILS).find((k) => GL_VEILS[k] === prefix);
-  all[GL.key] = (all[GL.key] || []).filter((x) => x !== tab && !x.startsWith(prefix));
+async function glVeil(tab) {
+  const all = { ...((APP.settings && APP.settings.unlocked) || {}) };
+  all[GL.key] = (all[GL.key] || []).filter((x) => x !== tab && GL_TAB_OF[x.split(".")[0]] !== tab);
   await saveSettings({ unlocked: all });
 }
 const glOwned = (b) => GL.peek === b || unlocked(GL.key, GL_TAB_OF[b.split(".")[0]]) || (PRD && unlocked(GL.key, b)) || !GL.bonus || !(b in GL.bonus.prices) || !!GL.bonus.bought[b] || (GL.bonus.free || []).includes(b);   // (no price: not for sale, open: DQ IV's tabs)

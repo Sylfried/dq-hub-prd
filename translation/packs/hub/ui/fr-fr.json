@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "Tout dévoiler",
   "bonus.hide": "Remasquer",
   "bonus.unlock": "Débloquer",
-  "bonus.hide.all": "Tout remasquer",
+  "bonus.hide.all": "Tout masquer",
   "bonus.ask.points": "Vos points : {n} {p}",
   "bonus.ask.price": "Prix : {price} {p}",
   "bonus.ask.left": "Après l'achat : {n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "Cet écran titre a plus de 4 couleurs, noir compris, dans le carré de 16 × 16 pixels en x {x}, y {y}. Le jeu ne peut pas l'afficher.",
   "st.game.palettes": "Cet écran titre a trop de couleurs. La console n'accepte que 4 palettes de 3 couleurs, plus le noir.",
   "st.game.tiles": "Cet écran titre demande {n} nouvelles tuiles de 8 × 8 pixels, mais la cartouche n'a de place que pour {room}.",
-  "st.game.room": "Cet écran titre est trop détaillé pour la cartouche. Il prend {size} octets et il n'y en a que {room} de libres."
+  "st.game.room": "Cet écran titre est trop détaillé pour la cartouche. Il prend {size} octets et il n'y en a que {room} de libres.",
+  "unlock.free.reset": "Reverrouiller le mode libre",
+  "gl.item.found": "Trouvé à",
+  "gl.lens": "Loupe : voir ce qui n'est pas encore exploré"
  }
 }

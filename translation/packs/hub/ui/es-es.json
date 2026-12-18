@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "Desvelar todo",
   "bonus.hide": "Volver a ocultar",
   "bonus.unlock": "Desbloquear",
-  "bonus.hide.all": "Volver a ocultar todo",
+  "bonus.hide.all": "Ocultar todo",
   "bonus.ask.points": "Sus puntos: {n} {p}",
   "bonus.ask.price": "Precio: {price} {p}",
   "bonus.ask.left": "Después: {n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "Esta pantalla de título tiene más de 4 colores, negro incluido, en el cuadro de 16 × 16 píxeles en x {x}, y {y}. El juego no puede mostrarla.",
   "st.game.palettes": "Esta pantalla de título tiene demasiados colores. La consola solo admite 4 paletas de 3 colores, más el negro.",
   "st.game.tiles": "Esta pantalla de título necesita {n} casillas nuevas de 8 × 8 píxeles, pero el cartucho solo tiene sitio para {room}.",
-  "st.game.room": "Esta pantalla de título es demasiado detallada para el cartucho. Ocupa {size} bytes y solo hay {room} libres."
+  "st.game.room": "Esta pantalla de título es demasiado detallada para el cartucho. Ocupa {size} bytes y solo hay {room} libres.",
+  "unlock.free.reset": "Volver a bloquear el modo libre",
+  "gl.item.found": "Se encuentra en",
+  "gl.lens": "Lupa: ver lo que aún no se ha explorado"
  }
 }

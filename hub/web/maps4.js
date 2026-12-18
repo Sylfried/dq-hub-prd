@@ -40,7 +40,7 @@ function m4Name(id) {
 }
 // --- what is unlocked: a journal's maps explored (an adventure kept before the port noted them: those the player saw), all of
 // them once its Psaro is defeated; Libre's: those of its chapter ---
-const m4Won = (f) => !f || !GL.seen || unlocked(GL.key, "maps") || !!(f.adventure.explored || {}).won;
+const m4Won = (f) => !f || !GL.seen || glAllMaps() || !!(f.adventure.explored || {}).won;
 const m4Seen = (f) => (f.adventure.explored || {}).maps || GL.seen.maps || [];
 function m4Explored(id) {
   const f = glFile(), n = m4World(id);
@@ -88,7 +88,7 @@ const M4_WVERT = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
 const M4_WFRAG = `#version 300 es
 precision highp float; precision highp int; precision highp usampler2D;
-uniform usampler2D tiles, kinds; uniform sampler2D atlas; uniform vec2 view, mid, size; uniform vec3 tint; uniform float scale; uniform int beat, veiled; out vec4 o;
+uniform usampler2D tiles, kinds; uniform sampler2D atlas; uniform vec2 view, mid, size; uniform vec3 tint, lens; uniform float scale; uniform int beat, veiled; out vec4 o;
 int moving(int n) {
   if (n > 326 && n <= 403) return n + beat * 76 % 608;
   if (n > 403 && n <= 940) return n + beat * 4 % 96;
@@ -97,10 +97,10 @@ int moving(int n) {
   return n;
 }
 vec3 at(vec2 p) {
-  ivec2 c = ivec2(mod(floor(p / 16.), size)), q = ivec2(mod(floor(p), 16.));
+  ivec2 c = ivec2(clamp(floor(p / 16.), vec2(0.), size - 1.)), q = ivec2(mod(floor(p), 16.));      // (beyond its edges: its edge's tiles)
   int n = moving(int(texelFetch(tiles, c, 0).r)), k = int(texelFetch(kinds, c, 0).r);
   vec3 v = texelFetch(atlas, ivec2(n % 64 * 16 + q.x, n / 64 * 16 + q.y), 0).rgb;
-  if (veiled == 1 && (k & 128) == 0 && (k & 4) == 0 && !((k & 8) != 0 && v.b > v.r + .15 && v.b > v.g)) return vec3(.38);
+  if (veiled == 1 && distance(gl_FragCoord.xy, lens.xy) > lens.z && (k & 128) == 0 && (k & 4) == 0 && !((k & 8) != 0 && v.b > v.r + .15 && v.b > v.g)) return vec3(.38);
   return v * tint;
 }
 void main() {
@@ -533,7 +533,7 @@ const m4Kind = (W, x, y) => { const k = ((Math.floor(y / 16) % W.h + W.h) % W.h)
 const m4Can = (W, x, y, bit) => [[-M4_WR, -M4_WR], [M4_WR, -M4_WR], [-M4_WR, M4_WR], [M4_WR, M4_WR]].every(([a, b]) => m4Kind(W, x + a, y + b) & bit);
 function m4Sail(S, me, dx, dy, free) {
   const W = S.w, turn = (v, n) => (v + n) % n;
-  if (S.world) { if (me.x + dx < 8 || me.x + dx > W.w * 16 - 8) dx = 0; if (me.y + dy < 8 || me.y + dy > W.h * 16 - 8) dy = 0; }
+  if (me.x + dx < 8 || me.x + dx > W.w * 16 - 8) dx = 0; if (me.y + dy < 8 || me.y + dy > W.h * 16 - 8) dy = 0;     // (at its edges: stopped, no way round)
   if (free) { me.x = turn(me.x + dx, W.w * 16); me.y = turn(me.y + dy, W.h * 16); return !!(dx || dy); }
   for (const [ax, ay] of [[dx, dy], [dx, 0], [0, dy]]) {
     if (!ax && !ay) continue;
@@ -809,7 +809,7 @@ function m4Draw(S, fresh, at) {
       const name = world ? m4Place(h.map) : m4Name(m4To(h));
       return world ? `<button type="button" class="glhot m4place${m4Named(h.map) ? "" : " dim"}" data-i="${i}" aria-label="${esc(name)}"><span class="m4tag">${esc(name)}</span></button>` : `<button type="button" class="m4way" data-i="${i}" title="${esc(name)}" aria-label="${esc(name)}">${glIcon("M12 4v13M6.5 11.5 12 17l5.5-5.5", 14)}</button>`;
     }).join("")}${things.map((x, i) => `<button type="button" class="glchest m4thing" data-i="${i}" aria-label="${esc(x.p ? glSvcTitle(x.p.svc) : t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${acts.map((x, i) => `<button type="button" class="m4way m4act" data-i="${i}" title="${esc(t("gl.map4.act"))}" aria-label="${esc(t("gl.map4.act"))}" hidden>${glIcon(M4_ACT_ICON, 12)}</button>`).join("")}<div class="win w-dq glpop m4pop" hidden></div></div><div class="glblack" hidden></div>
-    <div class="glmbar">${glFileMenu()}${m4Menu(S.id)}${m4StoryMenu()}${f ? "" : `${acts.length ? `<button type="button" class="btn icon m4acts" aria-pressed="${m4ActsOn()}" title="${esc(t("gl.map4.acts"))}" aria-label="${esc(t("gl.map4.acts"))}">${glIcon(M4_ACT_ICON, 18)}</button>` : ""}<button type="button" class="btn icon m4who" title="${esc(t("gl.map4.who"))}" aria-label="${esc(t("gl.map4.who"))}">${glIcon(M4_WHO_ICON, 18)}</button>`}${glWalkButton()}${world ? "" : glRevealButton()}</div>
+    <div class="glmbar">${glFileMenu()}${m4Menu(S.id)}${m4StoryMenu()}${f ? "" : `${acts.length ? `<button type="button" class="btn icon m4acts" aria-pressed="${m4ActsOn()}" title="${esc(t("gl.map4.acts"))}" aria-label="${esc(t("gl.map4.acts"))}">${glIcon(M4_ACT_ICON, 18)}</button>` : ""}<button type="button" class="btn icon m4who" title="${esc(t("gl.map4.who"))}" aria-label="${esc(t("gl.map4.who"))}">${glIcon(M4_WHO_ICON, 18)}</button>`}${glWalkButton()}${world ? "" : glRevealButton()}${fog ? glLensButton() : ""}</div>
     <div class="glmzoom"><div class="glzoom" title="${esc(t("gl.zoom"))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
         <input type="range" min="0" max="1" step="0.001" value="0" aria-label="${esc(t("gl.zoom"))}"><button type="button" class="glzv" title="${esc(t("gl.zoom.reset"))}">100 %</button>${world ? "" : `<button type="button" class="btn icon ghost m4turn" data-d="-1" title="${esc(t("gl.map4.turn"))}" aria-label="${esc(t("gl.map4.turn"))}">${glIcon("M4 4v6h6M4.5 10A8.5 8.5 0 1 1 4 15", 16)}</button><button type="button" class="btn icon ghost m4turn" data-d="1" title="${esc(t("gl.map4.turn"))}" aria-label="${esc(t("gl.map4.turn"))}">${glIcon("M20 4v6h-6M19.5 10A8.5 8.5 0 1 0 20 15", 16)}</button>`}</div></div>`;
   box.prepend(M4.cv);
@@ -847,13 +847,12 @@ function m4Draw(S, fresh, at) {
   const onWorld = (x, y) => {                                 // (a point of a world on the screen, its copy nearest the middle)
     const [w, h] = size(), W_ = S.w.w * 16, H_ = S.w.h * 16;
     let dx = x - V.at.x, dy = y - V.at.y;
-    if (!S.world) { dx = ((dx + W_ / 2) % W_ + W_) % W_ - W_ / 2; dy = ((dy + H_ / 2) % H_ + H_) % H_ - H_ / 2; }
     return [w / 2 + dx * cam.k, h / 2 + dy * cam.k];
   };
   const clamp = () => {
     if (world) {
       const W_ = S.w.w * 16, H_ = S.w.h * 16;
-      if (S.world) { V.at.x = Math.max(0, Math.min(W_, V.at.x)); V.at.y = Math.max(0, Math.min(H_, V.at.y)); } else { V.at.x = (V.at.x % W_ + W_) % W_; V.at.y = (V.at.y % H_ + H_) % H_; }
+      V.at.x = Math.max(0, Math.min(W_, V.at.x)); V.at.y = Math.max(0, Math.min(H_, V.at.y));
       return;
     }
     const [lo, hi] = S.head.box;
@@ -911,11 +910,11 @@ function m4Draw(S, fresh, at) {
   const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "" };
   const marks = () => {
     const on = glRevealOn();
-    box.classList.toggle("revealing", on && !!f);
+    box.classList.toggle("revealing", on && !!f); box.classList.toggle("gljournal", !!f);
     chestEls.forEach((b, i) => {
       const x = things[i], now = !x.p && m4Taken(S, x) ? "taken" : glRevealed(key(x)) ? "known" : "unknown";
-      b.hidden = !on && (!!f || x.kind !== "chest");
-      b.title = on && f ? t("gl.rv." + now) : "";
+      b.hidden = !on && (f ? now !== "taken" : x.kind !== "chest");     // (a journal: what it took always told, Sylfried, 2026-12-18)
+      b.title = f && (on || now === "taken") ? t("gl.rv." + now) : "";
       if (b.dataset.rv !== now) { b.dataset.rv = now; b.firstChild.innerHTML = RV[now] ? glIcon(RV[now], 10) : "?"; }
     });
     actEls.forEach((b, i) => { b.hidden = !m4ActsOn(); b.setAttribute("aria-pressed", m4Opened(S, acts[i])); });
@@ -923,6 +922,8 @@ function m4Draw(S, fresh, at) {
   const rv = box.querySelector(".glrevealbtn");
   if (rv) rv.onclick = () => { store("hub.gallery.reveal", glRevealOn() ? "0" : "1"); rv.setAttribute("aria-pressed", glRevealOn()); close(); marks(); };
   marks();
+  M4.lens = null;
+  if (fog) glLens(box, (x, y) => (M4.lens = x == null ? null : [x, y]));     // (drawn with the next picture)
   const walkBtn = box.querySelector(".glwalkbtn"), whoBtn = box.querySelector(".m4who"), actsBtn = box.querySelector(".m4acts");
   if (actsBtn) actsBtn.onclick = () => { store("hub.gallery.m4acts", m4ActsOn() ? "0" : "1"); actsBtn.setAttribute("aria-pressed", m4ActsOn()); actsBtn.blur(); marks(); };
   if (walkBtn) walkBtn.onclick = () => { W.on = !W.on; M4.keys.clear(); walkBtn.setAttribute("aria-pressed", W.on); if (W.on) M4.follow = true; walkBtn.blur(); };
@@ -1059,6 +1060,7 @@ function m4Draw(S, fresh, at) {
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform2f(q.view, cw, chh); gl.uniform2f(q.mid, V.at.x, V.at.y); gl.uniform2f(q.size, S.w.w, S.w.h); gl.uniform1f(q.scale, cam.k * dpr);
       gl.uniform1i(q.beat, Math.floor(now / 1000 * 30 / 17)); gl.uniform1i(q.veiled, fog ? 1 : 0); gl.uniform3fv(q.tint, tint);
+      gl.uniform3fv(q.lens, M4.lens ? [M4.lens[0] * dpr, chh - M4.lens[1] * dpr, GL_LENS * dpr] : [0, 0, 0]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.useProgram(M4.prog.p); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE);
       gl.uniformMatrix4fv(u.vp, false, [2 / w, 0, 0, 0, 0, -2 / h, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1]); gl.uniformMatrix4fv(u.obj, false, M4_ID); gl.uniform1f(u.cut, 0.05); gl.uniform1i(u.tex, 0); gl.uniform3fv(u.tint, tint);

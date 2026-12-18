@@ -352,7 +352,7 @@ function jbRows(fresh) {
     box.dataset.kind = JB.kind; box.dataset.key = JB.key;
     // (one not heard: its tag where the others show their length (gallery.js glTag, 2026-12-07), bought at once with a click; 2026-11-29)
     const shop = !PRD && typeof glBuy === "function" && GL.key === JB.key && !!GL.bonus;     // (the published edition: heard in the game only, or the last hidden boss beaten)
-    const hint = (x) => (shop ? glBuyHint(jbBonus(x), t("jb.unheard")) : PRD ? t("bonus.unlock") : t("jb.unheard"));     // (the published edition: a click unlocks it, Sylfried, 2026-12-18)
+    const hint = (x) => (shop ? glBuyHint(jbBonus(x), t("jb.unheard")) : PRD ? t("bonus.unveil") : t("jb.unheard"));     // (the published edition: a click reveals it, Sylfried, 2026-12-18)
     box.innerHTML = JB.tracks.filter((x) => x.kind === JB.kind && (typeof glShows !== "function" || GL.key !== JB.key || glShows(jbHeard(x)))).map((x) => !jbHeard(x) ? `<button type="button" class="jrow unheard${jbCame(x)}" data-b="${jbBonus(x)}" data-v="${jbBonus(x)}" title="${esc(hint(x))}">
       <span class="jn"><span class="num">${x.n}</span></span><span class="jt"><span class="jname"><span class="mystery">???</span></span></span>${shop ? glTag(jbBonus(x)) : ""}</button>`
       : `<button type="button" class="jrow${jbNew(x) ? " fresh" : ""}${jbByHand(x) ? " glmanual" : ""}${jbCame(x)}" data-i="${list.indexOf(x)}" data-id="${x.id}" data-v="${jbBonus(x)}"${PRD && jbByHand(x) ? ` title="${esc(t("jb.hide"))}"` : ""}>

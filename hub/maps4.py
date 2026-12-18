@@ -171,6 +171,17 @@ def sold():
     return {n: list(maps) for n, maps in out.items()}
 
 
+def found():
+    """{an item: [the maps where a chest, a jar or a drawer holds it]}."""
+    out = {}
+    for name in links():
+        d = _asset(f"map/{name}.stg") if _there(f"map/{name}.stg") else None
+        for row in (furniture(d) if d else {}).values():
+            if row["item"]:
+                out.setdefault(row["item"], {})[name] = True
+    return {n: list(maps) for n, maps in out.items()}
+
+
 def _commands(d, at):
     body = struct.unpack_from("<I", d, at + 0x14)[0]
     n, table, _, code, size = struct.unpack_from("<5I", d, at + 0x24)

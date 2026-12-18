@@ -1843,7 +1843,7 @@ def _dq4_scene(c, k=1):
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
 # hub/sound_contexts.py, the port's core/rush.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (Sylfried, 2026-12-09: the game's page long to come after each update)
-DQ4_KEPT = {"monsters": 3, "resources": 1, "sold": 1, "anim": 1}
+DQ4_KEPT = {"monsters": 3, "resources": 1, "sold": 1, "found": 1, "anim": 1}
 
 
 def _dq4_kept(name, files, make):
@@ -2166,12 +2166,13 @@ def _dq4_models(key, lang):
     from . import maps4
     maps = maps4.listing(lang)
     sold = _dq4_kept("sold", _dq456_files(key), maps4.sold) if maps else {}
+    found = _dq4_kept("found", _dq456_files(key), maps4.found) if maps else {}
 
     def item(i):                                             # (an important item: the hub's words too, by its name's gender)
         name = f"b1000000#{i['n'] - 1}"
         out = {k: v for k, v in i.items() if k not in ("about", "said")}
         out.update(name=up(items_.get(name)), price=[shops[i["n"]]] * 2 if i["n"] in shops else None, desc=_dq4_words(texts.get(i["about"])),
-                   said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], sold=sold.get(i["n"], []),
+                   said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], sold=sold.get(i["n"], []), found=found.get(i["n"], []),
                    fx=[[f[0], spells.get(f[1])] if f[0] == "ondeath" else f for f in i["fx"]])
         if i["kind"] == "key":
             out["use"] = "moment.f" if re.match("@0F", texts.get(name) or "") else "moment"

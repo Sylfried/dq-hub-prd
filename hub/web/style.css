@@ -949,6 +949,12 @@ del { color: var(--dim); }
 .revealing .glchest .glrv { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
   background: var(--surface); border: 1px solid var(--line); color: var(--muted); font: 700 10px/1 var(--font); box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
 .revealing .glchest[data-rv=taken] .glrv { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.gljournal:not(.revealing) .glchest[data-rv=taken] .glrv { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }   /* (a journal: what its adventure took always told) */
+/* the magnifier (gallery.js glLens): a round glass over the pointer, the lands not explored seen through it */
+.gllens { position: absolute; left: 0; top: 0; width: 180px; height: 180px; border-radius: 50%; pointer-events: none; z-index: 3;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(0, 0, 0, .35), 0 6px 22px rgba(0, 0, 0, .45); }
+.gllenscv { pointer-events: none; }
 .revealing .glchest[data-rv=known] .glrv { color: var(--accent); border-color: var(--accent); }
 .win.glpop { --fs: 15px; --lh: 1.35; --pad: .7em .9em .6em; position: absolute; left: 0; top: 0; z-index: 3; width: auto; max-width: min(380px, calc(100% - 16px));
   pointer-events: auto; cursor: auto; user-select: text; }
@@ -1166,8 +1172,11 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .giq { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; font-size: 54px; line-height: 1; color: var(--dim); }   /* (an item not known yet) */
 .gihead .giq { width: 96px; height: 96px; font-size: 80px; }
 .gisheet .gimon { flex: 1 1 0; min-height: 200px; align-items: stretch; }
-.gisheet .gimonbox { flex: 1; background: radial-gradient(ellipse 42% 6% at 50% 88%, color-mix(in srgb, var(--text) 14%, transparent), transparent 72%); }
-.gisheet .gimonbox::before { content: ""; position: absolute; left: 6%; right: 6%; top: 88%; height: 2px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 26%, transparent), transparent); }   /* (the ground every monster stands on, gallery.js GL_GROUND) */
+.gisheet .gimonbox { flex: 1; }
+.gimonbox > .giq { position: absolute; inset: 0; width: auto; height: auto; font-size: clamp(90px, 14cqh, 160px); }   /* (one not known: its question mark in the middle) */
+.gimonbox canvas.glbd { left: 50%; top: 50%; transform: translate(-50%, -50%); }   /* (Dragon Warrior: the monster on its battle's background) */
+.gihead .ginum { color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(15px * var(--k, 1)); }
+.glbgs { margin-left: auto; }
 .giacts { display: flex; flex-wrap: wrap; gap: 8px; }
 .gimon { display: flex; justify-content: center; margin-top: 12px; }
 .gimonbox { position: relative; overflow: hidden; }
@@ -1371,7 +1380,15 @@ button.b4btn:active { background: linear-gradient(#0a0a0a, #1d1d1d 38%, #3c3c3c)
 .glsweep { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 40%, rgba(255, 255, 255, .3) 50%, transparent 60%) 0 0 / 250% 100%;
   -webkit-mask: var(--shape) 0 0 / 100% 100% no-repeat; mask: var(--shape) 0 0 / 100% 100% no-repeat; animation: sweep 3s linear infinite; }
 .gledblock > .glsweep { inset: 2px; }
-.mystery { background: linear-gradient(100deg, currentColor 40%, color-mix(in srgb, currentColor 30%, transparent) 50%, currentColor 60%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: var(--dim); -webkit-text-fill-color: transparent; animation: sweep 3s linear infinite; }
+.mystery { color: var(--dim); }                             /* (written as any text, nothing drawn over it: Sylfried, 2026-12-18) */
+/* revealed by hand in the published edition, against given by the game (Sylfried, 2026-12-18): an eye in its corner, its words in italics */
+:is(.glach li, .gljour li, .gisheet, .glirow, .jrow).glmanual { position: relative; }
+:is(.glach li, .gljour li, .gisheet, .glirow, .jrow).glmanual::after { content: ""; position: absolute; top: 9px; right: 9px; width: 15px; height: 15px; background: var(--accent); opacity: .85; pointer-events: none;
+  -webkit-mask: var(--eye) center / contain no-repeat; mask: var(--eye) center / contain no-repeat;
+  --eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
+:is(.glirow, .jrow).glmanual::after { top: 50%; margin-top: -7.5px; }
+:is(.glach li, .gljour li, .glirow, .jrow).glmanual :is(b, span, p, h4) { font-style: italic; }
+.gisheet.glmanual .gihead h3 { font-style: italic; }
 
 /* --- Bonus's messages (Sylfried, 2026-11-29): the text and its options on the left, the game's window on the right --- */
 .glgrid.glmsgs { overflow: hidden; display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-content: stretch; gap: 20px; padding: 18px; }
@@ -1466,6 +1483,8 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .glcbar { width: min(520px, 60%); accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .glctrack, .glcslot { transition: none; } }
 /* the published glossary (2026-12-18): its sheets in a carousel in the middle, as wide as they need, the list on the right, all as high as the page */
+.glgrid.glshelves.flat { grid-template-columns: clamp(250px, 26cqw, 360px) minmax(0, 520px); justify-content: center; }
+.glshelves.flat .glshelf .gisheet { width: 100%; height: calc(100cqh - 32px); overflow: auto; }
 .glgrid.glshelves { container-type: size; grid-template-columns: minmax(0, 1fr) clamp(250px, 24cqw, 340px); align-items: stretch; gap: 16px; overflow: hidden; }
 .glshelf { min-width: 0; min-height: 0; display: flex; }
 .glshelf .glcar { --cw: min(var(--shelfw), 62cqw); flex: 1; display: flex; align-items: center; padding: 0; }

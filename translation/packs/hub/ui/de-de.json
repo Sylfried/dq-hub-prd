@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "Alle aufdecken",
   "bonus.hide": "Wieder verbergen",
   "bonus.unlock": "Freischalten",
-  "bonus.hide.all": "Alle wieder verbergen",
+  "bonus.hide.all": "Alle verbergen",
   "bonus.ask.points": "Ihre Punkte: {n} {p}",
   "bonus.ask.price": "Preis: {price} {p}",
   "bonus.ask.left": "Danach: {n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "Dieser Titelbildschirm hat im 16 × 16 Pixel großen Feld bei x {x}, y {y} mehr als 4 Farben, Schwarz eingeschlossen. Das Spiel kann ihn nicht anzeigen.",
   "st.game.palettes": "Dieser Titelbildschirm hat zu viele Farben. Die Konsole fasst nur 4 Paletten mit 3 Farben, dazu Schwarz.",
   "st.game.tiles": "Dieser Titelbildschirm braucht {n} neue Kacheln von 8 × 8 Pixeln, das Modul hat aber nur Platz für {room}.",
-  "st.game.room": "Dieser Titelbildschirm ist zu detailreich für das Modul. Er braucht {size} Byte, frei sind nur {room}."
+  "st.game.room": "Dieser Titelbildschirm ist zu detailreich für das Modul. Er braucht {size} Byte, frei sind nur {room}.",
+  "unlock.free.reset": "Freien Modus wieder sperren",
+  "gl.item.found": "Zu finden in",
+  "gl.lens": "Lupe: noch nicht Erkundetes sehen"
  }
 }

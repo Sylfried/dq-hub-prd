@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "모두 공개",
   "bonus.hide": "다시 숨기기",
   "bonus.unlock": "해제",
-  "bonus.hide.all": "모두 다시 숨기기",
+  "bonus.hide.all": "모두 숨기기",
   "bonus.ask.points": "보유 포인트: {n} {p}",
   "bonus.ask.price": "가격: {price} {p}",
   "bonus.ask.left": "구매 후: {n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "x {x}, y {y}의 16 × 16픽셀 영역에 검정을 포함해 5색 이상이 있습니다. 게임에서 표시할 수 없습니다.",
   "st.game.palettes": "색이 너무 많습니다. 콘솔은 3색 팔레트 4개와 검정만 쓸 수 있습니다.",
   "st.game.tiles": "8 × 8픽셀 새 타일이 {n}개 필요하지만 카트리지에는 {room}개분의 공간만 있습니다.",
-  "st.game.room": "너무 세밀해 카트리지에 들어가지 않습니다. {size}바이트가 필요하지만 여유는 {room}바이트입니다."
+  "st.game.room": "너무 세밀해 카트리지에 들어가지 않습니다. {size}바이트가 필요하지만 여유는 {room}바이트입니다.",
+  "unlock.free.reset": "자유 모드 다시 잠그기",
+  "gl.item.found": "얻는 곳",
+  "gl.lens": "돋보기: 아직 탐험하지 않은 곳 보기"
  }
 }

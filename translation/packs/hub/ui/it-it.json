@@ -1279,7 +1279,7 @@
   "bonus.unveil.all": "Svelare tutto",
   "bonus.hide": "Nascondere di nuovo",
   "bonus.unlock": "Sblocca",
-  "bonus.hide.all": "Nascondere di nuovo tutto",
+  "bonus.hide.all": "Nascondere tutto",
   "bonus.ask.points": "I suoi punti: {n} {p}",
   "bonus.ask.price": "Prezzo: {price} {p}",
   "bonus.ask.left": "Dopo l'acquisto: {n} {p}",
@@ -1965,6 +1965,9 @@
   "st.game.colours": "Questa schermata del titolo ha più di 4 colori, nero compreso, nel riquadro di 16 × 16 pixel in x {x}, y {y}. Il gioco non può mostrarla.",
   "st.game.palettes": "Questa schermata del titolo ha troppi colori. La console accetta solo 4 palette di 3 colori, più il nero.",
   "st.game.tiles": "Questa schermata del titolo richiede {n} nuove tessere di 8 × 8 pixel, ma la cartuccia ha posto solo per {room}.",
-  "st.game.room": "Questa schermata del titolo è troppo dettagliata per la cartuccia. Occupa {size} byte e ce ne sono solo {room} liberi."
+  "st.game.room": "Questa schermata del titolo è troppo dettagliata per la cartuccia. Occupa {size} byte e ce ne sono solo {room} liberi.",
+  "unlock.free.reset": "Bloccare di nuovo la modalità libera",
+  "gl.item.found": "Si trova a",
+  "gl.lens": "Lente: vedere ciò che non è ancora esplorato"
  }
 }
