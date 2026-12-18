@@ -9,7 +9,8 @@
       <mode>/                       the same for each other game mode (MODE_FOLDERS)
     cache/ports/<game>/             what the port computes from the APK files (maps, sprites, sounds, menus): safe to delete
     cache/games/mobile/<game>/<code>/    the game's files patched in a language the published game does not have (hub/games.py)
-    settings/dq456/                 settings.json, history_favorites.json, history_recent.json, shared by the three games
+    settings/dq456/                 settings.json, shared by the three games
+      <game>/history/               the dialogues and battles of each adventure of the game (a mode's: <game>/<mode>/history/)
     logs/window_errors.log
 
 The languages of the published game (English, Japanese, Korean, Chinese: the folders assets/msg/en, ja, ko, tl, sl of its data pack) are played from the original files,
@@ -60,7 +61,7 @@ class Folders:
         self.cache = os.path.join(self.data, 'cache', 'ports', self.game)
         self.settings_dir = os.path.join(self.data, 'settings', 'dq456')                # (shared by the three games)
         self.settings = os.path.join(self.settings_dir, 'settings.json')
-        self.favorites = os.path.join(self.settings_dir, 'history_favorites.json')
+        self.favorites = os.path.join(self.settings_dir, self.game, 'history_favorites.json')          # (each game its own: its history follows its adventure logs)
         self.logfiles = os.path.join(self.data, 'logs')
         self.window_logfile = os.path.join(self.logfiles, 'window_errors.log')
 

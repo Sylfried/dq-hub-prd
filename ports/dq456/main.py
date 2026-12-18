@@ -150,7 +150,7 @@ def main(argv=None):
     reg = RG.Settings(a.settings)
     mode = CH.mode_key(reg['play_mode'], reg['play_speedrun'] and d.game in SP.GAMES)          # (each game mode, timed or not, its own saves and history: the enhanced game's where they always were)
     if mode in CH.MODE_FOLDERS and a.saves_write == d.saves: a.saves_write = d.mode_saves(mode); a.saves_read = a.saves_read or a.saves_write
-    if mode in CH.MODE_FOLDERS and a.history == d.favorites: a.history = os.path.join(d.settings_dir, mode, os.path.basename(d.favorites))
+    if mode in CH.MODE_FOLDERS and a.history == d.favorites: a.history = os.path.join(os.path.dirname(d.favorites), mode, os.path.basename(d.favorites))
     if a.language: reg['language'] = LG.normalized(a.language)          # (the language the hub starts the game in: kept, as if chosen in the Esc menu)
     LG.select_language(reg['language'])          # language of the tool; the game's texts do not change
     if a.hd is None: a.hd = reg['sprite_mode']

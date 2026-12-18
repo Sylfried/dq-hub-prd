@@ -12,11 +12,12 @@ SKIPPED = ("README.txt",)
 def _moves():
     """[(source, destination, moved instead of copied)]: files and folders."""
     port, dw, tool, data = OLD / "dq456-portage" / "data", OLD / "dw-nes-portage" / "data", OLD / "dq456-translate", sources.DATA
-    out = [(port / "settings", data / "settings" / "dq456", False), (dw / "settings.json", data / "settings" / "dw.json", False)]
+    out = [(port / "settings" / "settings.json", data / "settings" / "dq456" / "settings.json", False), (dw / "settings.json", data / "settings" / "dw.json", False)]
     for n in (4, 5, 6):
         saves = data / "saves" / "mobile" / f"dq{n}"
         out += [(port / "saves" / f"dq{n}", saves, False), (port / "cache" / f"dq{n}" / "fr-fr", data / "cache" / "ports" / f"dq{n}", True),
-                (tool / "games" / f"DQ{n}" / "saves", saves / "phone", False)]
+                (tool / "games" / f"DQ{n}" / "saves", saves / "phone", False),
+                (port / "settings" / "history", data / "settings" / "dq456" / f"dq{n}" / "history", False)]          # (shared before: each game keeps its adventures')
     rom = sources.famicom_rom()
     for key, suffix in (("nes/dq1", ""), ("famicom/dq1", "-ja")):
         mine = lambda stem: (rom is not None and stem == rom.stem) == (key == "famicom/dq1")          # noqa: E731
