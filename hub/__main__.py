@@ -357,7 +357,8 @@ class Hub:
         return self.closed
 
     def show(self, at):
-        self.window.load_url(at)
+        url, _, part = at.partition("#")                # (an address of its own each time: WebView2 does not load again the one it shows, a reload stayed on its screen)
+        self.window.load_url(f"{url}?n={time.monotonic_ns()}" + (f"#{part}" if part else ""))
         self.window.show()                              # (hidden while the hub was in the browser)
         hub.to_front(self.window)                       # (back from the browser: the focus, Sylfried, 2026-12-07)
         self.window.events.loaded.wait(20)              # (its page there: launch_hub.bat's console closes)
