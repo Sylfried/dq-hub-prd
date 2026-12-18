@@ -81,6 +81,7 @@ class Progress:
         self.texts = {}                                           # {language: {achievement: its description with the game's names}} (the hub shows them: it has no engine)
         self.paused = lambda: False                              # (a battle replayed: nothing noted)
         self.cheated = lambda: False                              # a cheat used in the adventure: no points
+        self.settled = lambda: True                               # what was loaded is whole: the player moves, or fights
         self.on_unlock = lambda name: None
         self.on_again = lambda name: None                         # an achievement reached again by the adventure (or without points)
         self.on_wipe = lambda: None                               # the party wiped out (the adventure's rules count it)
@@ -338,7 +339,8 @@ class Progress:
         if self.steps % CHECK_EVERY or not engine.in_game(): return
         try: self._state(engine)
         except Exception: return
-        self._check(); self.priming = None; self.dated = True
+        self._check()
+        if self.settled(): self.priming = None; self.dated = True          # (a log loaded: its party is whole only once the priest's words are over)
 
     def _arena_fight(self, engine):
         """The battle under way is a monster arena fight (not the party's)."""

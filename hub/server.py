@@ -205,7 +205,7 @@ class Api:
         if name == "ping":                                       # (stale: the hub's code changed since it started)
             self.last_ping = time.time()
             self.here = args or self.here
-            out, self.goto = {"stale": _code_stamp() != self.stamp, "goto": self.goto, "pad": library.pad_state() is not None}, None
+            out, self.goto = {"stale": _code_stamp() != self.stamp, "goto": self.goto, "pad": library.pad_state() is not None, "playing": games.playing()}, None
             return out
         if name == "goto":                                       # (a port: the page to a place of the hub, its window in front)
             self.goto, self.front = str(args.get("hash", "")), True

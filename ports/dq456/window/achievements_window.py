@@ -221,6 +221,7 @@ class AchievementsMixin:
         pr = self.tracker = P2.of(folder, game); self._progress_uid = self._recruits_uid = None; self._texts_kept = set(); self._progress_saved = time.monotonic()
         pr.paused = lambda: self.history.replaying          # (a battle replayed: nothing noted)
         pr.cheated = lambda: self.game_rules.cheated()
+        pr.settled = lambda: self.player_control() or self.engine.state.part == PR._part_battle(self.engine)
         pr.on_unlock = lambda name: self._achievement_card(name, pr.points[name])
         pr.on_again = lambda name: self._achievement_card(name, None)
         pr.on_wipe = self.game_rules.died

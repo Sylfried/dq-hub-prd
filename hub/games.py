@@ -130,6 +130,8 @@ def title_bundle(n, pack, log=print):
     if tb is None:
         return None
     cache.parent.mkdir(parents=True, exist_ok=True)
+    for old in cache.parent.glob("*.bin"):                  # (the ones of former pictures or files: 60 MB each)
+        old.unlink()
     cache.write_bytes(tb)
     return tb
 
@@ -197,8 +199,12 @@ def build(game, code, out, log=None):
         if f.suffix != ".apk":
             f.unlink()
     (tmp / "made_from.json").write_text(json.dumps({"stamp": stamp, "pack": str(pack_path(game, code).relative_to(ROOT))}), "utf-8")
-    shutil.rmtree(out, ignore_errors=True)
-    tmp.replace(out)
+    out.mkdir(parents=True, exist_ok=True)                  # file by file: Windows refuses to remove or rename a folder that OneDrive keeps
+    stamp_file.unlink(missing_ok=True)                      # (its stamp last: files half moved never pass for the patch)
+    from ports.dw.paths import replace
+    for name in (*APK_FILES, stamp_file.name):
+        replace(tmp / name, out / name)
+    shutil.rmtree(tmp, ignore_errors=True)
     return out
 
 

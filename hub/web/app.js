@@ -1081,7 +1081,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("app").classList.remove("booting");
   let lost = false;                                         // (the hub reloaded or closed: its page waits for it)
   const ping = () => fetch("/api/ping", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) })
-    .then((r) => r.json()).then((d) => { if (d.ok && d.result && d.result.stale) notice("hub.restart"); if (d.ok && d.result && d.result.goto) go(d.result.goto); PAD.serverOn = !!(d.ok && d.result && d.result.pad); })
+    .then((r) => r.json()).then((d) => { if (d.ok && d.result && d.result.stale) notice("hub.restart"); if (d.ok && d.result && d.result.goto) go(d.result.goto); PAD.serverOn = !!(d.ok && d.result && d.result.pad);
+      const playing = !!(d.ok && d.result && d.result.playing); if (APP.playing && !playing && APP.current === "home") route(); APP.playing = playing; })       // (a game closed: the last game, its progress)
     .catch(() => { if (!lost) { lost = true; findHub(() => { lost = false; }); } });
   ping(); setInterval(ping, 3000);
   window.addEventListener("focus", ping);                   // (back in front, as a port's achievement card brings it: where it asked at once)

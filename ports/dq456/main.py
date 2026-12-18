@@ -100,7 +100,7 @@ def choose_game_files(a, d):
             try: a.files = read(a.game_language)
             except Exception as ex:
                 print('Game: the files of %s are not usable (%s): the original files are used' % (a.game_language, ex), flush=True)
-                a.apk, a.game_language = d.choose_apk('en-us')
+                a.apk, a.game_language = d.choose_apk('en-us'); LG.select_language(a.game_language)          # (the port's own texts in the language the game shows)
     else: a.game_language = language
     if a.game_language != language: print('Game: no APK files for the language chosen (%s) in %s: using the %s ones' % (language, os.path.normpath(d.apk_for(language)), a.game_language), flush=True)
     if not a.cache_forced: a.cache = d.cache                 # (one cache: the engine runs on the original files in every language)

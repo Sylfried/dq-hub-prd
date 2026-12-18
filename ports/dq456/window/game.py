@@ -426,7 +426,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self._language_job = None
         if job['error'] is not None:
             print('Game: the files of %s are not usable (%s): the language played stays %s' % (job['code'], job['error'], self.game_language), flush=True)
-            self._language_failed = job['code']; return False
+            self._language_failed = job['code']; LG.select_language(self.game_language); return False          # (the port's own texts in it too)
         if job['code'] != self.language_target(): self._language_job = None; return True          # (the setting changed meanwhile: the next loop asks for its language)
         if not self._language_moment(): self._language_job = job; return True                    # (read: given once the message, the menu or the battle on screen is over)
         self._apply_language(job['code'], job['files']); return True
