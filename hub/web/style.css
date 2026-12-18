@@ -1172,7 +1172,7 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gisheet .gimon { flex: 1 1 0; min-height: 200px; align-items: stretch; }
 .gisheet .gimonbox { flex: 1; }
 .gimonbox > .giq { position: absolute; inset: 0; width: auto; height: auto; font-size: clamp(90px, 14cqh, 160px); }   /* (one not known: its question mark in the middle) */
-.gimonbox canvas.glbd { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.gimonbox canvas.glbd { left: 50%; bottom: 0; transform: translateX(-50%); }   /* (its battle on the bottom edge, as every monster) */
 .gisheet .gimon.glbdon { margin-inline: -20px; }          /* (the battle as wide as the sheet: its padding taken back) */   /* (Dragon Warrior: the monster on its battle's background) */
 .gihead .ginum { color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(15px * var(--k, 1)); }
 .glbgs { margin-left: auto; }
@@ -1482,17 +1482,15 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .glcbar { width: min(520px, 60%); accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .glctrack, .glcslot { transition: none; } }
 /* the published glossary (2026-12-18): its sheets in a carousel in the middle, as wide as they need, the list on the right, all as high as the page */
-/* the published glossary (2026-12-18): its items on the left, its monsters on the right (glGlossary), each a carousel of sheets as wide as they
-   need with its list on its right, or (flat) its list on the left and the sheet chosen on its right (glShelf), all as high as the page */
+/* the published glossary (2026-12-18): its items on the left, its monsters on the right (glGlossary), a line between them, each its list on
+   the left and the sheet chosen on its right (glShelf), the items' sheet as wide as their list, all as high as the page */
 .glgrid.glgloss { container-type: size; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 28px; overflow: hidden; }
-.glshelves { container-type: size; display: grid; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(180px, 38%, 300px); gap: 12px; }
-.glshelves.flat { grid-template-columns: clamp(180px, 42%, 320px) minmax(0, 1fr); }
-.glshelves.flat .glshelf .gisheet { width: 100%; height: 100cqh; overflow: auto; }
-.glshelf { min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
-.glshelf .glcar { --cw: min(var(--shelfw), 100cqw - 36px); flex: 1; display: flex; align-items: center; padding: 0; }
-.glshelf .glcslot { height: calc(100cqh - 8px); }
-.glshelf .glcslot.on { margin: 0 14px; }
-.glshelf .gisheet { position: static; height: 100%; }
+.glgloss > .glhalf + .glhalf { position: relative; }
+.glgloss > .glhalf + .glhalf::before { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; border-left: var(--bw) solid var(--line); }   /* (the items apart from the monsters) */
+.glshelves { container-type: size; display: grid; min-width: 0; min-height: 0; grid-template-columns: clamp(180px, 42%, 320px) minmax(0, 1fr); gap: 12px; }
+.glshelves.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.glshelf { min-width: 0; min-height: 0; display: flex; }
+.glshelf .gisheet { position: static; width: 100%; height: 100cqh; overflow: auto; }
 .glshelf .gisheet.unmet .gihead h3 { color: var(--dim); }
 .glshelfl { box-sizing: border-box; height: 100cqh; overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
 .glshelfbar { position: sticky; top: -10px; z-index: 2; display: flex; justify-content: flex-end; margin: -10px -8px 4px; padding: 10px 8px 6px; background: var(--surface); }   /* (its part's own button) */
@@ -1550,7 +1548,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 /* an achievement's four looks (Sylfried, 2026-12-01): hidden, known not obtained, obtained without points, obtained */
 .glach li .glachicon .cup { fill: none; }
 .glachrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-#gl-grid [data-click], .glshelf .glcslot.on .glclick { cursor: pointer; }
+#gl-grid [data-click], .glshelf .glclick { cursor: pointer; }
 .glach li.hid { background: repeating-linear-gradient(135deg, var(--surface2) 0 10px, var(--surface) 10px 20px); }
 .glach li.hid .glachicon { color: var(--dim); }
 .glach li.hid b { color: var(--muted); }                              /* (a hidden one's name dimmed, a revealed one's in full, 2026-12-17) */
