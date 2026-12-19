@@ -6,10 +6,10 @@ const playIcon = lineIcon('<path d="M7 4.5v15l12-7.5z" fill="currentColor" strok
 const pageTitle = (text, more = "") => `<div class="htop"><h1 class="t page-title" tabindex="-1">${esc(text)}</h1>${more}</div>`;
 const playerGames = () => SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => g.port).map((g) => ({ ...g, plat: p }))).sort((a, b) => SIDE_MAIN.indexOf(a.series) - SIDE_MAIN.indexOf(b.series));
 const platformName = (g) => shortPlatform(g.plat) + (g.edition ? " · " + g.edition : "");
-// a game started from its card, in its language, from its title screen or a save
-async function playFrom(btn, key, slot) {
+// a game started from its card, in its language, from its title screen
+async function playFrom(btn, key) {
   const info = await gameInfo(key);
-  await playGame(key, gameLanguage(key, info.languages.map((l) => l.code)), btn, slot);
+  await playGame(key, gameLanguage(key, info.languages.map((l) => l.code)), btn);
 }
 
 APP.views.home = {
@@ -21,9 +21,9 @@ APP.views.home = {
     const last = mine.find((g) => g.key === APP.settings.last_game) || mine[0], [platform, game] = last.key.split("/");
     const [play, bonus] = await Promise.all([api("play_options", { platform, game }).catch(() => null), api("bonus_state", { platform, game, lang: LANG }).catch(() => null), ...mine.map((g) => gameInfo(g.key).catch(() => null))]);
     if (APP.views[APP.current] !== this) return;
-    const r = play && play.resume, hours = play && play.played ? Math.floor(play.played / 60) : 0;
-    const bar = (label, n, of) => (of ? `<div class="hbar"><span>${esc(label)}</span><span class="muted">${esc(t("count.of", { n, all: of }))}</span><i style="--w:${100 * n / of}%"></i></div>` : "");
-    const J = bonus && bonus.journal, A = bonus ? bonus.achievements : [];
+    LIB.play = { ...LIB.play, [last.key]: play };
+    const pct = (n, of) => Math.floor(100 * n / of), bar = (label, n, of, shown) => (of ? `<div class="hbar"><span>${esc(label)}</span><span class="muted">${esc(shown)}</span><i style="--w:${100 * n / of}%"></i></div>` : "");
+    const J = bonus && bonus.journal, A = bonus ? bonus.achievements : [], done = J ? J.steps.filter((s) => s.done).length : 0, won = A.filter((a) => a.done).length;
     const lang = (g) => { const info = LIB.info[g.key]; return info ? langName(gameLanguage(g.key, info.languages.map((l) => l.code))) : ""; };
     const cover = (g) => { const code = (APP.settings.game_languages || {})[g.key], img = pic(g, "cover", "", code) || pic(g, "icon", "", code); return `<span class="hcover"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : `<span class="t mark">${esc(g.mark)}</span>`}</span>`; };
     // (a game the hub plays once its files are there: in its place among the others, its button the page that adds them)
@@ -32,26 +32,27 @@ APP.views.home = {
       ${g.status === "playable" ? `<button type="button" class="btn small" data-play="${g.key}">${playIcon}${esc(t("play"))}</button>` : `<a class="btn small" href="#/welcome">${esc(t("add.files"))}</a>`}</article>`;
     $("view").innerHTML = `<div class="page home">${pageTitle(t("nav.library"), PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`)}
       <section class="panel hlast">${cover(last)}<div class="hlastt"><span class="muted small">${esc(t("home.last"))}</span><h2 class="t">${esc(listTitle(last))}</h2>
-        <span>${esc([r ? resumeText(r) : platformName(last), hours ? `${t("play.time")} ${Math.floor(hours / 60)} h ${String(hours % 60).padStart(2, "0")}` : ""].filter(Boolean).join(" · "))}</span>
-        <span class="acts"><button type="button" class="btn btn-a" data-play="${last.key}" data-slot="${r ? r.slot : 0}" data-first>${playIcon}${esc(t(r ? "play.continue" : "play"))}</button><a class="btn" href="#/library/${last.key}">${esc(t("home.open"))}</a></span></div>
-        <div class="hbars">${J ? bar(t("gl.journal"), J.steps.filter((s) => s.done).length, J.steps.length) : ""}${bar(t("gl.achievements"), A.filter((a) => a.done).length, A.length)}</div></section>
+        <span class="muted">${esc(platformName(last))}</span>${PLAY_BAR()}</div>
+        <div class="hbars">${J ? bar(t("gl.journal"), done, J.steps.length, pct(done, J.steps.length) + " %") : ""}${bar(t("gl.achievements"), won, A.length, t("count.of", { n: won, all: A.length }))}<a class="btn" href="#/library/${last.key}">${esc(t("home.open"))}</a></div></section>
       <section>${`<div class="htop"><h2 class="t">${esc(t("side.yours"))}</h2><a class="btn" href="#/welcome">${esc(t("add.title"))}</a></div>`}<div class="hcards">${[...mine, ...missing].map(card).join("")}</div></section>
       <section id="home-soon"></section></div>`;
-    $("view").querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => playFrom(b, b.dataset.play, +b.dataset.slot || 0)));
+    $("view").querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => playFrom(b, b.dataset.play)));
+    const info = LIB.info[last.key], code = info && gameLanguage(last.key, info.languages.map((l) => l.code));
+    SHEET.buttons(last, info, code);
+    if (info) { $("langrow").hidden = !info.port; SHEET.language(info, code); await SHEET.playOptions(info); }
     if (!PRD) glSpDraw();
-    this.soon(store("hub.home.family") || "main");
+    this.soon(store("hub.home.platform") || "");
   },
-  // the games to come, one family at a time
-  soon(family) {
-    const fams = new Map([["main", []], ...SIDE_FAMILIES.map(([f]) => [f, []])]);
-    for (const s of sideSeries().values()) if (!s.entries.some((e) => e.port)) fams.get(SIDE_MAIN.includes(s.id) ? "main" : SIDE_FAMILIES.find(([, re]) => re.test(s.id))[0]).push(s);
-    const have = [...fams].filter(([, l]) => l.length), [at, list] = have.find(([f]) => f === family) || have[0], box = $("home-soon");
-    const first = (s) => s.entries.map((e) => e.released || "9").sort()[0], name = (f) => t(f === "main" ? "side.main" : "side.fam." + f);
+  // the games to come: every game on every platform, one platform at a time or all of them
+  soon(at) {
+    const plats = SIDE.lib.platforms.map((p) => ({ p, games: p.games.filter((g) => !g.port).map((g) => ({ ...g, plat: p })) })).filter((x) => x.games.length), box = $("home-soon");
+    if (!plats.some((x) => x.p.id === at)) at = "";
+    const opt = (id, label, n, title = label) => `<button type="button" role="radio" class="opt" data-f="${id}" aria-checked="${id === at}" title="${esc(title)}">${esc(label)}<span class="jcount">${n}</span></button>`;
+    const card = (g) => { const img = tilePic(g); return `<a class="hsmall" href="#/library/${g.key}"><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(g.mark)}</span><span><span>${esc(listTitle(g))}</span><span class="muted small">${esc([listTitle(g).includes(g.edition) ? "" : g.edition, (g.released || "").slice(0, 4)].filter(Boolean).join(" · "))}</span></span></a>`; };
     box.innerHTML = `<div class="htop"><h2 class="t">${esc(t("home.soon"))}</h2></div>
-      <div class="hfams" role="radiogroup" aria-label="${esc(t("home.soon"))}">${have.map(([f, l]) => `<button type="button" role="radio" class="opt" data-f="${f}" aria-checked="${f === at}">${esc(name(f))}<span class="jcount">${l.length}</span></button>`).join("")}</div>
-      <div class="hsoon">${list.sort((a, b) => first(a).localeCompare(first(b))).map((s) => { const e = sideEntry(s), img = tilePic(e);
-        return `<a class="hsmall" href="#/library/${e.key}"><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(e.mark)}</span><span>${esc(listTitle(e))}</span></a>`; }).join("")}</div>`;
-    box.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { store("hub.home.family", b.dataset.f); this.soon(b.dataset.f); box.querySelector(`[data-f="${b.dataset.f}"]`).focus(); }));
+      <div class="hfams" role="radiogroup" aria-label="${esc(t("key.platform"))}">${opt("", t("filter.all"), plats.reduce((n, x) => n + x.games.length, 0))}${plats.map((x) => opt(x.p.id, shortPlatform(x.p), x.games.length, x.p.name)).join("")}</div>
+      ${plats.filter((x) => !at || x.p.id === at).map((x) => `<h3 class="hplat">${esc(x.p.name)}</h3><div class="hsoon">${x.games.sort((a, b) => (a.released || "9").localeCompare(b.released || "9")).map(card).join("")}</div>`).join("")}`;
+    box.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { store("hub.home.platform", b.dataset.f); this.soon(b.dataset.f); box.querySelector(`[data-f="${b.dataset.f}"]`).focus(); }));
   },
 };
 

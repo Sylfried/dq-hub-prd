@@ -11,6 +11,7 @@ from ports.dq456 import games as GM
 from ports.dq456 import language as LG
 from ports.dq456.language import N_, tr
 from ports.dq456.menus import pre_game as AP
+from ports.dq456.menus import ui_menu as UI
 
 LOADING_TEXT = N_('window.loading')
 DOT_TIME = 0.4                      # seconds between two dots
@@ -87,8 +88,10 @@ class LoadingScreenMixin:
         """The slime's `picture` (or None) above the text with `n` dots, at the bottom right."""
         margin = round(self.height * 0.04); size = (self.width, self.height)
         if self._loading_labels is None or self._loading_labels[0] != size:          # (made once: a label takes longer to make than to draw)
-            labels = [pyglet.text.Label(tr(LOADING_TEXT) + '.' * k, font_name=LG.font_families(), font_size=max(11.0, self.height / 48.0), color=TEXT, y=margin, anchor_x='left', anchor_y='baseline') for k in range(4)]
-            for l in labels: l.x = self.width - margin - labels[3].content_width          # (the text stays in place while the dots come)
+            font = UI.window_font(self.args.cache, LG.engine_language(getattr(self.args, 'game_language', None))); size_value = max(11.0, self.height / 48.0)
+            labels = [UI.FontLabel(font, text, size_value, TEXT, LG.font_families()) if font else pyglet.text.Label(text, font_name=LG.font_families(), font_size=size_value, color=TEXT, anchor_x='left', anchor_y='baseline')
+                      for text in (tr(LOADING_TEXT) + '.' * k for k in range(4))]
+            for l in labels: l.y = margin; l.x = self.width - margin - labels[3].content_width          # (the text stays in place while the dots come)
             self._loading_labels = (size, labels)
         l = self._loading_labels[1]; l[n].draw()
         if picture is None: return

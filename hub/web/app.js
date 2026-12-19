@@ -268,6 +268,36 @@ function modal(html, cls) {
   return box;
 }
 
+// What a tool does, a screen a step: shown by itself the first time the tool is opened, then by its "?" (introButton)
+const INTROS = {
+  studio: ['<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.4-1-1.6-1-2.8 0-.9.7-1.3 1.6-1.3H17a4 4 0 0 0 4-4c0-4.6-4-8-9-8z"/><path d="M7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01"/>', '<path d="M4 5h16v12H4zM9 21h6M12 17v4"/>',
+    '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>', '<path d="M4 5h16v14H4zM4 9h16M4 15h16M9 5v4M15 5v4M9 15v4M15 15v4"/>', '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>'],
+  translation: ['<path d="M3 5h10M8 3v2M11 5c-1 4-4 7-7 8M5 8c1.5 3 4 4.5 6 5M12 21l4.5-10L21 21M13.5 18h6"/>', '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    '<path d="M4 20l1-4L16 5l3 3L8 19zM13 20h7"/>', '<path d="M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/>', '<path d="M12 15V4M7.5 8L12 3.5 16.5 8M5 14v6h14v-6"/>'],
+};
+const introButton = () => `<button type="button" class="btn icon" id="intro" title="${esc(t("intro"))}" aria-label="${esc(t("intro"))}"><b aria-hidden="true">?</b></button>`;
+function intro(name) {
+  $("intro").onclick = () => introShow(name);
+  const seen = APP.settings.intros;
+  if (!seen.includes(name)) { introShow(name); saveSettings({ intros: [...seen, name] }).catch(() => {}); }
+}
+function introShow(name) {
+  const steps = INTROS[name], words = { save: t(name === "studio" ? "st.save" : "save.text"), restart: t("st.restart"), switch: t("play.studio"), play: t("gl.play"), export: t("gl.ed.export"), more: t("more"), guide: t("guide.title") };
+  const box = modal(`<div class="introstep" aria-live="polite"></div><div class="acts end introacts"><span class="muted small"></span><button type="button" class="btn" data-go="-1">${esc(t("carousel.prev"))}</button><button type="button" class="btn btn-a" data-go="1" data-first></button></div>`, "introbox");
+  const acts = box.querySelector(".introacts"), [prev, next] = acts.querySelectorAll("[data-go]"), last = box.querySelector("[data-close]").closest(".acts");
+  acts.prepend(box.querySelector("[data-close]")); last.remove();
+  box.firstChild.setAttribute("aria-label", t("intro"));
+  const show = (i) => {
+    const k = `intro.${name}.${i + 1}`;
+    box.querySelector(".introstep").innerHTML = `<span class="introic">${lineIcon(steps[i], 56)}</span><h2 class="t h2">${esc(t(k))}</h2><p>${esc(t(k + ".d", words))}</p>`;
+    acts.querySelector(".muted").textContent = t("count.of", { n: i + 1, all: steps.length });
+    if (!i && document.activeElement === prev) next.focus();
+    prev.disabled = !i; prev.onclick = () => show(i - 1);
+    next.textContent = t(i + 1 < steps.length ? "carousel.next" : "intro.start"); next.onclick = () => (i + 1 < steps.length ? show(i + 1) : box.remove());
+  };
+  show(0);
+}
+
 // A list to choose from under its button (a language, a file...): items [{value, label, sub}]; pick(value) once chosen.
 // An item {add: true} is an action at the end of the list, always in sight (a language added).
 // An item {head: "..."} names the part of the list that follows it.
@@ -421,9 +451,12 @@ function skAt(key, width) {
     `<span class="sk" style="left:${Math.round(x * f)}px;top:${y}px;width:${Math.round(w * f)}px;height:${bh}px"></span>`).join("")}</div>`;
 }
 
-// --- the menu on the left: the player's games (those the hub plays with the files given), a version each; the translator's and the Studio's
-// own instead (SIDE.only, and what a click does there: SIDE.go) ---
-const SIDE = { lib: null, pick: {}, only: null, at: null, go: null };
+// --- the menu on the left: every main game (a game: its versions on every platform, the catalogue's games of one series), then the spin-offs
+// by family; each shown as on the platform chosen for it (its picture, its title: Dragon Warrior on the NES), with its state; folded, the
+// pictures alone. The translator and the Studio: their own games (SIDE.only, and what a click does there: SIDE.go). The groups and the
+// families open and close; another game shown closes those it is not in and opens its own. ---
+const SIDE = { lib: null, pick: {}, open: new Set(["main"]), only: null, at: null, go: null };
+const STATUS_DOT = { playable: "var(--accent)", files: "var(--muted)", source: "var(--text)", soon: "var(--line)" };
 const SIDE_MAIN = ["dq1", "dq2", "dq1-2", "dq3", "dq25", "dq4", "dq5", "dq6", "dq7", "dq8", "dq9", "dq10", "dq11"];
 const SIDE_FAMILIES = [["monsters", /^dqm/], ["heroes", /^heroes/], ["builders", /^builders/], ["dungeon", /^(torneko|yangus)/],
   ["slime", /slime/], ["itadaki", /^(itadaki|fortune)/], ["others", /./]];
@@ -443,9 +476,13 @@ const sideSeries = () => sideSeriesOf(SIDE.lib, SIDE.only);
 const sideVersions = (key) => ([...sideSeries().values()].find((s) => s.entries.some((e) => e.key === key)) || { entries: [] }).entries;
 // the version shown for a game: the one open, else the one chosen last, else its first playable one, else the first one that would be with its files, else its first one
 const sideEntry = (s) => s.entries.find((e) => e.key === SIDE.at) || s.entries.find((e) => e.key === SIDE.pick[s.id]) || s.entries.find((e) => e.status === "playable") || s.entries.find((e) => e.status === "files") || s.entries[0];
+// the groups of the menu a game is in: "main", or "spin" and its family
+const sideFamily = (id) => SIDE_FAMILIES.find(([, re]) => re.test(id))[0];
+const sideGroups = (e) => (SIDE_MAIN.includes(e.series) ? ["main"] : ["spin", sideFamily(e.series)]);
 function sideAt(key) {
-  SIDE.at = key;
   const e = key && SIDE.lib && SIDE.lib.platforms.flatMap((p) => p.games).find((g) => g.key === key);
+  if (e && key !== SIDE.at) SIDE.open = new Set(sideGroups(e));
+  SIDE.at = key;
   if (e && SIDE.pick[e.series] !== key) { SIDE.pick[e.series] = key; store("hub.side.pick", JSON.stringify(SIDE.pick)); }
   sideRender();
   applyTheme(APP.settings);                                  // (the game's own theme, when the player follows it)
@@ -456,16 +493,30 @@ function sideTile(el, e) { const img = tilePic(e); el.style.backgroundImage = im
 function sideRender() {
   const box = $("side-games");
   if (!box || !SIDE.lib) return;
-  const held = box.contains(document.activeElement), open = ["library", "translation", "studio"].includes(APP.current);
-  const list = SIDE.only ? [...sideSeries().values()].flatMap((s) => s.entries) : playerGames().filter((g) => g.status === "playable");
-  box.innerHTML = (list.length ? `<h2 class="slbl">${esc(t(SIDE.only ? "side.games" : "side.yours"))}</h2>` : "") + list.map((e) => {
-    const img = tilePic(e), on = open && e.key === SIDE.at;
-    return `<button type="button" class="sgame${on ? " on" : ""}" data-key="${esc(e.key)}" title="${esc(listTitle(e))}"${on ? ' aria-current="page"' : ""}><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(e.mark)}</span>
-      <span class="stext"><span class="sname">${esc(listTitle(e))}</span><span class="sstate">${esc(platformName(e))}</span></span></button>`;
-  }).join("");
-  box.querySelectorAll(".sgame").forEach((b) => (b.onclick = () => { if (SIDE.go) SIDE.go(b.dataset.key); else go("#/library/" + b.dataset.key); }));
-  arrowList(box, ".sgame");
-  if (held) { const b = box.querySelector(".sgame.on") || box.querySelector(".sgame"); if (b) b.focus(); }
+  const at = box.contains(document.activeElement) && document.activeElement.dataset.id, mini = $("app").classList.contains("folded"), here = ["library", "translation", "studio"].includes(APP.current);
+  const all = sideSeries(), first = (s) => s.entries.map((e) => e.released || "9").sort()[0], isOpen = (id) => mini || SIDE.open.has(id);
+  const item = (s) => {
+    const e = sideEntry(s), img = tilePic(e), on = here && s.entries.some((x) => x.key === SIDE.at);
+    return `<button type="button" class="sitem sgame${on ? " on" : ""}${e.status === "playable" ? "" : " off"}" data-id="${esc(s.id)}" title="${esc(listTitle(e))}"${on ? ' aria-current="page"' : ""}><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(e.mark)}</span>
+      <span class="stext"><span class="sname">${esc(listTitle(e))}</span><span class="sstate"><span class="dot" style="background:${STATUS_DOT[e.status]}"></span>${esc(t(e.status === "files" ? "side.files" : "st." + e.status))}</span></span></button>`;
+  };
+  const family = ([f]) => {
+    const list = [...all.values()].filter((s) => !SIDE_MAIN.includes(s.id) && sideFamily(s.id) === f), name = t("side.fam." + f), open = SIDE.open.has(f) && !mini;
+    return !list.length ? "" : `<button type="button" class="sitem sfam" data-id="${f}" aria-expanded="${open}" title="${esc(name)}"><span class="stile">${esc(name.charAt(0))}</span>
+      <span class="stext"><span class="sname">${esc(name)}</span><span class="sstate">${list.length}</span></span><span class="caret">▾</span></button>${open ? `<div class="sfamlist">${list.sort((a, b) => first(a).localeCompare(first(b))).map(item).join("")}</div>` : ""}`;
+  };
+  const group = (id, label, body) => (body ? `<h2 class="sgrph"><button type="button" class="sitem slbl sgrp" data-id="${id}" aria-expanded="${isOpen(id)}"><span>${esc(label)}</span><span class="caret">▾</span></button></h2>${isOpen(id) ? body : ""}` : "");
+  box.innerHTML = group("main", t("side.main"), SIDE_MAIN.filter((id) => all.has(id)).map((id) => item(all.get(id))).join("")) + group("spin", t("side.spinoff"), SIDE_FAMILIES.map(family).join(""));
+  box.querySelectorAll(".sgame").forEach((b) => (b.onclick = () => { const k = sideEntry(all.get(b.dataset.id)).key; if (SIDE.go) SIDE.go(k); else go("#/library/" + k); }));
+  box.querySelectorAll(".sgrp, .sfam").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.id;
+    if (mini) { SIDE.open.add("spin").add(id); return sideFold(false); }       // (folded: the menu opens on the family)
+    if (!SIDE.open.delete(id)) SIDE.open.add(id);
+    sideRender();
+    if (SIDE.open.has(id)) box.querySelector(`[data-id="${id}"]`).scrollIntoView({ block: "start" });    // (what it opens in sight)
+  }));
+  arrowList(box, ".sitem");
+  if (at) { const b = box.querySelector(`[data-id="${at}"]`) || box.querySelector(".sitem"); if (b) b.focus(); }
 }
 // the menu's game before or after the one shown (the translator's LT / RT)
 function sideStep(d) {
@@ -488,6 +539,7 @@ async function modeSwitch() {
 function sideFold(mini) {
   $("app").classList.toggle("folded", mini);
   store("hub.side.mini", mini ? "1" : "0");
+  sideRender();
   const b = $("side-fold");
   b.title = t(mini ? "side.unfold" : "side.fold"); b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", !mini);
   b.querySelector("span").textContent = b.title;

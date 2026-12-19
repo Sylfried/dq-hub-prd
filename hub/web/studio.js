@@ -73,8 +73,9 @@ APP.views.studio = {
     store("hub.studio.game", key);
     if (SIDE.lib) sideAt(key);
     $("view").innerHTML = `<div class="studio"><h1 class="sr">${esc(t("nav.studio"))}</h1>
-      <header class="ghead"><div class="ghrow"><div role="tablist" class="hscroll" id="st-plats" aria-label="${esc(t("platforms"))}"></div><span class="stwhat">${esc(t("st.title"))}</span></div></header>
+      <header class="ghead"><div class="ghrow"><div role="tablist" class="hscroll" id="st-plats" aria-label="${esc(t("platforms"))}"></div><span class="stwhat">${esc(t("st.title"))}</span>${introButton()}</div></header>
       <div class="stbody" id="st-body"><div class="skel sk-cards"></div></div></div>`;
+    intro("studio");
     if (SIDE.lib) platTabs($("st-plats"), sideVersions(key).filter((e) => ST_GAMES.includes(e.key)), key, (k) => go("#/studio/" + k));
     ST.key = key; stStop();
     const [platform, game] = key.split("/");

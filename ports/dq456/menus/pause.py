@@ -383,10 +383,14 @@ class Pause:
                     *([] if ENGINE.ENGINE_V2 else [          # (DQ V / VI: the hero is a boy, the game asks no gender)
                         dict(t='act', l='new_game.hero_gender', ok=self._go('gender'), sub=True, page='gender', hint='new_game.gender_hero_new_game')]),
                     dict(t='act', l='new_game.start_adventure', ok=self._start_adventure, off=lambda: not self._hero_ready(), hint='new_game.rules_saved_with_game' if ready else 'new_game.choose_name_gender_first')]
-        return [dict(t='act', l='menu.resume', ok=self.shutdown),
-                dict(t='act', l='menu.display', ok=self._go('display'), sub=True, page='display'),
-                dict(t='act', l='menu.sound', ok=self._go('sound'), sub=True, page='sound'),
-                dict(t='act', l='menu.controls', ok=self._go('controls'), sub=True, page='controls'),
+        quit_line = dict(t='act', l='menu.quit_game', ok=self._quit_game, page='quit',          # (no chevron, even though the line opens the Yes / No confirmation)
+                         hint='menu.closes_game_settings_history_saved')          # same Yes / No confirmation page as the start menu (page 'quitter', "No" preselected); "Yes" -> Game.quit_game: on_close then exit
+        settings = [dict(t='act', l='menu.resume', ok=self.shutdown),
+                    dict(t='act', l='menu.display', ok=self._go('display'), sub=True, page='display'),
+                    dict(t='act', l='menu.sound', ok=self._go('sound'), sub=True, page='sound'),
+                    dict(t='act', l='menu.controls', ok=self._go('controls'), sub=True, page='controls')]
+        if not getattr(self.J, 'in_adventure', lambda: True)(): return settings + [quit_line]          # (title, start menu: nothing of an adventure, its rules, its saves, its history, its achievements)
+        return [*settings,
                 dict(t='act', l='menu.save_states', ok=self._go('states'), sub=True, page='states'),
                 dict(t='act', l='menu.history', ok=lambda: (self.hist.enter(), self._go('history')()), sub=True, page='history', off=lambda: not getattr(self.J, 'history_possible', lambda: True)(),
                      hint='menu.only_available_when_control_character'),
@@ -397,8 +401,7 @@ class Pause:
                 *([dict(t='act', l='menu.cheats', ok=self._go('cheats'), sub=True, page='cheats')] if self._cheats_on() else []),          # (once the cheats are on for the adventure: the Difficulty page)
                 dict(t='act', l='menu.return_title_screen', ok=self._return_to_title, off=lambda: not getattr(self.J, 'back_to_title_possible', lambda: True)(),
                      hint='menu.only_available_towns_world_map'),          # (the menu closes, the game opens its Yes / No box: the only way back to the game's title)
-                dict(t='act', l='menu.quit_game', ok=self._quit_game, page='quit',          # (no chevron, even though the line opens the Yes / No confirmation)
-                     hint='menu.closes_game_settings_history_saved')]          # same Yes / No confirmation page as the start menu (page 'quitter', "No" preselected); "Yes" -> Game.quit_game: on_close then exit
+                quit_line]
 
     def _choice(self, label, value_list, get, set_, off=False, default=NO_DEFAULT, restore_default=None, is_default=None):
         """Value entry: Yes / No = toggle (confirming or clicking toggles it; left = No, right = Yes); any other choice, even with two values = drop-down list

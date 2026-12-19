@@ -2,7 +2,7 @@
 The `Game` class is the core (startup, loop, scene drawing); the rest is arranged by theme in the neighboring modules."""
 
 
-import collections, math, os, sys, threading, time, traceback
+import collections, math, os, sys, threading, time, traceback, types
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_futures
 import numpy as np
@@ -157,9 +157,9 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self.map_name = None; self.scenery_background = None; self.map_vl = []; self.tex_gl = {}; self._tex_outlines = []; self._outline_jobs = {}; self.sprite_tex = {}; self.palettes = None; self.pam_gl = {}
         self.map_pos = {}; self.spans = {}; self.names = {}; self.objects = None; self.bounds_x = None
         self.fbx_cache = {}; self.fbx_player = {}           # animated 3D models (fbx.py: the title dragon): number -> {'status', 'm', ...} ; slot -> animation player
-        self.tag_label = pyglet.text.Label('', x=10, y=self.height - 10, anchor_y='top', font_size=11, color=(255, 255, 255, 255), multiline=True, width=600)
-        self.lbl_stats = pyglet.text.Label('', x=10, y=self.height - 50, anchor_y='top', font_size=10, color=(255, 230, 150, 255), multiline=True, width=600)
-        self.lbl_hd = pyglet.text.Label('', x=10, y=self.height - 30, anchor_y='top', font_size=10, color=(200, 220, 255, 255), multiline=True, width=600)
+        self.tag_label = types.SimpleNamespace(text='', size=11.0, color=(255, 255, 255, 255))          # (F1's lines: menu_display._draw_helptext)
+        self.lbl_stats = types.SimpleNamespace(text='', size=10.0, color=(255, 230, 150, 255))
+        self.lbl_hd = types.SimpleNamespace(text='', size=10.0, color=(200, 220, 255, 255))
         if args.slot:
             ok = self.engine.load_save(args.slot)
             print('save %d loaded: yes' % args.slot if ok else 'save %d loaded: NO (file data%d.dat not found or invalid in %s)' % (args.slot, args.slot, args.saves_read), flush=True)
@@ -624,6 +624,10 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         takes control (dialogue, scene, event, exit fade, game menu), nor on the title screen."""
         return self.title_screen is None and getattr(self, '_replay', None) is None and self.player_control()
 
+    def in_adventure(self):
+        """An adventure is played: neither the title nor the start menu (the Esc menu has only the settings and the exit there)."""
+        return self.title_screen is None and self.engine.state.part != ENGINE.PART_INITIAL
+
     def _terrain_step(self):
         """One engine step outside battle, accelerated (walking, accelerator). Returns False when a battle transition has just started during this step (start screen effect triggered by an encounter): VC.advance_time stops there
         and the rest of the frame resumes at the game clock; without this, the remaining catch-up steps of an accelerated walk would shorten the start of the cascade."""
@@ -1081,7 +1085,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
             M, M_scenery = self._battle_camera(e, aspect); self._M_battle = M; dh = np.array([1.0, 0, 0]); w, h = SPRITE_L * SPRITE_SCALE, SPRITE_H * SPRITE_SCALE
         else:
             M, cam3d = self._town_camera(e, aspect)
-            if self.objects is not None and self.map_name == e.game_map: self._orient_scenery(cam3d); self._smooth_objects(self.alpha)         # trees, candles...: facing the camera, whatever its rotation; moving objects between two steps
+            if self.objects is not None and self.map_name == e.game_map: self._orient_scenery(cam3d); self._smooth_objects(self.alpha); self._straighten_stacks(cam3d)         # trees, candles...: facing the camera, whatever its rotation; moving objects between two steps
             # sprites: vertical panels turned toward the camera (persistent vertex lists, one per slot)
             fh = np.array([e.cam_target[0] - e.cam_pos[0], 0, e.cam_target[2] - e.cam_pos[2]]) if e.cam_pos is not None and e.cam_target is not None else np.array([cam3d[2][0], 0.0, cam3d[2][2]]); fh /= np.linalg.norm(fh) or 1
             dh = np.cross([0, 1, 0], fh); dh /= np.linalg.norm(dh) or 1

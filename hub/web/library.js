@@ -310,6 +310,16 @@ function stopVideo() {
   v.pause(); v.removeAttribute("src"); v.load();
 }
 
+// A part of the page written again only when it changes (a picture made again blinks)
+function setHtml(el, html) { if (el && el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } }
+// What launches a game: go on, from the title screen, its mode, its language, then its options and best times (its sheet, the first page's last game)
+const PLAY_BAR = () => `<div class="playbar" id="playbar" role="group" aria-label="${esc(t("play"))}">
+    <button type="button" class="btn btn-a" id="main" data-pad="A" data-first>${key("A")}<span id="main-l"></span></button>
+    <button type="button" class="btn" id="main-title" data-pad="X" hidden>${key("X")}<span>${esc(t("play.title"))}</span></button>
+    <div id="gl-mode" class="playsel" hidden></div><div class="langrow playsel" id="langrow" hidden></div>
+  </div>
+  <div class="playopts" id="playopts" hidden></div>`;
+
 const SHEET = {
   // The right stick turns the box (unless the boxes are frozen).
   stick(x, y) {
@@ -351,12 +361,7 @@ const SHEET = {
         <div class="sheet-head">
           <div class="titlebox" id="titlebox"></div>
           <div class="about sk-wait" id="about"></div>
-          <div class="playbar" id="playbar" role="group" aria-label="${esc(t("play"))}">
-            <button type="button" class="btn btn-a" id="main" data-pad="A" data-first>${key("A")}<span id="main-l"></span></button>
-            <button type="button" class="btn" id="main-title" data-pad="X" hidden>${key("X")}<span>${esc(t("play.title"))}</span></button>
-            <div id="gl-mode" class="playsel" hidden></div><div class="langrow playsel" id="langrow" hidden></div>
-          </div>
-          <div class="playopts" id="playopts" hidden></div>
+          ${PLAY_BAR()}
         </div>
       </div>
       <nav class="gtiles" id="gtiles" aria-label="${esc(t("key.section"))}" hidden></nav>
@@ -377,7 +382,7 @@ const SHEET = {
     const logo = pic(info || g, "logo", v.id, code), art0 = pic(info || g, "cover", v.id, code) || pic(info || g, "icon", v.id, code);
     // its logo (its title is the page's), its subtitle, then the platform, release and region just under it
     const meta = [p.name, released(v.released) + (v.region ? " · " + t("region." + v.region) : "")].filter(Boolean).join(" · ");
-    if ($("titlebox")) $("titlebox").innerHTML = `${logo ? `<img class="logo" src="${logo}" alt="">` : ""}${v.subtitle ? `<span class="big-sub">${esc(v.subtitle)}</span>` : ""}<div class="muted meta">${esc(meta)}</div>`;
+    setHtml($("titlebox"), `${logo ? `<img class="logo" src="${logo}" alt="">` : ""}${v.subtitle ? `<span class="big-sub">${esc(v.subtitle)}</span>` : ""}<div class="muted meta">${esc(meta)}</div>`);
     if (info && !again) this.playOptions(info);
     if (info) { $("langrow").hidden = !info.port; this.language(info, code); }
     if (!$("hero")) return;                                   // (another tab than Play: no sheet)
@@ -387,6 +392,11 @@ const SHEET = {
     if (info && !info.port && !info.reference_for) facts.push(t(g.provided ? "not.supported" : "not.yet"));
     $("about").innerHTML = (about ? `<p>${esc(about)}</p>` : "") + `<div class="muted small">${facts.map((f) => `<div>${esc(f)}</div>`).join("")}</div>`;
     if (v.id !== LIB.shownVersion || g.key !== LIB.shownKey || code !== LIB.shownLang) { LIB.shownVersion = v.id; LIB.shownKey = g.key; LIB.shownLang = code; this.drawBox(g, p, v.id, info, code); }
+    this.buttons(g, info, code);
+    this.tiles();
+  },
+  // Play: go on from its last save, else from its title screen; its files asked for when they are not there
+  buttons(g, info, code) {
     const m = mainAction(g, info, code), o = info && info.port && m.act === "play" ? (LIB.play || {})[g.key] : null, r = o && o.resume;
     $("playbar").hidden = !!m.disabled;                       // (nothing to do with it yet: no button)
     $("main").disabled = !info;
@@ -397,7 +407,6 @@ const SHEET = {
     };
     $("main-title").hidden = !r;
     $("main-title").onclick = () => playGame(info.key, code, $("main-title"));
-    this.tiles();
   },
   // The game's parts one click away, under its sheet: what each holds and how much of it is found
   tiles() {
@@ -407,7 +416,7 @@ const SHEET = {
     const sub = (k) => (counts[k] ? t("count.of", { n: counts[k][0], all: counts[k][1] }) : t("tile." + k));
     const html = have.map((k) => `<a class="gtile" href="#/library/${GL.key}/${k}">${lineIcon(TILE_ICONS[k])}<span><span class="strong">${esc(glTabName(k))}</span><span class="muted small">${esc(sub(k))}</span></span></a>`).join("");
     box.hidden = !have.length;
-    if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+    setHtml(box, html);
   },
   // What leaves the hub: the patched game (a phone game's APK files, in a window; Dragon Warrior's ROM with a pack's texts, where the player
   // chooses, in the ROM's own format) -> {label, why, run} or none for a game in its own language only
@@ -439,9 +448,9 @@ const SHEET = {
   async playOptions(info, again) {
     const [platform, game] = info.key.split("/");
     const seq = (LIB.playSeq = (LIB.playSeq || 0) + 1);                            // (only the last one asked draws: two at once doubled the Studio's switch)
-    const o = info.port && info.provided ? (!again && (LIB.play || {})[info.key]) || (await this.playData(info).catch(() => null)) : null, seg = $("gl-mode");
-    if (!seg || GL.key !== info.key || seq !== LIB.playSeq) return;
-    if (again) this.head(this.selected().g, info, true);
+    const seg = $("gl-mode"), o = info.port && info.provided ? (!again && (LIB.play || {})[info.key]) || (await this.playData(info).catch(() => null)) : null;
+    if (!seg || seg !== $("gl-mode") || seq !== LIB.playSeq) return;
+    if (again) this.buttons(info, info, gameLanguage(info.key, info.languages.map((l) => l.code)));
     seg.hidden = !o;
     if ($("playopts")) $("playopts").hidden = !o;
     if (!o) { seg.innerHTML = ""; return; }
@@ -453,6 +462,7 @@ const SHEET = {
     // (DQ V and VI: no speedrun yet; only the enhanced game, timed or not, counts for the Bonus: always said)
     const best = (m) => `<span>${esc(t("play.best", { mode: t("play.mode." + m) }))} <b>${esc(time(o.best[m]))}</b></span>`;
     const runs = o.runs.filter((r) => r.moments.length);
+    const held = document.activeElement && document.activeElement.closest("#playopts .playswitch");
     if ($("playopts")) $("playopts").innerHTML = `<div class="playfacts">${o.timed ? best("enhanced") + best("normal") : ""}
         <span>${esc(t("play.time"))} <b>${esc(o.played == null ? "--" : hours(o.played))}</b></span></div>
         <div class="small playbonus${o.mode === "normal" ? "" : " muted"}">${esc(tx("play.bonus", { mode: t("play.mode.enhanced") }))}</div>${o.timed ? sw(o.speedrun, t("play.mode.speedrun"), t("play.mode.speedrun.desc")) : ""}${runs.length ? `<button type="button" class="btn small" id="play-moments">${esc(t("play.moments"))}</button>` : ""}`;
@@ -467,13 +477,14 @@ const SHEET = {
       set("play.mode", m);
     });
     const speed = $("playopts") && $("playopts").querySelector(".playswitch .switch");
+    if (held && speed) speed.focus();
     if (speed) speed.onclick = () => { speed.setAttribute("aria-checked", !o.speedrun); set("play.speedrun", !o.speedrun); };
     // The Studio's title screen in the game (as the translations, an option for each game mode; the port
     // and the exported ROM take it): shown when the game's language has one
     if (ST_IN_GAME.includes(info.key)) {
       const code = gameLanguage(info.key, info.languages.map((l) => l.code));
       const made = await api("studio_designs", { platform, game }).catch(() => []);
-      if (!$("playopts") || GL.key !== info.key || seq !== LIB.playSeq || !made.some((d) => d.language === code)) return;
+      if (seg !== $("gl-mode") || seq !== LIB.playSeq || !made.some((d) => d.language === code)) return;
       const all = APP.settings.studio_titles || {}, mine = all[info.key] || {}, on = mine[o.key] !== false;     // (each mode, timed or not, its own)
       $("playopts").insertAdjacentHTML("beforeend", sw(on, t("play.studio"), t("play.studio.desc", { mode: playModeName(o.key) })));
       $("playopts").lastElementChild.querySelector(".switch").onclick = async (ev) => {
@@ -609,7 +620,8 @@ const SHEET = {
     $("lang-btn").onclick = () => dropdown($("lang-btn"), info.languages.map((l) => ({ value: l.code, label: langName(l.code), sub: pc(l) == null ? "" : pc(l) + " %", subCls: pctCls(pc(l)) })), L.code,
       async (c) => {
         await saveSettings({ game_languages: { ...(APP.settings.game_languages || {}), [info.key]: c } });
-        this.head(this.selected().g, info);
+        if ($("hero")) this.head(this.selected().g, info);
+        else await route();                                    // (the first page)
         sideRender();                                          // (the menu's title: the version of the language chosen)
         $("lang-btn").focus();
       });

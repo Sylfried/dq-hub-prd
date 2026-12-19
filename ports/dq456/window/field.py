@@ -952,6 +952,13 @@ class FieldMixin:
         for tex, vl, key in self.map_vl:
             if key in dirty_keys: vl.position[:] = self.objects.cur[key].ravel()
 
+    def _straighten_stacks(self, cam3d):
+        """The flat pictures of a tree or a bush (DQ VI) stand above one another on the screen, wherever it is (MapObjects.straight_stacks); every frame: they follow the camera."""
+        if not self.objects.stacks or self._view_border is None: return
+        shown = self.objects.straight_stacks(np.asarray(self._view_border[0], float), np.asarray(cam3d[0], float), np.asarray(cam3d[2], float))
+        for tex, vl, key in self.map_vl:
+            if key in shown: vl.position[:] = shown[key].ravel()
+
     def _anim_duration(self, idx, no):
         return self.objects.duration(idx, no) if self.objects is not None else None
 

@@ -18,24 +18,6 @@ from ports.dq456.core import engine as ENGINE
 class TitleMixin:
     """Pre-game screens: title (sky, logo), license, name entry, saves."""
 
-    def _upscale_title_logo(self, loc, pos, Rb):
-        """Title screen: logo (model 8901: "DRAGON QUEST", "IV", subtitle) and animated glint (8900) enlarged by AP.LOGO_SCALE around a common point (pre_game.upscale_logo), without depth offset.
-        INTENTIONAL DEVIATION from the APK. The factor is reduced if the enlarged logo would exceed the window width (very narrow window); DQ_LOGO_SCALE=1: the original logo."""
-        try: wanted = float(os.environ.get('DQ_LOGO_SCALE', AP.LOGO_SCALE))
-        except ValueError: wanted = AP.LOGO_SCALE
-        if wanted == 1.0: return loc
-        wid = 0.0; M = self._M_town
-        if M is not None:
-            try:
-                xs = []
-                for sx in (-1.0, 1.0):
-                    q = np.array(pos, float) + Rb @ np.array([sx * AP.LOGO_HALF_WIDTH, 0.0, 0.0]); c = M @ np.append(q, 1.0); xs.append(c[0] / c[3])
-                wid = abs(xs[1] - xs[0]) / 2.0                              # width of the APK logo, as a fraction of the window width (NDC: -1 to 1)
-            except Exception: wid = 0.0
-        try: y0 = float(os.environ.get('DQ_LOGO_Y', AP.LOGO_Y_FIXED))
-        except ValueError: y0 = AP.LOGO_Y_FIXED
-        return AP.upscale_logo(loc, AP.logo_factor(wid, wanted), y0)
-
     def _title_sky(self, c, src):
         """Title screen: the sky (identical scrolling cloud tiles) is designed for the portrait screen; in 16/9 its edges would enter the field of view and the same tile would repeat 3 to 6 times.
         Solution (default): the portrait area keeps the original sky; on each side, bands of the same geometry continue it exactly, and a variant of the cloud tile (one per side) is laid over

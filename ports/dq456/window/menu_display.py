@@ -468,12 +468,13 @@ class MenusMixin:
     def _lbl(self, text, size_value, color=(255, 255, 255, 255), fonts=()):
         """Text label (cached: the LABEL_CACHE most recently used; creating one costs about a millisecond, and the Esc menu alone needs some 400: emptying the whole cache past 400
         made every opening of the menu build them all again); `fonts`: families tried before the system fonts (the game font for the Esc menu); none given: the system fonts of the language
-        displayed (language.font_families: the Korean and Chinese letters are not in the default fonts of every system)."""
-        fonts = tuple(fonts) or LG.font_families()
-        k = (text, round(size_value, 1), color, fonts)
+        displayed (language.font_families: the Korean and Chinese letters are not in the default fonts of every system). With the game windows' own font (SE-GARRIR) when it has one:
+        one font for every text in the game."""
+        font = self.ui_render.texts.bitmap if getattr(self, 'ui_render', None) is not None else None; fonts = tuple(fonts) or LG.font_families()
+        k = (text, round(size_value, 1), color, font or fonts)
         l = self.lbl_menu.pop(k, None)
         if getattr(self, 'loading', False): self.show_loading()          # (the Esc menu's pages, drawn ahead at the startup: the loading screen goes on)
-        if l is None: l = pyglet.text.Label(text, font_name=tuple(fonts) + FONTS, font_size=size_value, color=color, anchor_x='left', anchor_y='baseline')
+        if l is None: l = UI.FontLabel(font, text, size_value, color, tuple(fonts) + FONTS) if font else pyglet.text.Label(text, font_name=tuple(fonts) + FONTS, font_size=size_value, color=color, anchor_x='left', anchor_y='baseline')
         self.lbl_menu[k] = l                                                     # (put back at the end: the oldest come first, the one dropped past LABEL_CACHE)
         if len(self.lbl_menu) > LABEL_CACHE: del self.lbl_menu[next(iter(self.lbl_menu))]
         return l
@@ -903,14 +904,13 @@ class MenusMixin:
         stats = self.stats and bool(self.spacings)
         if stats:
             if self.n % 10 == 0 or not self.lbl_stats.text: self.lbl_stats.text = tr('window.frames_s_engine_steps_s') % (len(self.spacings) / max(1e-6, sum(self.spacings)), (len(self.step_times) - 1) / max(1e-6, self.step_times[-1] - self.step_times[0]) if len(self.step_times) > 2 else 0.0, self.dt_engine * 1000, max(self.spacings) * 1000, self.dt_drawing * 1000)
-        lines = [self.tag_label, self.lbl_hd] + ([self.lbl_stats] if stats else [])
         side, margin = self._helptext_margin()
         if (side, margin) != self.helptext_key: self.helptext_key = (side, margin); self.helptext_width = 0.0          # (window resized, full screen, other layout: the width is recomputed)
+        lines = [self._lbl(part, l.size, l.color) for l in [self.tag_label, self.lbl_hd] + ([self.lbl_stats] if stats else [])
+                 for text in l.text.split('\n') for part in LG.wrap(text, margin, lambda t, l=l: self._lbl(t, l.size, l.color).content_width)]
         y = self.height - 10
-        for l in lines:                                 # information lines stacked, wrapping within the margin left free by the interface column
-            if l.width != margin: l.width = margin
-            l.y = y; y -= l.content_height + 3
-        bottom = y - 3                                       # translucent black frame behind the text (readable over the scenery)
+        for l in lines: y -= l.content_height; l.y = y + l.content_height * 0.2          # information lines stacked, wrapping within the margin left free by the interface column
+        bottom = y - 6                                       # translucent black frame behind the text (readable over the scenery)
         self.helptext_width = max(self.helptext_width, max(l.content_width for l in lines) + 16)       # (the width only grows as long as F1 stays displayed: the left edge of the block, stuck to the right, and the text do not move when a digit changes)
         x0 = self.width - 4 - self.helptext_width if side == 'right' else 4
         self.helptext_border.x, self.helptext_border.y = x0, bottom

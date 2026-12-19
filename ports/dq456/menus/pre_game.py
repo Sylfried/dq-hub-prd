@@ -1,10 +1,10 @@
 """What the game's Unity layer does BEFORE the game starts: entry logos, the title's "Touchez l'ecran", resources.
 
 Everything comes from the original code (Boot, TapToStart, ApplicationQuit... of libil2cpp.so, re-read instruction by instruction: values and addresses below). This module depends neither on the engine nor on OpenGL apart from drawing the images (pyglet.sprite)."""
-import os
+import math, os
 import pyglet
 from ports.dq456 import games as GM
-from ports.dq456.language import N_
+from ports.dq456.language import N_, wrap
 
 # cache files -> (archive, Unity object type, resource name)
 RESOURCES = {
@@ -41,50 +41,25 @@ TITLE_TOUCH_TYPE = 73                                              # Make_TitleT
 CP_L, CP_H, CP_TOP = 450.0, 40.0005, 25.0003                      # c_copyrightWidth / Height; center 25 units above the bottom edge
 
 
-# ---- Title logo: DELIBERATE DEVIATION from the APK: the logo and the subtitle are enlarged
-# The logo is an engine mesh (packets 21 / 22, map `ev01`): model 8901 = "DRAGON QUEST" + "IV" + "TM" + subtitle, model 8900 = the animated
-# glint on the logo; both at the same position (0, 1, 0), vertices in the panel's local coordinates (x toward the camera's right, mirrored from Unity, y up), x
-# from -4.549 to 4.549 for "DRAGON QUEST".
+# ---- Title logo: the three games' "DRAGON QUEST" as wide as DQ V's (392 px at 1280 x 720)
+# The logo is an engine mesh (packets 21 / 22): model 8901 = "DRAGON QUEST", the number, "TM", the subtitle, model 8900 = the animated glint on it. DQ IV's (398 px) and DQ V's are the APK's. DQ VI's
+# (the orthographic layer, 249 units wide at (0, 8)) is smaller in its APK: DELIBERATE DEVIATION, enlarged around its own position (the projections follow the window's shape the same way, so the
+# three stay equal).
 LOGO_MODELS = (8900, 8901)
-LOGO_SCALE = 1.5                     # desired enlargement factor (1 = the APK)
-LOGO_HALF_WIDTH = 4.549              # local half-width of "DRAGON QUEST" (read from the vertices of packet 22)
-LOGO_Y_FIXED = 0.70                     # local y coordinate of the point that does not move: the logo grows around this point (which keeps it above "Touchez l'ecran" and below the top of the screen; see notes)
 LOGO_WIDTH_MARGIN = 0.96              # the enlarged logo never exceeds 96% of the window width (very narrow window); it never becomes smaller than the APK's
+ORTHO_LOGO_SCALE = {'dq6': 1.085}
 
 
-# DQ VI's logo (model 8901 too, but in the orthographic layer: 249 units wide at (0, 8)) is smaller in its APK than DQ IV's, and DQ IV's is enlarged here: at 16:9 "DRAGON QUEST" took 28.3 % of the
-# window's width against 46.9 %. DELIBERATE DEVIATION: enlarged around its own position so that its "DRAGON QUEST" is as wide as DQ IV's (600 / 362 px at 1280 x 720; the two projections follow
-# the window's shape the same way, so the two stay equal), within the same margin of the window's width. DQ V's logo (its tall "V" and ring: about DQ IV's height already) stays the APK's.
-ORTHO_LOGO_SCALE = {'dq6': 1.66}
-
-
-def ortho_logo(loc, half_width, game, desired=None, margin=LOGO_WIDTH_MARGIN):
-    """Local vertices (n, 3) of a title logo of the orthographic layer, enlarged around its own position (local origin) by its game's factor (ORTHO_LOGO_SCALE; `desired`: another factor), reduced
-    so that it keeps within `margin` of the window's width. `half_width`: half the window's width in the layer's units. The same array when the game has no factor."""
+def ortho_logo(loc, half_width, game):
+    """Local vertices (n, 3) of a title logo of the orthographic layer, enlarged around its own position (local origin) by its game's factor (ORTHO_LOGO_SCALE), reduced (down to 1) so that it
+    keeps within LOGO_WIDTH_MARGIN of the window's width. `half_width`: half the window's width in the layer's units. The same array when the game has no factor."""
     import numpy as np
-    k = ORTHO_LOGO_SCALE.get(game) if desired is None else desired
-    if not k or k == 1.0 or len(loc) == 0: return loc
+    k = ORTHO_LOGO_SCALE.get(game)
+    if not k or len(loc) == 0: return loc
     width = (float(np.max(loc[:, 0])) - float(np.min(loc[:, 0]))) / (2.0 * half_width) if half_width > 0 else 0.0
-    k = logo_factor(width, k, margin)
+    if width > 0.0: k = max(1.0, min(k, LOGO_WIDTH_MARGIN / width))
     out = np.array(loc, np.float32, copy=True); out[:, :2] *= k
     return out
-
-
-def logo_factor(original_width, desired=LOGO_SCALE, margin=LOGO_WIDTH_MARGIN):
-    """Enlargement factor of the logo: `desired`, reduced (down to 1) so that the enlarged logo fits within `margin` of the window width. `original_width` = width of the APK's logo
-    as a fraction of the window width (0 to 1)."""
-    if original_width <= 0.0: return max(1.0, desired)             # width cannot be measured: the desired factor is applied as is
-    return max(1.0, min(desired, margin / original_width))
-
-
-def upscale_logo(loc, factor, y_fixed=LOGO_Y_FIXED):
-    """Local vertices (n, 3: x, y, depth) of the logo enlarged by `factor` around the panel's point (0, y_fixed): x and y change, the depth (drawing order of the panel's layers: glint in front of the logo, etc.)
-    stays the engine's. Returns a new array."""
-    import numpy as np
-    output = np.array(loc, np.float32, copy=True)
-    output[:, 0] *= factor
-    output[:, 1] = y_fixed + factor * (output[:, 1] - y_fixed)
-    return output
 
 
 def prepare(apk_folder, cache, log=print):
@@ -255,33 +230,28 @@ class License:
     (they depend on the screen's aspect ratio): layout drawn here, scrolling with the wheel, the arrow keys, PageUp/PageDown, or by dragging the bar."""
     def __init__(self, path):
         import re
-        self.layout_cache = None; self.zones = []; self.topmost = 0.0; self.dragging = None; self.bar_zone = None; self.hovered = None; self.geom = None
+        self.lines_cache = None; self.zones = []; self.topmost = 0.0; self.dragging = None; self.bar_zone = None; self.hovered = None; self.geom = None
         game = GM.profile()
         txt = PROJECT_LICENSE.replace('{name}', game.name).replace('{library}', game.library.rsplit('/', 1)[-1]) + (open(path, 'rb').read().decode('utf-8', 'replace').replace('\r\n', '\n').replace('\ufeff', '') if path else '')
-        self.plan = []; out = []; n = 0; orange = False
-        for m in re.split(r'(<color=orange>|</color>)', txt):
-            if m == '<color=orange>': orange = True
-            elif m == '</color>': orange = False
-            elif m: self.plan.append((n, n + len(m), orange)); out.append(m); n += len(m)
-        self.text = ''.join(out)
+        self.text = [('', False)]; orange = False                       # [(line, orange)]
+        for m in re.split(r'(<color=orange>|</color>|\n)', txt):
+            if m == '\n': self.text.append(('', False))
+            elif m.startswith('<color') or m == '</color>': orange = m != '</color>'
+            elif m: self.text[-1] = (self.text[-1][0] + m, orange)
 
-    def _layout(self, J, ui_scale):
-        """pyglet TextLayout of the window (recreated if the scale changes)."""
+    def _lines(self, J, ui_scale):
+        """The text's lines (text, orange), cut to the window's width (again if the scale changes)."""
         lookup_key = round(ui_scale, 3)
-        if self.layout_cache is not None and self.layout_cache[0] == lookup_key: return self.layout_cache[1]
-        P = J.pause; P._label('x', 10)                                                                     # (registers the game font)
-        size_value = 11.0 * ui_scale * 0.75; wid = int((LICENSE_TEXT[2] - LICENSE_TEXT[0]) * ui_scale); topmost = int((LICENSE_TEXT[3] - LICENSE_TEXT[1]) * ui_scale)
-        fonts = tuple(P._pol or ()) + ('Consolas', 'DejaVu Sans Mono', 'Courier New')
-        doc = pyglet.text.document.FormattedDocument(self.text)
-        doc.set_style(0, len(self.text), dict(font_name=fonts, font_size=size_value, color=(235, 235, 235, 255)))
-        for a, b, o in self.plan:
-            if o: doc.set_style(a, b, dict(color=(255, 160, 40, 255)))
-        lay = pyglet.text.layout.ScrollableTextLayout(doc, width=wid, height=topmost, multiline=True)
-        self.layout_cache = (lookup_key, lay); return lay
+        if self.lines_cache is None or self.lines_cache[0] != lookup_key:
+            size_value = 11.0 * ui_scale * 0.75; wid = (LICENSE_TEXT[2] - LICENSE_TEXT[0]) * ui_scale
+            measure = lambda t: J.pause._label(t, size_value, translate=False).content_width
+            self.lines_cache = (lookup_key, [(part, orange) for text, orange in self.text for part in (wrap(text, wid, measure) or [''])], size_value * 1.8, (LICENSE_TEXT[3] - LICENSE_TEXT[1]) * ui_scale)
+        return self.lines_cache[1]
 
     def maximum(self):
-        lay = self.layout_cache[1] if self.layout_cache else None
-        return max(0.0, lay.content_height - lay.height) if lay else 0.0
+        """How far the text scrolls, pixels."""
+        if self.lines_cache is None: return 0.0
+        _, lines, step, height = self.lines_cache; return max(0.0, len(lines) * step - height)
 
     def scroll_by(self, delta):
         self.topmost = min(self.maximum(), max(0.0, self.topmost + delta))
@@ -306,13 +276,16 @@ class License:
         x0, y0 = U(LICENSE_BORDER[0], LICENSE_BORDER[1]); x1, y1 = U(LICENSE_BORDER[2], LICENSE_BORDER[3]); P._border(x0, y0, x1 - x0, y1 - y0, k)
         P._restore_blend()
         label = P._label(LICENSE_TITLE, 24 * ui_scale * 0.75); label.x = cx - label.content_width / 2; label.y = cy + LICENSE_TITLE_Y * ui_scale - 9 * ui_scale; label.draw()
-        lay = self._layout(J, ui_scale); self.topmost = min(self.topmost, self.maximum())
-        tx, ty = U(LICENSE_TEXT[0], LICENSE_TEXT[1]); lay.x = int(tx); lay.y = int(ty); lay.view_y = -int(self.topmost); lay.draw()
+        lines = self._lines(J, ui_scale); self.topmost = min(self.topmost, self.maximum()); step, height = self.lines_cache[2:]
+        tx, ty = U(LICENSE_TEXT[0], LICENSE_TEXT[1]); first = int(math.ceil(self.topmost / step))
+        for i in range(first, min(len(lines), int((self.topmost + height) // step))):          # (the lines wholly in the window)
+            line = P._label(lines[i][0], 11.0 * ui_scale * 0.75, (255, 160, 40, 255) if lines[i][1] else (235, 235, 235, 255), translate=False)
+            line.x = tx; line.y = ty + height + self.topmost - (i + 0.8) * step; line.draw()
         # scrollbar
         bx0, by0 = U(LICENSE_TEXT[2] + 4, LICENSE_TEXT[1]); bw, bh = 8 * ui_scale, (LICENSE_TEXT[3] - LICENSE_TEXT[1]) * ui_scale; m = self.maximum()
         pg.shapes.Rectangle(bx0, by0, bw, bh, color=(34, 36, 42)).draw()
         if m > 0:
-            th = max(26 * ui_scale, bh * lay.height / lay.content_height); hau = by0 + bh - th - (bh - th) * (self.topmost / m)
+            th = max(26 * ui_scale, bh * height / (len(lines) * step)); hau = by0 + bh - th - (bh - th) * (self.topmost / m)
             P._plate(bx0 - 1, hau, bw + 2, th, k * 0.6, self.dragging is not None); self.geom = (by0, bh, th)
         self.bar_zone = (bx0 - 4, by0, bx0 + bw + 4, by0 + bh)
         px0, py0 = U(LICENSE_POLICY[0], LICENSE_POLICY[1]); px1, py1 = U(LICENSE_POLICY[2], LICENSE_POLICY[3])

@@ -648,7 +648,8 @@ def import_pack(path):
 THEMES = json.loads((Path(__file__).with_name("web") / "themes.json").read_text("utf-8"))
 ELEMENTS = THEMES["elements"]
 DEFAULTS = {**THEMES["presets"]["defaut"], "scale": "m", "theme": "defaut", "custom": {}, "follow_game": False, "language": "",
-            "last_game": "", "view": "list", "game_languages": {}, "video_muted": False,
+            "last_game": "", "intros": [],                           # intros: the tools whose presentation was seen (studio, translation)
+            "view": "list", "game_languages": {}, "video_muted": False,
             "reduce_motion": False, "box_fixed": False, "achievement_cards": True, "contrast": False, "focus_ring": False, "speak": False, "dictation": False, "unlocked": {},
             "media_source": "hub", "media_fallback": True,           # pictures and videos: the source used first, the others after
             "studio_titles": {},                                     # {game: {mode: False}}: the Studio's title screen left out (hub/studio.py)

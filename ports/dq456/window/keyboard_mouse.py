@@ -60,7 +60,8 @@ class KeyboardMouseMixin:
             elif symbol in (K.ESCAPE, K.BACKSPACE) or self.reg.action_of(symbol) == 'B': self._license_back()
             return pyglet.event.EVENT_HANDLED
         if symbol == K.ESCAPE:                                             # Esc: back in the game's menus and the map (like the Cancel key); the Esc menu only when the player moves freely (not in battle, messages, scenes, title...)
-            if self._esc_back(): self.click_b = True
+            if self.title_screen is not None: self.pause.open_menu(side=self.pause.last_page())          # (the title: the settings and the exit)
+            elif self._esc_back(): self.click_b = True
             elif self.history_possible(): self.pause.open_menu(side=self.pause.last_page())          # (the menu opens on the page last open, Display the first time)
             return pyglet.event.EVENT_HANDLED
         if self.reg.action_of(symbol) == 'info': self.helptext = not self.helptext; self.reg['info'] = self.helptext; return pyglet.event.EVENT_HANDLED

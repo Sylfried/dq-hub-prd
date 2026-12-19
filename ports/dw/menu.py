@@ -583,8 +583,8 @@ def build(host, new_quest=False):
         Item("menu.return_title_screen", action=lambda: menu.confirm("common.sure", host.back_to_title),
              off=lambda: not host.in_adventure(), hint="menu.title_screen_hint"),
         Item("menu.quit", action=lambda: menu.confirm("common.sure", host.quit))])
-    if not host.in_adventure():                         # (no savestate outside an adventure)
-        main.items = [item for item in main.items if item.label != "menu.savestates"]
+    if not host.in_adventure():                         # (outside an adventure: the settings and the exit, nothing of an adventure)
+        main.items = [item for item in main.items if item.label in ("menu.resume", "menu.display", "menu.sound", "menu.controls", "menu.quit")]
     if not (playing and rules.cheats_on()):             # (the cheats: an adventure that turned them on)
         main.items = [item for item in main.items if item is not cheats_item]
     if settings_file.normal(s):                         # (the normal game: nothing of the port's on the game;

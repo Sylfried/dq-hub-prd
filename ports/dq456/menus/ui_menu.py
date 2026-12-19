@@ -4,7 +4,7 @@ The layout file (cache/ui_layout.json) describes, for each window type (Make_* o
 materials, text), the editable elements (IText / IIcon / IButton / IBar...) and their bindings (id, no) -> element, and the effect of each code
 (move / display). This module applies the engine's messages (setItemParam*, setItemCode, cursor) to these objects and draws them.
 Game coordinate system: portrait 450 x 800, X to the right, Z up, origin at the center of the screen, Y = depth (larger = in front)."""
-import os, re, json, math, time
+import itertools, os, re, json, math, time
 import numpy as np
 import pyglet
 from pyglet import gl
@@ -1138,6 +1138,7 @@ class BitmapFont:
         """Width of a line in font px (sum of the advances; a character missing from the font counts as a space)."""
         w = self.wid.get(text)
         if w is None:
+            if len(self.wid) > 20000: self.wid.clear()
             w = self.wid[text] = sum((self._glyph(c) or self.G[32])[0] for c in text)
         return w
 
@@ -1168,20 +1169,42 @@ class BitmapFont:
         return r
 
 
+class FontLabel:
+    """A line of text of the port's own screens in the game windows' bitmap font, with what they use of a pyglet Label: x, y (the left end of its baseline), content_width, content_height, draw().
+    `size`: points at 96 dpi, as pyglet's; the capitals as tall as in the font the pages were laid out with. `families`: the fonts of the letters the game's has not (an arrow, a language's own name)."""
+    CAPITALS = 0.78                                              # (height of a capital, in font sizes)
+
+    def __init__(self, font, text, size, color, families):
+        self.font = font; self.text = text; self.color = color; self.x = self.y = 0.0
+        self.scale = size * 96.0 / 72.0 * self.CAPITALS / font.cap_height(); self.content_height = font.leading * self.scale; self.parts = []; at = 0.0
+        for own, letters in itertools.groupby(text, lambda c: font._glyph(c) is not None):          # [(where it starts, the text or a label)]
+            part = ''.join(letters)
+            if own: self.parts.append([at, part, None]); at += font.width_px(part) * self.scale
+            else: self.parts.append([at, None, pyglet.text.Label(part, font_name=families, font_size=size, color=color, anchor_x='left', anchor_y='baseline')]); at += self.parts[-1][2].content_width
+        self.content_width = at
+
+    def draw(self):
+        for part in self.parts:
+            at, text, drawn = part
+            if text is None: drawn.x = self.x + at; drawn.y = self.y; drawn.draw(); continue
+            tex, w, h, base = self.font.line(text)
+            if drawn is None or drawn.image is not tex:          # (the font's textures are dropped now and then: BitmapFont.line)
+                drawn = part[2] = pyglet.sprite.Sprite(tex); drawn.color = self.color[:3]; drawn.opacity = self.color[3] if len(self.color) > 3 else 255
+            drawn.update(x=self.x + at - self.font.PAD * self.scale, y=self.y - (h - base) * self.scale, scale=self.scale); drawn.draw()
+
+
 class Texts:
     """Text lines -> textures (the game's font rendered by Pillow, white; the color is applied when drawing)."""
     def __init__(self, font, language=1):
-        self.font = font; self.pol = {}; self.tex = {}; self.bitmap = None; self.messages = None
-        d = os.path.dirname(font); j, g = window_font_files(d, language) or ('', '')          # (the game windows' bitmap font of the engine's language; Japanese: none, GMaruGoPro-M)
+        self.font = font; self.pol = {}; self.tex = {}; self.messages = None
+        d = os.path.dirname(font)
         m = os.path.join(d, 'ui_messages.font')                   # the game's message font (that of the engine's text canvas: dialogues and battle), optional: without it the history keeps SE-GARRIR
         if os.path.exists(m) and not os.environ.get('DQ_FONT_GMARU'):
             try:
                 from ports.dq456.menus.message_font import MessageFont
                 self.messages = MessageFont(m)
             except Exception as e: print('Message font unreadable (%r): using SE-GARRIR instead.' % (e,), flush=True)
-        if os.path.exists(j) and os.path.exists(g) and not os.environ.get('DQ_FONT_GMARU'):        # DQ_FONT_GMARU=1 (test): old Japanese font, for comparison
-            try: self.bitmap = BitmapFont(j, g)
-            except Exception as e: print('SE-GARRIR font unreadable (%r): using the Japanese GMaruGoPro-M font instead.' % (e,), flush=True)
+        self.bitmap = window_font(d, language)
     def _font(self, px):
         from PIL import ImageFont
         f = self.pol.get(px)
@@ -1694,6 +1717,14 @@ def window_font_files(cache, language=1):
     if name_str is None: return None
     stem = 'ui_garrir' if name_str == 'SE-GARRIR' else 'ui_' + name_str
     return os.path.join(cache, stem + '.json'), os.path.join(cache, stem + '.png')
+
+
+def window_font(cache, language=1):
+    """The game windows' bitmap font for the engine's language `language`, None without one (Japanese: GMaruGoPro-M; not in the cache yet)."""
+    j, g = window_font_files(cache, language) or ('', '')
+    if os.environ.get('DQ_FONT_GMARU') or not (os.path.exists(j) and os.path.exists(g)): return None        # DQ_FONT_GMARU=1 (test): old Japanese font, for comparison
+    try: return BitmapFont(j, g)
+    except Exception as e: print('SE-GARRIR font unreadable (%r): using the Japanese GMaruGoPro-M font instead.' % (e,), flush=True); return None
 
 
 def prepare_resources(apk_folder, cache, log=print, language=1):

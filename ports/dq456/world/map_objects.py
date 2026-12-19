@@ -29,6 +29,7 @@ import numpy as np
 from ports.dq456.world.data import euler_mat
 
 STEP = 2                      # FldObject.Update: s_seq_frame_rate_step = 2 per frame
+STACK_WIDTH = 6.0             # `stacks`: the widest tree, in world units (a floor and its carpet are wider)
 CAM_JUMP = 8.0                # town units in one step: beyond that a camera movement jumped (loop, cut), its view is not interpolated
 
 
@@ -113,6 +114,7 @@ class MapObjects:
         self.state = {}; self.dirty = set(); self._inv = {}; self.auto = {}
         self.bill = {i: o['flag'] for i, o in enumerate(self.objs) if o.get('flag', 0) & 36 and self.valid(i)}     # scenery panels: object -> flags
         self.PITCH_DIRECTION = 1.0
+        self._stacks = None
         self._rb = {4: np.eye(3), 32: np.eye(3)}; self.bill_ok = False                  # current orientation (around Y / full camera); false as long as the vertices do not follow it
         self._o64 = {}; self._keys = {}; self._emat = {}; self._seq_keys = {}          # caches: original position/rotation/scale, movement keys as arrays, rotation matrices, sequence keys
         self.fac = {}; self.sra_h = {}; self.sra_col = {}                              # FSRA colors (see `_sra_setup`), before the first `_place`
@@ -189,6 +191,33 @@ class MapObjects:
         self._rb = {4: ry, 32: rf}; self.bill_ok = True
         for i in self.bill: self._place(i)
         return True
+
+    @property
+    def stacks(self):
+        """The trees and bushes of DQ VI: objects made of flat pictures one above another (roots, leaves, crown), around the same axis. {group key: (indices of their vertices, their height above
+        the object's lowest picture, the foot of the axis under each)}; read once."""
+        if self._stacks is None:
+            found = {}
+            for i, o in enumerate(self.objs[:self.nbase]):
+                sp = self.spans.get(i)
+                if not sp or i in self.bill or i in self.auto: continue
+                pts = np.concatenate([self.orig[k][d:d + n] for k, d, n in sp]); tri = pts.reshape(-1, 3, 3); size = np.ptp(pts, axis=0)
+                if np.ptp(tri[..., 1], axis=1).max() > 0.01 or size[1] < 0.1 or max(size[0], size[2]) > STACK_WIDTH: continue          # (a slope or a wall; one picture; a floor)
+                foot = pts.min(0) + size * (0.5, 0.0, 0.5); centers = [(p.min(0) + p.max(0)) / 2 - foot for p in (pts[pts[:, 1] == y] for y in np.unique(pts[:, 1]))]
+                if max(math.hypot(c[0], c[2]) for c in centers) > 0.05: continue
+                for k, d, n in sp: found.setdefault(k, []).append((np.arange(d, d + n), self.orig[k][d:d + n, 1] - foot[1], np.tile(foot, (n, 1))))
+            self._stacks = {k: tuple(np.concatenate(x) for x in zip(*parts)) for k, parts in found.items()}
+        return self._stacks
+
+    def straight_stacks(self, eye, right, forward):
+        """{group key: positions} of the groups that hold `stacks`, each picture slid sideways so that it shows right above its object's foot. A picture above the ground, closer to the camera, slides away
+        from the middle of the screen; the wide field of 16/9 took the crown of a tree up to a tile away from its roots at the left and right edges (the characters' panels: Game._town_panel)."""
+        out = {}
+        for k, (idx, height, foot) in self.stacks.items():
+            d = foot - eye; z = np.maximum(d @ forward, 0.5); cur = self.cur[k].copy()
+            cur[idx] += np.outer(height * ((d @ right) / z * forward[1] - right[1]), right) * cur[idx].any(axis=1)[:, None]          # (a hidden object's vertices stay at zero)
+            out[k] = cur
+        return out
 
     def uv(self, key): return self.cur_uv.get(key, self.uv0[key])
 

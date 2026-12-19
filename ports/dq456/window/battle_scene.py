@@ -211,11 +211,8 @@ class BattleMixin:
             P = V[ix]
             loc = P[:, 2:5]
             if not town and not ortho: loc = EPE.widen(loc, mid, self.width / max(1, self.height))          # full-screen quad effect (35): stretched to the width of the 16/9 screen
-            if town and not ortho and mid in AP.LOGO_MODELS and self.map_name == TITLE_MAP: loc = self._upscale_title_logo(loc, mm['pos'], Rb)          # title screen: logo and subtitle twice as large (intentional deviation)
-            if town and ortho and mid in AP.LOGO_MODELS and self.map_name == TITLE_MAP and e.part == ENGINE.PART_TOWN:          # DQ VI's title logo, as wide as DQ IV's (pre_game.ORTHO_LOGO_SCALE; the logo of the end roll keeps its size)
-                try: wanted = float(os.environ['DQ_LOGO_SCALE']) if os.environ.get('DQ_LOGO_SCALE') else None
-                except ValueError: wanted = None
-                loc = AP.ortho_logo(loc, 1.0 / float(self._ortho_matrix(self.width / max(1.0, float(self.height)), e)[0, 0]), ENGINE.GM.profile().key, wanted)
+            if town and ortho and mid in AP.LOGO_MODELS and self.map_name == TITLE_MAP and e.part == ENGINE.PART_TOWN:          # DQ VI's title logo, as wide as DQ V's (pre_game.ORTHO_LOGO_SCALE; the logo of the end roll keeps its size)
+                loc = AP.ortho_logo(loc, 1.0 / float(self._ortho_matrix(self.width / max(1.0, float(self.height)), e)[0, 0]), ENGINE.GM.profile().key)
             if on_ground: xyz = (loc + np.array(mm['pos'], np.float32)).astype(np.float32)          # (MeshChara of the board: its vertices are already in the map's coordinates); 'rot' in the mesh's state (DQ VI's MeshChara523): its own fixed rotation instead of the camera's
             else: xyz = (loc @ (rot_unity(*st['rot']) if st.get('rot') else Rb).T.astype(np.float32)) * np.array([-1 if self.cb_mx and not ortho else 1, 1, 1], np.float32) + np.array(self._effect_pos(e, slot, mm['pos']) if town and not ortho else mm['pos'], np.float32)
             if ENGINE.ENGINE_V2: uv = np.c_[P[:, 0] + st['off'][0], st['off'][1] - P[:, 1]].astype(np.float32)        # DQ V / VI MeshChara: Material texture scale (1, -1), offset (0, 1) until cmd_mesh_tex_offset replaces it

@@ -30,7 +30,7 @@ TITLE_MODULES = ("UnityPy", "PIL", "numpy")
 # The pictures of the French title screen (title_art) brought to the boxes of each game, in the proportions the title screen shows:
 TITLE_STRETCH = {"subtitle_fr-fr.png": {(297, 31): (297, 31)}}           # DQ6: small box, the subtitle fills it
 TITLE_DISPLAY = {"tap_to_start_fr-fr.png": {(512, 64): (328, 61)}}      # DQ4: texture 512x64 shown squeezed like the 328x61 box of DQ5 / DQ6
-TITLE_MAX = {"subtitle_fr-fr.png": {(311, 59): (311, 42), None: (297, 31)}}
+TITLE_MAX = {"subtitle_fr-fr.png": {(311, 59): (263, 40), None: (297, 31)}}        # DQ4: its letters as tall on the screen as DQ5's
 
 
 def _n(game):
@@ -142,7 +142,7 @@ def _stamp(game, code):
     h = hashlib.sha256()
     for f in (pack_path(game, code), PATCHES / f"dq{n}" / "build_patch.py", *sorted((PATCHES / f"dq{n}" / "title_art").glob("*.png"))):
         h.update(f.read_bytes())
-    h.update(f"title:{title_ready()}".encode())
+    h.update(f"title:{title_ready()}{TITLE_STRETCH}{TITLE_DISPLAY}{TITLE_MAX}".encode())
     for f in APK_FILES:
         st = (sources.mobile_dir(n) / f).stat()
         h.update(f"{f}:{st.st_size}:{st.st_mtime_ns}".encode())

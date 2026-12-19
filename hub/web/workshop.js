@@ -1371,7 +1371,7 @@ APP.views.translation = {
         <div class="ghrow">${key("LB")}<div role="tablist" class="hscroll" id="w-plats" aria-label="${esc(t("platforms"))}"></div>${key("RB")}
           <button type="button" class="btn dd langdd sk-empty" id="pick-lang" data-pad="Y" data-hint="${esc(t("language"))}" aria-haspopup="listbox"></button>
           <button type="button" class="btn dd" id="more">${esc(t("more"))}<span class="caret">▾</span></button>
-          <button type="button" class="btn" id="guide" data-pad="START">${key("START")}${esc(t("guide.title"))}</button></div>
+          <button type="button" class="btn" id="guide" data-pad="START">${key("START")}${esc(t("guide.title"))}</button>${introButton()}</div>
       </header>
       <div class="toolbar" id="toolbar">
         <div class="fbar" id="fbar">
@@ -1420,6 +1420,7 @@ APP.views.translation = {
     $("find-prev").onclick = () => findGo(-1);
     findCount();
     $("guide").onclick = guide;
+    intro("translation");
     $("more").onclick = moreMenu;
     await loadProjects(args[0] && args[1] ? args[0] + "/" + args[1] : null, args[2]);
   }
