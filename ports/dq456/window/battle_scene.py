@@ -3,7 +3,6 @@ import math, os, time
 import numpy as np
 import pyglet
 from pyglet import gl
-from ports.dq456.battle import full_screen_effects as EPE
 from ports.dq456.battle import battle_speed as VC
 from ports.dq456.menus import pre_game as AP
 from ports.dq456.world import hd as HD
@@ -210,7 +209,6 @@ class BattleMixin:
             if self.cb_order and len(ix) % 6 == 0: ix = ix.reshape(-1, 6)[::-1].ravel()          # (trial) quadrilaterals in reverse order
             P = V[ix]
             loc = P[:, 2:5]
-            if not town and not ortho: loc = EPE.widen(loc, mid, self.width / max(1, self.height))          # full-screen quad effect (35): stretched to the width of the 16/9 screen
             if town and ortho and mid in AP.LOGO_MODELS and self.map_name == TITLE_MAP and e.part == ENGINE.PART_TOWN:          # DQ VI's title logo, as wide as DQ V's (pre_game.ORTHO_LOGO_SCALE; the logo of the end roll keeps its size)
                 loc = AP.ortho_logo(loc, 1.0 / float(self._ortho_matrix(self.width / max(1.0, float(self.height)), e)[0, 0]), ENGINE.GM.profile().key)
             if on_ground: xyz = (loc + np.array(mm['pos'], np.float32)).astype(np.float32)          # (MeshChara of the board: its vertices are already in the map's coordinates); 'rot' in the mesh's state (DQ VI's MeshChara523): its own fixed rotation instead of the camera's
@@ -278,15 +276,15 @@ class BattleMixin:
         return (min(xs), max(xs)) if xs else None
 
     def _draw_effect(self, ef):
-        """Battle start effect: black background, pieces of the capture that fall (see battle_effect.py)."""
+        """Battle start effect: the pieces of the capture fall and fade away (see battle_effect.py), uncovering the place blurred (black on the phone)."""
         sim = self.sim_effect
         target = math.ceil(ef['n'] * ENGINE.BATTLE_EFFECT_FRAMES / ef.get('duration', ENGINE.BATTLE_EFFECT_FRAMES))          # cascade shortened by "Transition speed": the simulation advances by several game frames per engine frame
         while sim.frames < target and not sim.finished: sim.stage()
-        gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear()
-        gl.glViewport(0, 0, *self.get_framebuffer_size())
+        self._battle_place()
         gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        vl = self.effect_vl; vl.position[:] = sim.positions().ravel(); vl.colors[:] = sim.colors().ravel()
-        self.program_effect.use(); self.program_effect['lum'] = float(sim.lum); self.program_effect['blur'] = BLUR_EFFECT
+        colors = np.array(sim.colors(), np.float32); colors.reshape(-1, 4)[:, 3] *= float(sim.lum)
+        vl = self.effect_vl; vl.position[:] = sim.positions().ravel(); vl.colors[:] = colors.ravel()
+        self.program_effect.use(); self.program_effect['lum'] = 1.0; self.program_effect['blur'] = BLUR_EFFECT
         gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(self.effect_tex.target, self.effect_tex.id)
         vl.draw(gl.GL_TRIANGLES)
         self.program_effect.stop()
@@ -328,12 +326,14 @@ class BattleMixin:
             P = np.array(list(mm['pos']) + [1.0]); c = self._M_battle @ P
             if c[3] <= 0: continue
             px = ((c[0] / c[3]) * 0.5 + 0.5) * self.width; py = ((c[1] / c[3]) * 0.5 + 0.5) * self.height + min(n['h'] * 1.85, 160.0) * ui_scale
-            kd = float(self.reg['damage_size']); size_value = 25.6 * ui_scale * kd; step = 12.8 * ui_scale * kd; wid = (len(digits) - 1) * step + size_value              # HoppingNumber.Setup: 16 px digit enlarged x 2 (AddIcon size 2.0), i.e. 32, advance of 16 (PartsInfo[11].m_dps) per digit, all x 0.8 (local scale): the cells overlap by half, the digits (7 px out of 16) stay tight
+            kd = float(self.reg['damage_size']); size_value = 25.6 * ui_scale * kd
+            if self.mode == MODE_PP: size_value = 16.0 * max(1, round(size_value / 16.0)); px, py = round(px), round(py)          # (its pixels whole ones of the screen)
+            step = size_value / 2; wid = (len(digits) - 1) * step + size_value              # HoppingNumber.Setup: 16 px digit enlarged x 2 (AddIcon size 2.0), i.e. 32, advance of 16 (PartsInfo[11].m_dps) per digit, all x 0.8 (local scale): the cells overlap by half, the digits (7 px out of 16) stay tight
             for k, d in enumerate(digits):
                 wait = -(1 + 4 * k) + 2 * t                                  # digit counter: 2 ticks of offset between digits, 2 per tick
                 if not 0 <= wait < 38: continue
                 jump = self.DAMAGE_JUMP[int(wait)] * 0.8 * ui_scale
-                s = sp[d]; s.update(x=px - wid / 2 + k * step, y=py + jump, scale=size_value / 16.0); s.draw()
+                s = sp[d]; s.update(x=px - wid / 2 + k * step, y=py + (round(jump) if self.mode == MODE_PP else jump), scale=size_value / 16.0); s.draw()
         self.damage_count = living
 
     def _battle_end_box(self):

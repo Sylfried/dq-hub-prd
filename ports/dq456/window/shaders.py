@@ -21,10 +21,11 @@ void main() {
 
 FRAG = '''#version 330 core
 centroid in vec2 v_uv; in vec4 v_col; flat in vec4 v_box; out vec4 fragColor;
-uniform sampler2D tex; uniform float cutoff; uniform vec2 tsize; uniform vec2 tshift; uniform float crisp; uniform float amul; uniform float a2c; uniform vec3 tint; uniform float sepia; uniform vec2 hue;      // tint: packet 33 (scenery only), 1, 1, 1 = neutral; sepia: packet 1 (town scenery only), 0 = original colors
+uniform sampler2D tex; uniform float cutoff; uniform vec2 tsize; uniform vec2 tshift; uniform float crisp; uniform float amul; uniform float a2c; uniform vec3 tint; uniform float sepia; uniform vec4 grid; uniform vec2 cell; uniform vec2 hue;      // tint: packet 33 (scenery only), 1, 1, 1 = neutral; sepia: packet 1 (town scenery only), 0 = original colors
 const float TIE = 1e-3;
 void main() {
-    vec2 uv = v_uv; float lod = 0.0;
+    // grid, cell ("Pixel perfect", a town's characters: camera._pixel_quad): the pixel of the screen their picture begins at and how many of them one of theirs takes; its first texel in its sheet
+    vec2 uv = grid.z > 0.5 ? (cell + floor((gl_FragCoord.xy - grid.xy) / grid.z) + 0.5) / tsize : v_uv; float lod = 0.0;
     if (crisp > 0.5) { vec2 p0 = uv * tsize; vec2 dx = dFdx(p0), dy = dFdy(p0); lod = max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))); }      // mipmaps chosen on the original uv (the shifted uv jumps from one texel to the next)
     // tshift (texels, town and battle scenery only): their uv are texel CENTERS ((t + 0.5) / size, the DS data adapted for bilinear filtering); the crisp sampling works on t, the DS texel
     // coordinate, so that the edge of each polygon falls on a texel border: otherwise every polygon showed half a texel at its edges, thin lines at each seam of the ground

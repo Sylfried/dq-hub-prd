@@ -505,7 +505,6 @@ class Pause:
         contrast = slider('display.contrast', 'contrast'); contrast['hint'] = 'display.contrast_game_picture_not_windows   display.0_as_original_game   display.100_twice_contrast'
         color_filter = self._choice('display.filter', list(RG.COLOR_FILTERS), lambda: R['color_filter'], set_('color_filter'), default=RG.DEFAULT['color_filter'])
         color_filter['hint'] = 'display.colors_game_picture_not_windows'
-        frame = self._choice('display.battle_frame', [True, False], lambda: R['battle_frame'], set_('battle_frame'), default=RG.DEFAULT['battle_frame']); frame['hint'] = 'display.battle_frame_hint'
         # (this order; no "Resolution" line; "Battle speed" is on the Controls page; "Colors" just above "Sprite smoothing"; no "Motion blur" line)
         if self._normal(): return [lang, win, msaa, dict(t='act', l='menu.interface', ok=self._go('interface'), sub=True)]          # (the normal game: the picture and the speeds as the game's)
         return [lang, win,
@@ -514,7 +513,6 @@ class Pause:
                 self._choice('display.shader', list(RG.MODES_SPRITES), lambda: J.mode, set_('sprite_mode', J.set_mode), default=RG.DEFAULT['sprite_mode']),
                 slider('display.vignette_effect', 'vignette'),
                 slider('display.edge_blur', 'edge_blur'),          # (just under the vignette, same places)
-                frame,
                 self._curs('display.sharpness', lambda: R['sharpness'], lambda v: R.__setitem__('sharpness', v), 0.0, 1.0, 0.05, 0.1, pct, 100.0, default=RG.DEFAULT['sharpness']),
                 msaa,
                 self._choice('display.supersampling', [1.0, 1.5, 2.0], lambda: R['render_scale'], set_('render_scale'), default=RG.DEFAULT['render_scale']),

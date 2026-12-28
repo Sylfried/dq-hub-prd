@@ -200,13 +200,13 @@ def screen(words, look=LOOK):
     from html import escape
     picture, words = slime() if words else "", words.rstrip(".… ")
     dots = '<span class="dots"></span>' if words else ""
-    return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title>' + fonts(look["font"]) + '<style>'
+    return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title><script>document.documentElement.style.setProperty("--dpr",devicePixelRatio)</script>' + fonts(look["font"]) + '<style>'
             f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's)
             'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:112px;height:112px}'
             f'.lf{{fill:{look["accent"]}}}.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
             '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}'
-            'img{image-rendering:pixelated}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
+            'img{image-rendering:pixelated;zoom:calc(round(2*var(--dpr,1),1)/(2*var(--dpr,1)))}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
             '@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}'
             '.bands{position:fixed;left:-30vw;right:-30vw;top:50%;display:flex;flex-direction:column;gap:2.4vh;transform:translateY(-50%) rotate(-12deg);pointer-events:none}'
             '.band{height:19vh;overflow:hidden}.ld{position:fixed;right:4vw;bottom:5vh;display:flex;flex-direction:column;align-items:center;gap:16px}'

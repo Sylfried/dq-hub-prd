@@ -1,5 +1,5 @@
 """Keyboard, mouse and gamepad: window events and key reading."""
-import os, time
+import os, sys, time
 import pyglet
 from ports.dq456.language import N_, tr
 from ports.dq456.window import inputs as EN
@@ -58,6 +58,11 @@ class KeyboardMouseMixin:
             step = {'up': -30.0, 'down': 30.0}.get(self.reg.action_of(symbol), {K.PAGEUP: -360.0, K.PAGEDOWN: 360.0, K.HOME: -1e9, K.END: 1e9}.get(symbol))
             if step is not None: self.license_panel.scroll_by(step)
             elif symbol in (K.ESCAPE, K.BACKSPACE) or self.reg.action_of(symbol) == 'B': self._license_back()
+            return pyglet.event.EVENT_HANDLED
+        if self.phone:                                                     # the normal game: only the keys of its own pad (read by pad()), and Esc, the phone's Back
+            if symbol == K.ESCAPE:
+                if self._phone_back(): self.click_b = True
+                else: self.quit_question()
             return pyglet.event.EVENT_HANDLED
         if symbol == K.ESCAPE:                                             # Esc: back in the game's menus and the map (like the Cancel key); the Esc menu only when the player moves freely (not in battle, messages, scenes, title...)
             if self.title_screen is not None: self.pause.open_menu(side=self.pause.last_page())          # (the title: the settings and the exit)
@@ -127,6 +132,18 @@ class KeyboardMouseMixin:
             return p is not None and not eng.msg_visible and self._can_go_back(p)
         if eng.state.part not in (ENGINE.PART_TOWN, ENGINE.PART_FIELD) or eng.state.effect is not None or getattr(eng.state, 'screen_effect', None) is not None: return False
         return bool(self.map_open) or (not eng.msg_visible and eng.active_menu() is not None)
+
+    def _phone_back(self):
+        """The phone's Back key (MenuPortItem.Update): is there an open window with a Back button to press?"""
+        eng = self.engine; p = eng.active_menu()
+        return bool(self.map_open) or (p is not None and not eng.msg_visible and self._can_go_back(p))
+
+    def quit_question(self):
+        """The normal game: nothing left to close, the question to quit is the system's own box, as the phone's (ApplicationQuit); the game waits behind it."""
+        if sys.platform == 'win32':
+            import ctypes
+            if ctypes.windll.user32.MessageBoxW(self._hwnd, tr('common.sure'), tr('menu.quit_game'), 0x24) != 6: self.t_loop = None; return          # (Yes / No, a question mark; 6: Yes)
+        self.quit_game()
 
     def _can_go_back(self, port):
         """Does a visible game window currently have a Cancel / Back button (gamepad key 0x20)? (casino, bestiary: Esc presses it; otherwise it opens the Esc menu)"""
@@ -268,6 +285,7 @@ class KeyboardMouseMixin:
         if button == pyglet.window.mouse.LEFT and self.hud.press_state:
             n = self.hud.let_go(x, y, self.hud.visible_ones())
             if n == HM.BATTLE: self.change_battle_speed()                      # battle screen speed button: passes nothing to the engine
+            elif n == HM.SWAP: self.engine.swap_dpad()
             elif n: self.hud_decl = HM.DECL[n]
             return
         if button != pyglet.window.mouse.LEFT or not self.press_state: return

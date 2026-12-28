@@ -70,8 +70,6 @@
   {"key": "display.sharpness", "en": "Sharpness", "text": "선명도"},
   {"key": "display.vignette_effect", "en": "Vignette effect", "text": "비네트 효과"},
   {"key": "display.edge_blur", "en": "Edge blur", "text": "가장자리 흐림"},
-  {"key": "display.battle_frame", "en": "Framed battles", "text": "전투를 액자에 표시"},
-  {"key": "display.battle_frame_hint", "en": "The battle in a frame, the place blurred behind it", "text": "전투를 액자에 표시하고 뒤에 장소를 흐리게 보여 줍니다"},
   {"key": "display.contrast", "en": "Contrast", "text": "대비"},
   {"key": "display.filter", "en": "Colors", "text": "색상"},
   {"key": "display.original", "en": "Original", "text": "원본"},

@@ -70,8 +70,6 @@
   {"key": "display.sharpness", "en": "Sharpness", "text": "Schärfe"},
   {"key": "display.vignette_effect", "en": "Vignette effect", "text": "Vignetteneffekt"},
   {"key": "display.edge_blur", "en": "Edge blur", "text": "Randunschärfe"},
-  {"key": "display.battle_frame", "en": "Framed battles", "text": "Kämpfe im Rahmen"},
-  {"key": "display.battle_frame_hint", "en": "The battle in a frame, the place blurred behind it", "text": "Der Kampf in einem Rahmen, dahinter der unscharfe Ort"},
   {"key": "display.contrast", "en": "Contrast", "text": "Kontrast"},
   {"key": "display.filter", "en": "Colors", "text": "Farben"},
   {"key": "display.original", "en": "Original", "text": "Original"},

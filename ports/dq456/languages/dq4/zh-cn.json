@@ -70,8 +70,6 @@
   {"key": "display.sharpness", "en": "Sharpness", "text": "锐度"},
   {"key": "display.vignette_effect", "en": "Vignette effect", "text": "暗角效果"},
   {"key": "display.edge_blur", "en": "Edge blur", "text": "边缘模糊"},
-  {"key": "display.battle_frame", "en": "Framed battles", "text": "战斗加边框"},
-  {"key": "display.battle_frame_hint", "en": "The battle in a frame, the place blurred behind it", "text": "战斗显示在边框内，背后是模糊的场景"},
   {"key": "display.contrast", "en": "Contrast", "text": "对比度"},
   {"key": "display.filter", "en": "Colors", "text": "色彩"},
   {"key": "display.original", "en": "Original", "text": "原版"},

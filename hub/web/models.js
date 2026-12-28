@@ -25,31 +25,39 @@ function glImage(m, fi, dark) {
   }
   return m._img[at];
 }
-// (DQ IV's monsters: a frame made of pieces of the monster's texture, each placed, turned, scaled,
-// mirrored and faded as the game draws it: hub/gallery4.py _dssa; on its battle's screen at m.at; the pictures loaded first,
-// glAtlases)
-function glParts(m, f, dark) {
-  const c = document.createElement("canvas"), bd = glBackdrop(m), [W, H] = bd ? [bd.w, bd.h] : [f.w, f.h], [ox, oy] = bd ? m.at : [0, 0];
-  c.width = W; c.height = H;
-  const g = c.getContext("2d");
-  g.imageSmoothingEnabled = false;
-  for (const [ci, fl, x, y, sx, sy, rot, a] of f.parts) {
-    const [u, v, w, h, mx, my] = m.cells[ci];
-    g.setTransform(1, 0, 0, 1, ox + x, oy + y); g.rotate(rot); g.scale(sx * (fl & 0x10 ? -1 : 1), sy * (fl & 0x20 ? -1 : 1));
-    g.globalAlpha = a; g.globalCompositeOperation = fl & 0x40 ? "lighter" : "source-over";     // (0x40: a glow, added)
-    if (m._atlas) g.drawImage(m._atlas, u, v, w, h, -mx, -my, w, h);
+// (DQ IV's monsters: a frame made of pieces of the monster's texture, each placed, turned, scaled, mirrored and faded as the game
+// draws it: hub/gallery4.py _dssa; pixel perfect: all on the frame's own pixels, a piece turned too, none of its own size or
+// askew; on its battle's screen at m.at; the pictures loaded first, glAtlases)
+const GL_TEXELS = new WeakMap();
+function glTexels(pic) {
+  if (!GL_TEXELS.has(pic)) {
+    const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+    c.width = pic.naturalWidth; c.height = pic.naturalHeight; g.drawImage(pic, 0, 0);
+    GL_TEXELS.set(pic, g.getImageData(0, 0, c.width, c.height));
   }
-  if (dark) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-in"; g.fillStyle = `rgb(${GL_SHAPE})`; g.fillRect(0, 0, W, H); }
-  return g.getImageData(0, 0, W, H);
+  return GL_TEXELS.get(pic);
 }
-// a model's frame as a canvas (kept once its picture is loaded)
-function glCanvas(m, fi, dark) {
-  const k = fi + (dark ? (dark === "mask" ? "m" : "s") : ""), kept = (m._cv = m._cv || {});
-  if (kept[k]) return kept[k];
-  const img = glImage(m, fi, dark), c = document.createElement("canvas");
-  c.width = img.width; c.height = img.height; c.getContext("2d").putImageData(img, 0, 0);
-  if (!m.atlas || m._atlas) kept[k] = c;
-  return c;
+function glParts(m, f, dark) {
+  const bd = glBackdrop(m), [W, H] = bd ? [bd.w, bd.h] : [f.w, f.h], [ox, oy] = bd ? m.at : [0, 0], img = new ImageData(W, H), out = img.data;
+  if (!m._atlas) return img;
+  const { width: tw, data: tex } = glTexels(m._atlas);
+  for (const [ci, fl, x, y, sx, sy, rot, a] of f.parts) {
+    const [u, v, w, h, mx, my] = m.cells[ci], c = Math.cos(rot), s = Math.sin(rot), kx = sx * (fl & 0x10 ? -1 : 1), ky = sy * (fl & 0x20 ? -1 : 1);
+    if (!kx || !ky) continue;
+    const far = [[-mx, -my], [w - mx, -my], [-mx, h - my], [w - mx, h - my]].map(([p, q]) => [ox + x + p * kx * c - q * ky * s, oy + y + p * kx * s + q * ky * c]), end = (k, f_) => f_(...far.map((p) => p[k]));
+    const x1 = Math.min(W, Math.ceil(end(0, Math.max))), y1 = Math.min(H, Math.ceil(end(1, Math.max)));
+    for (let Y = Math.max(0, Math.floor(end(1, Math.min))); Y < y1; Y++) for (let X = Math.max(0, Math.floor(end(0, Math.min))); X < x1; X++) {
+      const dx = X + 0.5 - ox - x, dy = Y + 0.5 - oy - y, tx = Math.floor((dx * c + dy * s) / kx + mx), ty = Math.floor((dy * c - dx * s) / ky + my);
+      if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
+      const i = 4 * ((v + ty) * tw + u + tx), o = 4 * (Y * W + X), al = tex[i + 3] / 255 * a, was = out[o + 3] / 255;
+      if (!al) continue;
+      const glow = fl & 0x40, under = glow ? was : was * (1 - al), all = Math.min(1, al + under);      // (0x40: a glow, added)
+      for (let j = 0; j < 3; j++) out[o + j] = (tex[i + j] * al + out[o + j] * under) / all;
+      out[o + 3] = 255 * all;
+    }
+  }
+  if (dark) for (let o = 0; o < out.length; o += 4) for (let j = 0; j < 3; j++) out[o + j] = GL_SHAPE[j];
+  return img;
 }
 // the pictures of a game's models (DQ IV's monsters: their textures), loaded before they are drawn
 async function glAtlases(data) {
@@ -62,27 +70,23 @@ function glDraw(cv, m, fi, dark) {
   if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
   cv.getContext("2d").putImageData(img, 0, 0);
 }
-// The game's pictures in HD (sharp pixels, as in the ports, nothing smoothed): a model's frame drawn at the screen's
-// own pixels, k pixels of the page a pixel of the game (a whole number of the screen's where it is 1 or more), the canvas sized with it,
-// without its scenery; a mobile game's pieces placed, turned and scaled there, as its port draws them; made smaller: smoothed
+// The game's pictures pixel perfect: a model's frame drawn at the screen's own pixels, k pixels of the page a pixel of the game (a
+// whole number of the screen's where it is 1 or more: every pixel of the game as large as the others), the canvas sized with it,
+// without its scenery; made smaller: smoothed (kept: where its frames are kept once made)
 const glSnap = (k) => { const d = devicePixelRatio || 1; return k * d >= 1 ? Math.floor(k * d + 1e-6) / d : k; };      // (k made a whole number of the screen's pixels)
-function glDrawAt(cv, m, fi, dark, k) {
+// (a zoom z made the nearest one at which a pixel of the game is a whole number of the screen's; one: how many of the page it takes at a zoom of 1)
+const glWhole = (z, one = 1) => { const k = z * one * (devicePixelRatio || 1); return k < 1 ? z : z * Math.round(k) / k; };
+function glDrawAt(cv, m, fi, dark, k, kept = {}) {
   const f = m.frames[fi], dpr = devicePixelRatio || 1, s = glSnap(k) * dpr, g = cv.getContext("2d");
   const W = Math.max(1, Math.round(f.w * s)), H = Math.max(1, Math.round(f.h * s));
-  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } else { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); }
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } else g.clearRect(0, 0, W, H);
   g.imageSmoothingEnabled = s < 1; g.imageSmoothingQuality = "high";
-  if (!f.parts || (m.atlas && !m._atlas)) g.drawImage(glCanvas(m, fi, dark), 0, 0, W, H);
-  else {
-    for (const [ci, fl, x, y, sx, sy, rot, a] of f.parts) {
-      const [u, v, w, h, mx, my] = m.cells[ci];
-      g.setTransform(s, 0, 0, s, x * s, y * s); g.rotate(rot); g.scale(sx * (fl & 0x10 ? -1 : 1), sy * (fl & 0x20 ? -1 : 1));
-      g.globalAlpha = a; g.globalCompositeOperation = fl & 0x40 ? "lighter" : "source-over";
-      g.drawImage(m._atlas, u, v, w, h, -mx, -my, w, h);
-    }
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
-    if (dark) { g.globalCompositeOperation = "source-in"; g.fillStyle = `rgb(${GL_SHAPE})`; g.fillRect(0, 0, W, H); }
-    g.globalCompositeOperation = "source-over";
-  }
+  if (!kept[fi]) {
+    const img = f.parts ? glParts(m, f, dark) : glImage(m, fi, dark), c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height; c.getContext("2d").putImageData(img, 0, 0);
+    if (!m.atlas || m._atlas) kept[fi] = c;
+    g.drawImage(c, 0, 0, W, H);
+  } else g.drawImage(kept[fi], 0, 0, W, H);
   cv.classList.add("hd");
   cv.style.width = W / dpr + "px"; cv.style.height = H / dpr + "px";
 }
@@ -110,7 +114,7 @@ const glSize = (m) => { const bd = glBackdrop(m); return bd ? [bd.w, bd.h] : [Ma
 // A player: a canvas, a model, the orientation shown, the animation playing (or none: its frame at rest). The
 // animation at rest loops; another plays once (once: then at rest again, and done() if given).
 function glPlayer(cv, m, orient) { return { cv, m, orient: orient || m.front, anim: null, t0: 0 }; }
-const glPaint = (p, fi) => (p.k ? glDrawAt(p.cv, p.m, fi, false, p.k) : glDraw(p.cv, p.m, fi));     // (p.k: drawn in HD at that size, glDrawAt)
+const glPaint = (p, fi) => (p.k ? glDrawAt(p.cv, p.m, fi, false, p.k, (p.kept = p.kept || {})) : glDraw(p.cv, p.m, fi));     // (p.k: drawn pixel perfect at that size, glDrawAt)
 function glPose(p) { glPaint(p, p.m.poses[p.orient] ?? 0); }
 const glIdle = (m) => m.anims.find((a) => a.id === m.idle);
 function glPlay(p, anim, once) {

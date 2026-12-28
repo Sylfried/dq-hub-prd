@@ -127,7 +127,7 @@ def _dq456_shown(game):
     uid = lambda f: _dq456_uid(str(f), f.stat().st_mtime, game)          # noqa: E731
     out = []
     for mode, n, f in logs:
-        if n <= 3:
+        if n <= 3 and uid(f) is not None:                   # (none: an empty bank)
             autos = [(k, g) for m, k, g in logs if m == mode and k > 3 and uid(g) is not None and uid(g) == uid(f)]
             out.append((mode, n, *max(autos, key=lambda x: x[1].stat().st_mtime, default=(n, f))))
     return out

@@ -19,7 +19,8 @@ KEY = "mobile/dq4"
 WORLDS = ("field", "field_gott", "field_yami")               # (the main world, the island of Zenithia's tower, Nadiria)
 WORLD_IDS, WORLD_SIZES = ("world0", "world1", "world2"), (256, 192, 192)
 TILE_BASE = ((1, 327, 936), (1, 327, 936), (1033, 1196, 1709))        # a world's first tile of each kind (0, 8, 0x18)
-EXITS, NOT_FLOOR = (1, 5, 7), (1, 5, 7, 11)                   # a polygon's surface (its high four bits): a door or stairs, a well, the map's edge; a hole
+WELL, SLOT = 5, 9                                            # (a polygon's surface; a kind of furniture: the casinos' machines)
+EXITS, NOT_FLOOR = (1, WELL, 7), (1, WELL, 7, 11)             # a polygon's surface (its high four bits): a door or stairs, a well, the map's edge; a hole
 SHEET_COFFIN = 83
 MEMBERS = {1: 100, 2: 103, 3: 106, 4: 109, 5: 112, 6: 115, 7: 118, 8: 121, 9: 124, 10: 5, 11: 1, 12: 130, 13: 7, 14: 7, 15: 131, 16: 15, 17: 31,
            18: 44, 19: 132, 20: 133, 21: 134, 22: 149, 23: 138, 24: 135, 25: 127}        # a member of the party -> its sheet (HaveStatus + 2)
@@ -93,7 +94,14 @@ def furniture(data):
     if data[at - 4:at - 2] != b"\x32\xbc":
         return {}
     rows = [struct.unpack_from("<10H4B", data, at + 0x18 * i) for i in range(data[at + 0x16])]
-    return {r[2]: {"item": r[3], "gold": r[4], "monster": r[6], "flag": r[9], "kind": r[10]} for r in rows if r[2]}
+    return {r[2]: {"item": r[3], "gold": r[4], "monster": r[6], "flag": r[9], "kind": r[10], **({"type": r[13] >> 1} if r[10] == SLOT else {})} for r in rows if r[2]}
+
+
+@functools.lru_cache(maxsize=1)
+def furniture_sounds():
+    """{a kind of furniture: the sound it makes, opened or broken} (assets/param/param_map_common_param.dat: rows of 24 bytes)."""
+    d = _asset("param/param_map_common_param.dat")
+    return {i: se for i, se in enumerate(struct.unpack_from("<H", d, at + 0x14)[0] for at in range(4, len(d) - 23, 24)) if se}
 
 
 @functools.lru_cache(maxsize=1)
@@ -114,6 +122,44 @@ def links():
     return out
 
 
+def wells():
+    """{a map: [those with a well that leads to it]}."""
+    out = {}
+    for name, to in links().items():
+        for a, (_, there) in to.items():
+            if a >> 12 == WELL:
+                out.setdefault(there, []).append(name)
+    return out
+
+
+def outside():
+    """{a map: [its world, its place there]}: the place it leads out to or is entered from, else that of the nearest map that has one."""
+    on = {p["id"]: n for n in range(3) for p in symbols(n)}
+    out = {}
+    for name, to in links().items():
+        at = next((b & 0xFFF for b, there in to.values() if there == "world" and b & 0xFFF in on), None)
+        if at is not None and name != "world":
+            out[name] = [on[at], at]
+    for n in range(3):
+        for p in symbols(n):
+            if p["map"]:
+                out.setdefault(p["map"], [n, p["id"]])
+    near = {}
+    for name, to in links().items():
+        for _, there in to.values():
+            if "world" not in (name, there):
+                near.setdefault(name, []).append(there)
+                near.setdefault(there, []).append(name)
+    todo = list(out)
+    for name in todo:                                        # (it grows as it is read)
+        for x in near.get(name, ()):
+            if x not in out:
+                out[x] = out[name]
+                todo.append(x)
+    town = {name[:2]: at for name, at in out.items()}         # (Pioneer Town's first stages: the game changes where its place leads)
+    return {**{name: town[name[:2]] for name in links() if name[:2] in town}, **out}
+
+
 @functools.lru_cache(maxsize=1)
 def floors():
     """{a map: {music: [by day, by night], wagon: it may enter}} (assets/param/param_map_floor.dat: rows of 42 bytes)."""
@@ -125,11 +171,18 @@ def floors():
 # --- its characters (assets/script/<map>.bin: a group of objects a chapter, the first the root whose first commands show the
 # others, each under its conditions) ---
 OP_SHOW, OP_SWITCH, OP_TIME, OP_DRAW, OP_VISIBLE, OP_STROLL, OP_SHOP = 7, 24, 25, 29, 30, 91, 152
-# what a character offers (OP_SHOP's first number), and the rows of its town's prices (libdq4core.so's param::ShopDataFirst, chapters 1 to
-# 4, and ShopDataSecond, from chapter 5: u16, + 1 a night at the inn, pairs of an item and its price: the weapons, the armours, the
-# items, then another shop's of each), by the map's first letters (their getIndex; the first row: the others')
-SERVICES = {0: "inn", 1: "save", 2: "weapons", 3: "weapons", 4: "tools", 8: "weapons", 9: "weapons", 10: "tools"}
-SHOP_PAIRS = {2: (4, 16), 3: (16, 28), 4: (28, 40), 8: (56, 68), 9: (68, 80), 10: (80, 92)}
+OP_OTHER_SHOP, OP_FAMILY = 60, 140                            # (chapter 3: 0 the foxes' shop, 1 who buys only; Torneko's own, kept by his wife)
+# the minigame a character opens: its command, its first number (hub/minigames.py)
+GAMES = {(17, 0): "poker", (17, 2): "arena", (OP_SHOP, 28): "job", **{(61, n): "tourney" for n in range(1, 6)}}
+# what a character offers (OP_SHOP's first number: MaterielMenu_WINDOW_MANAGER::openMaterielWindow), and the rows of its town's prices
+# (libdq4core.so's param::ShopDataFirst, chapters 1 to 4, and ShopDataSecond, from chapter 5: u16, + 1 a night at the inn, pairs of an
+# item and its price: the weapons, the armours, the items, the casino's prizes, then another shop's of each), by the map's first letters
+# (their getIndex; the first row: the others')
+SERVICES = {0: "inn", 1: "save", 2: "arms", 3: "armour", 4: "tools", 5: "prizes", 6: "inn", 7: "save", 8: "arms", 9: "armour", 10: "tools", 12: "coins", 16: "bank", 17: "medals"}
+SHOP_PAIRS = {2: (4, 16), 3: (16, 28), 4: (28, 40), 5: (40, 52), 8: (56, 68), 9: (68, 80), 10: (80, 92)}
+SHOP_NIGHT = {0: 1, 6: 53}
+COIN = {2: 10, 3: 200}                                        # (a coin's price, by chapter: MaterielMenu_COINSALEROOM_ROOT::menuSetup; the others: 20)
+TEN_TIMES = "ss5b1b"                                          # (its prizes ten times dearer: MaterielMenu_SHOP_MANAGER::initializeShopItem)
 SHOP_ROWS = (dict(zip("ma mb mc md me sb hc cc tb mf mg cd mh mi ce mj mk en".split(), range(1, 19))),
              dict(zip("hc sb cd mf se mm mn mo cg mj mk mi mh hh mb mc md tb ma ha mq mp ci td sh ms ck sm dp mr ss1 ss2 ss3 ss4 ss5".split(), range(1, 36))))
 
@@ -142,32 +195,65 @@ def _shops():
     return [[struct.unpack("<104H", r) for r in sound_contexts._dq4_table(lib, x)] for x in ("shop", "shop5")]
 
 
+@functools.lru_cache(maxsize=1)
+def medals():
+    """[[an item, how many mini medals it takes]] (MaterielMenu_MEDAL_KING: its counts, then its items, 11 of each, the last ones -1)."""
+    with zipfile.ZipFile(gallery4._dq456_files(KEY)[1]) as z:
+        lib = z.read("lib/arm64-v8a/libdq4core.so")
+    at = lib.find(struct.pack("<11i", 15, 20, 25, 30, 34, 38, 43, 47, 52, 60, -1))
+    return [] if at < 0 else [[n, c] for c, n in zip(*(struct.unpack_from("<11i", lib, at + 44 * k) for k in (0, 1))) if n > 0]
+
+
 def service(name, chapter, kind):
-    """What a character of a map offers: {kind, price (the inn's, a person) or items: [[an item, its price]]}, or none."""
-    if kind not in SERVICES:
-        return None
-    if SERVICES[kind] == "save":
-        return {"kind": "save"}
+    """What a character of a map offers: {kind, price (a night at the inn, a person; a casino's coin) or items: [[an item, its price]]}, or none."""
+    what = SERVICES.get(kind)
+    if what in (None, "save", "bank"):
+        return what and {"kind": what}
+    if what == "coins":
+        return {"kind": what, "price": COIN.get(chapter, 20)}
+    if what == "medals":
+        return {"kind": what, "items": medals()}
     second = chapter >= 5
     row = _shops()[second][SHOP_ROWS[second].get(name[:3] if name[:2] == "ss" else name[:2], 0)]
-    if SERVICES[kind] == "inn":
-        return {"kind": "inn", "price": row[1]}
+    if what == "inn":
+        return {"kind": what, "price": row[SHOP_NIGHT[kind]]}
+    if (name[:2], kind, second) in (("mj", 2, True), ("cd", 3, False)):      # (nothing to sell then: status::ShopList::getShopCount)
+        return None
     a, b = SHOP_PAIRS[kind]
-    items = [[n, price] for n, price in zip(row[a:b:2], row[a + 1:b:2]) if n and price]
-    return {"kind": SERVICES[kind], "items": items} if items else None
+    items = [[n, price * (10 if name == TEN_TIMES else 1)] for n, price in zip(row[a:b:2], row[a + 1:b:2]) if n and price]
+    return {"kind": what, "items": items} if items else None
+
+
+@functools.lru_cache(maxsize=1)
+def shops():
+    """Every shop of the game, the special ones too: [{id, map, kind, h: its keeper's sheet, x, y, z, lists: [{ch: [the chapters], items or
+    price (service)}]}]."""
+    out = {}
+    for name in links():
+        script = _asset(f"script/{name}.bin") if _there(f"script/{name}.bin") and not name.startswith(("ev", "za")) else None      # (the story's scenes, the game's own test map)
+        for chapter, objects in enumerate(people(script, name) if script else ()):
+            for p in objects if chapter else ():             # (0: no chapter, the game's own tests)
+                s = p["svc"]
+                if not s:
+                    continue
+                have, every = {k: s[k] for k in ("items", "price") if k in s}, out.setdefault((name, s["kind"]), [])
+                same = next((x for shop in every for x in shop["lists"] if {k: v for k, v in x.items() if k != "ch"} == have), None)
+                if same is not None:                         # (the same one, at another chapter or time of day)
+                    same["ch"] = sorted({*same["ch"], chapter})
+                    continue
+                shop = next((x for x in every if all(chapter not in y["ch"] for y in x["lists"])), None)      # (its goods changed)
+                if shop is None:
+                    every.append(shop := {"id": f"{name}.{s['kind']}" + (f".{len(every) + 1}" if every else ""), "map": name, "kind": s["kind"], "h": p["h"], "x": p["x"], "y": p["y"], "z": p["z"], "lists": []})
+                shop["lists"].append({"ch": [chapter], **have})
+    return [shop for every in out.values() for shop in every]
 
 
 def sold():
     """{an item: [the maps where a shop sells it]}."""
     out = {}
-    for name in links():
-        d = _asset(f"script/{name}.bin") if _there(f"script/{name}.bin") and not name.startswith(("ev", "za")) else b""      # (the story's scenes, the game's own test map)
-        for chapter, (g, _) in enumerate(_parts(d, 0)) if d else ():
-            for o, _ in _parts(d, g) if chapter else ():     # (0: no chapter, the game's own tests)
-                for at, _ in _parts(d, o)[1:]:
-                    for op, *a in _commands(d, at):
-                        for n, _ in (op == OP_SHOP and service(name, chapter, a[0]) or {}).get("items", ()):
-                            out.setdefault(n, {})[name] = True
+    for s in shops():
+        for n, _ in (x for y in s["lists"] if s["kind"] in ("arms", "armour", "tools") for x in y["items"]):
+            out.setdefault(n, {})[s["map"]] = True
     return {n: list(maps) for n, maps in out.items()}
 
 
@@ -229,9 +315,11 @@ def people(d, name):
                 continue
             head = struct.unpack_from("<6i", objects[k][0])
             if 0 <= head[1] < 0x400 and 0 <= head[2] < 4:
-                out.append({"h": head[1], "d": head[2], "x": head[3] / 4096, "y": head[4] / 4096, "z": -head[5] / 4096,
+                game = next((GAMES[c[:2]] for part in objects[k][1:] for c in part if c[:2] in GAMES), None)
+                out.append({**({"game": game} if game else {}), "h": head[1], "d": head[2], "x": head[3] / 4096, "y": head[4] / 4096, "z": -head[5] / 4096,
                             "when": [] if [] in when else when, "stroll": any(c[0] == OP_STROLL for c in objects[k][1]), "k": k,
-                            "svc": service(name, chapter, next((c[1] for part in objects[k][1:] for c in part if c[0] == OP_SHOP), None))})
+                            "svc": next(filter(None, (service(name, chapter, c[1]) if c[0] == OP_SHOP else {"kind": "family"} if c[0] == OP_FAMILY else {"kind": "buyer"} if c[1] else {**service(name, chapter, 4), "kind": "foxes"}
+                                                      for part in objects[k][1:] for c in part if c[0] in (OP_SHOP, OP_OTHER_SHOP, OP_FAMILY))), None)})
         chapters.append(out)
     return chapters
 
@@ -239,8 +327,8 @@ def people(d, name):
 def stage(name):
     """What a map has beside its picture (JSON): {floors: [[x, y, z, ...] a polygon], walls: [[x, z, x, z, lowest, highest,
     its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat}],
-    things: [{i: its objects, kind: door, chest or other, x, y, z, item, gold, monster, flag}], people, shown: [the objects
-    (uid) its script shows or hides], music, wagon}."""
+    things: [{i: its objects, kind: door, chest or other, x, y, z, item, gold, monster, flag}], sounds: {an object (uid): the one it
+    makes, opened}, people, shown: [the objects (uid) its script shows or hides], music, wagon}."""
     d, r3 = _asset(f"map/{name}.stg"), lambda v: round(v, 3)
     if d is None:
         raise LookupError(name)
@@ -260,6 +348,7 @@ def stage(name):
             out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
     c = gallery4._dq4_map_cache(name, day_first=False)
     rows = furniture(d)
+    out["sounds"] = {uid: furniture_sounds()[r["kind"]] for uid, r in rows.items() if r["kind"] in furniture_sounds()}
     things = {}
     for o in (c or {}).get("objects", ()):
         row = rows.get(o["uid"]) if o["uid"] else None
@@ -455,7 +544,7 @@ def world(n):
 # --- the list of its maps, for their menu ---
 def listing(lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
-    label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters)};
+    label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops};
     none without the port's maps."""
     from . import sound_contexts
     all_ = gallery4.dq4_map_names()
@@ -478,7 +567,8 @@ def listing(lang):
     members = named([f"b1001000#{n - 1}" for n in MEMBERS if n > 2])
     threading.Thread(target=_Engine.warm, daemon=True).start()
     return {"worlds": list(WORLD_IDS), "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
-            "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names)}
+            "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names),
+            "wells": wells(), "outside": outside(), "shops": shops()}
 
 
 # --- the story: what each chapter holds (assets/param/param_player_event1-4.dat: the game's own steps, rows of 156 bytes: + 0 its
@@ -618,6 +708,8 @@ def log(path, mtime):
     try:
         with open(path, "rb") as f:
             d = logfile_format.decrypt(f.read())
+        if struct.unpack_from("<I", d)[0] in (logfile_format.NEW, logfile_format.DELETED):      # (an empty bank)
+            return None
         u32 = lambda at, n: struct.unpack_from("<%dI" % n, d, LOG + at)        # noqa: E731
         text = lambda at, n: d[at:at + n].split(b"\0")[0].decode("utf-8", "replace")     # noqa: E731
         hp = {n: struct.unpack_from("<H", d, LOG_PLAYERS + LOG_PLAYER * k + LOG_HP)[0] for k, n in enumerate(d[LOG + 0x23C:LOG + 0x24A]) if n}

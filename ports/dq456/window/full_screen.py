@@ -34,11 +34,11 @@ class FullScreenMixin:
                 self._simulated_failure(mode)
                 if mode == 1: self._create_fullscreen(cfg, HW.screen(pyglet.display.get_display().get_screens(), at))
                 else:
-                    super().__init__(args.width_px, args.height_px, caption=tr(self.WINDOW_TITLE) % GM.profile().name, resizable=True, config=cfg, vsync=True, visible=False)
+                    super().__init__(args.width_px, args.height_px, caption=tr(self.WINDOW_TITLE) % GM.profile().name, resizable=not self.phone, config=cfg, vsync=True, visible=False)
                     if getattr(args, 'reload_location', None):            # game started again (language change): the window reappears where the closed one was
                         try: self.set_location(*args.reload_location)
                         except Exception as ex: print('Window position not restored (%r)' % (ex,), flush=True)
-                    maximized = HW.take(self, at)
+                    maximized = HW.take(self, at, self.phone)
             except Exception as ex:
                 if mode == 0: raise
                 print('Full screen failed at launch (%r): windowed mode' % (ex,), flush=True)
@@ -306,6 +306,7 @@ class FullScreenMixin:
         """F11 or Alt + Enter, from anywhere (logos, title, game, Esc menu, name entry, battle): switches window <-> full screen. The key is swallowed (neither confirmation nor game action) and, with Alt, Alt no longer counts as
         "party chat" (see _edges). -> True if consumed."""
         K = pyglet.window.key
+        if self.phone: return False                     # (the normal game: a window of the phone's shape, always)
         t = getattr(self, 'key_list', None)
         alt = bool(modifiers & K.MOD_ALT) or (t is not None and bool(t[K.LALT] or t[K.RALT]))          # (the system flag, or the state of the Alt keys: either one is enough)
         if not (symbol == K.F11 or (alt and symbol in (K.RETURN, K.ENTER))): return False

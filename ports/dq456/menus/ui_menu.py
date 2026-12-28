@@ -39,6 +39,9 @@ FONT_SIZE = 19.0        # (fallback GMaruGoPro-M) native size of the game font (
 TEXT_MARKS = {0: (1.0, None), 1: (1.0, 8.0), 2: (1.0, 'base'), 3: (1.0, 9.0), 4: (1.0, 6.25), 5: ('x14', 'base')}   # "^n" at the head of a text (IText): (x scale, character size)
 
 
+PHONE = False           # the normal game: every window exactly as on the phone, none of the port's changes (set by the game's window before the layout is read)
+
+
 def first_line_baseline(zp, row, n, step, asc):
     """Vertical coordinate (units, upward) of the baseline of the first line of a TextMesh: TextMesh.anchor places the anchor point zp at the top (row 0), middle (1) or bottom (2) of a block of n lines of height `step`
     (= the font's line spacing x characterSize x 0.1 x lineSpacing); the baseline is `asc` (the font's ascent x characterSize x 0.1) below the top of the line, whatever lineSpacing is.
@@ -55,7 +58,7 @@ def text_recentering(leading, u, ls):
     0.801 tabs / buttons / names...) for the Japanese font: the line box is shortened by (1 - ls) but the baseline stays at `ascent` from the top of the line, so with SE-GARRIR (ink centered in its natural 23.5 px box)
     the text drops by (1 - ls) x line spacing x u / 2 below the center of its box (6.5 units for "Rat volant" and the plates: text stuck to the bottom of the frame). Applied to the three vertical anchors (the ink / box gap does not depend on the anchor;
     only the middle case has a mobile reference, ecran4). lineSpacing >= 1 (HP / MP / Lv., set on the gauges): 0. DELIBERATE DEVIATION from the original game, which has the same flaw."""
-    return leading * u * (1.0 - ls) / 2 if TEXT_CENTERING and ls < 1.0 else 0.0
+    return leading * u * (1.0 - ls) / 2 if TEXT_CENTERING and not PHONE and ls < 1.0 else 0.0
 
 
 # Button states (MenuParts.BUTTON_STATE_*, param (id, 0) of a plate): 0 normal, 1 pressed, 2 invisible, 3 grayed (gray shader), 4 inverted (inverse shader, pressed).
@@ -149,8 +152,12 @@ def full_text(t):
     """Battle message types 2 and 3 (action messages): the original layout draws their text canvas at 90% (`scale` 0.9: 490 pixels of the canvas in 441 units), which makes the text
     smaller than in the field dialogues and the battle start message. The whole window (frame, canvas, end-of-page cursor) is enlarged by 1 / scale around its bottom-left corner, then re-centered:
     the text has the size of the other dialogues, with as many characters per line as in the original (bottom edge unchanged)."""
+    return resized(t, 1.0 / (t.get('scale') or 1.0))
+
+
+def resized(t, f):
+    """A message window f times as large (frame, canvas, end-of-page cursor), its bottom edge where it was, still centered."""
     import copy
-    f = 1.0 / (t.get('scale') or 1.0)
     if abs(f - 1.0) < 1e-6: return t
     t = copy.deepcopy(t)
     for v in t['frame_mesh']['vtx']: v[0] *= f; v[1] *= f
@@ -189,9 +196,12 @@ class PageLayout:
         self.hdr = d['header']; self.types = d['types']; self.message = d.get('message')       # message: dialogue window (MenuMessage), absent from the old files
         self.input_name = d.get('input_name')                           # name entry keyboard (InputName, tools/ui_il2cpp/input_name.py; name_entry.GameKeyboard), absent before generation 4
         if self.message:                                                 # battle (type 1): 3 lines like the field; the original frame (4 lines) stays at type 4, for the messages that have four
-            ts = self.message['types']; ts.append(ts[1]); ts[1] = three_lines(ts[1], ts[0])
+            ts = self.message['types']; ts.append(ts[1])
+        if self.message and not PHONE:
+            ts[1] = three_lines(ts[1], ts[0])
             for i in (2, 3): ts[i] = limit_lines(full_text(ts[i]), 3, 34.0)
             ts[1] = same_box(ts[1], ts[2]); ts[4] = same_box(limit_lines(ts[4], 4, 34.0), ts[2])          # (every battle box like the actions' one)
+            for i in (1, 2, 3, 4): ts[i] = resized(ts[i], 459.0 / 510.0)          # (as wide as the game's, which fills the phone's screen: backdrop.battle_column)
             ts[0] = limit_lines(ts[0], 3, 28.0)                          # battle action messages: text of the same size as in the dialogues
         self.info = self.hdr['info']; self.colors = [tuple(c) for c in self.hdr['colors']]
         self.pushed = tuple(self.hdr['pushed'])
@@ -304,7 +314,7 @@ class Window:
         if self.names:
             for node in self._marks(): node['marque'] = True
         self.begin = name_str.startswith('Make_StartMenuSelect')                       # start menu: frame chosen by code 3
-        if name_str.startswith('Make_YesNo'): self._push_yes_no()                  # Yes / No: the two plates stacked on top of each other
+        if name_str.startswith('Make_YesNo') and not PHONE: self._push_yes_no()                  # Yes / No: the two plates stacked on top of each other
         self.vals_code = {}; self.auto_grayed = False                              # last value of each received code; "Sauvegarde automatique" plate grayed by the viewer (see auto_plate)
         for pt in self.parts:
             node = self.N.get(pt['node'])
@@ -332,7 +342,10 @@ class Window:
                     if int(nid) in self.N and dd.get('act') is False: self.N[int(nid)]['act'] = False
         self.pictures = next((v for k, v in PICTURE_WINDOWS.items() if name_str.startswith(k)), None); self.picture_index = name_str.startswith('Make_ShopPicture(')
         self.start_menu = self.t.get('name', '').startswith('Make_StartMenuSecond')
-        if self.start_menu:     # start menu: the "Sauv. cloud" entry (button 8) no longer exists for the engine (byte g_isAmazon); the port puts its "Saves" button (export / import) there, label set here
+        if self.start_menu and PHONE:                                  # (no cloud here: as the published version without it, no plate)
+            saves = self._plate(8)
+            if saves is not None: saves['act'] = False
+        elif self.start_menu:     # start menu: the "Sauv. cloud" entry (button 8) no longer exists for the engine (byte g_isAmazon); the port puts its "Saves" button (export / import) there, label set here
             self.param_str(5, 0, tr('saves.saves'))
             self.language_plate = self._add_language_plate()
         if name_str.startswith('Make_Chapter('):               # chapter title: the exporter sees the quad of MenuParts.CreateFromTexture("Menu/map/hyodai1", bFitWidth = true, haspect = 1) with its default mesh (square of 450) and no texture (created by the code)
@@ -461,7 +474,7 @@ class Window:
                 if o + j < len(node['uv']): node['uv'][o + j] = list(uv)
 
     def param_str(self, i, no, s):
-        if getattr(self, 'start_menu', False) and (i, no) == (5, 0): s = tr('saves.saves')          # (DQ V / VI ignore g_isAmazon there and keep sending "Sauv. cloud": the port's button keeps its own label)
+        if getattr(self, 'start_menu', False) and not PHONE and (i, no) == (5, 0): s = tr('saves.saves')          # (DQ V / VI ignore g_isAmazon there and keep sending "Sauv. cloud": the port's button keeps its own label)
         if self.church: self.church_texts[(i, no)] = s
         p = self.params.get((i, no))
         if not p: return
@@ -496,7 +509,8 @@ class Window:
         if (self.typ, i, no) in COSTS: node['fit_x'] = COSTS[(self.typ, i, no)]                                       # cost line: must fit in its frame, compressed if needed (Render._text)
         if self.typ in COST_LISTS and node['text'].get('tabSize') == 8.0: node['in_plate'] = True; node['raise'] = COST_LISTS[self.typ]
         if self.typ in COST_CELLS and node['text'].get('tabSize') == 8.0 and node.get('mats'): node['tint'] = tuple(node['mats'][0]['color'][:3]) + (1.0,)          # (the prefab's green)
-        if self.typ in MUTED_COSTS and node['text'].get('tabSize') == 8.0: node['mute'] = True          # (not drawn)
+        if PHONE: pass
+        elif self.typ in MUTED_COSTS and node['text'].get('tabSize') == 8.0: node['mute'] = True          # (not drawn)
         elif self.typ in MUTED_COSTS and node['text'].get('anchor') == 4: node['ink_center'] = True          # (the name alone, its letters in the middle of the plate)
         s = expand_tabs(s, node['text'].get('tabSize'))                              # see expand_tabs: all the cells at tabSize (types 8, 20, 31, 33, 34, 35, 39), no longer just the spell list
         node['text']['text'] = s; node['was_seen'] = True
@@ -729,7 +743,7 @@ class Window:
         """Code 3: IFrame.Change(START_FRAME + code) chooses the frame (DQ IV: 219: 316 high, 220: 262, 221: 260); code 2: a single button, lower down, the other two hidden."""
         if not 0 <= c <= 2: return
         border_part = next((ib for pt in self.parts for ib in pt['ib'] if ib['k'] == 'frame'), None)
-        if border_part is not None: self._border(border_part, self.START_FRAME + c); TEXT_CENTERING and self._tab_title(border_part, c)
+        if border_part is not None: self._border(border_part, self.START_FRAME + c); TEXT_CENTERING and not PHONE and self._tab_title(border_part, c)
         bt = sorted((n for n in self.N.values() if n['buttonId'] is not None and n['buttonId'] >= 0 and n['pad'] == 0x10 and n['mats'] and n['mats'][0].get('part') == 7), key=lambda n: n['buttonId'])
         if not bt: return
         for node in self.N.values():
@@ -905,7 +919,8 @@ class Window:
 
     def auto_plate(self, button=AUTO_BUTTON, label_text=AUTO_CAPTION):
         """Start menu: "Sauvegarde automatique" plate (see _auto_plate) then gray text of the grayed plates."""
-        self._auto_plate(button, label_text); self.gray_texts()
+        self._auto_plate(button, label_text)
+        if not PHONE: self.gray_texts()
 
     def _auto_plate(self, button=AUTO_BUTTON, label_text=AUTO_CAPTION):
         """Start menu (type 53): the "Sauvegarde automatique" plate ALWAYS stays visible, with its label; without an auto-save it is grayed (state 3: gray shader) and thus inactive (`is_state_active`: no hover, no click,
@@ -919,7 +934,7 @@ class Window:
         if auto_plate_available(self.vals_code.get(0), tag_label):
             if self.auto_grayed: self.auto_grayed = False; self.param_int(button, 0, STATE_NORMAL)         # the auto save has appeared: normal plate (the engine gives the label)
             pl['act'] = True; pl.pop('_vide', None); return
-        if os.environ.get('DQ_AUTO_HIDDEN'): pl['act'] = False; pl['_vide'] = True; return           # (comparison) like the original game: plate hidden
+        if PHONE or os.environ.get('DQ_AUTO_HIDDEN'): pl['act'] = False; pl['_vide'] = True; return           # (comparison) like the original game: plate hidden
         pl['act'] = True; pl.pop('_vide', None)
         if not self.auto_grayed or not tag_label: self.param_str(button, 1, label_text)
         self.auto_grayed = True; self.param_int(button, 0, STATE_GRAYED)

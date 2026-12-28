@@ -1,0 +1,72 @@
+"""The battle's monsters on the game's own pixels ("Pixel perfect"): drawn off screen, one pixel for one of their pictures' whatever the turn and the size of their pieces (as the DS showed
+them), then laid on the scene a whole number of times larger, on its pixels: every pixel of a monster is a square, all of the same size."""
+import ctypes, math
+import numpy as np
+from pyglet import gl
+from pyglet.graphics.shader import Shader, ShaderProgram
+from ports.dq456.render import gl_errors as GE
+
+UNIT = 20.0                                          # pixels of the monsters' pictures a unit of the battle (the three games)
+GROUND = (0.0, 3.5625, -29.859375, 1.0)              # where the monsters stand (the three games): the point that stays in place, whatever the scale
+
+VERTEX = '''#version 330 core
+in vec2 position;
+void main() { gl_Position = vec4(position, 0.0, 1.0); }'''
+
+FRAG = '''#version 330 core
+uniform sampler2D tex; uniform vec2 origin; uniform float k; out vec4 fragColor;
+void main() {
+    ivec2 p = ivec2(floor((gl_FragCoord.xy - origin) / k));
+    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, textureSize(tex, 0)))) discard;
+    fragColor = texelFetch(tex, p, 0); }'''
+
+
+def whole_scale(M, size):
+    """(the battle's matrix M brought to the nearest scale at which a pixel of the monsters is k pixels of the scene of `size` (W, H), k whole, around the point where they stand; k; that
+    point, in pixels of the scene)."""
+    W, H = size; c = M @ np.array(GROUND)
+    x, y = (c[0] / c[3] * 0.5 + 0.5) * W, (c[1] / c[3] * 0.5 + 0.5) * H
+    real = float(np.linalg.norm(M[0, :3])) * W / 2 / c[3] / UNIT; k = max(1, int(round(real))); f = k / real
+    S = np.diag([f, f, 1.0, 1.0]); S[0, 3] = 2 * (round(x) + (W / 2 - x) * f) / W - 1; S[1, 3] = 2 * (round(y) + (H / 2 - y) * f) / H - 1
+    return S @ M, k, (int(round(x)), int(round(y)))
+
+
+class PixelLayer:
+    def __init__(self):
+        self.size = None; self.tex = gl.GLuint(); self.fbo = gl.GLuint(); self.prog = None; self.vl = None
+
+    def _create(self, w, h):
+        GE.clear()
+        if self.size is None: gl.glGenTextures(1, ctypes.byref(self.tex)); gl.glGenFramebuffers(1, ctypes.byref(self.fbo))
+        gl.glBindTexture(gl.GL_TEXTURE_2D, self.tex)
+        gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, w, h, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
+        for p, v in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_NEAREST), (gl.GL_TEXTURE_MAG_FILTER, gl.GL_NEAREST), (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE), (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
+            gl.glTexParameteri(gl.GL_TEXTURE_2D, p, v)
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo); gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, self.tex, 0)
+        GE.check('pixel layer'); self.size = (w, h)
+
+    def begin(self, M, size, k, at, region):
+        """Draws from now on into the layer: M, k, at: whole_scale's for the scene of `size`; region: (x, y, w, h), the part of the scene it covers. -> the matrix to draw with."""
+        self.scene = gl.GLint(); gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING, ctypes.byref(self.scene)); self.view = size; self.k = k
+        x, y, w, h = region; size_px = (math.ceil(w / k) + 2, math.ceil(h / k) + 2)
+        if self.size != size_px: self._create(*size_px)
+        self.origin = tuple(a - ((a - b) // k + 1) * k for a, b in zip(at, (x, y)))          # (the scene's pixel of its first one: a corner of a pixel of the monsters')
+        gl.glDisable(gl.GL_SCISSOR_TEST); gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo); gl.glViewport(0, 0, *size_px)
+        gl.glClearColor(0.0, 0.0, 0.0, 0.0); gl.glClear(gl.GL_COLOR_BUFFER_BIT)
+        gl.glBlendFuncSeparate(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA, gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
+        S = np.eye(4)
+        for i in (0, 1): S[i, i] = size[i] / (k * size_px[i]); S[i, 3] = (size[i] - 2 * self.origin[i]) / (k * size_px[i]) - 1
+        return S @ M
+
+    def end(self, region):
+        """The layer laid on the scene, inside `region`."""
+        if self.prog is None:
+            self.prog = ShaderProgram(Shader(VERTEX, 'vertex'), Shader(FRAG, 'fragment'))
+            self.vl = self.prog.vertex_list(6, gl.GL_TRIANGLES, position=('f', [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]))
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.scene.value); gl.glViewport(0, 0, *self.view)
+        gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*region); gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
+        depth = gl.glIsEnabled(gl.GL_DEPTH_TEST); gl.glDisable(gl.GL_DEPTH_TEST)
+        self.prog.use(); self.prog['origin'] = tuple(float(v) for v in self.origin); self.prog['k'] = float(self.k)
+        gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(gl.GL_TEXTURE_2D, self.tex); self.vl.draw(gl.GL_TRIANGLES); self.prog.stop()
+        if depth: gl.glEnable(gl.GL_DEPTH_TEST)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)

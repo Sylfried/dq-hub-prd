@@ -70,8 +70,6 @@
   {"key": "display.sharpness", "en": "Sharpness", "text": "Nitidezza"},
   {"key": "display.vignette_effect", "en": "Vignette effect", "text": "Effetto vignetta"},
   {"key": "display.edge_blur", "en": "Edge blur", "text": "Sfocatura dei bordi"},
-  {"key": "display.battle_frame", "en": "Framed battles", "text": "Battaglie in cornice"},
-  {"key": "display.battle_frame_hint", "en": "The battle in a frame, the place blurred behind it", "text": "La battaglia in una cornice, il luogo sfocato dietro"},
   {"key": "display.contrast", "en": "Contrast", "text": "Contrasto"},
   {"key": "display.filter", "en": "Colors", "text": "Colori"},
   {"key": "display.original", "en": "Original", "text": "Originale"},

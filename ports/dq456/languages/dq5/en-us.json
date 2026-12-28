@@ -91,8 +91,6 @@
   {"key": "display.sharpness", "en": "Sharpness", "text": "Sharpness"},
   {"key": "display.vignette_effect", "en": "Vignette effect", "text": "Vignette effect"},
   {"key": "display.edge_blur", "en": "Edge blur", "text": "Edge blur"},
-  {"key": "display.battle_frame", "en": "Framed battles", "text": "Framed battles"},
-  {"key": "display.battle_frame_hint", "en": "The battle in a frame, the place blurred behind it", "text": "The battle in a frame, the place blurred behind it"},
   {"key": "display.contrast", "en": "Contrast", "text": "Contrast"},
   {"key": "display.filter", "en": "Colors", "text": "Colors"},
   {"key": "display.original", "en": "Original", "text": "Original"},

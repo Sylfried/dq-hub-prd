@@ -16,6 +16,12 @@ def useful_zone():
     except Exception: return None
 
 
+def phone_size():
+    """The normal game's window: the phone's screen (9:16) as tall as the main screen allows."""
+    w, h = useful_zone() or (1280, 720)
+    h = max(320, min(h, w * 16 // 9) // 16 * 16); return h * 9 // 16, h
+
+
 def adjust_size(w, h):
     """Brings a window size that is too large for the screen down to the largest size of the same shape that fits: Windows then shrinks the window without warning and the drawing kept the requested size (zoomed scene, partly outside the window)."""
     zu = useful_zone()

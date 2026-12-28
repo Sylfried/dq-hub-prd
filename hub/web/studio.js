@@ -443,7 +443,7 @@ function stStage() {
   cv.width = D.w; cv.height = D.h;
   const zMin = () => Math.min(1, (stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h) / 2, zMax = 16;
   const fit = () => {                                        // (the whole picture in sight; the NES's at a whole zoom)
-    const room = Math.min((stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h), z = Math.max(zMin(), stNes() && room >= 1 ? Math.floor(room) : Math.min(1, room));
+    const room = Math.min((stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h), z = Math.max(zMin(), stNes() && room >= 1 ? glSnap(room) : Math.min(1, room));
     ST.view = { z, x: (stage.clientWidth - D.w * z) / 2, y: (stage.clientHeight - D.h * z) / 2 };
   };
   if (!ST.view) fit();
@@ -457,7 +457,9 @@ function stStage() {
     g.hidden = !ST.grid || V.z * n < 6; g.style.backgroundSize = `${n}px ${n}px`;
     stSelShow(); stTextPlace();
   };
-  const zoomAt = (z, px, py) => { const V = ST.view, k = Math.max(zMin(), Math.min(zMax, z)) / V.z; V.x = px - (px - V.x) * k; V.y = py - (py - V.y) * k; V.z *= k; ST.place(); };
+  const zoomed = (z, px, py) => { const V = ST.view, k = z / V.z; V.x = px - (px - V.x) * k; V.y = py - (py - V.y) * k; V.z = z; ST.place(); };
+  let resting = 0;                                           // (the zoom left alone: pixel perfect, models.js glWhole)
+  const zoomAt = (z, px, py) => { clearTimeout(resting); zoomed(Math.max(zMin(), Math.min(zMax, z)), px, py); resting = setTimeout(() => { if (cv.isConnected && ST.view) zoomed(glWhole(ST.view.z), px, py); }, 180); };
   bar.oninput = () => zoomAt(fromBar(+bar.value), stage.clientWidth / 2, stage.clientHeight / 2);
   zv.onclick = () => { ST.view = null; fit(); ST.place(); };
   stage.onwheel = (ev) => { const r = stage.getBoundingClientRect(); wheelView(ev, (k) => zoomAt(ST.view.z * k, ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { ST.view.x += dx; ST.view.y += dy; ST.place(); }); };

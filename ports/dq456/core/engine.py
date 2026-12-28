@@ -941,9 +941,10 @@ class Engine:
         self.input_log = [] if on else None; self._menus_this_step = []; self._menu_active = None
         return log
 
-    def __init__(self, apk_folder, read_folder, write_folder, language=1, files=None):
+    def __init__(self, apk_folder, read_folder, write_folder, language=1, files=None, phone=False):
         """`apk_folder`: the original APK files (one engine for every language); `language`: the engine's language (language.engine_language); `files`: a patched language's
-        changes (language_files.LanguageFiles), None for a language of the published game."""
+        changes (language_files.LanguageFiles), None for a language of the published game; `phone`: the game as on the phone (the normal game): its own Settings."""
+        self.phone = phone
         self.log = Silent()
         self.missing_hooks = []               # settings / hooks that the engine of THIS apk did not let install (see _record_missing); the window announces them once (Game._report_missing_hooks)
         lib = zipfile.ZipFile(os.path.join(apk_folder, 'split_config.arm64_v8a.apk')).read(LIB_APK)
@@ -1004,7 +1005,7 @@ class Engine:
         self.back_to_title_state = None            # return to title: None, 'requested' (to be launched at the next step), 'dialog' (the game's Yes / No box is waiting for the answer) or 'fading' ("Yes": until the title's map); see request_return_to_title
         self._title_steps = 0
         self.request_pause = False               # the player chose "Settings" in the Miscellaneous menu: the viewer opens its Pause menu (see _divert_params)
-        self._divert_params()
+        if not phone: self._divert_params()
         def _fd(uc, a, sz, u): self.fielddata = uc.reg_read(c.XREG[0]) & 0xffffffffffff          # FieldData::drawBlock(this): the object that holds the world map
         hfd = c.export('_ZN9FieldData9drawBlockEv')
         c.uc.hook_add(unicorn.UC_HOOK_CODE, _fd, None, hfd, hfd)
@@ -1302,7 +1303,7 @@ class Engine:
         self._widen_symbols()
         if _lay(self).is_amazon: self.core.mem_w(_lay(self).is_amazon, b'\x01')
         self.reset_speeds()
-        self.patch_params()
+        if not self.phone: self.patch_params()
         self._repair_pack_index()                  # (a savestate of the files of another version or language: its index of the data pack is theirs)
         self.apply_language(fonts=True)            # (the language played: its code, its messages and its font, whatever the state was saved in)
         self.back_to_title_state = None            # a savestate loaded during the return-to-title box: the box no longer exists (engine memory replaced)
@@ -2458,6 +2459,15 @@ class Engine:
         """The game's "D-pad size" option (g_pad_size): 0 Grande, 1 Moyenne (default), 2 Petite."""
         ad = self.core.export('g_pad_size'); v = self.core.mem(ad if ad else self.core.LIB_BASE + 0x24a779, 1)[0]          # (exported in the three games: DQ IV 0x24a779, DQ V 0x316079, DQ VI 0x32d109)
         return v if v in (0, 1, 2) else 1
+
+    def dpad_pos(self):
+        """The place of the phone's D-pad (g_pad_pos): 0 left, 1 middle (default), 2 right, 3 middle; its buttons on the side opposite (0 and 1: on the right)."""
+        ad = self.core.export('g_pad_pos'); return self.core.mem(ad, 1)[0] & 3 if ad else 1
+
+    def swap_dpad(self):
+        """The button under the phone's Talk (TouchPad, PPOS): the D-pad's next place, told to the engine by the Yes / No window's port."""
+        port = next((p for p, f in self.ui.f.items() if f.get('type') == 1), None)
+        if port is not None: self.send_menu(port, 3, (self.dpad_pos() + 1) & 3)
 
     def awaits_touch(self):
         """True when the experience gift menu (`MaterielMenu_EXTRA_PRESENT_EXP`, a mobile addition: the king of Burland in chapter 1) is open and in its last state: once the levels are shown, `menuUpdate` (state +0x30 = 2)

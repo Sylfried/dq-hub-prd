@@ -135,7 +135,7 @@ function glQuizPlayer(stage, x) {
   stage.innerHTML = `<div class="jplayer glqplayer"><div class="jctl"><button type="button" class="btn btn-a icon jplay" id="jq-play"></button></div>
     <div class="jnow"><div class="jseekrow"><span class="jtime muted small" id="jq-at">0:00</span><div class="jseekbox"><input type="range" class="jseek" id="jq-seek" min="0" max="1000" value="0" aria-label="${esc(t("jb.progress"))}"></div><span class="jtime muted small" id="jq-len">0:00</span></div></div>
     <div class="jvol"><button type="button" class="btn icon ghost" id="jq-mute"></button><input type="range" id="jq-vol" min="0" max="100" aria-label="${esc(t("video.volume"))}" title="${esc(t("video.volume"))}"></div></div>`;
-  const same = GL.quizAudio && GL.quizAudio.dataset.id === x.id, a = same ? GL.quizAudio : new Audio(GL.sfxUrl[GL.key + "|" + x.id] || `/sound/${GL.key}/${x.id}`);
+  const same = GL.quizAudio && GL.quizAudio.dataset.id === x.id, a = same ? GL.quizAudio : new Audio(`/sound/${GL.key}/${x.id}`);
   const play = $("jq-play"), seek = $("jq-seek"), at = $("jq-at"), len = $("jq-len"), mute = $("jq-mute"), vol = $("jq-vol");
   const show = () => {
     play.innerHTML = a.paused ? JB_ICON.play : JB_ICON.pause; play.title = t(a.paused ? "video.play" : "video.pause"); play.setAttribute("aria-label", play.title);

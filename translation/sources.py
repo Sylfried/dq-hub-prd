@@ -24,6 +24,10 @@ DS_CODES = {"YIVP": 4, "YV5P": 5, "YVIP": 6}               # game codes of the E
 DS_FOLDERS = {"en-us": "EN", "fr-fr": "FR", "de-de": "DE", "es-es": "ES", "it-it": "IT"}
 
 
+def _short(path):                                             # (the data may be elsewhere: DQ_DATA)
+    return str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
+
+
 def stamp(path):
     """What tells a file from the one it was: its place, its date, its size; None for one that is not there."""
     try:
@@ -155,7 +159,7 @@ def ds_rom(n):
     """The player's European DS ROM of DQ n in data/games/ds/dqN/ (.nds or .zip, any name; checked by its game code)."""
     rom = game_file("ds", f"dq{n}")
     if rom and DS_CODES.get(_ds_code(rom)) != n:
-        raise ValueError(f"{rom.relative_to(ROOT)} is not the European DS ROM of Dragon Quest {'IV V VI'.split()[n - 4]}")
+        raise ValueError(f"{_short(rom)} is not the European DS ROM of Dragon Quest {'IV V VI'.split()[n - 4]}")
     return rom
 
 
@@ -274,14 +278,14 @@ def build(game):
         apk, rom = mobile_files(n)["apk"], ds_rom(n)
         if not apk or not rom:
             raise FileNotFoundError(f"{game}: " + ("no APK " if not apk else "") + ("no European DS ROM" if not rom else ""))
-        doc["files"] = {"apk": str(apk.relative_to(ROOT)), "rom": str(rom.relative_to(ROOT))}
+        doc["files"] = {"apk": _short(apk), "rom": _short(rom)}
         doc["source"] = read_mobile(n, apk)
         doc["official"] = {"game": t["official"], "texts": read_ds(n, rom)}
     elif game == "nes/dq1":
         rom = nes_rom()
         if not rom:
             raise FileNotFoundError(f"{game}: no ROM")
-        doc["files"] = {"rom": str(rom.relative_to(ROOT))}
+        doc["files"] = {"rom": _short(rom)}
         doc["source"], doc["info"] = read_nes_dq1(rom)
     else:
         raise ValueError(f"{game}: no reader yet")
@@ -352,7 +356,7 @@ def main(argv):
         official = doc.get("official", {}).get("texts", {})
         print(f"{game}: {len(doc['source'])} source texts" +
               (f"; official {', '.join(f'{c} {len(v)}' for c, v in official.items())}" if official else "") +
-              f" -> {cache_path(game).relative_to(ROOT)}")
+              f" -> {_short(cache_path(game))}")
     return 0
 
 

@@ -1422,16 +1422,22 @@ def _slime_sheet(game, n):
 
 def picture(platform, game, name):
     """(PNG bytes, type) of a picture of a game the gallery draws from (DQ IV: a monster's texture m<n>, a battle scenery
-    scene.<name>, a texture of its Resources res.<name>)."""
+    scene.<name>[.small], a texture of its Resources res.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>)."""
     key = f"{platform}/{game}"
+    if name.startswith("plate."):
+        from . import minigames
+        data = minigames.plate(key, name[6:].removesuffix(".png"))
+        if data is None:
+            raise LookupError(name)
+        return data, "image/png"
     if key not in gallery4.DQ456_GALLERY:
         raise LookupError(key)
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
         return maps4.file(name[3:])
     scene = name.startswith("scene.")
-    name = name.removesuffix(".jpg" if scene else ".png")
-    data = gallery4._dq4_picture_scene(name[6:]) if scene else gallery4._dq4_picture_res(key, name[4:]) if name.startswith("res.") else gallery4._dq4_read(key)[1][name]
+    name, small = name.removesuffix(".jpg" if scene else ".png"), name.endswith(".small.jpg")
+    data = gallery4._dq4_picture_scene(name[6:].removesuffix(".small"), small) if scene else gallery4._dq4_picture_res(key, name[4:]) if name.startswith("res.") else gallery4._dq4_read(key)[1][name]
     if data is None:
         raise LookupError(name)
     return data, "image/jpeg" if scene else "image/png"

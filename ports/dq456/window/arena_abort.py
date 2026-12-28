@@ -26,7 +26,7 @@ class ArenaAbortMixin:
     def arena_back_shown(self):
         """Is the "Quit" window of the arena open (the engine has not switched it off) over a battle that is not ending, with no battle replay or settings menu on top?"""
         eng = self.engine
-        if getattr(self, '_replay', None) is not None or self.pause.opened or eng.state.part != ENGINE.PART_BATTLE: return False
+        if self.phone or getattr(self, '_replay', None) is not None or self.pause.opened or eng.state.part != ENGINE.PART_BATTLE: return False
         if max(float(eng.state.fade['a']), float(eng.state.background_fade['a'])) >= FADE_END: return False
         return any(f.get('type') == ARENA_ABORT and f['visible'] for f in eng.ui.f.values())
 

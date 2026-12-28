@@ -883,7 +883,7 @@ function glMessages4(fresh) {
   const behind = () => {                                     // (the monster on its battle's scenery)
     const m = met.find((x) => x.id === S.back);
     if (!m) return null;
-    const img = glScaled(glImage(m, 0, false), 4), g = img.getContext("2d"), S4 = GL.data.battle.scenes[m.battle], src = S4 && (S4.times[2] || Object.values(S4.times)[0]);     // (by day)
+    const img = glScaled(glImage(m, 0, false), 4), g = img.getContext("2d"), S4 = GL.data.battle.scenes[m.battle], map = S4 && (S4.times[2] || Object.values(S4.times)[0]), src = map && glSceneUrl(map);     // (by day)
     const back = src ? picture(src) : null;
     if (back && back.img) { g.globalCompositeOperation = "destination-over"; g.drawImage(back.img, 0, 0, img.width, img.height); }
     else if (back) back.then((x) => { if (x && cv.isConnected) show(); });

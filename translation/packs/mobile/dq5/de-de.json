@@ -29128,8 +29128,6 @@
   "port.edit.source": "Die Originaltexte des Spiels werden hier nicht geändert",
   "port.edit.nothing": "Hier gibt es keinen Text zu ändern",
   "port.edit.failed": "Der Text konnte nicht gespeichert werden",
-  "port.display.battle_frame": "Kämpfe im Rahmen",
-  "port.display.battle_frame_hint": "Der Kampf in einem Rahmen, dahinter der unscharfe Ort",
   "port.cheats.master_job": "Eine Berufung meistern",
   "port.cheats.master_all": "Alle Berufungen meistern",
   "port.challenges.vocations": "Berufungen je nach Figur begrenzt",

@@ -33,9 +33,13 @@ EXTRA = 'extra'                               # DQ VI's extra button (vehicle co
 DPAD = 'dpad'
 BAR = 'bar'                                   # camera rotation bar (the game's l_RotBar): at the very top of the screen (at the bottom before), across its full width; neither movable nor resizable
 BATTLE = 'battle'                            # "Battle speed" button (specific to the port): shown in battle only, in place of the three field buttons
+SWAP = 'swap'                                # the phone's button that moves the D-pad (left, middle, right, middle): in the normal game only (not in the interface editor)
 BUTTONS = NAMES + (EXTRA, BATTLE)                   # all the rectangular buttons
 EDITOR_NAMES = BUTTONS + (DPAD, BAR)                 # all the elements placed in the interface editor
 SCREEN_EDITOR_NAMES = NAMES + (DPAD, BAR)              # "On-screen buttons and D-pad" interface: Map, Commands, Chat and the D-pad (the battle speed button has its own interface)
+# The phone's own places and sizes (TouchPad.SetPadPos), in units of the 450 across its screen: (from the side, from the bottom) of a button's middle, Map's from the top; the D-pad's.
+PHONE_PLACES = {'map': (44.0, 12.0), 'menu': (44.0, 278.0), 'chat': (39.5, 188.0), EXTRA: (44.0, 368.0), SWAP: (35.0, 104.5)}
+PHONE_PAD = (120.0, 134.5, 161.28)            # (from the middle on the left or the right, from the bottom, diameter)
 SPEED_EDITOR_NAMES = (BATTLE,)                  # "Battle: speed button" interface
 VEHICLE_EDITOR_NAMES = (EXTRA,)                 # "Vehicle button" interface (DQ VI)
 
@@ -46,12 +50,12 @@ def editor_names(target):
 
 DEFAULT = {'map': (0.4, 1.5), 'menu': (0.4, 12), 'chat': (0.4, 14), EXTRA: (0.4, 10), BATTLE: (0.4, 8)}      # top left corner (column, line): left column (the D-pad is at the bottom right), Map at the top (line 1.5: below the rotation bar), Commands then Chat lower; battle speed between the two: to the left of the battle windows (centered portrait column), it hides none of them
 DECL = {'map': 0x1000, 'menu': 0x800, 'chat': 0x400, EXTRA: PM.EXTRA_KEY}          # (extra: 90 units above Commands, like c_btnExtraY 368 / c_btnCMD_Y 278)
-ICON = {'map': 3, 'menu': 4, 'chat': 15, 'rot_l': 0, 'rot_r': 1, 'bar_1': 42, 'bar_2': 43, 'bar_3': 44}      # icon number in the MenuTexture sheet (32 per row); rot_g / rot_d: the two rotation icons and barre_1..3: the central pattern of l_RotBar (TouchPad.Start: AddIcon 0 and 1 at -198 and +198, AddContiguousIcon 42 of 3 x 1, size 0.9)
+ICON = {'map': 3, 'menu': 4, 'chat': 15, SWAP: 17, 'rot_l': 0, 'rot_r': 1, 'bar_1': 42, 'bar_2': 43, 'bar_3': 44}      # icon number in the MenuTexture sheet (32 per row); rot_g / rot_d: the two rotation icons and barre_1..3: the central pattern of l_RotBar (TouchPad.Start: AddIcon 0 and 1 at -198 and +198, AddContiguousIcon 42 of 3 x 1, size 0.9)
 CAPTION = {'map': N_('controls.map'), 'menu': N_('menu.controls'), 'chat': N_('interface.talk'), EXTRA: N_('controls.vehicle_command'), BATTLE: N_('controls.battle_speed'), DPAD: N_('interface.d_pad'), BAR: N_('interface.camera_rotation_bar')}            # (names of the elements in the interface editor: translated when drawn)
 ICON_ROW = 224                           # y coordinate of the icon row in the sheet (PartsInfo[3]) for DQ IV; another game: the one of its layout file (ui_layout.json header), see icon_row
 # Button plates (TouchPad.CreateMenuButton 0xD2377C: plate (t x 40 + 32) x (t x 32 + 32) for a size t) in units of the original interface (450 x 800):
 # (width, height, icon side = 48 x icon size)
-DQ_PLATE = {'map': (72.0, 64.0, 57.6), 'menu': (72.0, 64.0, 57.6), 'chat': (63.0, 56.8, 48.0), EXTRA: (72.0, 64.0, 57.6), BATTLE: (118.0, 60.0, 0.0)}      # (the battle speed button has no icon: wider plate that carries "Speed" and the current speed)
+DQ_PLATE = {'map': (72.0, 64.0, 57.6), 'menu': (72.0, 64.0, 57.6), 'chat': (63.0, 56.8, 48.0), EXTRA: (72.0, 64.0, 57.6), SWAP: (54.0, 49.6, 48.0), BATTLE: (118.0, 60.0, 0.0)}      # (the battle speed button has no icon: wider plate that carries "Speed" and the current speed)
 PLATE_CORNER = 16.0                           # corners of the 9-slice plate ("Button" sheet, part 7), in interface units
 
 # ---- D-pad (TouchPad): pieces of the "Button" sheet (512 x 512), (x, y, width, height) in pixels from the top left
@@ -237,6 +241,20 @@ class Buttons:
         """Pixels per unit of the original interface (800 high), "Button size" setting included (the battle speed button: its own size)."""
         return self.J.height / 800.0 * float(self.J.reg['speed_button_size' if name_str == BATTLE else 'vehicle_button_size' if name_str == EXTRA else 'buttons_size'])
 
+    @property
+    def phone(self): return getattr(self.J, 'phone', False)
+
+    def _phone_rect(self, name_str):
+        """rect() of the normal game: TouchPad.SetPadPos. The buttons are on the side opposite to the D-pad's (its place: 0 left, 1 and 3 middle, 2 right)."""
+        k = self.scale_factor(); W, H = self.J.width, self.J.height; pos = self.J.engine.dpad_pos(); side = 1.0 if pos & 2 else -1.0
+        if name_str == BAR: h = BAR_HEIGHT * k; return 0.0, 2.0 * k - h / 2.0, float(W), h
+        if name_str == DPAD:
+            t = DPAD_SCALE[self.J.engine.dpad_size()]; x, z, c = PHONE_PAD; c *= t * k; shift = 80.0 - 80.0 * t
+            cx = {0: -x, 2: x}.get(pos, 0.0) + (side * shift if not pos & 1 else 0.0)
+            return W / 2.0 + cx * k - c / 2.0, (z - shift) * k - c / 2.0, c, c
+        w, h = self.dims(name_str); x, z = PHONE_PLACES[name_str]; cx = x * k if side > 0 else W - x * k
+        return cx - w / 2.0, (H - z * k - h if name_str == 'map' else z * k - h / 2.0), w, h
+
     def size_value(self):
         return DQ_PLATE['map'][0] * self.scale_factor()
 
@@ -276,6 +294,7 @@ class Buttons:
 
     def rect(self, name_str):
         """(x, y, width, height) in pixels, origin at the bottom left."""
+        if self.phone: return self._phone_rect(name_str)
         W, H = self.J.width, self.J.height
         if name_str == BAR: h = BAR_HEIGHT * H / 800.0; return 0.0, H - h, float(W), h
         w, h = self.dims(name_str)
@@ -290,7 +309,7 @@ class Buttons:
         if DPAD in visible_ones:
             rx, ry, c, _ = self.rect(DPAD)
             if math.hypot(x - rx - c / 2, y - ry - c / 2) <= c / 2 * DPAD_GRAB: return DPAD
-        for name_str in reversed(BUTTONS):
+        for name_str in reversed(BUTTONS + (SWAP,)):
             if name_str not in visible_ones: continue
             rx, ry, w, h = self.rect(name_str)
             if rx <= x <= rx + w and ry <= y <= ry + h: return name_str
@@ -302,12 +321,12 @@ class Buttons:
         if J.pause.opened or J.engine.state.effect is not None or getattr(J.engine.state, 'screen_effect', None) is not None: return ()
         if getattr(J.engine, 'end_roll', None) is not None: return ()                                  # (the end of the game: the credits and "The End" take the whole screen)
         if getattr(J.engine, 'back_to_title_state', None) is not None: return ()                       # (return to title: its Yes / No box, then its fade and the black screen, where the player was free again for a step: the buttons flashed)
-        from ports.dq456.core.engine import PART_BATTLE, PART_TOWN, HUD_HIDDEN_FLAGS
+        from ports.dq456.core.engine import PART_BATTLE, PART_BESTIARY, PART_TOWN, HUD_HIDDEN_FLAGS
         from ports.dq456.persistence import settings as RG
         if on_title(J.engine.state): return ()
-        if J.engine.state.part != PART_BATTLE and screen_faded(J.engine.state): return ()
+        if J.engine.state.part != PART_BATTLE and screen_faded(J.engine.state) or J.engine.state.part == PART_BESTIARY: return ()
         if J.engine.state.part == PART_BATTLE: return (BATTLE,) if J.reg['speed_button'] and not RG.normal(J.reg) and battle_visible(J.engine.state) and self._anchor_ready() else ()        # (the speed button has its own display setting; none in the normal game)
-        screen = bool(J.reg['buttons']); vehicle = GM.profile().key == 'dq6' and bool(J.reg['vehicle_button'])          # ("On-screen buttons and D-pad" and DQ VI's "Vehicle button": two interfaces, each with its own display setting)
+        phone = self.phone; screen = phone or bool(J.reg['buttons']); vehicle = GM.profile().key == 'dq6' and bool(J.reg['vehicle_button'])          # ("On-screen buttons and D-pad" and DQ VI's "Vehicle button": two interfaces, each with its own display setting)
         if not (screen or vehicle): return ()
         if J.map_open: return ()                                                  # map open: no more buttons on screen (the "mode" button and the back button are those of the map window, type 22)
         f = J.engine.flags()
@@ -315,8 +334,8 @@ class Buttons:
         mode = self.mode_shown()
         extra = (EXTRA,) if vehicle and mode[EXTRA] else ()
         if not screen: return extra
-        return (tuple(n for n in NAMES if mode[n] and (n != 'map' or f & 0x20)) + extra + ((DPAD,) if J.reg['dpad'] else ())
-                + ((BAR,) if J.reg['rotation_bar'] and J.engine.state.part == PART_TOWN and mode['bar'] else ()))      # (the world map does not rotate)
+        return (tuple(n for n in NAMES if mode[n] and (n != 'map' or f & 0x20)) + extra + ((SWAP,) if phone else ()) + ((DPAD,) if phone or J.reg['dpad'] else ())
+                + ((BAR,) if (phone or J.reg['rotation_bar']) and J.engine.state.part == PART_TOWN and mode['bar'] else ()))      # (the world map does not rotate)
 
     def mode_shown(self):
         """{element: allowed} by the touch pad's input mode the engine last sent (DQ V's T'n'T board and scope, DQ VI's vehicles: core/pad_modes.py)."""
@@ -344,8 +363,11 @@ class Buttons:
         n = self.under(x, y, visible_ones)
         if n == DPAD: self.dpad_on = True; self.dpad_dragging = False; self.dpad_drag(x, y)
         elif n: self.press_state = n
-        elif BAR in visible_ones and y >= self.rect(BAR)[1]: n = BAR                      # the bar has its own gesture (Game._bar_press): no state here, and it comes after the buttons and the D-pad, which may overlap it
+        elif BAR in visible_ones and self._on_bar(y): n = BAR                      # the bar has its own gesture (Game._bar_press): no state here, and it comes after the buttons and the D-pad, which may overlap it
         return n
+
+    def _on_bar(self, y):
+        _, y0, _, h = self.rect(BAR); return y0 <= y <= y0 + h
 
     def bar_reset_zone(self, x):
         """Is the point at x on the central pattern of the bar (the three cells, cube in the middle)? A tap that stays there brings the camera back to north (a click on the cube is enough)."""
@@ -490,7 +512,7 @@ class Buttons:
         """Is an action possible now? (the D-pad then animates, as on mobile.) Yes when the game makes the central circle blink (packet 19, TouchPad.SetPadBlink, tutorial); otherwise, on the free
         field, when an icon bubble is shown (the game puts the bubble on the target the hero can talk to, search or open: assumed, the original game ties the D-pad blink only to its tutorial)."""
         e = self.J.engine.state
-        if getattr(e, 'pad_blink', False): return True
+        if getattr(e, 'pad_blink', False) or self.phone: return bool(getattr(e, 'pad_blink', False))
         free = getattr(self.J, '_terrain_free', None)
         if free is not None and not free(): return False
         return any(ic.get('pos') is not None and ic.get('alpha', 0.0) > 0.02 for ic in getattr(e, 'icons', {}).values())
@@ -529,11 +551,11 @@ class Buttons:
         x, y, w, s = self.rect(BAR); cx = x + w / 2.0; g = getattr(self.J, 'bar_gesture', None); active = g is not None and g.in_progress
         s = float(round(s)); y = float(round(y)); c0 = round(cx - 1.5 * s); m = round(BAR_MARGIN * s)      # whole pixels: the three cells of the pattern meet exactly, with no seam
         icons = (('rot_l', x + m), ('bar_1', c0), ('bar_2', c0 + s), ('bar_3', c0 + 2 * s), ('rot_r', x + w - s - m))
-        for name_str, px in icons:                                                              # 1. all the dark outlines first (the thin dashes were hardly visible on a bright map), never inside the gaps of the dashes:
+        for name_str, px in () if self.phone else icons:                                                              # 1. all the dark outlines first (the thin dashes were hardly visible on a bright map), never inside the gaps of the dashes:
             sprite, n = self._sprite(name_str + '#o', s); sprite.update(x=px, y=y, scale=s / (32.0 * n)); sprite.draw()
         for name_str, px in icons:                                                              # 2. then the icons
             sprite, n = self._sprite(name_str, s)
-            sprite.update(x=px, y=y, scale=s / (32.0 * n)); sprite.color = (255, 255, 255); sprite.opacity = 255 if active else 235; sprite.draw()
+            sprite.update(x=px, y=y, scale=s / (32.0 * n)); sprite.color = (255, 255, 255); sprite.opacity = 255 if active or self.phone else 235; sprite.draw()
 
     def draw_all(self, visible_ones, editing=False, grid=True):
         if not visible_ones and not editing: return
@@ -548,7 +570,7 @@ class Buttons:
                 x, y, w, h = self.rect(BAR)
                 pyglet.shapes.Box(x, y, w, h, thickness=2, color=(255, 235, 130)).draw()
                 label = self.J._lbl(tr(CAPTION[BAR]), max(11.0, h / 4.0), (255, 235, 130, 255)); label.x = x + w / 2 - label.content_width / 2; label.y = y - label.content_height - 4; label.draw()          # (the bar is at the top: its name below it)
-        for name_str in BUTTONS:
+        for name_str in BUTTONS + (SWAP,):
             if name_str not in visible_ones: continue
             x, y, w, h = self.rect(name_str); active = self.press_state == name_str or (self.taken is not None and self.taken[0] == name_str)
             if name_str == BATTLE:                                    # like the "Flee" plate: a small game window frame (translucent black background, five-stroke frame) that carries the button plate
@@ -562,7 +584,7 @@ class Buttons:
             else:
                 ci = DQ_PLATE[name_str][2] * self.scale_factor(name_str); s, n = self._sprite('icon:%d' % self.extra_icon() if name_str == EXTRA else name_str, ci)
                 s.update(x=x + (w - ci) / 2, y=y + (h - ci) / 2, scale=ci / (32.0 * n))
-                s.color = (170, 170, 170) if active and not actual else (255, 255, 255); s.opacity = 255 if editing else 235
+                s.color = (170, 170, 170) if active and not actual else (255, 255, 255); s.opacity = 255 if editing or self.phone else 235
                 s.draw()
             if editing:
                 pyglet.shapes.Box(x, y, w, h, thickness=2, color=(255, 235, 130)).draw()

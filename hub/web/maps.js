@@ -298,20 +298,18 @@ const glMapName = (m) => (m.place ? (GL_PARTS[m.name] ? t("gl.mappart." + GL_PAR
 const GL_PLACES = ["mountain_cave", "garin_grave", "erdrick_cave"];
 const glPlaceName = (m) => (GL_PLACES.includes(m.name) ? m.place || t("gl.place." + m.name) : glMapName(m));
 const glMapOf = (id) => GL.data.maps.groups.flatMap((g) => g.maps).find((m) => m.id === id);
-function glSound(id) {                                       // (its end: a promise; at once without sound)
-  const vol = typeof JB === "undefined" ? 1 : JB.muted ? 0 : JB.vol;
-  return new Promise((ok) => {
-    if (!id || !vol) return ok();
-    const a = new Audio(GL.sfxUrl[GL.key + "|" + id] || `/sound/${GL.key}/${id}`);
-    a.volume = Math.min(1, vol);
-    a.onended = a.onerror = () => ok();
-    a.play().catch(() => ok());
-    setTimeout(ok, 30000);                                        // (a sound that never ends)
-  });
+// a sound effect, at once (decoded beforehand: an <audio> starts late), at the jukebox's volume -> its end; at once without sound
+async function glSound(id) {
+  if (!id || JB.muted || !JB.vol) return;
+  const buf = await glFetchSound(id);
+  if (!buf) return;
+  const ctx = jbAudio(), src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(JB.master);
+  await new Promise((ok) => { src.onended = ok; src.start(); });
 }
 // a jingle of the game: the map's music paused meanwhile, then on again (as the game does); done once it has ended
 async function glJingle(id) {
-  const ours = typeof JB !== "undefined" && JB.playing && JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
+  const ours = JB.playing && JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
   if (ours) jbPause();
   await glSound(id);
   if (ours && JB.cur && JB.cur.id === GL.music && !JB.playing) jbToggle();
@@ -453,10 +451,10 @@ function glFlash(m, plane, f) {
 // Everything a map needs, loaded before it shows (nothing appears before it is loaded): the game's
 // font, the sounds of its places, chests, doors, characters and events (the server renders them once), its music
 // decoded; then the map at once, its characters drawn.
-GL.sfx = {}; GL.sfxUrl = {}; GL.prepped = new Set();
+GL.sfx = {}; GL.prepped = new Set();
 function glFetchSound(id) {
   const k = GL.key + "|" + id;
-  if (!GL.sfx[k]) GL.sfx[k] = fetch(`/sound/${GL.key}/${id}`).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) GL.sfxUrl[k] = URL.createObjectURL(b); }).catch(() => {});
+  if (!GL.sfx[k]) GL.sfx[k] = fetch(`/sound/${GL.key}/${id}`).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && jbAudio().decodeAudioData(b)).catch(() => null);
   return GL.sfx[k];
 }
 async function glMusicBuffer(id) {
@@ -581,10 +579,11 @@ function glMaps(fresh, at, from) {
     // (no further than the game goes: its sight follows the hero, so its middle stays on a block of
     // the map; beyond the edges what the game shows there)
     v.x = Math.min(cx - 8 * v.z, Math.max(cx - v.z * (mw - 8), v.x)); v.y = Math.min(cy - 8 * v.z, Math.max(cy - v.z * (mh - 8), v.y));
-    plane.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`;
-    box.style.backgroundPosition = `${v.x}px ${v.y}px`; box.style.backgroundSize = `${16 * v.z}px`;
+    const d = devicePixelRatio || 1, x = Math.round(v.x * d) / d, y = Math.round(v.y * d) / d;       // (on the screen's own pixels)
+    plane.style.transform = `translate(${x}px, ${y}px) scale(${v.z})`;
+    box.style.backgroundPosition = `${x}px ${y}px`; box.style.backgroundSize = `${16 * v.z}px`;
     const lo = Math.log(zMin()), hi = Math.log(zMax);
-    bar.value = (Math.log(v.z) - lo) / (hi - lo); zv.textContent = Math.round(v.z / GL_MAP_Z * 100) + " %";
+    bar.value = (Math.log(v.z) - lo) / (hi - lo); zv.textContent = Math.round(v.z / glWhole(GL_MAP_Z) * 100) + " %";
     labels.style.setProperty("--tagfs", Math.max(10, Math.min(16, 8 + 8 * v.z)) + "px");      // (the names smaller when the map is far)
     spots.forEach((s, i) => {
       const h = hots[i];
@@ -736,8 +735,14 @@ function glMaps(fresh, at, from) {
     const castle = world && hots.find((h) => (glMapOf(h.to[0]) || {}).number === GL_TANTEGEL);
     return castle ? [(castle.x + castle.w / 2) * 16, (castle.y + castle.h / 2) * 16] : [mw / 2, mh / 2];
   };
-  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = GL_MAP_Z; go({ z, x: vw / 2 - z * px, y: (vh + 40) / 2 - z * py }, smooth); };
-  const zoomAt = (z, px, py) => { cancelAnimationFrame(anim); const v = GL.mapView; z = Math.max(zMin(), Math.min(zMax, z)); GL.mapView = { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; show(); };
+  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(GL_MAP_Z); go({ z, x: vw / 2 - z * px, y: (vh + 40) / 2 - z * py }, smooth); };
+  const zoomed = (z, px, py) => { const v = GL.mapView; return { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; };
+  let still = 0;                                            // (the zoom left alone: pixel perfect, glWhole)
+  const zoomAt = (z, px, py) => {
+    cancelAnimationFrame(anim); clearTimeout(still);
+    GL.mapView = zoomed(Math.max(zMin(), Math.min(zMax, z)), px, py); show();
+    still = setTimeout(() => { if (plane.isConnected) go(zoomed(glWhole(GL.mapView.z), px, py), true); }, 180);
+  };
   GL.mapPlace = (v) => { GL.mapView = { z: +v.z || 1, x: +v.x || 0, y: +v.y || 0 }; show(); };
   glMapMenuBind(box, m);
   bar.oninput = () => { const lo = Math.log(zMin()), hi = Math.log(zMax), [vw, vh] = size(); zoomAt(Math.exp(lo + (hi - lo) * +bar.value), vw / 2, vh / 2); };

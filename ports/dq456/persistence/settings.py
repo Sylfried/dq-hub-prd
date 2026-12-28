@@ -59,13 +59,10 @@ NAMES = {'LEFT': '←', 'RIGHT': '→', 'UP': '↑', 'DOWN': '↓', 'LSHIFT': N_
 # (`key_name` always returns the FRENCH name (data, like the action labels); the menu translates it when drawing it, `tr(key_name(...))`, including
 # "Numpad 0" to "Numpad 9" of the other numeric keypad keys)
 
-# Battle command windows (the bottom frame: Combattre / Fuir, Attaquer / Magie / Objets / Defense, targets, items and spells, info): frame of 459 interface units, whereas
-# the battle action messages (types 2 and 3 of the message window) make it 510. By default these windows are enlarged to the width of the dialogue boxes (510 / 459): the
-# speed button, stuck to the bottom-left corner of the bottom box, no longer shifts when an action message replaces the menu at the start of a turn. Same mechanism as
-# any window adjusted in the editor: [relative size, x offset, y offset].
+# Battle command windows (the bottom frame: Combattre / Fuir, Attaquer / Magie / Objets / Defense, targets, items and spells, info): the speed button is stuck to their corner.
 BATTLE_COMMAND_WINDOWS = ('BattleRoot', 'BattleAction', 'BattleTarget', 'BattleEnemyTarget', 'BattlePartyTarget', 'BattleGo', 'BattleIM', 'BattleInfo', 'BattleChangeInfo')
 WINDOW_COMPANIONS = {'BattleChangeButton': 'BattleIM'}          # a window drawn inside another's frame (the party change's Examine / Choose bar, in the bottom of the member list) takes that window's size and place
-COMMANDS_WIDTH = round(510.0 / 459.0, 4)
+OLD_COMMANDS_SCALE = 1.1111                  # (before interface v6, battles as wide as the window: these windows a little larger; a battle is the phone's screen now, its windows at the phone's scale)
 # The small screens laid over the game (map overviews, the town's shop list, their buttons; the shop pictures, window/menu_display.py): one and a half times the size of the game's,
 # then a quarter more (interface v5; the three games), at most what the screen holds. The maps and their buttons are editor windows (their default size below); the pictures are not in
 # the editor (fixed size). The bestiary (its list, its sheet, its parchment and its monster) a quarter larger than the game's, its parchment kept on the screen.
@@ -94,7 +91,6 @@ DEFAULT = {
     'camera_invert_lr': False,  # camera rotated with the mouse (wheel click held + movement): reverses the left / right direction (no = like the arrow keys: dragging to the right = right arrow); does not change the keyboard arrow keys
     'vignette': 0.0,              # (0, like mobile; 0.3 before: an untouched 0.3 is migrated, keys_version 6) darkening of the edges of the game image (0 = none, 1 = black corners): gives volume to the scenery and 2D sprites, hides the plain background outside the map
     'edge_blur': 0.0,             # "Edge blur": blur of the edges of the game image, same shape and same places as the vignette (0 = none, like mobile; 1 = the corners fully blurred)
-    'battle_frame': False,        # "Framed battles": the battle in a frame, the place blurred around it (as the Switch versions of Dragon Quest I-III)
     'accel_speed': 1.5,         # "Accelerator multiplier" (1 to 4; 8 before): walking multiplier (running) as long as the "Accelerator key" is held (formerly "vitesse_course"); NEVER applies to battles (see battle_speed)
     'quick_save_journal': None,  # adventure log (0 to 2) of the last quick save: its "Resume" makes it the church's log in cyan again, as after loading a log (Engine._journal_hooks)
     'battle_speed': 0.0,        # (default Manual: the original game's battle messages, advanced by hand) "Battle speed": 0 Manual (normal speed, each message is advanced by hand), 1 Normal, 2 Fast, 3 Very fast (BATTLE_SPEEDS): the engine runs 1, 2 or 3 times as many steps per second during a battle (monster and hit animations, movements, delays, message scrolling, fades); the music and sound effects keep their speed (see battle_speed.py)
@@ -120,11 +116,11 @@ DEFAULT = {
     'dpad': False, 'dpad_size': 1.0,      # D-pad (touch gamepad) on screen, usable with the mouse: displayed or not (not by default since interface v5); relative size (in addition to the game's "D-pad size" option)
     'rotation_bar': False,       # (not by default since interface v5) camera rotation bar (at the very bottom of the screen, across its full width) shown and usable with the mouse on the field of towns, dungeons and towers
     'buttons_size': 1.0, 'buttons_snap': True,       # relative size; positions placed on a grid (snapping)
-    'interface_windows': dict({n: [COMMANDS_WIDTH, 0.0, 0.0] for n in BATTLE_COMMAND_WINDOWS}, **{n: [SMALL_SCREEN_SCALE, 0.0, 0.0] for n in SMALL_SCREENS}, MonsterEncyclopedia=[BOOK_SCALE, 0.0, 0.0]),     # game windows: name (Make_* of MenuPortItemTable, or 'msg' for the dialogues) -> [relative size, x offset, y offset as a fraction of the screen]; absent: like the game (see pause.py, interface editor)
+    'interface_windows': dict({n: [SMALL_SCREEN_SCALE, 0.0, 0.0] for n in SMALL_SCREENS}, MonsterEncyclopedia=[BOOK_SCALE, 0.0, 0.0]),     # game windows: name (Make_* of MenuPortItemTable, or 'msg' for the dialogues) -> [relative size, x offset, y offset as a fraction of the screen]; absent: like the game (see pause.py, interface editor)
     'buttons_pos': {},            # button or 'croix' -> [column, row] of its top-left corner on the screen grid (empty: original positions, see hud_mobile.py); the battle speed button has its own (speed_button_pos)
     'vehicle_button': True, 'vehicle_button_size': 1.0, 'vehicle_button_pos': [],      # "Vehicle button" interface (DQ VI's extra field button, core/pad_modes.py): shown or not; relative size; [column, row] of its top-left corner (empty: above Commands, as on mobile)
     'speed_button': True, 'speed_button_size': 1.0, 'speed_button_pos': [],      # "Battle: speed button" interface (split out of "On-screen buttons and D-pad"): shown in battle or not; relative size; [column, row] of its top-left corner (empty: stuck under the bottom box, see hud_mobile.Buttons.anchor)
-    'interface_version': 5,             # version of the default sizes of the game windows (interface_windows): a file saved before (without this key) receives the new default sizes once, except for a window the player has adjusted; v5: the small screens a quarter larger, the bestiary too, the D-pad and the rotation bar hidden; v4: the two target lists at the width of the other battle command windows; v2: battle command windows at the width of the dialogues; v3: the small screens (maps, shop list, their buttons) one and a half times larger
+    'interface_version': 6,             # version of the default sizes of the game windows (interface_windows): a file saved before (without this key) receives the new default sizes once, except for a window the player has adjusted; v6: the battle windows at the phone's scale; v5: the small screens a quarter larger, the bestiary too, the D-pad and the rotation bar hidden; v4: the two target lists at the width of the other battle command windows; v2: battle command windows at the width of the dialogues; v3: the small screens (maps, shop list, their buttons) one and a half times larger
     'interface_hidden': [],     # interface editor, "Show this interface on screen" = No: names of the game windows (Make_*, or 'msg' for the dialogues) that are not drawn; for the on-screen buttons and D-pad, it is the 'boutons' setting
     'keys_version': 9,               # settings version (v8 -> v9: camera Q / E (A / E in AZERTY) with the arrows as second keys, previous / next page R / T, vehicle command F, for the exact old defaults; v7 -> v8: battle speed 1 (Normal), the old default, -> 0 (Manual); v6 -> v7: shader 4, the old default, -> 0 "None"; v5 -> v6: vignette 0.3, the old default, -> 0): a key list older than v3 is discarded (v3: ZQSD to walk, arrow keys = camera, Space = action); v3 -> v4: "Party chat" = Alt / Alt Gr (if those keys are free), accelerator x1.5 (if running was at the original x2); v4 -> v5: "Menu" = Enter and Tab (if "Menu" still had the old default, Enter alone, and Tab is free); an action added since takes its default key
     'keys': {k: list(v) for k, v in DEFAULT_KEYS.items()},
@@ -133,12 +129,16 @@ DEFAULT = {
 
 
 # The normal game (the hub's Play tab, the Dragon Warrior port's way: nothing at all, as the game is published; only its texts in the
-# language chosen): the picture as the game draws it, its own speeds and rules, no cheat, challenge or randomizer (game_rules); the Esc menu keeps the language, the window
-# and the interface (pause.py). What the enhanced game set is kept aside (`Settings.kept`) and written back as it was (`store`).
+# language chosen): a window of the phone's shape, the picture, the interface and the touch pad as the phone shows them, its own speeds, rules, volumes and Settings, no Esc menu, no cheat,
+# challenge or randomizer (game_rules), no savestate, no history. What the enhanced game set is kept aside (`Settings.kept`) and written back as it was (`store`).
 PLAY_MODES = ('enhanced', 'normal')
-NORMAL = {'sprite_mode': 0, 'render_scale': 1.0, 'sharpness': 0.0, 'brightness': 1.0, 'contrast': 0.0, 'color_filter': 'none', 'vignette': 0.0, 'edge_blur': 0.0, 'battle_frame': False,
+NORMAL = {'sprite_mode': 0, 'render_scale': 1.0, 'sharpness': 0.0, 'brightness': 1.0, 'contrast': 0.0, 'color_filter': 'none', 'vignette': 0.0, 'edge_blur': 0.0,
           'text_speed': 4.0, 'battle_speed': 0.0, 'accel_speed': 1.0, 'difficulty': 2, 'exp_rate': 1.0, 'gold_rate': 1.0, 'casino_rate': 1.0, 'party_damage_rate': 1.0,
-          'enemy_damage_rate': 1.0, 'encounter_rate': 1.0, 'level_up_heal': False, 'battle_end_heal': False, 'battle_end_revive': 0, 'random_encounters': True, 'lasting_cheats': {}}
+          'enemy_damage_rate': 1.0, 'encounter_rate': 1.0, 'level_up_heal': False, 'battle_end_heal': False, 'battle_end_revive': 0, 'random_encounters': True, 'lasting_cheats': {},
+          'window_mode': 0, 'info': False, 'motion_blur': 0.0, 'damage_size': 1.0, 'camera_invert_lr': False, 'interface_windows': {}, 'interface_hidden': [],
+          'buttons': True, 'dpad': True, 'rotation_bar': True, 'vehicle_button': True, 'speed_button': False, 'buttons_pos': {},          # (their places and sizes: hud_mobile.PHONE_PLACES)
+          'sound': True, 'master_volume': 1.0, 'music_volume': 1.0, 'jingle_volume': 1.0, 'sfx_volume': 1.0, 'interface_volume': 1.0,          # (the game's own Settings change them)
+          'music_enabled': True, 'jingles_enabled': True, 'sfx_enabled': True, 'interface_enabled': True}
 
 
 def normal(reg):
@@ -243,7 +243,7 @@ def valid_window_mode(v):
 BOUNDS = {'accel_speed': (1.0, 4.0), 'vignette': (0.0, 1.0), 'edge_blur': (0.0, 1.0), 'contrast': (0.0, 1.0), 'motion_blur': (0.0, 1.0), 'dpad_size': (0.5, 2.0)}      # limits of the Esc menu sliders
 BOUNDS.update({'render_scale': (1.0, 2.0), 'sharpness': (0.0, 1.0), 'brightness': (0.5, 1.5)})
 BOUNDS.update({'music_volume': (0.0, 1.0), 'sfx_volume': (0.0, 1.0), 'master_volume': (0.0, 1.0), 'jingle_volume': (0.0, 1.0), 'interface_volume': (0.0, 1.0), 'text_speed': (0.25, 4000.0)})
-SOUND_TEXT_BOOLEANS = ('battle_frame', 'music_enabled', 'jingles_enabled', 'sfx_enabled', 'interface_enabled', 'level_up_heal', 'battle_end_heal', 'random_encounters', 'camera_invert_lr', 'history_favorites_only')      # (Yes / No settings: any value that is not a boolean reverts to the default)
+SOUND_TEXT_BOOLEANS = ('music_enabled', 'jingles_enabled', 'sfx_enabled', 'interface_enabled', 'level_up_heal', 'battle_end_heal', 'random_encounters', 'camera_invert_lr', 'history_favorites_only')      # (Yes / No settings: any value that is not a boolean reverts to the default)
 TEXT_SPEEDS = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 4000.0)     # text speed notches (letters per frame); 4 = the game, 4000 = all at once
 BATTLE_SPEEDS = (0.0, 1.0, 2.0, 3.0)                       # notches of "Battle speed": Manual (normal speed + messages advanced by hand), Normal (= the game), Fast, Very fast
 RATES = (0.5, 0.75, 1.0, 1.25, 1.5)
@@ -362,8 +362,10 @@ class Settings:
                     fw = dict(self.v['interface_windows'])
                     for n, nv in DEFAULT['interface_windows'].items():
                         if n not in fw or fw[n] == list(DEFAULT_WINDOW) or (n in SMALL_SCREENS and fw[n] == [OLD_SMALL_SCREEN_SCALE, 0.0, 0.0]): fw[n] = list(nv)
+                    for n in BATTLE_COMMAND_WINDOWS:
+                        if fw.get(n) == [OLD_COMMANDS_SCALE, 0.0, 0.0]: del fw[n]
                     self.v['interface_windows'] = fw
-                    self.v['dpad'] = self.v['rotation_bar'] = False          # (v5: the D-pad and the rotation bar hidden, once; shown again from the Esc menu)
+                    if d.get('interface_version') != 5: self.v['dpad'] = self.v['rotation_bar'] = False          # (v5: the D-pad and the rotation bar hidden, once; shown again from the Esc menu)
                 if saved_v == 3:                                      # v3 -> v4: new default values, without touching what the player set themselves
                     ts = self.v['keys']
                     if ts['chat'] == [None, None] and not any(n in (a for l in ts.values() for a in l) for n in ('LALT', 'RALT')): ts['chat'] = list(DEFAULT_KEYS['chat'])

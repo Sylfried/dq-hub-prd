@@ -1,9 +1,10 @@
 """Loading screen of the startup: the engine, the save, the game's resources and the first map load before anything is shown (several seconds; much longer on a first launch of a game or
-a language, when the title images, the portraits, the menu resources and the data pack are read from the APK files). At the bottom right of a black screen, a small slime of the game at
-rest, as in its battles (a slime, a she-slime or a metal slime, drawn at each launch), above "Loading", whose three dots come one by one, then go. Not drawn over the entry logos.
+a language, when the title images, the portraits, the menu resources and the data pack are read from the APK files). On a black screen, the game's launch banner (the picture the phone shows
+as the game starts), and at the bottom right a small slime of the game at rest, as in its battles (a slime, a she-slime or a metal slime, drawn at each launch), above "Loading", whose three
+dots come one by one, then go. The normal game: the phone's launch picture alone. Not drawn over the entry logos.
 
 The long steps that draw nothing run in a thread while the screen goes on (`in_background`); the others show it again when they can (`show_loading`: drawn only when it changes)."""
-import os, random, struct, sys, threading, time, zipfile
+import io, os, random, struct, sys, threading, time, zipfile
 import numpy as np
 import pyglet
 from pyglet import gl
@@ -22,6 +23,8 @@ COLORS = {'slime': (0x180838, 0x181818, 0x301868, 0x482080, 0x6838a8, 0x8858d8, 
           'she': (0x300810, 0x301030, 0x582018, 0x882820, 0xb84818, 0xd88030, 0xf0b048, 0x5068c0, 0xf8e0a0, 0xe8f0f8),
           'metal': (0x181808, 0x301030, 0x282818, 0x383828, 0x505040, 0x707060, 0x989890, 0xc82048, 0xd0d0c8, 0xf8f8f8)}
 CHANCES = {'slime': 4, 'she': 3, 'metal': 1}
+SPLASH = 'res/drawable/unity_static_splash.png'          # in base.apk: the phone's whole screen (720 x 1280), black but for the banner
+BANNER_WIDTH = 0.5625                                     # of the window's width (720 pixels of 1280, 1440 of 2560: the banner's own or whole times them)
 
 
 def recolor(sheet, kind):
@@ -61,6 +64,7 @@ def dots(t): return int(t / DOT_TIME) % 4
 
 class LoadingScreenMixin:
     loading = True                      # the startup's loading (False once the game runs)
+    _splash = None                      # the launch picture's texture (None: not read yet, False: not found)
     _slime = None                       # pictures of the slime at rest, one per frame (None: not read yet)
     _loading_shown = None               # (frame, dots) shown
     _loading_labels = None              # (window's size, the text with 0 to 3 dots)
@@ -84,8 +88,24 @@ class LoadingScreenMixin:
             self._slime = out
         return self._slime
 
+    def _draw_splash(self):
+        """The game's launch banner in the middle of the screen; the normal game: the phone's launch picture over the whole of it."""
+        if self._splash is None:
+            self._splash = False
+            try:
+                from PIL import Image
+                with zipfile.ZipFile(os.path.join(self.args.apk, 'base.apk')) as z: a = np.array(Image.open(io.BytesIO(z.read(SPLASH))).convert('RGB'))
+                if not self.phone: rows = np.flatnonzero(a.max((1, 2)) > 8); a = a[rows[0]:rows[-1] + 1]
+                self._splash = pyglet.image.ImageData(a.shape[1], a.shape[0], 'RGB', a[::-1].tobytes()).get_texture()
+            except Exception as ex: print('Launch picture not read (%r)' % (ex,), flush=True)
+        if not self._splash: return
+        t = self._splash; w = float(self.width) if self.phone else min(max(BANNER_WIDTH * self.width, 720.0), float(self.width)); k = w / t.width
+        s = pyglet.sprite.Sprite(t); s.update(x=round((self.width - w) / 2), y=round((self.height - t.height * k) / 2), scale=k); s.draw()
+
     def _draw_loading(self, picture, n):
-        """The slime's `picture` (or None) above the text with `n` dots, at the bottom right."""
+        """The launch banner, the slime's `picture` (or None) above the text with `n` dots, at the bottom right."""
+        self._draw_splash()
+        if self.phone: return
         margin = round(self.height * 0.04); size = (self.width, self.height)
         if self._loading_labels is None or self._loading_labels[0] != size:          # (made once: a label takes longer to make than to draw)
             font = UI.window_font(self.args.cache, LG.engine_language(getattr(self.args, 'game_language', None))); size_value = max(11.0, self.height / 48.0)

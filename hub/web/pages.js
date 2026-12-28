@@ -95,7 +95,7 @@ APP.views.settings = {
           ${["nav.library", "nav.studio", "nav.translation", "nav.settings"].map((k, i) => `<span class="pvnav${i ? "" : " on"}">${esc(t(k))}</span>`).join("")}</div>
         <div class="pvmain">
           <span class="t pvtitle">${esc(t("nav.library"))}</span>
-          <div class="pvtabs"><span class="stab" aria-selected="true">${esc(t("play"))}</span><span class="stab">${esc(t("gl.achievements"))}</span><span class="stab">${esc(t("gl.glossary"))}</span></div>
+          <div class="pvtabs"><span class="stab" aria-selected="true">${esc(t("play"))}</span><span class="stab">${esc(t("gl.achievements"))}</span><span class="stab">${esc(t("gl.items"))}</span></div>
           <div class="panel pvwin">
             <span class="t pvwt">Dragon Quest</span>
             <p class="pvtext">${esc(t("look.sample"))}</p>

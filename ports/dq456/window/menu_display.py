@@ -17,6 +17,7 @@ from ports.dq456.window.constants import (BTN_LANGUAGE, BTN_SAVES, CB_MSG_BOTTOM
     UI_ZOOM)
 from ports.dq456.window.shaders import FRAG_GRADIENT, FRAG_SIDES, VERTEX_GRADIENT, VERTEX_SIDES
 from ports.dq456.window.helpers import background_gradient
+from ports.dq456.window.backdrop import fade_black
 from ports.dq456.window import battle_replay as RP
 
 MAP_WINDOWS = ('CityMap', 'WorldLargeMap', 'ShopMap')      # map overviews (town, world) and the town's shop list shown in their place: centered on the screen by default (_map_anchor)
@@ -198,10 +199,14 @@ class MenusMixin:
 
     def _paint_fade(self, fd):
         if fd['a'] <= 0.004: return
+        column = self.battle_column() if self.engine.state.part == ENGINE.PART_BATTLE else None
+        if column is not None and fade_black(fd) and self._backdrop_texture() is not None: self._paint_backdrop(min(float(fd['a']), 1.0)); return          # (a battle comes and goes: the place it began in, blurred, instead of black)
+        if column is not None: gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*column)          # (its flashes: the phone's screen alone)
         gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         r = pyglet.shapes.Rectangle(0, 0, self.width, self.height, color=tuple(int(round(255 * min(max(c, 0.0), 1.0))) for c in fd['col']))
         r.opacity = int(round(255 * min(fd['a'], 1.0)))
         r.draw()
+        if column is not None: gl.glDisable(gl.GL_SCISSOR_TEST)
 
     def _draw_message(self):
         if self.ui_msg: return                                   # drawn with the original windows (_draw_menus)
@@ -671,6 +676,7 @@ class MenusMixin:
         """(cx, cy, s) of the square screens: the bestiary as it opens (the game's column a quarter larger at the windows' zoom, at most what keeps its parchment
         on the screen, SQUARE_FIT of its height and width; its page bar on the bottom edge: cy = 400 units up), whatever the other windows do; the maps
         and the shop pictures in its parchment's place (centered on cy). `factor`, `shift`: the player's settings (interface editor)."""
+        if self.phone: return self._ui_reference()          # (the normal game: where the phone has them)
         H, W = float(self.height), float(self.width)
         s = min(H / 800.0 * UI_ZOOM * RG.BOOK_SCALE, SQUARE_FIT * H / (400.0 + BOOK_TOP), SQUARE_FIT * W / 450.0) * float(factor)
         cx = {'right': W - 225.0 * s, 'left': 225.0 * s}.get(getattr(self.args, 'ui_pos', 'center'), W / 2.0)
@@ -708,7 +714,34 @@ class MenusMixin:
         cx, cy, ui_scale = self.ui_tf.get(port) or self._ui_reference(); dz = getattr(self, 'ui_dzp', {}).get(port, 0.0)
         return [(b, pad, cx + x0 * ui_scale, cy + (z0 + dz) * ui_scale, cx + x1 * ui_scale, cy + (z1 + dz) * ui_scale, pr, nid) for b, pad, x0, z0, x1, z1, pr, nid in wnd.buttons(True)]
 
+    def _light_window(self, p, wnd, active):
+        """What is lit in the window of port `p`: the pressed button, the pointed one, the keyboard's cursor."""
+        wnd.selection(self.press_state[1] if self.press_state and self.press_state[0] == p else (self._cursor(p) if p == active else None))
+        if self.press_state and self.press_state[0] == p:           # press in progress: the element is dark while the pointer is on it; if the pointer leaves, nothing (MenuPortItem.Update, state 2: SetPush(key)), if it comes back, it darkens again
+            h = self._button_under(p, *self.mouse); over = bool(h) and h[3] == self.press_node
+            wnd.selected_node = self.press_node if over else -1; wnd.press_node = self.press_node if over else None
+        else:
+            wnd.press_node = None
+            wnd.selected_node = self.hover_node[1] if self.hover_node and self.hover_node[0] == p else (-1 if self.hover_node else None)       # mouse: only the pointed element (-1: window not hovered, nothing is lit by number)
+        wnd.cursor_nodes = self._cursor_nodes(p, wnd) if p == active and not self.hover_node and not self.press_state else ()
+
+    def _draw_phone_menus(self):
+        """The normal game's windows: each where the phone draws it, at its size (the window is the phone's screen, 450 units wide), the message box and the pictures under them."""
+        eng = self.engine; active = self._keyboard_port(eng.active_menu()); black = max(float(eng.state.fade['a']), float(eng.state.background_fade['a'])) >= 0.6
+        entries = [p for _, p in sorted((f['order'], p) for p, f in eng.ui.f.items() if f['visible'] and p in self.ui_g.f)] if not (black and eng.state.part == ENGINE.PART_BATTLE) else []
+        wins = [self.ui_g.f[p] for p in entries]; self.ui_render.neighbors = wins; self.ui_render.hidden_cells = None; self.ui_render.hide_up_cursor = False
+        self.ui_k = 1.0; self.ui_dz = 0.0; self.ui_followers = set(); self.ui_dzp = {}; place = self._ui_reference(); self.ui_tf = {p: place for p in entries}
+        for p, wnd in zip(entries, wins):
+            if wnd.typ == 53: wnd.auto_plate()
+            elif wnd.typ == 25: self._plan_window(wnd, eng.ui.f[p])
+            elif wnd.typ == 26: self._world_plan_window(wnd, eng.ui.f[p])
+            self._light_window(p, wnd, active)
+        msg = [self.ui_msg] if self.ui_msg and eng.msg_visible and 'msg' in self.ui_render.tex and not self._battle_end_box() else []
+        under = [w for w in wins if getattr(w, 'pictures', None)]
+        self.ui_render.draw_all(under + msg + [w for w in wins if w not in under], *place, (self.width, self.height))
+
     def _draw_menus(self):
+        if self.phone and self.ui_render: return self._draw_phone_menus()
         if self.pause.opened and self.pause.screen_page == 'interface': return       # interface editor: only the chosen element is shown (through the Esc menu), not the game's windows
         eng = self.engine
         active = self._keyboard_port(eng.active_menu())
@@ -749,8 +782,8 @@ class MenusMixin:
             battle = self.engine.state.part == ENGINE.PART_BATTLE
             keys = {p: ('msg', getattr(self.ui_msg, 'type', 0)) if p == 'msg' else (p, self.ui_g.f[p].typ) for p in ivs}
             k, edges = memory.update((id(self.ui_g), battle, self.width, self.height), {keys[p]: iv for p, iv in ivs.items()}, eng.frames, self.width, self.height, UI_ZOOM,
-                                     extra=[CB_ZONE_MENUS] if battle else [], cap=1.0 if pictures else None)
-            # (battle: constant scale, the command menu zone always counts; shop picture (DQ V's T'n'T, DQ VI's shops): the windows that come with it keep the original scale.
+                                     extra=[CB_ZONE_MENUS] if battle else [], cap=1.0 if pictures or battle else None)
+            # (battle: the phone's own scale, its screen is a column of the window (backdrop.battle_column); shop picture (DQ V's T'n'T, DQ VI's shops): the windows that come with it keep the original scale.
             #  The scale and each window's screen edge are kept while the windows stay open (window_layout.Memory): a window that hides a part, closes or opens no longer moves the others)
             self.ui_k = k
             H = float(self.height); s = H / 800.0 * k; cx = self._ui_reference()[0]
@@ -795,14 +828,7 @@ class MenusMixin:
             topmost, bottom, backdrop = ([self.ui_msg] if msg else []), {}, []
             for _, p in entries:
                 wnd = self.ui_g.f[p]
-                wnd.selection(self.press_state[1] if self.press_state and self.press_state[0] == p else (self._cursor(p) if p == active else None))
-                if self.press_state and self.press_state[0] == p:           # press in progress: the element is dark while the pointer is on it; if the pointer leaves, nothing (MenuPortItem.Update, state 2: SetPush(key)), if it comes back, it darkens again
-                    h = self._button_under(p, *self.mouse); over = bool(h) and h[3] == self.press_node
-                    wnd.selected_node = self.press_node if over else -1; wnd.press_node = self.press_node if over else None
-                else:
-                    wnd.press_node = None
-                    wnd.selected_node = self.hover_node[1] if self.hover_node and self.hover_node[0] == p else (-1 if self.hover_node else None)       # mouse: only the pointed element (-1: window not hovered, nothing is lit by number)
-                wnd.cursor_nodes = self._cursor_nodes(p, wnd) if p == active and not self.hover_node and not self.press_state else ()
+                self._light_window(p, wnd, active)
                 if p in self.ui_followers: topmost.append(wnd)
                 elif p in pictures:                                                # shop pictures: in the book's parchment's place, as large as it allows (square_frame), unless the player placed them
                     if p not in custom:

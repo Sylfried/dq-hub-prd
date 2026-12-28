@@ -29128,8 +29128,6 @@
   "port.edit.source": "Los textos originales del juego no se cambian aquí",
   "port.edit.nothing": "No hay ningún texto que cambiar aquí",
   "port.edit.failed": "No se pudo guardar el texto",
-  "port.display.battle_frame": "Combates enmarcados",
-  "port.display.battle_frame_hint": "El combate en un marco, con el lugar difuminado detrás",
   "port.cheats.master_job": "Dominar una vocación",
   "port.cheats.master_all": "Dominar todas las vocaciones",
   "port.challenges.vocations": "Vocaciones limitadas según el personaje",

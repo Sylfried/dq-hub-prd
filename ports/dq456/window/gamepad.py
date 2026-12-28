@@ -179,7 +179,7 @@ class Gamepad:
         """Presses and releases the pseudo keys that changed since the last call. `active` false (the window has lost focus): every held input is released and none is read. The stick chosen
         for the mouse moves the pointer; while it is awake, the "Action" input clicks."""
         now = set(); pads = self.pads + self._direct_pads(); reg = getattr(self.win, 'reg', None); aim = None
-        stick = PI.MOUSE_STICK if reg is not None else 'off'          # (the right stick always moves the pointer; the option is gone)
+        stick = PI.MOUSE_STICK if reg is not None and not getattr(self.win, 'phone', False) else 'off'          # (the right stick always moves the pointer; the option is gone)
         if active:
             for c in pads:
                 fam = family_of(c)

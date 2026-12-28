@@ -29,12 +29,15 @@ def screen(screens, at):
     return next((s for s in screens if s.x <= x < s.x + s.width and s.y <= y < s.y + s.height), None)
 
 
-def take(window, at):
+def take(window, at, keep=False):
     """The game's window (pyglet) put where the hub's is (`at`: place()). A maximized one: on its monitor, at its own size (what it goes back to), to maximize
-    once it shows. -> it is to be maximized"""
+    once it shows. `keep`: at its own size, over the middle of the hub's. -> it is to be maximized"""
     if at is None:
         return False
     x, y, width, height, maximized = at
+    if keep:
+        window.set_location(x + (width - window.width) // 2, max(y if maximized else 0, y + (height - window.height) // 2))
+        return False
     if not maximized:
         window.set_size(width, height)
         window.set_location(x, y)

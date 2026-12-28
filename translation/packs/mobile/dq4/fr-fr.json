@@ -20244,8 +20244,6 @@
   "port.edit.source": "Les textes d'origine du jeu ne se changent pas ici",
   "port.edit.nothing": "Aucun texte à changer ici",
   "port.edit.failed": "Le texte n'a pas pu être enregistré",
-  "port.display.battle_frame": "Combats dans un cadre",
-  "port.display.battle_frame_hint": "Le combat dans un cadre, le lieu flouté derrière",
   "port.cheats.master_job": "Maîtriser une vocation",
   "port.cheats.master_all": "Maîtriser toutes les vocations",
   "port.challenges.vocations": "Vocations limitées selon le personnage",

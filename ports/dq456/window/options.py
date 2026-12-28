@@ -52,7 +52,7 @@ class OptionsMixin:
 
     def apply_scroll(self):
         """"Battle speed" -> OptionStatus.battleSpeed imposed on the engine: 4 (manual messages) in "Manual", 0 (the game's shortest wait, 12 frames) otherwise (RG.scroll_code); "Fast" and "Tres rapide" speed up the clock, and therefore the wait too."""
-        self.engine.impose_scroll_mode(RG.scroll_code(self.reg['battle_speed']))
+        self.engine.impose_scroll_mode(None if self.phone else RG.scroll_code(self.reg['battle_speed']))          # (the normal game: the game's own setting)
 
     def _adopt_scroll(self, code):
         """The game itself changes the message speed (original Settings window): 4 -> "Manual", any other value -> leaves "Manual" (RG.speed_after_game_code)."""

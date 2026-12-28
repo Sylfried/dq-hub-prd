@@ -57,6 +57,7 @@ CH_SCALE = 51.84 * 0.48 / 24                                              # Char
 # SCALE: the phone in portrait 16:9 shows a short side (width) and a long side (height, x 16/9); in landscape 16:9 the port shows the same two
 # values swapped (long side across, short side up), i.e. the same part of the world as the phone; other window shapes keep this base whole (see helpers.portrait_base_height).
 CH_PHONE_SHORT = 256.0 / CH_PX                                             # world map: Field.Init sets the orthographic half-width to 128 map pixels: the phone shows 16 tiles across (and 28.4 up in portrait)
+FIELD_SCALE_BALLOON = 1.25                                                 # Field.SetScale: the world map seen from the balloon at its height
 TOWN_CAM_DIST = 39.55          # TownCamera: distance from the camera to its target (the hero), the same on every map (45 maps measured on the engine); minus DIST_ADJ_TOWN = the hero's depth
 FIELD_HERO_SHARE = SPRITE_H * CH_SCALE / CH_PX / CH_PHONE_SHORT          # world map: the hero's height / the height of the 16:9 window (33.2 map pixels of 256: 0.1296)
 TOWN_HERO_SHARE = SPRITE_H * SPRITE_SCALE / (2 * (TOWN_CAM_DIST - DIST_ADJ_TOWN) * math.tan(math.radians(TOWN_FOV_DEFAULT * 4.0 / 3.0) / 2))          # town, dungeon, tower: the same at the game's camera (0.1460)

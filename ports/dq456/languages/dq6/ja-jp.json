@@ -70,8 +70,6 @@
   {"key": "display.sharpness", "en": "Sharpness", "text": "シャープネス"},
   {"key": "display.vignette_effect", "en": "Vignette effect", "text": "ビネット効果"},
   {"key": "display.edge_blur", "en": "Edge blur", "text": "周辺ぼかし"},
-  {"key": "display.battle_frame", "en": "Framed battles", "text": "戦闘を枠内に表示"},
-  {"key": "display.battle_frame_hint", "en": "The battle in a frame, the place blurred behind it", "text": "戦闘を枠に表示し、背景に場所をぼかして映します"},
   {"key": "display.contrast", "en": "Contrast", "text": "コントラスト"},
   {"key": "display.filter", "en": "Colors", "text": "色"},
   {"key": "display.original", "en": "Original", "text": "オリジナル"},

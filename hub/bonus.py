@@ -36,10 +36,11 @@ PORT = sources.PORTS / "dw"
 # Their keys: map.<MAP_* of the community disassembly, the overworld 1 to the last cave 29>, enemy.<its index, 0 to 39>,
 # music.<the jukebox's BGM number, its jingles too>, sound.<its SE number>; the Designer's blocks and characters
 # (5 points each, free once shown in the game; tile.<block>, char.<its model>); the glossary's items
-# (5 points each, free once owned in the game; item.<its index, hub/gallery.py DW_ITEM_NAMES; DQ IV: its number>).
+# (5 points each, free once owned in the game; item.<its index, hub/gallery.py DW_ITEM_NAMES; DQ IV: its number>), the shops
+# (5 points each, free once their place was explored; shop.<its rank among the maps' characters; DQ IV: its id, hub/maps4.py shops>).
 ITEM_PRICE = 5
 ITEMS = {"map": (range(0x01, 0x1D + 1), 10), "enemy": (range(40), 10), "music": (range(1, 27), 10), "sound": (range(1, 23), 5),
-         "tile": (range(DW_BLOCKS), 5), "char": (tuple(c[0] for c in DW_CHARACTERS), 5), "item": (range(len(DW_ITEM_NAMES)), ITEM_PRICE)}
+         "tile": (range(DW_BLOCKS), 5), "char": (tuple(c[0] for c in DW_CHARACTERS), 5), "item": (range(len(DW_ITEM_NAMES)), ITEM_PRICE), "shop": (range(27), ITEM_PRICE)}
 BOSS_PRICE = 20                            # (a boss, hub/gallery.py DW_BOSSES: twice a monster's)
 SOUND_BASE = 0x7F                          # (SE<n>: the sound effect $7F + n the port notes heard)
 # (reviewed: no farming; a first adventure's achievements, about 460 to 700 points, open every
@@ -522,7 +523,7 @@ def _dq456_prices(key):
     once; no game files: none)."""
     if key not in _tracks:
         try:
-            from . import gallery4, jukebox
+            from . import gallery4, jukebox, maps4
             platform, game = key.split("/")
             listed = jukebox.tracks(platform, game, "en-us")["tracks"]
             _tracks[key] = {("music." if t["id"].startswith("BGM") else "sound.") + str(t["n"]): ITEMS["music" if t["id"].startswith("BGM") else "sound"][1] for t in listed}
@@ -530,6 +531,7 @@ def _dq456_prices(key):
                 _tracks[key].update({f"enemy.{n}": BOSS_PRICE if boss else ITEMS["enemy"][1] for n, boss in gallery4.dq4_monsters()})
                 _tracks[key].update({f"drop.{n}": ITEM_PRICE for n, _ in gallery4.dq4_monsters()})     # (what it drops)
                 _tracks[key].update({f"item.{i['n']}": ITEM_PRICE for i in gallery4.dq4_items()})
+                _tracks[key].update({f"shop.{s['id']}": ITEM_PRICE for s in maps4.shops()})
         except Exception:
             return {}
     return _tracks[key]

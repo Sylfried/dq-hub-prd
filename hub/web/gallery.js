@@ -42,7 +42,7 @@ const glName = (m) => {                                     // (the resources: b
 };
 const glGroupName = (g) => t("gl.group." + g);
 
-// --- the page: a game's header (its title, its version), its four tabs (GL_GROUPS), then the parts of the one shown, each at its own address ---
+// --- the page: a game's header (its title, its version), its three tabs (GL_GROUPS), then the parts of the one shown, each at its own address ---
 function glFrame() {
   if ($("gl-grid")) return;
   $("view").innerHTML = `<div class="page gpage">
@@ -103,12 +103,15 @@ function glPlatform(d) {
   return true;
 }
 // A game's tabs and what each one holds: an address each, #/library/<platform>/<game>/<part> (Play: none)
-const GL_GROUPS = { play: ["play"], adventure: ["journal", "maps", "achievements"], bonus: ["monsters", "jukebox", "quiz", "tiles"], settings: ["settings"] };
+const GL_GROUPS = { play: ["play"], follow: ["journal", "maps", "achievements", "items", "shops", "monsters", "minigames", "casino", "jukebox", "quiz", "tiles"], settings: ["settings"] };
 const glGroupOf = (k) => Object.keys(GL_GROUPS).find((g) => GL_GROUPS[g].includes(k));
-const glTabName = (k) => t(k === "monsters" && glHasItems() ? "gl.glossary" : "gl." + k);     // (the bestiary and the items: the glossary)
+const glTabName = (k) => t("gl." + k);
 function glKinds() {
   const g = GL.games.find((x) => x.key === GL.key) || {}, have = new Set([...GL.data.kinds, "play", "settings"]);
   if (g.jukebox && g.ready) have.add("jukebox");
+  if (glHasItems()) have.add("items");
+  if (glHasShops()) have.add("shops");
+  for (const tab of ["minigames", "casino"]) if (mgOf(tab).length) have.add(tab);
   if (GL.bonus) { if (GL.bonus.achievements.length) have.add("achievements"); if (GL.bonus.journal) have.add("journal"); }    // (a game with points: hub/bonus.py)
   if (GL.bonus && g.gallery) have.add("quiz");              // (its quizzes: the monsters, the sounds)
   if (PRD) have.delete("tiles");                            // (the published edition: no Designer)
@@ -123,7 +126,9 @@ function glCounts() {
     if (J) counts.journal = [J.steps.filter((s) => s.done).length, J.steps.length];
   }
   const items = glHasItems() ? GL.data.items : [], beasts = GL.data.models.filter((m) => m.kind === "monsters");
-  if (items.length || beasts.length) counts.monsters = [beasts.filter(glMet).length + items.filter(glItemKnown).length, beasts.length + items.length];
+  if (items.length) counts.items = [items.filter(glItemKnown).length, items.length];
+  if (glHasShops()) { const all = glShops(); counts.shops = [all.filter(glShopKnown).length, all.length]; }
+  if (beasts.length) counts.monsters = [beasts.filter(glMet).length, beasts.length];
   if (tracks) counts.jukebox = [tracks.filter((x) => !GL.seen || unlocked(GL.key, "jukebox") || (x.id.startsWith("BGM") ? GL.seen.musics.includes(x.n) : GL.seen.sounds.includes(x.n + seenSoundBase(GL.seen))) || glOwned(jbBonus(x))).length, tracks.length];
   return counts;
 }
@@ -133,13 +138,12 @@ function glTabs() {
   if (!have.includes(GL.kind)) GL.kind = have[0];
   const at = glGroupOf(GL.kind), parts = GL_GROUPS[at].filter((k) => have.includes(k));
   const focused = [groups, box].find((b) => b.contains(document.activeElement));
-  const dot = (on) => (on ? `<span class="newdot" title="${esc(t("bonus.new"))}"></span>` : "");
   groups.innerHTML = Object.keys(GL_GROUPS).filter((g) => GL_GROUPS[g].some((k) => have.includes(k))).map((g) =>
-    `<button type="button" class="stab" role="tab" data-group="${g}" aria-selected="${g === at}" aria-controls="gl-grid">${esc(t("gl.tab." + g))}${dot(g !== at && GL_GROUPS[g].some((k) => news[k]))}</button>`).join("");
+    `<button type="button" class="stab" role="tab" data-group="${g}" aria-selected="${g === at}" aria-controls="gl-grid">${esc(t("gl.tab." + g))}${newDot(GL_GROUPS[g].some((k) => have.includes(k) && news[k]))}</button>`).join("");
   $("gl-sub").hidden = parts.length < 2;
   box.setAttribute("aria-label", t("gl.tab." + at));
   box.innerHTML = parts.length < 2 ? "" : parts.map((k) => `<button type="button" role="tab" data-kind="${k}" aria-selected="${k === GL.kind}" aria-controls="gl-grid">${esc(glTabName(k))}${
-    counts[k] ? `<span class="jcount">${counts[k].join("/")}</span>` : ""}${dot(k !== GL.kind && news[k])}</button>`).join("");
+    counts[k] ? `<span class="jcount">${counts[k].join("/")}</span>` : ""}${newDot(news[k])}</button>`).join("");
   groups.querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => glGo(GL_GROUPS[b.dataset.group].includes(GL.part[b.dataset.group]) && have.includes(GL.part[b.dataset.group]) ? GL.part[b.dataset.group] : GL_GROUPS[b.dataset.group].find((k) => have.includes(k)))));
   box.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => glGo(b.dataset.kind)));
   arrowList(groups, ".stab", (b) => b.click(), true); arrowList(box, "[data-kind]", (b) => b.click(), true);
@@ -150,11 +154,16 @@ function glTabs() {
 // What the part shown lets choose, at the right of its tabs: what is shown of it (what the hub opens at once: a choice of the game's settings, SHEET.reveal)
 function glControls() {
   const box = $("gl-ctl"), kind = GL.kind, open = !glLocked(kind);
-  const filter = open && GL.seen && GL_FILTERED.includes(kind);
-  box.innerHTML = (filter ? `<button type="button" class="btn small dd" id="gl-filter" aria-haspopup="listbox"><span class="muted">${esc(t("gl.filter"))}</span><span class="strong">${esc(t("gl.filter." + glFilter()))}</span><span class="caret">▾</span></button>` : "");
+  const filter = open && GL.seen && GL_FILTERED.includes(kind), news = open ? glFresh()[kind] || {} : {}, fresh = Object.values(news).some((x) => x.length);
+  box.innerHTML = (fresh ? `<button type="button" class="btn small ghost" id="gl-allseen">${esc(t("bonus.seen.all"))}</button>` : "") + (filter ? `<button type="button" class="btn small dd" id="gl-filter" aria-haspopup="listbox"><span class="muted">${esc(t("gl.filter"))}</span><span class="strong">${esc(t("gl.filter." + glFilter()))}</span><span class="caret">▾</span></button>` : "");
   if (filter) $("gl-filter").onclick = () => dropdown($("gl-filter"), ["all", "on", "off"].map((v) => ({ value: v, label: t("gl.filter." + v) })), glFilter(), (v) => {
     store("hub.gallery.filter", v); glTabs(); glCards(false); if (GL.kind === "jukebox") jbRows(true);
   });
+  if (fresh) $("gl-allseen").onclick = async () => {        // (everything new in this part looked at)
+    for (const [k, ids] of Object.entries(news)) { GL.viewed[k].push(...ids); await markViewed(GL.key, k, ids, GL.viewed); }
+    if (JB.key === GL.key) JB.viewed = GL.viewed;
+    glTabs(); if (GL.kind === "jukebox") { jbTabs(); jbRows(true); } else glCards(false);
+  };
 }
 // Another part of the game shown: its address in the history (Back, Forward: tab() of the view), the game's data kept
 function glGo(kind, push = true) {
@@ -166,7 +175,7 @@ function glGo(kind, push = true) {
   glDefault(); glTabs(); moved();
   return glShow();
 }
-// LT / RT: the part before or after, through the four tabs
+// LT / RT: the part before or after, through the three tabs
 function glKind(d) {
   const have = glKinds(), to = have[have.indexOf(GL.kind) + d];
   if (to) glGo(to);
@@ -193,7 +202,7 @@ function glDefault() {
 const glList = () => GL.data.models.filter((m) => m.kind === GL.kind && (!GL_FILTERED.includes(m.kind) || glShows(glMet(m))));
 // the filter of what is unlocked: all, unlocked alone, locked alone; the musics and sounds, the
 // achievements (the maps no more)
-const GL_FILTERED = ["jukebox", "achievements"];      // (the glossary: its menu chooses its part)
+const GL_FILTERED = ["jukebox", "achievements"];
 const glFilter = () => (["on", "off"].includes(store("hub.gallery.filter")) ? store("hub.gallery.filter") : "all");
 const glShows = (on) => glFilter() === "all" || (glFilter() === "on") === !!on;
 // --- what the player has seen (the gallery, a part of bonuses unlocked by playing; hub/progress.py):
@@ -206,12 +215,12 @@ const glSeenAs = (m, k) => (m.forms || [m.n]).some((n) => GL[k].enemies.includes
 const glMet = (m) => glAll() || m.kind !== "monsters" || glSeenAs(m, "seen") || glOwned("enemy." + m.n);   // (or bought)
 // new: met in the game, not opened in the hub yet; the musics and sounds: heard, not played here
 const glNew = (m) => !!(m.kind === "monsters" && GL.seen && GL.viewed && glSeenAs(m, "seen") && !glSeenAs(m, "viewed"));
-function glNews() {
+const GL_NEWS = { monsters: ["enemies"], jukebox: ["musics", "sounds"], achievements: ["achievements"] };      // (each part's kinds, hub/progress.py VIEWED_KINDS)
+function glFresh() {                                        // {part: {kind: [what is new of it]}}
   const S = GL.seen, V = GL.viewed;
-  if (!S || !V) return {};
-  const fresh = (k) => S[k].filter((n) => !V[k].includes(n)).length;
-  return { monsters: fresh("enemies"), jukebox: fresh("musics") + fresh("sounds"), achievements: fresh("achievements") };
+  return S && V ? Object.fromEntries(Object.entries(GL_NEWS).map(([part, kinds]) => [part, Object.fromEntries(kinds.map((k) => [k, S[k].filter((n) => !V[k].includes(n))]))])) : {};
 }
+const glNews = () => Object.fromEntries(Object.entries(glFresh()).map(([part, kinds]) => [part, Object.values(kinds).reduce((n, x) => n + x.length, 0)]));
 const GL_UNKNOWN = "???";
 // The Play tab: the game's sheet (library.js), the library's data its own. (Its own name: as glPlay, the animations' player,
 // it took that one's place, and no model moved any more.)
@@ -289,7 +298,7 @@ function glCardsDraw(fresh) {
   if (GL.kind === "settings") { box.className = "glgrid glsection"; jbMini(); return glSection(fresh); }
   box.classList.remove("glsection");                         // (a section left for another tab: its block layout undid the tab's grid)
   box.classList.toggle("glmaps", GL.kind === "maps" && !!(GL.data.maps || GL.data.maps4));
-  box.classList.toggle("glgloss", GL.kind === "monsters" && glHasItems() && !!GL.data.battle);     // (glGlossary)
+  box.classList.remove("glshelves", "mgs");                         // (a list and its sheet: glShelf)
   box.classList.toggle("gledit", GL.kind === "tiles" && !!(GL.data.maps && GL.data.maps.editor) && glOwned("designer") && glEdMode() !== "message");
   box.classList.toggle("gljuke", GL.kind === "jukebox");
   box.classList.toggle("glquizzes", GL.kind === "quiz" && glOwned("quiz"));
@@ -303,7 +312,10 @@ function glCardsDraw(fresh) {
   if (GL.kind === "journal") { return glJournal(fresh); }
   if (GL.kind === "quiz") { return glQuiz(fresh); }
   if (GL.kind === "tiles" && GL.data.messages4) { box.classList.add("glmsgs"); return glMessages4(fresh); }
-  if (GL.kind === "monsters" && GL.data.battle) { return glHasItems() ? glGlossary(fresh) : glBeasts(fresh); }
+  if (GL.kind === "items") { return glItems(fresh); }
+  if (GL.kind === "shops") { return glShopList(fresh); }
+  if (GL.kind === "minigames" || GL.kind === "casino") { return mgShow(GL.kind, fresh); }
+  if (GL.kind === "monsters" && GL.data.battle) { return glBeasts(fresh); }
   if (message) { return glMessages(fresh); }
   if (GL.kind === "tiles" && GL.data.maps && GL.data.maps.editor) { return glEditor(fresh); }
   if (GL.kind === "maps" && GL.data.maps4) { return m4Show(fresh); }
@@ -423,7 +435,7 @@ async function glFollow() {
   glTabs(); if (!PRD) glSp();
   if (GL.kind === "play" && LIB.info[key]) SHEET.playOptions(LIB.info[key], true);     // (a new save: where Continue goes on from)
   const open = GL.room || document.querySelector(".modal") || ["play", "quiz", "tiles", "jukebox"].includes(GL.kind);
-  if (!open && (savesChanged || ["achievements", "journal", "monsters", "maps"].includes(GL.kind))) hold($("gl-grid"), () => glCards(false));     // (drawn again out of sight: app.js hold)
+  if (!open && (savesChanged || ["achievements", "journal", "items", "monsters", "maps"].includes(GL.kind))) hold($("gl-grid"), () => glCards(false));     // (drawn again out of sight: app.js hold)
 }
 setInterval(() => { glFollow().catch(() => {}); }, GL_FOLLOW);
 

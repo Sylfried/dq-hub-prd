@@ -5,21 +5,21 @@
 // the first paying for all of the second. Named after the game and its platform (hub/bonus.py POINTS_NAMES):
 // DW1N (Dragon Warrior, NES), DQ1F (Dragon Quest, Famicom), DQ4M (Dragon Quest IV, mobile). What playing opens stays free;
 // the hub's "Unlock everything" opens the bonuses too. ---
-const GL_BONUS_OF = { tiles: "designer", quiz: "quiz", maps: "maps", jukebox: "jukebox", monsters: "glossary" };
+const GL_BONUS_OF = { tiles: "designer", quiz: "quiz", maps: "maps", jukebox: "jukebox", items: "glossary", shops: "glossary", monsters: "glossary" };
 const glPointsName = () => (GL.bonus && GL.bonus.points_name) || "";
 // a bonus's tab (unlocked: all of that tab open), the tabs that something unlocks
 const GL_TAB_OF = { designer: "tiles", glossary: "monsters", jukebox: "jukebox", tile: "tiles", char: "tiles", maps: "maps", journal: "journal",
-  map: "maps", enemy: "monsters", item: "items", drop: "monsters", music: "jukebox", sound: "jukebox", quiz: "quiz", ach: "achievements" };
+  map: "maps", enemy: "monsters", item: "items", shop: "shops", drop: "monsters", music: "jukebox", sound: "jukebox", quiz: "quiz", ach: "achievements" };
 // what is not open yet says it is to buy: its tooltip, then its price; an achievement and a
 // journal's step "revealed"
-const glBuyLabel = (b) => (PRD ? t(/^(enemy|item)\./.test(b) ? "bonus.unlock" : "bonus.unveil") : t(/^(ach|journal)\./.test(b) ? "bonus.reveal" : "bonus.buy", { price: GL.bonus.prices[b], p: glPointsName() }));
+const glBuyLabel = (b) => (PRD ? t(/^(enemy|item|shop)\./.test(b) ? "bonus.unlock" : "bonus.unveil") : t(/^(ach|journal)\./.test(b) ? "bonus.reveal" : "bonus.buy", { price: GL.bonus.prices[b], p: glPointsName() }));
 // its tag (what is to buy told apart at a glance from what is open): a lock and its price where what is
 // open shows its own facts; greyed while the points left do not pay it
 const glTag = (b) => (GL.bonus && GL.bonus.prices[b] ? `<span class="gltag${GL.bonus.left < GL.bonus.prices[b] ? " short" : ""}">${glIcon(GL_LOCK_ICON, 12)}${esc(GL.bonus.prices[b] + " " + glPointsName())}</span>` : "");
 const glBuyHint = (b, what) => (GL.bonus && GL.bonus.prices[b] ? what + "\n" + glBuyLabel(b) : what);
 // The one choice for what is still hidden in a game (its settings): as it is played, or all of it shown. Back to the
 // first one, what was revealed by hand is hidden again, and the maps show a save again, not the free one.
-const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "items", "monsters", ...(PRD ? [] : ["tiles", "quiz"])];
+const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "items", "shops", "monsters", ...(PRD ? [] : ["tiles", "quiz"])];
 const glRevealedAll = () => GL_REVEAL.every((x) => unlocked(GL.key, x));
 async function glRevealAll(on) {
   await saveSettings({ unlocked: { ...((APP.settings && APP.settings.unlocked) || {}), [GL.key]: on ? GL_REVEAL : [] } });
@@ -138,7 +138,7 @@ function glReset() {
 // (then: once bought, before the tab is drawn again; always asked first: what it is, the points
 // now, its price, the points left, and whether playing opens it too: the GL_FREE kinds; in a small square window, his
 // request the same evening)
-const GL_FREE = new Set(["map", "enemy", "item", "drop", "music", "sound", "tile", "char", "ach"]);
+const GL_FREE = new Set(["map", "enemy", "item", "shop", "drop", "music", "sound", "tile", "char", "ach"]);
 function glAsk(b) {
   const B = GL.bonus, price = B.prices[b], p = glPointsName();
   return new Promise((done) => {

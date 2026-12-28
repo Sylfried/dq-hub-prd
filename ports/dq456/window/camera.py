@@ -7,7 +7,7 @@ from ports.dq456.window import inputs as EN
 from ports.dq456.menus import hud_mobile as HM
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.window.constants import (ASPECT_PORTRAIT, ORTHO_HALF_WIDTH, LOOK_DOWN_DEFAULT, CAM_DRAG_MAX, CAM_DRAG_STEP, TITLE_MAP, CB_DEC_Z, CB_SCENERY_SCALE,
-    CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_YOFFSET, CH_SCALE, CH_PX, CH_PHONE_SHORT, EDGE_CORRECTION_DEFAULT, DIST_ADJ_TOWN, TOWN_FOV_DEFAULT, MODE_PP, TOWN_FAR, TOWN_NEAR, ENDING_CHAPTER, ENDING_FRAMING)
+    CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_YOFFSET, CH_SCALE, CH_PX, CH_PHONE_SHORT, FIELD_SCALE_BALLOON, EDGE_CORRECTION_DEFAULT, DIST_ADJ_TOWN, TOWN_FOV_DEFAULT, MODE_PP, TOWN_FAR, TOWN_NEAR, ENDING_CHAPTER, ENDING_FRAMING)
 from ports.dq456.window.helpers import camera_free, matrix, portrait_base_height, rot_unity, whole_pixels
 
 
@@ -21,7 +21,11 @@ class CameraMixin:
         town: cancels). The camera is the game's: no player setting."""
         cx, cz = (e.field['cam'] if e.field and e.field['cam'] else (0.0, 0.0))
         dh = CH_PHONE_SHORT * portrait_base_height(aspect) / 2 * float(getattr(e, 'field_scale', 1.0)); dl = dh * aspect          # same field for all shaders; game scale (balloon: up to 1.25, Field.SetScale: orthographicSize x scale)
-        if self.mode == MODE_PP: cx, cz = whole_pixels(cx) / CH_PX, whole_pixels(cz) / CH_PX; ui_scale = 1.0       # pixel perfect: camera on a map pixel, hero at its exact size (24 x 32 map pixels)
+        if self.mode == MODE_PP:                                                # pixel perfect: a map pixel a whole number of the screen's (also at the balloon's height; between the two, as it rises), camera on a map pixel, hero at its exact size (24 x 32 map pixels)
+            H = (getattr(self, '_scene_viewport', None) or (0, self.height))[1]; one = H / (CH_PHONE_SHORT * portrait_base_height(aspect) * CH_PX)
+            low, high = max(1, round(one)), max(1, round(one / FIELD_SCALE_BALLOON)); up = min(max((float(getattr(e, 'field_scale', 1.0)) - 1) / (FIELD_SCALE_BALLOON - 1), 0.0), 1.0)
+            dh = H / (2 * CH_PX * (low + (high - low) * up)); dl = dh * aspect
+            cx, cz = whole_pixels(cx) / CH_PX, whole_pixels(cz) / CH_PX; ui_scale = 1.0
         else: cx, cz = cx / CH_PX, cz / CH_PX; ui_scale = CH_SCALE
         self._field_view = (cx, cz, dl, dh)                                      # (the world map camera is not adjustable: neither angle nor rotation)
         M = np.zeros((4, 4)); M[0, 0] = 1 / dl; M[0, 3] = -cx / dl
@@ -243,10 +247,12 @@ class CameraMixin:
         return pos, right, np.cross(fw, right), fw
 
     def _battle_camera(self, e, aspect):
+        """Battle camera as in Unity: its field, x 4/3, is that of the phone's portrait screen across (SceneCamera.Update); the window shows the phone's whole height, its screen a column in the
+        middle of a wider one (battle_column: the only part of the window the battle is drawn in)."""
         R = self._rot_camera(e)
         cam = np.array(e.cam_pos, float); fw = R @ np.array([0.0, 0.0, 1.0]); topmost = R @ np.array([0.0, 1.0, 0.0])
-        fov_h = math.radians((e.cam_fov if e.cam_fov is not None else CB_FOV_NOMINAL) * 4.0 / 3.0)         # SceneCamera.Update: fov x 4/3, applied to the horizontal (transposed projection matrix)
-        fov_v = math.degrees(2 * math.atan(math.tan(fov_h / 2) / (4.0 / 3.0)))                         # original 4/3 view; in 16/9 the field height stays the same and more scenery shows on the sides
+        fov_h = math.radians((e.cam_fov if e.cam_fov is not None else CB_FOV_NOMINAL) * 4.0 / 3.0)
+        fov_v = math.degrees(2 * math.atan(math.tan(fov_h / 2) / min(aspect, ASPECT_PORTRAIT)))
         M, _ = matrix(cam, cam + fw * 10, fov_v, aspect, n=CB_NEAR, f=CB_FAR, topmost=topmost)
         Ty = np.eye(4); Ty[1, 3] = CB_YOFFSET; M = Ty @ M                                              # SceneCamera.s_yOffset: vertical offset of the image
         if self.cb_mx: M = M @ np.diag([-1.0, 1.0, 1.0, 1.0])
@@ -275,6 +281,26 @@ class CameraMixin:
             try: v = float(os.environ['DQ_EDGE_CORRECTION'])
             except ValueError: v = None
         return EDGE_CORRECTION_DEFAULT if v is None else min(1.0, max(0.0, float(v) / 100.0))
+
+    def _pixel_quad(self, M, corners, cols, rows):
+        """("Pixel perfect") A panel of a town facing the screen (its 4 world corners, bottom left first, then around; a picture of cols x rows pixels) brought to where each of its pixels is k pixels
+        of the scene, k whole, on them: its middle and its bottom edge where they were, its depths kept -> (its corners, (x, y, k): the scene's pixel of its bottom left corner and k), or None
+        (too small, or behind the camera). Every character at the scale of where the camera looks, near or far (as on the DS), unless it is much nearer or farther."""
+        if self._view_border is None: return None
+        C, r_, u_, f_ = self._view_border; W, H = self._scene_viewport
+        q = [M @ np.array([*map(float, c), 1.0]) for c in corners]
+        if min(c[3] for c in q) <= 1e-3: return None
+        x, y = [(c[0] / c[3] * 0.5 + 0.5) * W for c in q], [(c[1] / c[3] * 0.5 + 0.5) * H for c in q]
+        one = (y[2] + y[3] - y[0] - y[1]) / 2 / rows; e = self.engine.state; seen = one
+        if e.cam_target is not None: seen = one * (q[0][3] + q[2][3]) / 2 / max(1e-3, float((np.array(e.cam_target, float) - C) @ f_))
+        k = round(seen if abs(one / max(seen, 1e-6) - 1) < 0.3 else one)
+        if k < 1: return None
+        x0, y0 = round((x[0] + x[1]) / 2 - k * cols / 2), round((y[0] + y[1]) / 2)
+        out = []
+        for c, px, py in zip(q, (x0, x0 + k * cols, x0 + k * cols, x0), (y0, y0, y0 + k * rows, y0 + k * rows)):
+            z = c[3]; a, b = z * (2 * px / W - 1), z * (2 * py / H - 1)                     # (the point of the panel's depth seen at this pixel)
+            out.append(C + f_ * z + r_ * ((a - z * float(M[0, :3] @ f_)) / float(M[0, :3] @ r_)) + u_ * ((b - z * float(M[1, :3] @ f_)) / float(M[1, :3] @ u_)))
+        return out, (float(x0), float(y0), float(k))
 
     def _sprite_reference(self, cam3d, corr):
         """(right, up, forward) that orients the panel of a town character: the frame of reference of the GAME's camera (Chara.normalBillboard takes the rotation of the game's camera, including the one the player gives it: same tilt as on mobile,

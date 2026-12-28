@@ -402,6 +402,7 @@ async function setUnlocked(game, tab, on) {
 // What is new to the player (unlocked in the game, not looked at yet in the hub; hub/progress.py):
 // a mark that says so, until it is opened or played, or everything marked as discovered
 const newBadge = () => `<span class="newb">${esc(t("bonus.new"))}</span>`;
+const newDot = (on) => (on ? `<span class="newdot" title="${esc(t("bonus.new"))}"></span>` : "");      // (a tab's, chosen or not, while something in it is new)
 async function markViewed(key, kind, ids, viewed) {
   const [platform, game] = key.split("/");
   try { Object.assign(viewed, await api("progress_view", { platform, game, kind, ids })); } catch (e) { /* (marked again next time) */ }
@@ -847,13 +848,19 @@ function moveFocus(dx, dy) {
   if (best) { best.focus(); best.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 }
 
-// A long list, or a row of tabs (across), is one stop of the Tab key: the arrows, Home and End move in it (pick: what the one reached does, if anything).
+// A long list, a row of tabs (across: true) or a grid read from left to right, then down (across: "grid"), is one stop of the Tab key: the arrows,
+// Home and End move in it (pick: what the one reached does, if anything).
 function arrowList(box, sel, pick, across) {
   const rows = () => [...box.querySelectorAll(sel)], stop = (row) => rows().forEach((b) => (b.tabIndex = b === row ? 0 : -1));
   stop(box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-current])`) || box.querySelector(sel));
   if (!box.dataset.arrows) { box.dataset.arrows = 1; box.addEventListener("focusin", (ev) => { const row = ev.target.closest(sel); if (row) stop(row); }); }
   box.onkeydown = (ev) => {
-    const list = rows(), i = list.indexOf(document.activeElement), to = { [across ? "ArrowRight" : "ArrowDown"]: i + 1, [across ? "ArrowLeft" : "ArrowUp"]: i - 1, Home: 0, End: list.length - 1 }[ev.key];
+    const list = rows(), i = list.indexOf(document.activeElement), line = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+    let to = { [across ? "ArrowRight" : "ArrowDown"]: i + 1, [across ? "ArrowLeft" : "ArrowUp"]: i - 1, Home: 0, End: list.length - 1 }[ev.key];
+    if (across === "grid" && line && i >= 0) {                      // (the row under or above: the one nearest to this one)
+      const at = list.map((b) => b.getBoundingClientRect()), far = (k) => (at[k].top - at[i].top) * line;
+      to = list.map((b, k) => k).filter((k) => far(k) > 1).sort((a, b) => far(a) - far(b) || Math.abs(at[a].left - at[i].left) - Math.abs(at[b].left - at[i].left))[0] ?? i;
+    }
     if (i < 0 || to == null) return;
     ev.preventDefault(); ev.stopPropagation();
     const row = list[Math.max(0, Math.min(list.length - 1, to))];
@@ -930,7 +937,7 @@ function replaceMarkers() {
     placeMarker(box, sel, "x", true);
   });
 }
-window.addEventListener("resize", () => { clearTimeout(APP.resizeTimer); APP.resizeTimer = setTimeout(replaceMarkers, 80); });
+window.addEventListener("resize", () => { document.documentElement.style.setProperty("--dpr", devicePixelRatio); clearTimeout(APP.resizeTimer); APP.resizeTimer = setTimeout(replaceMarkers, 80); });
 if (document.fonts) document.fonts.ready.then(replaceMarkers);
 window.addEventListener("hashchange", () => {                // (another part of the page shown: its view's tab(), nothing read again)
   const parts = hashParts(), v = APP.views[parts[0]];

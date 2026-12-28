@@ -166,6 +166,7 @@ async function jbPlay(i, list = jbList(), k = JB.key) {
     const row = document.querySelector(`#jb-list .jrow[data-id="${tr.id}"]`);
     if (row) { row.classList.remove("fresh"); const b = row.querySelector(".newb"); if (b) b.remove(); }
     if (typeof glTabs === "function" && GL.key === k && GL.data) glTabs();
+    if ($("jb-kinds")) jbTabs();
   }
   const n = ++JB.loading;
   jbHalt();
@@ -336,7 +337,7 @@ function jbTabs() {
   const have = KINDS.filter((k) => counts[k]), all = jbAll();
   if (!have.includes(JB.kind)) JB.kind = have[0] || "music";
   box.parentElement.hidden = !have.length;
-  box.innerHTML = `<span class="marker"></span>` + have.map((k) => `<button type="button" class="stab" role="tab" data-kind="${k}" aria-selected="${k === JB.kind}">${esc(t("jb." + k))}<span class="jcount">${all ? counts[k] : `${heard[k] || 0}/${counts[k]}`}</span></button>`).join("");
+  box.innerHTML = `<span class="marker"></span>` + have.map((k) => `<button type="button" class="stab" role="tab" data-kind="${k}" aria-selected="${k === JB.kind}">${esc(t("jb." + k))}<span class="jcount">${all ? counts[k] : `${heard[k] || 0}/${counts[k]}`}</span>${newDot(JB.tracks.some((x) => x.kind === k && jbNew(x)))}</button>`).join("");
   box.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { JB.kind = b.dataset.kind; JB.kinds[JB.key] = JB.kind; jbTabs(); jbRows(true); jbShow(); }));
   placeMarker(box, box.querySelector("[aria-selected=true]"), "x");
 }

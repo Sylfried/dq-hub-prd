@@ -111,10 +111,11 @@ html, body { margin: 0; height: 100%; }
 .hubload { position: fixed; right: 16px; bottom: 12px; z-index: 2147483000; pointer-events: none; color: var(--text); }
 .hubload .loading { gap: 2px; padding: 8px 14px 10px; margin: 0; font-size: calc(14px * var(--k, 1));
   background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
-.hubload .loading img { zoom: .44; }
+.hubload .loading img { zoom: calc(max(1, round(var(--dpr, 1), 1)) / (2 * var(--dpr, 1))); }
 /* what loads: the slime, its words under it (app.js loading) */
 .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; margin: auto; padding: 24px; font-weight: 600; text-align: center; }
-.loading img { image-rendering: pixelated; }     /* (its own size: each slime beside DQ IV's Slime as the games have them, hub/__init__.py SLIME_SCALE) */
+/* (its own size: each slime beside DQ IV's Slime as the games have them, hub/__init__.py SLIME_SCALE; pixel perfect: a pixel of the game a whole number of the screen's, whatever --dpr, app.js) */
+.loading img { image-rendering: pixelated; zoom: calc(round(2 * var(--dpr, 1), 1) / (2 * var(--dpr, 1))); }
 .loading .dots { display: inline-block; width: 1.2em; text-align: left; white-space: pre; }
 .loading .dots::after { content: ""; animation: dots 1.6s step-end infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
@@ -975,7 +976,7 @@ del { color: var(--dim); }
 /* the fade between maps (black at its end), the frames hidden meanwhile; a roof under the pointer */
 .glblack { position: absolute; inset: 0; z-index: 1; background: #000; }
 .glgrid.fading .glmlabels { visibility: hidden; }
-.glgrid.glmaps.roof { cursor: pointer; }
+.glgrid.glmaps:is(.roof, .m4out:not(.moving)) { cursor: pointer; }
 .glmbar { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; display: flex; align-items: center; gap: 12px; pointer-events: none; }
 .glmbar > * { pointer-events: auto; flex: none; }
 /* (narrower with the window: the menus first, then the zoom's bar; always on one line) */
@@ -1129,8 +1130,8 @@ del { color: var(--dim); }
 h3.glirow { margin: 0 0 4px; font-size: calc(16px * var(--k, 1)); font-weight: 700; }
 .glirow:nth-child(even) { background: color-mix(in srgb, var(--surface2) 45%, transparent); }
 .giname { display: flex; align-items: center; gap: 10px; min-width: 0; line-height: 1.3; } .giicon + span > .small { display: block; }
-.giicon { --z: 1; flex: none; width: calc(32px * var(--z)); height: calc(32px * var(--z)); image-rendering: pixelated;
-  background: var(--icons) calc(var(--x) * -32px * var(--z)) calc(var(--y) * -32px * var(--z)) / calc(1024px * var(--z)) no-repeat; }
+.giicon { --z: 1; --s: calc(max(1, round(var(--z) * var(--dpr, 1), 1)) / var(--dpr, 1)); flex: none; width: calc(32px * var(--s)); height: calc(32px * var(--s)); image-rendering: pixelated;
+  background: var(--icons) calc(var(--x) * -32px * var(--s)) calc(var(--y) * -32px * var(--s)) / calc(1024px * var(--s)) no-repeat; }     /* (--s: pixel perfect, a pixel of the game a whole number of the screen's) */
 button.glirow { cursor: pointer; }
 .glirow.unmet { color: var(--dim); }
 .glirow.unmet .giicon { filter: brightness(0) invert(.5); }
@@ -1152,8 +1153,17 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gisheet .gimon { flex: 1 1 0; min-height: 200px; align-items: stretch; }
 .gisheet .gimonbox { flex: 1; }
 .gimonbox > .giq { position: absolute; inset: 0; width: auto; height: auto; font-size: clamp(90px, 14cqh, 160px); }   /* (one not known: its question mark in the middle) */
-.gimonbox canvas.glbd { left: 50%; bottom: 0; transform: translateX(-50%); }   /* (its battle on the bottom edge, as every monster) */
-.gisheet .gimon.glbdon { margin-inline: -20px; }          /* (the battle as wide as the sheet: its padding taken back) */   /* (Dragon Warrior: the monster on its battle's background) */
+.gimonbox canvas.glbd { bottom: 0; }                     /* (Dragon Warrior: its battle on the bottom edge) */
+.gimonbox canvas.m4cv { image-rendering: auto; }
+.gisheet .gimon.glbdon { margin-inline: -20px; }          /* (the battle as wide as the sheet: its padding taken back) */
+.gibgs { display: flex; align-items: center; gap: 12px; margin: 0 -20px; padding: 8px 20px; background: var(--surface2); }
+.gibgrow { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: thin; }
+.gibg { flex: none; width: 96px; height: 54px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--surface); cursor: pointer; opacity: .72; transition: opacity .15s; }
+.gibg img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gibg:hover, .gibg[aria-checked=true] { opacity: 1; }
+.gibg[aria-checked=true] { box-shadow: 0 0 0 3px var(--accent); }
+.gibg:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
+.gibgtime { flex: none; margin-left: auto; background: var(--surface); }
 .gihead .ginum { color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(15px * var(--k, 1)); }
 .glbgs { margin-left: auto; }
 .giacts { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1277,7 +1287,8 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 :is(.glach li, .gljour li, .gisheet, .glirow, .jrow).glmanual::after { content: ""; position: absolute; top: 9px; right: 9px; width: 15px; height: 15px; background: var(--accent); opacity: .85; pointer-events: none;
   -webkit-mask: var(--eye) center / contain no-repeat; mask: var(--eye) center / contain no-repeat;
   --eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
-:is(.glirow, .jrow).glmanual::after { top: 50%; margin-top: -7.5px; }
+button.glirow.glmanual::after, .jrow.jrow.glmanual::after { top: 50%; margin-top: -7.5px; }
+button.glirow.glmanual { padding-right: 30px; }
 :is(.glach li, .gljour li, .glirow, .jrow).glmanual :is(b, span, p, h4) { font-style: italic; }
 .gisheet.glmanual .gihead h3 { font-style: italic; }
 
@@ -1354,22 +1365,71 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .glcfoot { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; }
 .glcbar { width: min(520px, 60%); accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .glctrack, .glcslot { transition: none; } }
-/* the published glossary: its sheets in a carousel in the middle, as wide as they need, the list on the right, all as high as the page */
-/* the published glossary: its items on the left, its monsters on the right (glGlossary), a line between them, each its list on
-   the left and the sheet chosen on its right (glShelf), the items' sheet as wide as their list, all as high as the page */
-.glgrid.glgloss { container-type: size; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 28px; overflow: hidden; }
-.glgloss > .glhalf + .glhalf { position: relative; }
-.glgloss > .glhalf + .glhalf::before { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; border-left: var(--bw) solid var(--line); }   /* (the items apart from the monsters) */
-.glshelves { container-type: size; display: grid; min-width: 0; min-height: 0; grid-template-columns: clamp(180px, 42%, 320px) minmax(0, 1fr); gap: 12px; }
-.glshelves.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.glshelf { min-width: 0; min-height: 0; display: flex; }
-.glshelf .gisheet { position: relative; width: 100%; height: 100cqh; overflow: auto; }
+/* the items and the bestiary: a list on two columns, read from left to right, then down, and the sheet of the one chosen on its right,
+   both as high as the page (glShelf) */
+.glshelves { container-type: size; }
+.glgrid.glshelves { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; overflow: hidden; }
+.glshelf { container-type: inline-size; min-width: 0; min-height: 0; display: flex; }
+@container (min-width: 460px) { .gisheet .gimon ~ section dl { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; column-gap: 28px; } }
+.glshelf .gisheet { position: relative; width: 100%; height: 100%; overflow: auto; }
 .glshelf .gisheet.unmet .gihead h3 { color: var(--dim); }
-.glshelfl { box-sizing: border-box; height: 100cqh; overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
+.glshelfl { box-sizing: border-box; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 2px 8px; align-content: start; min-height: 0; overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
 .glshelfl .glirow { grid-template-columns: 2.6em minmax(0, 1fr); }
-.glshelfl h3.glirow { display: block; position: sticky; top: -10px; z-index: 1; padding-top: 8px; background: var(--surface); }
+.glshelfl button.glirow:not(:hover, [aria-pressed=true]) { background: none; }
+.glshelfl h3.glirow { display: block; grid-column: 1 / -1; position: sticky; top: -10px; z-index: 1; padding-top: 8px; background: var(--surface); }
 .glshelfl h3.glirow:not(:first-child) { margin-top: 12px; }
 .ginum { text-align: right; font-variant-numeric: tabular-nums; }
+/* a shop (shops.js): its place in the game, its sign hung under it, its goods on their shelf, a price tag each */
+.gsicon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.glirow.unmet .gsicon { background: var(--surface2); color: var(--dim); }
+.gsscene { position: relative; flex: none; height: clamp(170px, 40cqh, 440px); margin: -18px -20px 0; overflow: hidden; background: #0b0d12; image-rendering: pixelated; border-bottom: 3px solid color-mix(in srgb, var(--accent) 55%, #000); }
+.gsscene > canvas { position: absolute; animation: gsin .35s ease both; }
+.gsscene > .giq { position: absolute; inset: 0; width: auto; height: auto; font-size: clamp(90px, 14cqh, 160px); }
+@keyframes gsin { from { opacity: 0; } }
+.gshead { position: relative; display: flex; align-items: flex-start; gap: 14px; margin-top: -30px; z-index: 1; }
+.gshead > .gsicon { width: 64px; height: 64px; border-radius: 14px; background: var(--accent); color: var(--on-accent, #fff); border: 3px solid var(--surface); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+.gshead > .gsicon svg { width: 34px; height: 34px; }
+.gshead > div { min-width: 0; padding-top: 40px; }
+.gshead h3 { line-height: 1.2; } .gisheet .gshead p { margin: 2px 0 0; }
+.gisheet p.gswhen { margin-top: 10px; } .opts.gswhen { margin-top: 12px; }
+.gsshelf { --plank: color-mix(in srgb, var(--accent) 38%, var(--surface2)); display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); row-gap: 18px; }
+.gsgood { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px 0; border: 0; background: none; color: inherit; font: inherit; font-size: calc(13.5px * var(--k, 1)); line-height: 1.25; text-align: center; }
+.gsgood .giicon { --z: 2; margin-bottom: 12px; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, .35)); transition: transform .15s; }
+.gsshelf:not(.bare) .gsgood::before { content: ""; position: absolute; left: 0; right: 0; top: 72px; height: 9px; background: linear-gradient(color-mix(in srgb, #fff 26%, var(--plank)), var(--plank) 35%, color-mix(in srgb, #000 30%, var(--plank))); box-shadow: 0 4px 5px -2px rgba(0, 0, 0, .3); }
+.gsshelf.bare .gsgood { flex-direction: row; justify-content: space-between; padding: 6px 2px; border-bottom: 1px solid var(--line); text-align: left; }
+.gsshelf.bare { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px; }
+button.gsgood:not(:disabled) { cursor: pointer; }
+button.gsgood:not(:disabled):hover .gsname, button.gsgood:focus-visible .gsname { color: var(--accent); text-decoration: underline; }
+button.gsgood:not(:disabled):hover .giicon { transform: translateY(-4px); }
+button.gsgood:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.gsname { min-width: 0; overflow-wrap: anywhere; }
+.gstag { flex: none; padding: 3px 10px 3px 18px; clip-path: polygon(9px 0, 100% 0, 100% 100%, 9px 100%, 0 50%); background: radial-gradient(circle at 12px 50%, var(--surface) 2.5px, var(--accent) 3px); color: var(--on-accent, #fff); font-weight: 700; font-size: calc(12.5px * var(--k, 1)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gsgood .gstag { margin-top: auto; } .gsshelf.bare .gstag { margin-top: 0; }
+.gisheet .gsnote { margin-top: 12px; color: var(--muted); }
+
+/* (the minigames and the casino: tables, fights) */
+.glgrid.glshelves.mgs { grid-template-columns: minmax(230px, 320px) minmax(0, 1fr); } .mgs .glshelfl { grid-template-columns: minmax(0, 1fr); }
+.mgbody { container-type: inline-size; } .mgbody > div > section:first-child { margin-top: 14px; }
+.mgs .gisheet { container-type: size; }
+@container (min-width: 820px) { .mgbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 0 36px; align-items: start; } }
+.gshead.flat { margin-top: 0; } .gshead.flat > div { padding-top: 6px; }
+.gisheet section > ul { margin: 0; padding-left: 20px; } .gisheet section > ul > li + li { margin-top: 5px; }
+.mgwrap { overflow-x: auto; }
+.mgtable { width: 100%; border-collapse: collapse; font-size: calc(14px * var(--k, 1)); font-variant-numeric: tabular-nums; }
+.mgtable th { padding: 4px 10px 6px 0; text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
+.mgtable td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.mgtable tr:last-child td { border-bottom: 0; }
+.mgtable.num th:not(:first-child), .mgtable.num td:not(:first-child) { text-align: right; padding-right: 0; padding-left: 14px; white-space: nowrap; }
+.mgtable.mghands { max-width: 340px; } .mgtable.mghands thead { display: none; }
+.mgtable b.good { color: var(--accent); }
+.mgplate { display: block; max-width: 100%; image-rendering: pixelated; border-radius: 6px; } .mgplate + .mgplate { margin-top: 12px; }
+.mgfrom { margin: 12px 0 6px; } .mgfrom:first-of-type { margin-top: 0; }
+.mgfights { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.gisheet .mgfights dl { margin: 0; padding: 8px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface2); display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: calc(13.5px * var(--k, 1)); }
+.gisheet .mgfights dt { min-width: 0; overflow-wrap: anywhere; } .gisheet .mgfights dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.mglink { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mglink:hover span, .mglink:focus-visible span { color: var(--accent); text-decoration: underline; }
+.mgsets h5 { margin: 10px 0 4px; font-size: calc(14px * var(--k, 1)); color: var(--accent); } .mgsets ul { margin: 0; padding-left: 20px; columns: 2 260px; font-size: calc(13.5px * var(--k, 1)); }
 .glqcard { padding: 20px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .glqcard h3, .glqprompt { margin: 0; }
 .glqresult { padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; border-color: var(--accent); }

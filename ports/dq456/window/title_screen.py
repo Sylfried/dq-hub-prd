@@ -187,7 +187,7 @@ class TitleMixin:
         """Window of type 80 (Make_License) on port 15: the license text is drawn by Unity (LicenseNobu)."""
         eng = self.engine; port = next((q for q, f in eng.ui.f.items() if f.get('type') == 80 and not f.get('closed')), None)
         if port is None: self.license_panel = None; return
-        if self.license_panel is None: self.entry_port = port; self.license_panel = AP.License(self.pre_game_files.get('licence'))
+        if self.license_panel is None: self.entry_port = port; self.license_panel = AP.License(self.pre_game_files.get('licence'), self.phone)
         eng.state.fade['black'] = 0                                         # (the screen stays black as long as the window is open: no automatic reopening after 6 s)
 
     def _license_back(self):
@@ -222,7 +222,7 @@ class TitleMixin:
         keyboard_on = bool(f and f['indicators'].get(1) == 1)
         if keyboard_on and not self.name_entry.active:
             self.entry_port = port; self.name_entry.open_menu((f['indicators'].get(0, 8) & 0xff) or 8); self.auto_gender = None
-            if eng.state.part == ENGINE.PART_INITIAL: self.pause.open_menu(new_game=True)          # a new game: its panel (Difficulty, Randomizer, the name entry on its right, the gender (not DQ V / VI), "Start the adventure")
+            if eng.state.part == ENGINE.PART_INITIAL and not self.phone: self.pause.open_menu(new_game=True)          # a new game: its panel (Difficulty, Randomizer, the name entry on its right, the gender (not DQ V / VI), "Start the adventure")
         elif not keyboard_on and self.name_entry.active: self.name_entry.shutdown()
         if self.auto_gender is not None:
             if f is None: self.auto_gender = None

@@ -228,11 +228,12 @@ PROJECT_LICENSE = (
 class License:
     """License text (TextAsset Menu/License_list_A) in a scrolling window, with the <color=orange> titles in orange. The exact positions of the original window were not recovered
     (they depend on the screen's aspect ratio): layout drawn here, scrolling with the wheel, the arrow keys, PageUp/PageDown, or by dragging the bar."""
-    def __init__(self, path):
+    def __init__(self, path, phone=False):
         import re
         self.lines_cache = None; self.zones = []; self.topmost = 0.0; self.dragging = None; self.bar_zone = None; self.hovered = None; self.geom = None
         game = GM.profile()
-        txt = PROJECT_LICENSE.replace('{name}', game.name).replace('{library}', game.library.rsplit('/', 1)[-1]) + (open(path, 'rb').read().decode('utf-8', 'replace').replace('\r\n', '\n').replace('\ufeff', '') if path else '')
+        txt = ('' if phone else PROJECT_LICENSE.replace('{name}', game.name).replace('{library}', game.library.rsplit('/', 1)[-1])) + (          # (the normal game: the game's own list alone)
+            open(path, 'rb').read().decode('utf-8', 'replace').replace('\r\n', '\n').replace('\ufeff', '') if path else '')
         self.text = [('', False)]; orange = False                       # [(line, orange)]
         for m in re.split(r'(<color=orange>|</color>|\n)', txt):
             if m == '\n': self.text.append(('', False))
