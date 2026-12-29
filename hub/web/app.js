@@ -6,9 +6,8 @@
 const $ = (id) => document.getElementById(id);
 let LANG = "en-us", TEXTS = {};
 const APP = { settings: {}, views: {}, current: null, args: [], languages: [] };
-// the edition (hub/edition.py): "prd", the published one, its own texts where it says otherwise (<key>.prd: no point to spend)
+// the edition (hub/edition.py): "prd", the published one (no points shown, no Designer)
 const PRD = window.EDITION === "prd";
-const tx = (key, vars) => t(PRD && TEXTS[key + ".prd"] != null ? key + ".prd" : key, vars);
 
 // (the texts written on the pages, as they show with their values -> their keys: the edit mode finds the text clicked by
 // what was written, not by words that other texts may share)
@@ -390,10 +389,11 @@ function busy(el, promise) {                                // (what it waits fo
   Promise.resolve(promise).then(() => holdCorner(-1), () => holdCorner(-1));
   return promise;
 }
-// A tab of a game's Bonus open whatever was played (to try it; that tab only, until it is reset): the
-// hub's setting {game: [its tabs unlocked]} (hub/progress.py: what was played)
 // the number the port notes a sound effect under: SE<n> + 0x7F (Dragon Warrior), its own number (DQ IV: hub/progress.py seen's sound_base)
 const seenSoundBase = (s) => (s && typeof s.sound_base === "number" ? s.sound_base : 0x7F);
+// (a text as it is looked for: without its accents nor its capitals)
+const seekable = (x) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+// what is shown by hand whatever was played: the hub's setting {game: [a part, or one thing's key]} (bonus.js GL_TAB_OF)
 const unlocked = (game, tab) => !!(((APP.settings && APP.settings.unlocked) || {})[game] || []).includes(tab);
 async function setUnlocked(game, tab, on) {
   const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, tabs = new Set(all[game] || []);
@@ -403,7 +403,6 @@ async function setUnlocked(game, tab, on) {
 }
 // What is new to the player (unlocked in the game, not looked at yet in the hub; hub/progress.py):
 // a mark that says so, until it is opened or played, or everything marked as discovered
-const newBadge = () => `<span class="newb">${esc(t("bonus.new"))}</span>`;
 const newDot = (on) => (on ? `<span class="newdot" title="${esc(t("bonus.new"))}"></span>` : "");      // (a tab's, chosen or not, while something in it is new)
 async function markViewed(key, kind, ids, viewed) {
   const [platform, game] = key.split("/");
@@ -420,8 +419,8 @@ const skeleton = {
 // browser, the game's own, else the last game's), drawn again there while it loads (skAt; the box's width fitted to now).
 const SK_PARTS = {
   settings: ".gcard",
-  jukebox: ".jsub .stab, .jrow .num, .jrow .jname, .jrow .jt > .muted, .jctl > *, .jnames > *, .jseekrow > *, .jvol > *",
-  any: "section, li, button, canvas, img, h2, h3, input, select, p, .panel, .glshopbar, .lbl, .jseekbox",
+  jukebox: ".jsec > h3, .jrow > *, .jctl > *, .jnames > *, .jseekrow > *, .jvol > *",
+  any: "section, li, button, canvas, img, h2, h3, input, select, p, .panel, .lbl, .jseekbox",
 };
 function skKeep(box, key, kind) {
   if (!box || !box.isConnected || box.offsetParent === null || box.querySelector(".sk, .skabs")) return;
@@ -603,6 +602,7 @@ function applyTheme(s) {
   const ms = $("mode-switch");                                   // (its name: the mode chosen)
   if (ms) { ms.dataset.tTitle = values.mode === "systeme" ? "look.mode.system" : values.mode === "sombre" ? "dark" : "light"; ms.title = t(ms.dataset.tTitle); ms.setAttribute("aria-label", ms.title); }
   if (APP.languages) document.fonts.ready.then(langWidth);      // (the font chosen: the longest name again)
+  glRetint();
   screenLook();
 }
 // The theme shown, kept for the hub's own screens while it starts or reloads (hub/__main__.py's window, before the page;):

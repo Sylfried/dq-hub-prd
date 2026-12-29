@@ -90,9 +90,6 @@ function glDrawAt(cv, m, fi, dark, k, kept = {}) {
   cv.classList.add("hd");
   cv.style.width = W / dpr + "px"; cv.style.height = H / dpr + "px";
 }
-// What is not revealed yet: its shape swept by the light of the "???", the light masked by the
-// shape (a picture at the size shown, so its edges stay pixels).
-const glShapeUrl = (src, s) => glScaled(src, s).toDataURL();
 // a picture (ImageData or canvas) at s pixels a pixel, its pixels kept sharp
 function glScaled(src, s) {
   if (src instanceof ImageData) { const o = document.createElement("canvas"); o.width = src.width; o.height = src.height; o.getContext("2d").putImageData(src, 0, 0); src = o; }
@@ -101,7 +98,6 @@ function glScaled(src, s) {
   g.drawImage(src, 0, 0, c.width, c.height);
   return c;
 }
-const glSweep = (url) => `<i class="glsweep" style="--shape:url(${url})" aria-hidden="true"></i>`;
 
 // --- animation: players drawn at the game's own pace (its frames, 60.1 a second) ---
 // A player: a canvas, a model, the orientation shown, the animation playing (or none: its frame at rest). The

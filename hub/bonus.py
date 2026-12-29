@@ -1,21 +1,15 @@
-"""Bonus's points: the achievements of a game give points, its bonuses cost points. Everything can be
-bought: the tabs (the Designer, the jukebox, the glossary, the map, the quizzes), the journal's history and each next step
-(JOURNALS), and each map, monster, music and sound effect; nothing is open for nothing, but what was met playing (hub/progress.py seen:
-the maps entered, the enemies met, the musics and sounds heard) is free. The achievements
-pay for the tabs and the journal, not for everything: the quizzes' points for the
-rest. Their name follows the game and its platform (POINTS_NAMES: DW1N, DQ1F, DQ4M). Its quizzes: their points by the right answers, each set paid first
-("quiz": {points, runs, fees}; quiz_start, quiz_end).
+"""The Bonus: each game's achievements and their points, its journal, its quizzes' best scores, what is unlocked for good. Nothing costs points, and the
+achievements alone give some: what was not met playing yet (hub/progress.py seen) is hidden, never closed, shown by hand in the page. The points' name follows the
+game and its platform (POINTS_NAMES: DW1N, DQ1F, DQ4M).
 
 Dragon Warrior and Dragon Quest (Famicom: the same port, a game of its own): their achievements are the port's (ports/dw/
 achievements.py: what unlocks each and its points; their names in the port's language files), noted by the
-port in data/progress.json (Dragon Quest: progress-ja.json); the bonuses bought are the hub's (data/progress/<platform>.<game>.json,
-"bought": {bonus: when}). The progression reset empties both: the port follows it (a new "reset" mark in its file).
+port in data/progress.json (Dragon Quest: progress-ja.json); the rest is the hub's (data/progress/<platform>.<game>.json).
+The progression reset empties both: the port follows it (a new "reset" mark in its file).
 An achievement obtained in an adventure where a cheat was used gives no points ("unearned": shown dashed, its points
-still to win); until the game is finished once, the contents of those not obtained stay hidden, each one's to buy for 5
-points ("ach.<id>").
+still to win).
 """
 
-import base64
 import importlib.util
 import json
 import os
@@ -23,44 +17,17 @@ import re
 import time
 
 from translation import sources
-from . import edition, progress
-from .gallery import DW_BLOCKS, DW_BOSSES, DW_CHARACTERS, DW_ITEM_NAMES, japanese_names
+from . import progress
+from .gallery import japanese_names
 
 PORT = sources.PORTS / "dw"
-# what each bonus costs (everything to buy, the achievements no longer paying for all of it): the
-# Designer, the resources, the messages, the quizzes (their tab; each set paid too:
-# quiz_start), the journal (JOURNALS: its history, each next step), their sum less than the
-# achievements' (tests: translation/tests/test_progress.py); the maps' tab (60), each map not explored
-# (10 points, his price: bought in its Libre display only), monster (a boss 20, his price)
-# and music, each sound effect (shorter: 5).
-# Their keys: map.<MAP_* of the community disassembly, the overworld 1 to the last cave 29>, enemy.<its index, 0 to 39>,
-# music.<the jukebox's BGM number, its jingles too>, sound.<its SE number>; the Designer's blocks and characters
-# (5 points each, free once shown in the game; tile.<block>, char.<its model>); the glossary's items
-# (5 points each, free once owned in the game; item.<its index, hub/gallery.py DW_ITEM_NAMES; DQ IV: its number>), the shops
-# (5 points each, free once their place was explored; shop.<its rank among the maps' characters; DQ IV: its id, hub/maps4.py shops>).
-ITEM_PRICE = 5
-ITEMS = {"map": (range(0x01, 0x1D + 1), 10), "enemy": (range(40), 10), "music": (range(1, 27), 10), "sound": (range(1, 23), 5),
-         "tile": (range(DW_BLOCKS), 5), "char": (tuple(c[0] for c in DW_CHARACTERS), 5), "item": (range(len(DW_ITEM_NAMES)), ITEM_PRICE), "shop": (range(27), ITEM_PRICE)}
-BOSS_PRICE = 20                            # (a boss, hub/gallery.py DW_BOSSES: twice a monster's)
-SOUND_BASE = 0x7F                          # (SE<n>: the sound effect $7F + n the port notes heard)
-# (reviewed: no farming; a first adventure's achievements, about 460 to 700 points, open every
-# tab; the quizzes first and cheap, as they earn the points of the rest)
-# (the quizzes with their first module, the silhouettes, each other module 20; the
-# messages one of the Designer's parts: the Designer 30, the quizzes 60, the map 50, the jukebox 30, the glossary
-# 40, the journal's history 20; the Resources removed, what they cost given back)
-QUIZ_MODULES = ("silhouette", "sound", "monsters", "items")
-TABS = {"designer": 30, "quiz": 60, "maps": 50, "jukebox": 30, "glossary": 40, **{f"quiz.{m}": 20 for m in QUIZ_MODULES[1:]}}     # (every game's)
-PRICES = {"nes/dq1": {**TABS, **{f"{kind}.{n}": BOSS_PRICE if kind == "enemy" and n in DW_BOSSES else price
-                                 for kind, (numbers, price) in ITEMS.items() for n in numbers}}}
 # The journal (the walkthrough becomes a journal, Dragon Warrior and Dragon Quest first; its content
 # checked against the game: the community disassembly's TreasureTbl, MapEntryTbl, searches (DoSearch), fixed fights and old
 # men, the hub's maps read from the ROM, and mikesrpgcenter.com's walkthrough): the quest's steps in order, each done by
 # what the adventure played last did (its record, the port's ports/dw/progress.py: its facts, flags and maps, and when they
 # came), one not done passed once its `until` is (an optional one, or one the game let the player go round); the next
-# step: the first neither done nor passed. Its history 20 points, each next step 20, bought again for each new one: hub
-# texts gl.journal.<step> (done) and gl.journal.<step>.do (what to do). Conditions: ("owned", key), ("flag", byte, mask),
-# ("map", its number), ("any", conditions...); Dragon Quest IV's: ("switches", n), ("joined", a character), ("chapter", n reached).
-JOURNAL_PRICE, JOURNAL_STEP_PRICE = 20, 20
+# step: the first neither done nor passed. Hub texts gl.journal.<step> (done) and gl.journal.<step>.do (what to do).
+# Conditions: ("owned", key), ("flag", byte, mask), ("map", its number), ("any", conditions...); Dragon Quest IV's: ("switches", n), ("joined", a character), ("chapter", n reached).
 _any = lambda *c: ("any", *c)                              # noqa: E731
 _GOT = lambda *items: _any(*[("owned", f"item.{n}") for n in items], ("flag", "mods", 0x08))   # noqa: E731  (an item or what it led to: the bridge)
 _DRAGONLORD = ("flag", "story", 0x04)
@@ -85,14 +52,12 @@ DW_JOURNAL = (
     ("sword", ("owned", "weapon.7"), _DRAGONLORD),
     ("dragonlord", _DRAGONLORD, None))
 JOURNALS = {"nes/dq1": DW_JOURNAL, "famicom/dq1": DW_JOURNAL}
-PRICES["nes/dq1"].update({"journal": JOURNAL_PRICE, **{f"journal.{s}": JOURNAL_STEP_PRICE for s, _, _ in DW_JOURNAL}})
-PRICES["famicom/dq1"] = dict(PRICES["nes/dq1"])          # (the same game, the same achievements)
 # Dragon Quest IV (its Bonus, DQ4M): its achievements first (the dq456 port's persistence/achievements.py, noted in its
-# data/saves/mobile/dq4/progress.json, their descriptions with the game's names kept there by the port, "texts"); its other bonuses to come (no price: open).
+# data/saves/mobile/dq4/progress.json, their descriptions with the game's names kept there by the port, "texts").
 DQ456 = sources.PORTS / "dq456"
 # Its journal (the walkthrough made Dragon Warrior's journal): the steps of each chapter, done by the game's own story switches (the port
 # notes them, core/progress.py; each one read in the game's scripts: what sets it), a step passed once the next chapter began or its `until` came (an optional one);
-# its texts gl.journal.dq4.<step>, the game's names in them ({bXXXXXXX#N}: journal_names). (Its tracks' prices: the jukebox's list, _dq456_prices.)
+# its texts gl.journal.dq4.<step>, the game's names in them ({bXXXXXXX#N}: journal_names).
 _on = lambda n: ("switches", n)                             # noqa: E731
 _story = lambda *chapters: tuple((step, done, _any(("chapter", chapter + 1), *until)) for chapter, steps in enumerate(chapters, 1) for step, done, *until in steps)      # noqa: E731
 DQ4_JOURNAL = _story(
@@ -142,13 +107,11 @@ DQ6_JOURNAL = _story(
     (("fungeon", _on(802)), ("nokturnus", _on(825))))
 JOURNAL_TEXTS = {f"mobile/dq{n}": f"gl.journal.dq{n}" for n in (4, 5, 6)}
 JOURNALS.update({"mobile/dq4": DQ4_JOURNAL, "mobile/dq5": DQ5_JOURNAL, "mobile/dq6": DQ6_JOURNAL})
-# the three games the same prices (their jukebox: _dq456_prices), free once met in the enhanced game; a tab shows once the game has it (CLAUDE.md, the rules every game follows)
-PRICES.update({k: {**TABS, "journal": JOURNAL_PRICE, **{f"journal.{s}": JOURNAL_STEP_PRICE for s, _, _ in JOURNALS[k]}} for k in JOURNAL_TEXTS})
 MODULES = {"nes/dq1": PORT / "achievements.py", "famicom/dq1": PORT / "achievements.py",
            **{f"mobile/dq{n}": DQ456 / "persistence" / f"achievements{'' if n == 4 else f'_dq{n}'}.py" for n in (4, 5, 6)}}
 FINISHED = "dragonlord"                                    # (the game finished once: the achievements' contents shown)
 FINISHED_OF = {"mobile/dq4": "psaro", "mobile/dq5": "nimzo", "mobile/dq6": "mortamor"}
-ULTIMATE_OF = {"mobile/dq4": "aamon", "mobile/dq5": "estark_5", "mobile/dq6": "nokturnus"}     # (the last hidden boss: the published edition's jukebox whole)
+ULTIMATE_OF = {"mobile/dq4": "aamon", "mobile/dq5": "estark_5", "mobile/dq6": "nokturnus"}     # (the last hidden boss: once beaten, the jukebox whole)
 POINTS_NAMES = {"nes/dq1": "DW1N", "famicom/dq1": "DQ1F", "mobile/dq4": "DQ4M", "mobile/dq5": "DQ5M", "mobile/dq6": "DQ6M"}
 _modules = {}
 
@@ -197,8 +160,8 @@ def _port(key):
     return progress._json(progress.port_file(key)) or {}
 
 
-# (An achievement's text with a name of the game, as long as the port has not written its own: the message file of what it
-# speaks of; the engine's number n is there at n - 1, DQ V's characters at n)
+# (An achievement's text with a name of the game, in the hub's language; the port's copy, in the language the game was played in, only where the name
+# is not found: the message file of what it speaks of; the engine's number n is there at n - 1, DQ V's characters at n)
 CALLED = {"joined": "b1001000", "beaten": "b1002000", "owned": "b1000000", "job": "b1006000"}
 SAME_TEXT = {"treasure_c": "treasure", "treasure_b": "treasure", "treasure_a": "treasure", "mortamor": "nimzo"}     # (the dq456 port's DESCRIPTIONS: one text for several)
 
@@ -215,11 +178,11 @@ def _called(key, kind):
 
 
 def state(platform, game, lang="en-us"):
-    """{achievements: [{id, points, name, desc, done (when) or None, progress [done, total] or None, section}], earned (the
-    achievements' and the quizzes'), spent, left, total (the achievements'), prices, bought: {bonus: when},
-    quiz (its points), finished, free, official: {a part unlocked for good by its button: when}} or None for a game without points."""
+    """{achievements: [{id, points, name, desc, done (when) or None, progress [done, total] or None, section}], earned, total (their points),
+    finished, opened: [the parts the game itself opened whole], official: {a part unlocked for good by its button: when}, quiz_scores, points_name,
+    journal, journal_texts, names: the game's, for the journal's texts} or None for a game without achievements."""
     key = f"{platform}/{game}"
-    if key not in PRICES:
+    if key not in MODULES:
         return None
     a = achievements(key)
     data = _port(key)
@@ -234,7 +197,7 @@ def state(platform, game, lang="en-us"):
     refs = japanese_names() if key == "famicom/dq1" else {}
     named = lambda text: NAMED.sub(lambda m: refs.get(m[1]) or m[2], text)     # noqa: E731  (the game's things: its names)
 
-    called = {n: c for n, _, kind in a.LIST if not texts.get(n) for c in [_called(key, kind)] if c}
+    called = {n: c for n, _, kind in a.LIST for c in [_called(key, kind)] if c}
     words = _game_names(key, lang, {k for _, keys in called.values() for k in keys})
 
     def desc(n, kind):
@@ -252,49 +215,22 @@ def state(platform, game, lang="en-us"):
     items = [{"id": n, "section": sections[n], "points": p, "name": named(names.get(f"achievements.{n}", n)), "desc": desc(n, kind),
               "done": unlocked.get(n) or official.get("achievements"), "unearned": None if n in unlocked or "achievements" in official else unearned.get(n), "progress": a.progress_of(kind, facts)}
              for n, p, kind in a.LIST]
-    done = FINISHED_OF.get(key, FINISHED)
-    finished = done in unlocked or done in unearned
-    price, full = prices(key, finished), prices(key)
-    every = hub.get("bought") or {}
-    bought = {} if edition.PRD else {b: t for b, t in every.items() if b in price}     # (the published edition: nothing bought)
-    paid = hub.get("paid") if isinstance(hub.get("paid"), dict) else {}
-    cost = lambda b: paid[b] if isinstance(paid.get(b), int) else LEGACY.get(b, full.get(b, 0))    # noqa: E731
-    if not edition.PRD and "messages" in every and "designer" not in bought:      # (the messages bought: now a part of the Designer)
-        bought["designer"], paid = every["messages"], {**paid, "designer": 0}
-    quiz = _part(hub, "quiz").get("points", 0)
-    free = _dq456_free(data, facts) if key in DQ456_GAMES else _free(platform, game, set(unlocked) | set(unearned), facts)
-    ultimate = ULTIMATE_OF.get(key, FINISHED)
-    opened = (("map.", "ach.") if finished else ()) + (("music.", "sound.") if edition.PRD and (ultimate in unlocked or ultimate in unearned) else ())
-    if opened:                                                # (the game finished once: every map and hidden achievement)
-        free = list(dict.fromkeys([*free, *(b for b in price if b.startswith(opened))]))
-    earned = sum(a.POINTS.get(n, 0) for n in unlocked) + (0 if edition.PRD else quiz)     # (the published edition: the achievements' points alone)
-    purchases = [[when, b, cost(b)] for b, when in {**every, **bought}.items() if b in price or b in LEGACY]
-    spent = sum(c for _, _, c in purchases) + sum(_part(hub, k).get("fees", 0) for k in ("quiz", "reveal"))
-    if edition.PRD:                                           # (nothing spent: what is revealed costs nothing)
-        purchases, spent = [], 0
-    return {"achievements": items, "earned": earned, "spent": spent, "left": earned - spent, "total": a.TOTAL,
-            "purchases": purchases,
-            "prices": price, "bought": bought, "quiz": quiz, "finished": finished, "free": free,
-            "reveal": 0 if edition.PRD else _sale(REVEAL, finished), "revealed": _revealed(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game),
-            "journal_texts": JOURNAL_TEXTS.get(key, "gl.journal"), "names": journal_names(key, lang) if key in JOURNAL_TEXTS else refs,
-            "quiz_scores": _quiz_scores(hub), "official": official}
+    beaten = lambda n: n in unlocked or n in unearned      # noqa: E731
+    finished = beaten(FINISHED_OF.get(key, FINISHED))
+    return {"achievements": items, "earned": sum(a.POINTS.get(n, 0) for n in unlocked), "total": a.TOTAL, "finished": finished,
+            "opened": [*(("achievements", "maps") if finished else ()), *(("jukebox",) if beaten(ULTIMATE_OF.get(key, FINISHED)) else ())],
+            "official": official, "quiz_scores": _quiz_scores(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game),
+            "journal_texts": JOURNAL_TEXTS.get(key, "gl.journal"), "names": journal_names(key, lang) if key in JOURNAL_TEXTS else refs}
 
 
 def sp():
-    """The SP (success points): the points of the achievements unlocked, every game's together (not the
-    quizzes'). -> {earned, total, games: [{key, earned, total, done, count: its achievements unlocked, all of them}]}"""
+    """The SP (success points): the points of the achievements unlocked, every game's together. -> {earned, total, games: [{key, earned, total, done, count: its achievements unlocked, all of them}]}"""
     games = []
     for key in MODULES:
         a, data = achievements(key), _port(key)
         unlocked = [n for n in (data.get("achievements") if isinstance(data.get("achievements"), dict) else {}) if n in a.POINTS]
         games.append({"key": key, "earned": sum(a.POINTS[n] for n in unlocked), "total": a.TOTAL, "done": len(unlocked), "count": len(a.LIST)})
     return {"earned": sum(g["earned"] for g in games), "total": sum(g["total"] for g in games), "games": games}
-
-
-def _dq456_free(data, facts):
-    """DQ IV-VI: the monsters met, the musics and sound effects heard playing, the items owned (the port's progress.json)."""
-    return [f"{kind}.{n}" for kind, key in (("enemy", "enemies"), ("music", "musics"), ("sound", "sounds")) for n in data.get(key, ()) if isinstance(n, int)] + \
-        [f"item.{n}" for n in facts.get("owned", ()) if isinstance(n, int) and not isinstance(n, bool)]
 
 
 def _game_names(key, lang, refs):
@@ -317,15 +253,6 @@ def journal_names(key, lang):
     return {k: re.split(r"\s*[:：]", v)[0] if k.startswith(("b1007", "b1008")) else v for k, v in names.items()}
 
 
-def _free(platform, game, obtained, facts):
-    """The bonuses the game gives for free: what was met playing (the maps, the enemies, the musics and sounds)."""
-    seen = progress.seen(platform, game) or {}
-    given = {"map": seen.get("maps", ()), "enemy": seen.get("enemies", ()), "music": seen.get("musics", ()),
-             "sound": [n - SOUND_BASE for n in seen.get("sounds", ())], "item": seen.get("items", ())}
-    items = [f"{kind}.{n}" for kind, numbers in given.items() for n in sorted(numbers) if n in ITEMS[kind][0]]
-    return items + _designer_free(platform, game, seen, set(facts.get("owned", ())), FINISHED in obtained)
-
-
 def _adventure_log(platform, game, adventure):
     """What the adventure log that holds an adventure says (hub/maps4.py log; DQ IV, V, VI), or {}: what it did where the port noted nothing (before it did, on the phone)."""
     key = f"{platform}/{game}"
@@ -338,9 +265,10 @@ def _adventure_log(platform, game, adventure):
 
 def journal(platform, game, adventure=None):
     """{adventure: its id (`adventure`, else the one played last) or None, steps: [{id, done, at (when, or None: before the
-    port kept it), passed}], next: the next step's id or None (the quest accomplished)} of a game with a journal (JOURNALS),
-    else None."""
-    steps = JOURNALS.get(f"{platform}/{game}")
+    port kept it), passed, ch: its chapter (0: a game without any)}], next: the next step's id or None (the quest accomplished)} of a game with
+    a journal (JOURNALS), else None."""
+    key = f"{platform}/{game}"
+    steps = JOURNALS.get(key)
     if not steps:
         return None
     if adventure is None:
@@ -373,49 +301,10 @@ def journal(platform, game, adventure=None):
     for name, done, until in steps:
         d = met(done)
         passed = not d and until is not None and met(until)
-        out.append({"id": name, "done": d, "at": when(done) if d else None, "passed": passed})
+        out.append({"id": name, "done": d, "at": when(done) if d else None, "passed": passed, "ch": until[1][1] - 1 if key in JOURNAL_TEXTS else 0})      # (its chapter: the one before the one that passes it, _story)
         if upcoming is None and not d and not passed:
             upcoming = name
     return {"adventure": ident, "steps": out, "next": upcoming}
-
-
-def _designer_free(platform, game, seen, owned, finished):
-    """The Designer's blocks shown in the game (on the maps entered; the overworld's where it was discovered) and characters
-    loaded (on the maps entered; the hero's looks as he was equipped, carrying Gwaelin, at the end), all of them once the
-    game is finished."""
-    if finished:
-        return [f"{kind}.{n}" for kind in ("tile", "char") for n in ITEMS[kind][0]]
-    try:
-        from . import gallery
-        maps = gallery._read(platform, game)[1]
-    except Exception:                                              # (no ROM: only what does not need it)
-        maps = None
-    blocks, chars = set(), {"hero"}
-    numbers, story = set(seen.get("maps", ())), set(seen.get("story", ()))
-    try:
-        world = base64.b64decode(seen.get("world") or "")
-    except (ValueError, TypeError):
-        world = b""
-    for m in (g for group in (maps or {}).get("groups", ()) for g in group["maps"]):
-        if m["number"] not in numbers:
-            continue
-        cells = base64.b64decode(m["cells"])
-        if m["number"] == progress.OVERWORLD:
-            cells = bytes(c for i, c in enumerate(cells) if i >> 3 < len(world) and world[i >> 3] & (0x80 >> (i & 7)))
-        blocks.update(cells)
-        chars.update(n["model"] for n in m.get("npcs", ()) if not n.get("when") or n["when"] in story)   # (there as things were then)
-    water = (maps or {}).get("editor", {}).get("water") or []
-    if water and blocks & set(water):
-        blocks.add(water[0])                                        # (the shores: water)
-    weapon, shield = any(o.startswith("weapon.") for o in owned), any(o.startswith("shield.") for o in owned)
-    chars.update(k for k, on in (("hero_weapon", weapon), ("hero_shield", shield), ("hero_both", weapon and shield),
-                                 ("hero_gwaelin", "gwaelin" in story), ("trumpeter", "dragonlord" in story)) if on)
-    return [f"tile.{b}" for b in sorted(blocks) if b in ITEMS["tile"][0]] + [f"char.{c}" for c in ITEMS["char"][0] if c in chars]
-
-
-def _revealed(hub):
-    keys = hub.get("reveal", {}).get("keys") if isinstance(hub.get("reveal"), dict) else None
-    return [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
 
 
 def _part(hub, kind):
@@ -423,69 +312,10 @@ def _part(hub, kind):
     return {k: v for k, v in r.items() if isinstance(v, int)} if isinstance(r, dict) else {}
 
 
-# The points' history (clicking a game's points, what gave them and what they paid, when): the
-# achievements and purchases carry their time; the quizzes' and maps' points are noted as they change
-# ("log": [time, kind, points]); what they came to before that, undated.
-LOGGED = {"quiz": ("quiz", "points", 1), "quiz.fee": ("quiz", "fees", -1),
-          "reveal": ("reveal", "fees", -1)}
-
-
-def _log(data, kind, points):
-    log = data.get("log") if isinstance(data.get("log"), list) else []
-    data["log"] = [*log, [round(time.time(), 3), kind, points]]
-
-
-def history(platform, game, lang="en-us"):
-    """{entries: [{at (seconds, or None: before the history was kept), kind (ach, buy, LOGGED's), id,
-    points (+ or -)}], newest first, earned, spent, left}: the entries add up to the points left."""
-    s = state(platform, game, lang)
-    if s is None:
-        raise LookupError(game)
-    hub = progress._hub(platform, game)
-    log = [x for x in (hub.get("log") if isinstance(hub.get("log"), list) else []) if isinstance(x, list) and len(x) == 3 and x[1] in LOGGED and isinstance(x[2], int)]
-    out = [{"at": x["done"], "kind": "ach", "id": x["id"], "points": x["points"]} for x in s["achievements"] if x["done"]]
-    out += [{"at": at, "kind": "buy", "id": b, "points": -c} for at, b, c in s["purchases"]]
-    out += [{"at": at, "kind": k, "id": "", "points": p} for at, k, p in log]
-    for k, (field, part, sign) in LOGGED.items():
-        rest = _part(hub, field).get(part, 0) - sum(abs(p) for _, kind, p in log if kind == k)
-        if rest:
-            out.append({"at": None, "kind": k, "id": "", "points": sign * rest})
-    if edition.PRD:                                           # (the published edition: the achievements' alone)
-        out = [e for e in out if e["kind"] == "ach"]
-    out.sort(key=lambda e: (e["at"] is not None, e["at"] if isinstance(e["at"], (int, float)) else 0), reverse=True)
-    return {"entries": out, "earned": s["earned"], "spent": s["spent"], "left": s["left"]}
-
-
-# What a map shows when asked (always paid): a chest's content or what a character offers (a shop,
-# an inn...), 5 points each; once only, each thing revealed kept ("reveal": {fees, count, keys}: the page's
-# names of them, a randomized adventure's its own)
-REVEAL = 5
-
-
-def reveal(platform, game, key=None):
-    """One thing of a map revealed (`key`: its name; one revealed before: free): its price paid with the points left. -> state()."""
-    s = state(platform, game)
-    if s is None:
-        raise LookupError(game)
-    if key is not None and (not isinstance(key, str) or len(key) > 120):
-        raise ValueError(key)
-    if key in s["revealed"]:
-        return s
-    if s["left"] < s["reveal"]:
-        raise ValueError("not enough points")
-    data = progress._hub(platform, game)
-    r = _part(data, "reveal")
-    data["reveal"] = {**r, "fees": r.get("fees", 0) + s["reveal"], "count": r.get("count", 0) + 1,
-                      "keys": _revealed(data) + ([key] if key else [])}
-    _log(data, "reveal", -s["reveal"])
-    progress._hub_write(platform, game, data)
-    return state(platform, game)
-
-
-# The quizzes: a set of 5, 10, 15... questions (at most as many as what was
-# discovered; hub/web/quiz.js) costs a point a question; each right answer 5 points, more with more answers to choose
-# from (3: as they are, 6: x1.25, 9: x1.5), and all of them right x1.5. Timed (5 to 30 seconds a question, his
-# choice): always more, the more the shorter (30 s: x1.25, 5 s: x2.5).
+# The quizzes: a set of 5, 10, 15... questions (at most as many as what was discovered; hub/web/quiz.js), its score: each right answer 5, more with more
+# answers to choose from (3: as they are, 6: x1.25, 9: x1.5), and all of them right x1.5. Timed (5 to 30 seconds a question): always more, the more the
+# shorter (30 s: x1.25, 5 s: x2.5). Each quiz's best scores are kept.
+QUIZ_MODULES = ("silhouette", "sound", "monsters", "items")
 QUIZ_STEP, QUIZ_MOST, QUIZ_GAIN, QUIZ_PERFECT = 5, 100, 5, 150
 QUIZ_CHOICES = {3: 100, 6: 125, 9: 150}
 QUIZ_TIMER = range(5, 31)
@@ -496,12 +326,12 @@ def quiz_timed(timer):
     return 100 if timer is None else 125 + 5 * (QUIZ_TIMER[-1] - timer)
 
 
-def quiz_points(questions, good, choices=3, timer=None):
+def quiz_score(questions, good, choices=3, timer=None):
     points = QUIZ_GAIN * good * QUIZ_CHOICES[choices] * quiz_timed(timer) // 100
     return (points * QUIZ_PERFECT // 100 if good == questions else points) // 100
 
 
-QUIZ_KEPT = 10                               # (the published edition: each quiz's best scores, no points)
+QUIZ_KEPT = 10                               # (each quiz's best scores)
 
 
 def _quiz_scores(hub):
@@ -510,126 +340,18 @@ def _quiz_scores(hub):
     return {m: [x for x in kept[m] if isinstance(x, list) and len(x) == 6][:QUIZ_KEPT] for m in QUIZ_MODULES if isinstance(kept.get(m), list)}
 
 
-def _dev_only():
-    if edition.PRD:
-        raise LookupError("not in this edition")
-
-
-def _quiz_set(questions):
-    return isinstance(questions, int) and not isinstance(questions, bool) and 0 < questions <= QUIZ_MOST and not questions % QUIZ_STEP
-
-
-def _unlocked(key, tab):
-    """A tab of the game open whatever was played (the hub's settings: "Unlock everything")."""
-    from . import library
-    return tab in ((library.settings().get("unlocked") or {}).get(key) or [])
-
-
-def quiz_start(platform, game, questions, module=QUIZ_MODULES[0]):
-    """A quiz's set begins: its price paid (a point a question), the quizzes bought (their first module), or the module.
-    -> state()."""
-    key = f"{platform}/{game}"
-    s = state(platform, game)
-    if s is None or not _quiz_set(questions) or module not in QUIZ_MODULES:
-        raise LookupError(questions)
-    if edition.PRD:                                           # (the published edition: every quiz open, nothing to pay)
-        return s
-    if not _unlocked(key, "quiz") and ("quiz" not in s["bought"] or (module != QUIZ_MODULES[0] and f"quiz.{module}" not in s["bought"])):
-        raise ValueError("the quizzes are not bought")
-    if questions > s["left"]:
-        raise ValueError("not enough points")
-    data = progress._hub(platform, game)
-    q = _part(data, "quiz")
-    data["quiz"] = {**q, "fees": q.get("fees", 0) + questions}
-    _log(data, "quiz.fee", -questions)
-    progress._hub_write(platform, game, data)
-    return state(platform, game)
-
-
-def quiz_end(platform, game, questions, good, choices=3, timer=None, module=None):
+def quiz_end(platform, game, questions, good, choices=3, timer=None, module=QUIZ_MODULES[0]):
     """A quiz's set answered: `good` right answers of `questions`, `choices` answers offered each, `timer` seconds a question
-    or none, `module` which quiz. -> state() and "gained" (the published edition: its score, kept among the quiz's best, no point)."""
-    if f"{platform}/{game}" not in PRICES or not _quiz_set(questions) or choices not in QUIZ_CHOICES or not isinstance(good, int) \
-            or isinstance(good, bool) or not 0 <= good <= questions or not (timer is None or (type(timer) is int and timer in QUIZ_TIMER)) \
-            or not (module is None or module in QUIZ_MODULES):
+    or none, `module` which quiz. -> state(), "gained": its score."""
+    if f"{platform}/{game}" not in MODULES or type(questions) is not int or questions not in range(QUIZ_STEP, QUIZ_MOST + 1, QUIZ_STEP) or choices not in QUIZ_CHOICES \
+            or type(good) is not int or not 0 <= good <= questions or not (timer is None or (type(timer) is int and timer in QUIZ_TIMER)) or module not in QUIZ_MODULES:
         raise LookupError(good)
-    gained = quiz_points(questions, good, choices, timer)
     data = progress._hub(platform, game)
-    if edition.PRD:
-        best = _quiz_scores(data)
-        mine = [gained, round(time.time(), 3), good, questions, choices, timer]
-        best[module or QUIZ_MODULES[0]] = sorted([*best.get(module or QUIZ_MODULES[0], []), mine], key=lambda x: (-x[0], x[1]))[:QUIZ_KEPT]
-        data["quiz_scores"] = best
-        progress._hub_write(platform, game, data)
-        return {**state(platform, game), "gained": gained, "kept": mine in best[module or QUIZ_MODULES[0]]}
-    q = _part(data, "quiz")
-    data["quiz"] = {**q, "points": q.get("points", 0) + gained, "runs": q.get("runs", 0) + 1}
-    _log(data, "quiz", gained)
+    best, mine = _quiz_scores(data), [quiz_score(questions, good, choices, timer), round(time.time(), 3), good, questions, choices, timer]
+    best[module] = sorted([*best.get(module, []), mine], key=lambda x: (-x[0], x[1]))[:QUIZ_KEPT]
+    data["quiz_scores"] = best
     progress._hub_write(platform, game, data)
-    return {**state(platform, game), "gained": gained}
-
-
-ACHIEVEMENT_PRICE = 5                       # (a hidden achievement's content)
-
-
-# Every price 25 % off once the game is finished (the Dragonlord defeated once); what was bought keeps
-# what it cost ("paid": {bonus: points}; bought before: its price then, LEGACY for those that changed)
-SALE = 75
-LEGACY = {"designer": 150, "messages": 60}
-
-
-def _sale(price, finished):
-    return (price * SALE + 50) // 100 if finished else price
-
-
-_tracks = {}
-
-
-def _dq456_prices(key):
-    """DQ IV's (V's and VI's: their jukebox alone for now) jukebox, monsters and items, at Dragon Warrior's prices (a music 10, a sound effect 5, a monster 10, a boss 20,
-    an item 5, a monster's drop 5): music.<its BGM number>, sound.<its SE number>, enemy.<its number>, item.<its number>, drop.<its monster's number>
-    (hub/jukebox.py's list and hub/gallery.py's, read
-    once; no game files: none)."""
-    if key not in _tracks:
-        try:
-            from . import gallery4, jukebox, maps4
-            platform, game = key.split("/")
-            listed = jukebox.tracks(platform, game, "en-us")["tracks"]
-            _tracks[key] = {("music." if t["id"].startswith("BGM") else "sound.") + str(t["n"]): ITEMS["music" if t["id"].startswith("BGM") else "sound"][1] for t in listed}
-            if key in gallery4.DQ456_GALLERY:
-                _tracks[key].update({f"enemy.{n}": BOSS_PRICE if boss else ITEMS["enemy"][1] for n, boss in gallery4.dq4_monsters(key)})
-                _tracks[key].update({f"drop.{n}": ITEM_PRICE for n, _ in gallery4.dq4_monsters(key)})     # (what it drops)
-                _tracks[key].update({f"item.{i['n']}": ITEM_PRICE for i in gallery4.dq4_items(key)})
-                _tracks[key].update({f"shop.{s['id']}": ITEM_PRICE for s in maps4.shops(key)})
-                _tracks[key].update({f"zone.{z['id']}": ITEM_PRICE for z in (gallery4.dq4_groups(key) or {"zones": ()})["zones"]})      # (where monsters come)
-        except Exception:
-            return {}
-    return _tracks[key]
-
-
-def prices(key, finished=False):
-    """What each bonus of a game costs: PRICES, and seeing a hidden achievement's content (ACHIEVEMENT_PRICE); 25 % off once
-    the game is finished."""
-    own = {**PRICES[key], **(_dq456_prices(key) if key in DQ456_GAMES else {})}
-    every = {b: _sale(p, finished) for b, p in {**own, **{f"ach.{n}": ACHIEVEMENT_PRICE for n, _, _ in achievements(key).LIST}}.items()}
-    if edition.PRD:                       # (the published edition: no tab to open, what is not open yet waits to be met, revealed for free or the game finished)
-        return {b: 0 for b in every if b not in TABS and b != "journal"}
-    return every
-
-
-def buy(platform, game, bonus):
-    """Buys a bonus with the points left. -> state()."""
-    s = state(platform, game)
-    if s is None or edition.PRD or bonus not in s["prices"]:     # (the published edition: nothing bought, what is revealed kept by the page)
-        raise LookupError(bonus)
-    if bonus not in s["bought"] and bonus not in s["free"]:
-        if s["left"] < s["prices"][bonus]:
-            raise ValueError("not enough points")
-        data = progress._hub(platform, game)
-        data["bought"] = {**(data.get("bought") or {}), bonus: round(time.time(), 3)}
-        data["paid"] = {**(data.get("paid") if isinstance(data.get("paid"), dict) else {}), bonus: s["prices"][bonus]}
-        progress._hub_write(platform, game, data)
-    return state(platform, game)
+    return {**state(platform, game), "gained": mine[0]}
 
 
 UNLOCKS = ("achievements", "journal", "maps", "jukebox", "items", "shops", "monsters")     # (the parts a button unlocks for good, the groups with the monsters)
@@ -638,7 +360,7 @@ UNLOCKS = ("achievements", "journal", "maps", "jukebox", "items", "shops", "mons
 def unlock(platform, game, tab=None):
     """A part of a game (none: all of them) unlocked for good by its button, as if the game had given it: noted in the hub's own file (the port's keeps
     what was played alone), until the reset. -> state()."""
-    if f"{platform}/{game}" not in PRICES or tab not in (None, *UNLOCKS):
+    if f"{platform}/{game}" not in MODULES or tab not in (None, *UNLOCKS):
         raise LookupError(tab or game)
     data = progress._hub(platform, game)
     data["official"] = {**dict.fromkeys(UNLOCKS if tab is None else (tab,), round(time.time())), **_part(data, "official")}
@@ -648,8 +370,8 @@ def unlock(platform, game, tab=None):
 
 def reset(platform, game):
     """The progression of a game back to nothing: what the port noted (seen, achievements; it follows the new mark) and what
-    the hub keeps (viewed, bought)."""
-    if f"{platform}/{game}" not in PRICES:
+    the hub keeps (viewed, the quizzes' scores, what was unlocked for good)."""
+    if f"{platform}/{game}" not in MODULES:
         raise LookupError(game)
     path = progress.port_file(f"{platform}/{game}")
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -467,7 +467,7 @@ const SHEET = {
     const held = document.activeElement && document.activeElement.closest("#playopts .playswitch");
     if ($("playopts")) $("playopts").innerHTML = `<div class="playfacts">${o.timed ? best("enhanced") + best("normal") : ""}
         <span>${esc(t("play.time"))} <b>${esc(o.played == null ? "--" : hours(o.played))}</b></span></div>
-        <div class="small playbonus${o.mode === "normal" ? "" : " muted"}">${esc(tx("play.bonus", { mode: t("play.mode.enhanced") }))}</div>${o.timed ? sw(o.speedrun, t("play.mode.speedrun"), t("play.mode.speedrun.desc")) : ""}${runs.length ? `<button type="button" class="btn small" id="play-moments">${esc(t("play.moments"))}</button>` : ""}`;
+        <div class="small playbonus${o.mode === "normal" ? "" : " muted"}">${esc(t("play.bonus", { mode: t("play.mode.enhanced") }))}</div>${o.timed ? sw(o.speedrun, t("play.mode.speedrun"), t("play.mode.speedrun.desc")) : ""}${runs.length ? `<button type="button" class="btn small" id="play-moments">${esc(t("play.moments"))}</button>` : ""}`;
     if ($("play-moments")) $("play-moments").onclick = () => playMoments(runs);
     const set = async (key, value) => {
       try { await api("set_port_setting", { game: info.key, key, value }); } catch (e) { toast(e.message, true); }
@@ -753,7 +753,7 @@ const SHEET = {
     const sw = (id, on, label) => `<button type="button" role="switch" class="switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
     const items = st ? st.sections.map((x) => x.items) : [], out = g.port ? this.exported(g, code) : null;
     const all = glRevealedAll(), some = !all && ((APP.settings.unlocked || {})[g.key] || []).length > 0;
-    const bonus = !GL.bonus ? "" : (GL_FOR_GOOD.every(glOfficial) ? "" : settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
+    const bonus = !GL.bonus ? "" : (GL_REVEAL.every(glOfficial) ? "" : settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
         [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span>${btn("gs-unlock", t("unlock.all"))}</span>`))
       + settingLine(t("ach.cards"), t("ach.cards.d") + " " + t("ach.cards.all"), sw("gs-cards", APP.settings.achievement_cards !== false, t("ach.cards")))
       + settingLine(t("gl.ach.reset"), t("gl.reset.keep"), `<button type="button" class="btn small danger" id="gs-reset">${esc(t("gl.reset"))}</button>`);

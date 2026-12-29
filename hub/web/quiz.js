@@ -1,32 +1,25 @@
 // The quizzes.
 "use strict";
 
-// --- the quizzes: a set of 5 or 10 questions costs as many points; each right answer 3, all of them
-// right 20 % more (hub/bonus.py quiz_*). Silhouettes: a monster met (or bought) drawn black on its battle's background, its
-// name among 3 (a monster of the same shape, its palette another, right too). Blind test: a music, jingle or sound effect
-// heard (or bought) played, its name among 3; an item's music (the fairy flute's, the silver harp's, the curse's: the cursed
-// belt's and the death necklace's), sometimes the item among 3 (the game's spells all sound the same: no spell asked). Only
-// what was discovered is asked or offered. ---
-// The tab bought first (50 points: its first module, the silhouettes; each other module 20), then each
-// quiz open with enough discovered: monsters, sounds (the jukebox's musics, jingles and sound effects), and
-// questions in words: the monsters (what they cast, which one has the most HP, attack, gold, experience), the
-// shops' items (their price, where they are sold: the towns explored).
-// A set (his rules of the evening): 5, 10, 15... questions, at most as many as what was discovered, a point a question; each
-// right answer 5 points, more with more answers to choose from (3: as they are, 6: x1.25, 9: x1.5), all of them right x1.5;
-// timed (5 to 30 seconds a question): x1.25 to x2.5 (hub/bonus.py quiz_points: the same)
+// --- the quizzes: a set of 5, 10, 15... questions, at most as many as what was discovered (only what is known is asked or offered). Silhouettes: a monster drawn black on its
+// battle's background, its name among several (a monster of the same shape, its palette another, right too). Blind test: a music, jingle or sound effect played, its
+// name; an item's music (the fairy flute's, the silver harp's, the curse's: the cursed belt's and the death necklace's), sometimes the item (the game's spells
+// all sound the same: no spell asked). In words: the monsters (what they cast, which one has the most HP, attack, gold, experience), the shops' items (their
+// price, where they are sold: the towns explored).
+// A set's score, its best ones kept: each right answer 5, more with more answers to choose from (3: as they are, 6: x1.25, 9: x1.5), all of them right x1.5;
+// timed (5 to 30 seconds a question): x1.25 to x2.5 (hub/bonus.py quiz_score: the same) ---
 const GL_QUIZ_TYPES = ["silhouette", "sound", "monsters", "items"], GL_QUIZ_STEP = 5, GL_QUIZ_GAIN = 5, GL_QUIZ_PERFECT = 150;
 const GL_QUIZ_MIN = { silhouette: 15, sound: 15, monsters: 15, items: 10 }, GL_QUIZ_TIMER = [5, 30];
 const GL_QUIZ_CHOICES = { 3: 100, 6: 125, 9: 150 };
 const glShuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const glQuizTimed = (timer) => (timer ? 125 + 5 * (GL_QUIZ_TIMER[1] - timer) : 100);
-const glQuizPoints = (n, good, choices, timer) => { const p = Math.floor(GL_QUIZ_GAIN * good * GL_QUIZ_CHOICES[choices] * glQuizTimed(timer) / 100); return Math.floor((good === n ? Math.floor(p * GL_QUIZ_PERFECT / 100) : p) / 100); };
-const glQuizOwned = (type) => glOwned("quiz") && (type === GL_QUIZ_TYPES[0] || glOwned("quiz." + type));
+const glQuizScore = (n, good, choices, timer) => { const p = Math.floor(GL_QUIZ_GAIN * good * GL_QUIZ_CHOICES[choices] * glQuizTimed(timer) / 100); return Math.floor((good === n ? Math.floor(p * GL_QUIZ_PERFECT / 100) : p) / 100); };
 // what a monster casts (EnSpell: its spells' kind in bits 6-7, breath or attack spells in bits 2-3), the
 // hero's spell of the same name (the game's spell_names), the fire breath apart
 const GL_ABILITIES = [["sleep", 0x30, 0xC0, 0x00, 2], ["stopspell", 0x30, 0xC0, 0x40, 4], ["heal", 0x30, 0xC0, 0x80, 0], ["healmore", 0x30, 0xC0, 0xC0, 8],
   ["hurt", 0x03, 0x0C, 0x00, 1], ["hurtmore", 0x03, 0x0C, 0x04, 9], ["fire", 0x03, 0x08, 0x08, -1]];
 const glAbilities = (m) => GL_ABILITIES.filter(([, on, mask, v]) => (m.ai & on) && (m.ai & mask) === v);
-// the shops' items of the towns explored (or all: the tab unlocked), each with its price and the towns that sell it
+// the shops' items of the towns explored (or all), each with its price and the towns that sell it
 function glQuizShops(all) {
   const M = GL.data.maps, out = new Map();
   if (GL.data.shops) for (const o of GL.data.shops) out.set(o.name, { name: o.name, price: o.price, towns: new Set((GL.data.maps4 ? o.sold : []).filter((id) => m4Group(id) && (all || glPlaceSeen(id))).map(m4Place)) });     // (DQ IV's)
@@ -56,12 +49,12 @@ function glShape(m) {                                       // (its first frame'
   }
   return m._shape;
 }
-function glQuizPool(type) {                                 // (each with its name, one of each name; the tab unlocked: all of them)
-  const names = new Set(), out = [], all = unlocked(GL.key, "quiz");
+function glQuizPool(type) {                                 // (each with its name, one of each name)
+  const names = new Set(), out = [];
   const add = (x, name) => { if (name && !names.has(name)) { names.add(name); out.push({ x, name }); } };
-  if (type === "silhouette" || type === "monsters") { if (GL.data.battle) GL.data.models.filter((m) => m.kind === "monsters" && (all || glMet(m))).forEach((m) => add(m, glName(m))); }
-  else if (type === "items") glQuizShops(all).forEach((o) => add(o, o.name));
-  else if (GL.tracks && GL.tracks.key === GL.key) GL.tracks.list.filter((x) => all || glHeard(x)).forEach((x) => add(x, jbName(x, GL.key)));
+  if (type === "silhouette" || type === "monsters") { if (GL.data.battle) GL.data.models.filter((m) => m.kind === "monsters" && glMet(m)).forEach((m) => add(m, glName(m))); }
+  else if (type === "items") glQuizShops().forEach((o) => add(o, o.name));
+  else if (GL.tracks && GL.tracks.key === GL.key) GL.tracks.list.filter(glHeard).forEach((x) => add(x, jbName(x, GL.key)));
   return out;
 }
 // an item's music: the items that play it (their names: the battle's inventory)
@@ -164,8 +157,30 @@ function glQuiz(fresh) {
   if (Q && !Q.over) glQuizAsk(box, Q); else glQuizHome(box, Q);
   if (fresh) { box.scrollTop = 0; animateIn(box, 0); }
 }
+// The quizzes' page: their list, the one chosen (what it asks about, its options), then its best scores and how a set is scored
+const GL_QUIZ_ICONS = { silhouette: GL_EYE_ICON, sound: "M4 9h4l5-4v14l-5-4H4zM16.500 8.500a5 5 0 0 1 0 7M19 6a8.500 8.500 0 0 1 0 12", monsters: "M8 3h11v18H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM5 18a3 3 0 0 1 3-3h11M10 7.500h5", items: GL_SHOPS.family };
+// a quiz's picture: some of what it asks about, among what was discovered
+async function glQuizArt(art, type) {
+  if (type === "sound") { art.innerHTML = `<span class="glqbars">${[3, 5, 8, 4, 9, 6, 11, 7, 12, 5, 9, 4, 10, 6, 8, 12, 5, 7, 3].map((v) => `<i style="height:${v * 7}px"></i>`).join("")}</span>`; return; }
+  const known = glQuizPool(type), some = glPick(known, 3).map((o) => o.x);
+  if (type === "items") {
+    const icons = GL.data.icons ? glPick(known, 5).map((o) => (GL.data.items || []).find((i) => i.name === o.name)).filter(Boolean) : [];
+    art.innerHTML = icons.map((i) => glItemIcon(i.icon)).join("") || ["arms", "armour", "tools"].map((k) => glIcon(GL_SHOPS[k], 64)).join("");
+    return;
+  }
+  if (some.length < 3) { art.innerHTML = glItemQ().repeat(3); return; }
+  await glAtlases({ models: some });
+  if (!art.isConnected) return;
+  const k = glSnap(Math.min(4, 112 / Math.max(...some.map((m) => m.frames[0].h))));
+  art.replaceChildren(...some.map((m) => {
+    const cv = document.createElement("canvas");
+    glDrawAt(cv, glSprite(m), 0, false, k);
+    if (type === "silhouette") { const g = cv.getContext("2d"); g.globalCompositeOperation = "source-in"; g.fillStyle = getComputedStyle(art).color; g.fillRect(0, 0, cv.width, cv.height); }
+    return cv;
+  }));
+}
 function glQuizHome(box, last) {
-  const p = glPointsName();
+  const S = GL.quizAt && GL.quizAt.key === GL.key ? GL.quizAt : (GL.quizAt = { key: GL.key, type: GL_QUIZ_TYPES[0] });
   let o = {};
   try { o = JSON.parse(store("hub.gallery.quiz") || "{}") || {}; } catch (e) { o = {}; }
   const most = (type) => Math.floor(glQuizPool(type).length / GL_QUIZ_STEP) * GL_QUIZ_STEP;
@@ -175,53 +190,55 @@ function glQuizHome(box, last) {
              choices: GL_QUIZ_CHOICES[c.choices] ? +c.choices : 3, timer: timer >= GL_QUIZ_TIMER[0] && timer <= GL_QUIZ_TIMER[1] ? timer : 0,
              seconds: Math.max(GL_QUIZ_TIMER[0], Math.min(GL_QUIZ_TIMER[1], Math.round(+c.seconds || +c.timer || 15))) };
   };
-  const card = (type) => {
-    const head = `<h3 aria-level="2">${esc(t("gl.quiz." + type))}</h3><p class="muted small">${esc(t("gl.quiz." + type + ".desc"))}</p>`, b = "quiz." + type;
-    if (!glQuizOwned(type)) {                                 // (a module to buy)
-      const price = GL.bonus.prices[b];
-      return `<section class="panel glqcard locked">${head}<button type="button" class="btn btn-a glbuy" data-b="${esc(b)}">${glIcon(GL_LOCK_ICON, 16)}${esc(glBuyLabel(b))}</button></section>`;
-    }
-    const min = GL_QUIZ_MIN[type], have = glQuizPool(type).length, ok = have >= min, { n, choices, timer, seconds } = pick(type), short = PRD ? 0 : n - GL.bonus.left;
-    const none = t("gl.quiz.none." + type, { n: min, have });
-    const top = glQuizPoints(n, n, choices, timer);           // (all of them right: as hub/bonus.py counts it)
-    return `<section class="panel glqcard">${head}
-      ${ok ? `<div class="glqset"><span class="strong">${esc(t("gl.quiz.questions"))}</span><span class="glqn"><button type="button" class="btn icon small" data-t="${type}" data-n="-${GL_QUIZ_STEP}" aria-label="−${GL_QUIZ_STEP}"${n <= GL_QUIZ_STEP ? " disabled" : ""}>−</button><b>${n}</b><button type="button" class="btn icon small" data-t="${type}" data-n="${GL_QUIZ_STEP}" aria-label="+${GL_QUIZ_STEP}"${n >= most(type) ? " disabled" : ""}>+</button></span>
-      <span class="strong">${esc(t("gl.quiz.choices"))}</span><div class="opts" role="radiogroup">${Object.keys(GL_QUIZ_CHOICES).map((k) =>
-        `<button type="button" role="radio" class="opt" aria-checked="${+k === choices}" data-t="${type}" data-c="${k}">${k}</button>`).join("")}</div>
-      <label class="strong glqtimer"><input type="checkbox" data-t="${type}" data-timer${timer ? " checked" : ""}> ${esc(t("gl.quiz.timer"))}</label><span class="glqsec"><input type="range" min="${GL_QUIZ_TIMER[0]}" max="${GL_QUIZ_TIMER[1]}" step="1" value="${seconds}" data-t="${type}" data-sec${timer ? "" : " disabled"} aria-label="${esc(t("gl.quiz.timer"))}"><b>${esc(t("gl.quiz.seconds", { n: seconds }))}</b></span></div>
-      <p class="muted small">${esc(tx("gl.quiz.top", { points: top, p }))}</p>` : `<p class="muted small">${esc(none)}</p>`}
-      <button type="button" class="btn btn-a" data-go="${type}"${!ok || short > 0 ? " disabled" : ""} title="${esc(!ok ? none : short > 0 ? t("bonus.short", { n: short, p, name: t("gl.quiz." + type) }) : "")}">${esc(tx("gl.quiz.start", { fee: n, p }))}</button>${PRD ? glQuizBest(type, last) : ""}</section>`;
+  const scores = (type) => ((GL.bonus && GL.bonus.quiz_scores) || {})[type] || [], name = (type) => esc(t("gl.quiz." + type));
+  const under = (type) => esc(scores(type).length ? t("gl.quiz.best.one", { n: scores(type)[0][0] }) : t("gl.quiz.best.never"));
+  const result = last && last.over ? `<section class="panel glqresult"><b>${esc(t("gl.quiz.result", { good: last.good, n: last.qs.length, points: last.gained }))}</b>${
+    last.good === last.qs.length ? `<span>${esc(t("gl.quiz.perfect", { times: glTimes(GL_QUIZ_PERFECT) }))}</span>` : ""}</section>` : "";
+  box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
+  box.innerHTML = `<div class="glq"><div class="glqts" role="radiogroup" aria-label="${esc(t("gl.quiz"))}">${GL_QUIZ_TYPES.map((type) => `<button type="button" role="radio" class="panel glqt" data-type="${type}"><span class="gsicon" aria-hidden="true">${glIcon(GL_QUIZ_ICONS[type], 20)}</span><span><b>${name(type)}</b><span class="muted small">${under(type)}</span></span></button>`).join("")}</div>
+    <div class="glqmain">${result}<section class="panel glqcard"></section></div>
+    <div class="glqside"><section class="panel glqbest"></section><section class="panel glqrules"><h3 aria-level="2">${esc(t("gl.quiz.rules.t"))}</h3><p>${esc(t("gl.quiz.rules", { gain: GL_QUIZ_GAIN, six: glTimes(GL_QUIZ_CHOICES[6]), nine: glTimes(GL_QUIZ_CHOICES[9]), times: glTimes(GL_QUIZ_PERFECT) }))}</p>
+      <p>${esc(t("gl.quiz.rules.timer", { slow: glTimes(glQuizTimed(GL_QUIZ_TIMER[1])), fast: glTimes(glQuizTimed(GL_QUIZ_TIMER[0])), min: GL_QUIZ_TIMER[0], max: GL_QUIZ_TIMER[1] }))}</p></section></div></div>`;
+  const card = box.querySelector(".glqcard"), best = box.querySelector(".glqbest"), keep = (c, held) => { o[S.type] = { ...pick(S.type), ...c }; store("hub.gallery.quiz", JSON.stringify(o)); set(held); };
+  // its options (drawn again as one changes: what held the keyboard keeps it), what a set would score at most, its start
+  const set = (held) => {
+    const type = S.type, at = card.querySelector(".glqset"), { n, choices, timer, seconds } = pick(type);
+    at.innerHTML = `<span>${esc(t("gl.quiz.questions"))}</span><div class="glqn"><button type="button" class="btn icon small" data-n="-${GL_QUIZ_STEP}" aria-label="−${GL_QUIZ_STEP}"${n <= GL_QUIZ_STEP ? " disabled" : ""}>−</button><b>${n}</b><button type="button" class="btn icon small" data-n="${GL_QUIZ_STEP}" aria-label="+${GL_QUIZ_STEP}"${n >= most(type) ? " disabled" : ""}>+</button></div>
+      <span>${esc(t("gl.quiz.choices"))}</span><div class="opts" role="radiogroup" aria-label="${esc(t("gl.quiz.choices"))}">${Object.keys(GL_QUIZ_CHOICES).map((k) => `<button type="button" role="radio" class="opt" aria-checked="${+k === choices}" data-c="${k}">${k}</button>`).join("")}</div>
+      <span>${esc(t("gl.quiz.timer"))}</span><div class="glqsec"><button type="button" role="switch" class="switch" aria-checked="${!!timer}" aria-label="${esc(t("gl.quiz.timer"))}" data-timer><span></span></button>${
+        timer ? `<input type="range" min="${GL_QUIZ_TIMER[0]}" max="${GL_QUIZ_TIMER[1]}" step="1" value="${seconds}" data-sec aria-label="${esc(t("gl.quiz.timer"))}"><b>${esc(t("gl.quiz.seconds", { n: seconds }))}</b>` : ""}</div>
+      <div class="glqgo"><span class="muted">${esc(t("gl.quiz.top", { points: glQuizScore(n, n, choices, timer) }))}</span><button type="button" class="btn btn-a" data-go>${esc(t("gl.quiz.start"))}</button></div>`;
+    at.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => keep({ choices: +b.dataset.c }, `[data-c="${b.dataset.c}"]`)));
+    at.querySelectorAll("[data-n]").forEach((b) => (b.onclick = () => keep({ n: pick(type).n + +b.dataset.n }, `[data-n="${b.dataset.n}"]`)));
+    at.querySelector("[data-timer]").onclick = () => { const c = pick(type); keep({ timer: c.timer ? 0 : c.seconds }, "[data-timer]"); };
+    const sec = at.querySelector("[data-sec]");
+    if (sec) { sec.oninput = () => { sec.nextElementSibling.textContent = t("gl.quiz.seconds", { n: +sec.value }); }; sec.onchange = () => keep({ seconds: +sec.value, timer: +sec.value }, "[data-sec]"); }
+    arrowList(at.querySelector(".opts"), ".opt", (b) => b.click(), true);
+    at.querySelector("[data-go]").onclick = () => {
+      GL.quiz = { key: GL.key, type, choices, timer: timer || null, n, qs: glQuizSet(type, n, choices), i: 0, good: 0, picked: null, over: false, gained: 0 };
+      glQuiz(true);
+    };
+    const now = held && at.querySelector(held);
+    if (now) (now.disabled ? at.querySelector("[data-n]:not(:disabled)") : now).focus();
   };
-  const result = last && last.over ? `<section class="panel glqresult"><b>${esc(tx("gl.quiz.result", { good: last.good, n: last.qs.length, points: last.gained, p }))}</b>${
-    last.good === last.qs.length ? `<span>${esc(tx("gl.quiz.perfect", { times: glTimes(GL_QUIZ_PERFECT) }))}</span>` : ""}</section>` : "";
-  box.innerHTML = `<div class="glquiz">${result}<p class="muted">${esc(tx("gl.quiz.desc"))}</p>${glCarouselHtml(GL_QUIZ_TYPES.map(card), t("gl.quiz"))}
-    <p class="muted small">${esc(tx("gl.quiz.rules", { gain: GL_QUIZ_GAIN, six: glTimes(GL_QUIZ_CHOICES[6]), nine: glTimes(GL_QUIZ_CHOICES[9]), times: glTimes(GL_QUIZ_PERFECT), p }))}</p>
-    <p class="muted small">${esc(tx("gl.quiz.rules.timer", { slow: glTimes(glQuizTimed(GL_QUIZ_TIMER[1])), fast: glTimes(glQuizTimed(GL_QUIZ_TIMER[0])), min: GL_QUIZ_TIMER[0], max: GL_QUIZ_TIMER[1] }))}</p></div>`;
-  // (the quizzes in a carousel: the one chosen in the middle, kept as a card's options change)
-  glCarousel(box.querySelector(".glcar"), GL.quizAt && GL.quizAt.key === GL.key ? GL.quizAt.i : 0, (i) => { GL.quizAt = { key: GL.key, i }; });
-  const keep = (type, c) => { o[type] = { ...pick(type), ...c }; store("hub.gallery.quiz", JSON.stringify(o)); glQuizHome(box, last); };
-  box.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => keep(b.dataset.t, { choices: +b.dataset.c })));
-  box.querySelectorAll("[data-n]").forEach((b) => (b.onclick = () => keep(b.dataset.t, { n: pick(b.dataset.t).n + +b.dataset.n })));
-  box.querySelectorAll("[data-timer]").forEach((b) => (b.onchange = () => { const c = pick(b.dataset.t); keep(b.dataset.t, { timer: b.checked ? c.seconds : 0 }); }));
-  box.querySelectorAll("[data-sec]").forEach((b) => {
-    b.oninput = () => { b.nextElementSibling.textContent = t("gl.quiz.seconds", { n: +b.value }); };
-    b.onchange = () => keep(b.dataset.t, { seconds: +b.value, timer: +b.value });
-  });
-  glShopBind(box);
-  box.querySelectorAll("[data-go]").forEach((b) => (b.onclick = async () => {
-    const type = b.dataset.go, { n, choices, timer } = pick(type), [platform, game] = GL.key.split("/");
-    try { GL.bonus = await api("quiz_start", { platform, game, lang: LANG, questions: n, module: type }); glPoints(); } catch (e) { toast(e.message, true); return; }
-    const qs = glQuizSet(type, n, choices);
-    GL.quiz = { key: GL.key, type, choices, timer: timer || null, n, qs, i: 0, good: 0, picked: null, over: false, gained: 0 };
-    glQuiz(true);
-  }));
+  const show = (type) => {
+    S.type = type;
+    box.querySelectorAll(".glqt").forEach((b) => b.setAttribute("aria-checked", b.dataset.type === type));
+    const min = GL_QUIZ_MIN[type], have = glQuizPool(type).length;
+    card.innerHTML = `<div class="glqart" aria-hidden="true"></div><h3 aria-level="2">${name(type)}</h3><p class="muted">${esc(t("gl.quiz." + type + ".desc"))}</p>${have < min ? `<p>${esc(t("gl.quiz.none." + type, { n: min, have }))}</p>` : `<div class="glqset"></div>`}`;
+    waitFor(glQuizArt(card.firstElementChild, type));
+    if (card.querySelector(".glqset")) set();
+    best.innerHTML = glQuizBest(scores(type), last && last.over && last.type === type ? last.at : null);
+  };
+  show(S.type);
+  box.querySelectorAll(".glqt").forEach((b) => (b.onclick = () => show(b.dataset.type)));
+  arrowList(box.querySelector(".glqts"), ".glqt", (b) => b.click());
 }
-// (the published edition: a quiz's best scores, its ten best; the one just made marked)
-function glQuizBest(type, last) {
-  const best = ((GL.bonus && GL.bonus.quiz_scores) || {})[type] || [], mine = last && last.over && last.type === type ? last.at : null;
+// (a quiz's ten best scores, the one just made marked)
+function glQuizBest(best, mine) {
   const when = (at) => new Date(at * 1000).toLocaleDateString(LANG);
-  return `<div class="glqbest"><span class="strong">${esc(t("gl.quiz.best"))}</span>${best.length ? `<ol>${best.map(([score, at, good, n]) =>
-    `<li${at === mine ? ` class="mine"` : ""}><b>${score}</b><span class="muted small">${good}/${n} · ${esc(when(at))}</span></li>`).join("")}</ol>` : `<p class="muted small">${esc(t("gl.quiz.best.none"))}</p>`}</div>`;
+  return `<h3 aria-level="2">${esc(t("gl.quiz.best"))}</h3>${best.length ? `<ol>${best.map(([score, at, good, n], i) =>
+    `<li${at === mine ? ` class="mine"` : ""}><span class="muted">${i + 1}</span><b>${score}</b><span class="muted small">${good}/${n} · ${esc(when(at))}</span></li>`).join("")}</ol>` : `<p class="muted">${esc(t("gl.quiz.best.none"))}</p>`}`;
 }
 function glQuizAsk(box, Q) {
   const q = Q.qs[Q.i], n = Q.qs.length, answered = Q.picked !== null, late = Q.picked === -1, words = q.type === "monsters" || q.type === "items";
@@ -229,7 +246,7 @@ function glQuizAsk(box, Q) {
   box.innerHTML = `<div class="glquiz"><div class="glqhead"><span class="strong">${esc(t("gl.quiz.question", { i: Q.i + 1, n }))}</span>${
       Q.timer ? `<span class="glqclock${answered ? " done" : ""}"><span class="glqbar"><span></span></span><b></b></span>` : ""}<span class="muted">${esc(t("gl.quiz.score", { good: Q.good }))}</span></div>
     ${words ? "" : `<div class="glqstage${q.type === "silhouette" ? "" : " sound"}">${q.type === "silhouette" ? `<canvas></canvas>` : ""}</div>`}
-    <h3 class="glqprompt">${esc(t(q.prompt[0], q.prompt[1]))}</h3>
+    <h3 class="glqprompt" aria-level="2">${esc(t(q.prompt[0], q.prompt[1]))}</h3>
     <div class="glqopts n${q.options.length}">${q.options.map((o, i) => `<button type="button" class="btn glqopt${answered && q.right.includes(o) ? " right" : ""}${answered && Q.picked === i && !q.right.includes(o) ? " wrong" : ""}" data-i="${i}"${answered ? " disabled" : ""}><span class="glqk">${i + 1}</span>${esc(o)}</button>`).join("")}</div>
     <p class="glqfeed">${answered ? esc(q.right.includes(q.options[Q.picked]) ? t("gl.quiz.right") : t(wrongText, { answer: q.type === "silhouette" ? q.name : q.options.find((o) => q.right.includes(o)) || q.right[0] })) : ""}</p>
     ${answered ? `<div class="acts"><button type="button" class="btn btn-a glqnext">${esc(t(Q.i + 1 < n ? "gl.quiz.next" : "gl.quiz.results"))}</button></div>` : ""}</div>`;
@@ -273,7 +290,7 @@ async function glQuizNext() {
   const [platform, game] = Q.key.split("/");
   try {
     const r = await api("quiz_end", { platform, game, lang: LANG, questions: Q.n || Q.qs.length, good: Q.good, choices: Q.choices, timer: Q.timer, module: Q.type });
-    Q.gained = r.gained; GL.bonus = r; glPoints();
+    Q.gained = r.gained; GL.bonus = r;
     const mine = ((r.quiz_scores || {})[Q.type] || []).find((x) => x[0] === r.gained && x[2] === Q.good);     // (its place among the best)
     Q.at = mine ? mine[1] : null;
   }
@@ -283,7 +300,7 @@ async function glQuizNext() {
 }
 // the keys: 1 to 9 answer (the quiz's tab shown, nothing typed, no window over it)
 window.addEventListener("keydown", (ev) => {
-  if (GL.kind !== "quiz" || GL.peek || !GL.quiz || GL.quiz.over || APP.views[APP.current] !== APP.views.gallery || document.querySelector(".modal")) return;
+  if (GL.kind !== "quiz" || !GL.quiz || GL.quiz.over || APP.views[APP.current] !== APP.views.gallery || document.querySelector(".modal")) return;
   const i = +ev.key - 1, q = GL.quiz.qs[GL.quiz.i];
   if (/^[1-9]$/.test(ev.key) && GL.quiz.picked === null && i < q.options.length) { ev.preventDefault(); glQuizAnswer(i); }
 }, true);

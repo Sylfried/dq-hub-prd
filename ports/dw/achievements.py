@@ -1,8 +1,8 @@
 """The achievements of Dragon Warrior (global, whatever the adventure; once unlocked, for good; the
 RetroAchievements set's moments, the level, every enemy defeated and every item owned, Gwaelin, the Dragonlord, the difficulty,
 the challenges and the randomizer modes; and some of the port's own). Their names and descriptions are in the language files
-(`achievements.<id>`, `achievements.<id>.desc`); here, what unlocks each one and its points (the hub's DW1N: they pay
-for its tabs and its walkthrough; hub/bonus.py).
+(`achievements.<id>`, `achievements.<id>.desc`); here, what unlocks each one and its points (the hub's DW1N,
+hub/bonus.py).
 
 Kept with what the player has seen (progress.py, data/progress.json): `facts` only ever grow, `achievements` {id: time}. Read
 by the hub too (hub/progress.py): this module imports nothing of the port.

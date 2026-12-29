@@ -57,8 +57,6 @@ GOT_GWAELIN = 0x01                          # (PlayerFlags: carrying her)
 # in the swamp cave; the passage found and the Dragonlord defeated in his castle
 MET = (("story", 0x02, (0x18,)), ("story", 0x40, (0x1E,)), ("story", 0x04, (0x26, 0x27)))
 ENTERED = (("player", 0x03, (SWAMP_CAVE,)), ("mods", 0x04, (CHARLOCK,)), ("story", 0x04, (CHARLOCK, CHARLOCK_LORD)))
-# (what the game never plays, SFX_PLYR_HIT2 ($8B): no longer open for nothing: everything to buy,
-# what was met playing free)
 
 
 def port_file(key):

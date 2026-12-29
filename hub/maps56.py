@@ -224,8 +224,8 @@ def chapters(key, names):
 
 # --- an adventure log (its blocks: profile::Profile::setup): where its party is (collect_PROFILE_LOCATION: its way, its place, its map, its world), what it did
 # (collect_PROFILE_PARTY: + 4 the switches, + 0x84 the containers taken, a bit each from the high one, + 0x108 its chapter, the time of day, the worlds' veils) ---
-LOG = {"mobile/dq5": {"way": 0x1E14, "at": 0x1E18, "map": 0x1E6C, "world": 0x1E7C, "party": 0x1F10, "time": 0x122, "veil": (0x134,), "first": 0},
-       "mobile/dq6": {"way": 0x2114, "at": 0x2118, "map": 0x20F4, "world": 0x20DD, "party": 0x222C, "time": None, "veil": (0x110, 0x130), "first": 1}}
+LOG = {"mobile/dq5": {"way": 0x1E14, "at": 0x1E18, "map": 0x1E64, "world": 0x1E84, "party": 0x1F10, "time": 0x122, "veil": (0x134,), "first": 0},
+       "mobile/dq6": {"way": 0x2114, "at": 0x2118, "map": 0x20F4, "world": 0x20DD, "outside": 0x20DC, "party": 0x222C, "time": None, "veil": (0x110, 0x130), "first": 1}}
 
 
 def log(key, d):
@@ -238,7 +238,7 @@ def log(key, d):
     text = lambda at, n: d[at:at + n].split(b"\0")[0].decode("utf-8", "replace")      # noqa: E731
     bits = lambda at: [8 * i + k for i, b in enumerate(d[at:at + 128]) for k in range(8) if b & 0x80 >> k]      # noqa: E731
     name, (x, y, z), way, party = text(L["map"], 16), (v / 4096 for v in struct.unpack_from("<3i", d, L["at"])), struct.unpack_from("<H", d, L["way"])[0], L["party"]
-    outside = name in ("field", "")
+    outside = d[L["outside"]] == 1 if "outside" in L else name == "field"      # (DQ VI: on a world, the last map's name stays)
     return {"map": maps4.world_ids(key)[d[L["world"]] % 4] if outside else name, "x": x, "y": y, "z": z if outside else -z, "a": (4 - way) % 8 / 8 if outside else way / 65536,
             "chapter": d[party + 0x108] - L["first"], "night": bool(L["time"]) and d[party + L["time"]] in maps4.NIGHT, "wagon": False, "party": [], "switches": bits(party + 4),
             "taken": bits(party + 0x84), "veil": [list(struct.unpack_from("<16H", d, party + at)) for at in L["veil"]],

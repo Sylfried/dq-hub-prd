@@ -50,7 +50,6 @@ APP.views.settings = {
   render() {
     const s = APP.settings, sec = this.section;
     const nav = this.sections.map((x) => `<a href="#/settings/${x}" class="nav"${x === sec ? ' aria-current="page"' : ""}>${esc(t("set." + x))}</a>`).join("");
-    const opt = (group, value, label, on, extra) => `<button type="button" role="radio" class="opt" aria-checked="${on}" data-set="${group}" data-value="${value}">${extra || ""}${esc(label)}</button>`;
     let m = "";
     const card = (title, html) => `<section class="panel gcard"><h2 class="t">${esc(title)}</h2>${html}</section>`;
     const flag = (k, label, desc) => settingLine(label, desc, `<button type="button" role="switch" class="switch" aria-checked="${!!s[k]}" data-flag="${k}" aria-label="${esc(label)}"><span></span></button>`);

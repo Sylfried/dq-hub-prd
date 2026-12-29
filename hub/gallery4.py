@@ -377,7 +377,7 @@ def _dq4_scene(key, c, k):
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
-DQ4_KEPT = {"monsters": 6, "sold": 2, "found": 1, "games": 2, "groups": 2}
+DQ4_KEPT = {"monsters": 6, "sold": 2, "found": 1, "games": 2, "groups": 3, "holds": 1}
 
 
 def _kept_folder(key):
@@ -609,14 +609,14 @@ def _alike(paths):
 
 
 def _dq4_picture_scene(key, name, small=False):
-    """A battle scenery as JPEG bytes (drawn once, kept in data/cache/gallery; small: for the bestiary's choice of sceneries, a wide
-    picture of DQ4_SCENE's width), None without the port's map."""
+    """A battle scenery as JPEG bytes (drawn once, kept in data/cache/gallery; small: for the bestiary's choice of sceneries and
+    the cards of the groups' zones, a wide picture), None without the port's map."""
     import io
     from PIL import Image
     if not re.fullmatch(r"btl\w{1,12}", name):
         return None
     folder = _kept_folder(key)
-    f = folder / f"scene{'5s' if small else '4'}-{name}.jpg"  # (scene4: as large as the game's own)
+    f = folder / f"scene{'6s' if small else '4'}-{name}.jpg"  # (scene4: as large as the game's own)
     if f.is_file():
         return f.read_bytes()
     c = _dq4_map_cache(key, name, day_first=False)
@@ -626,7 +626,7 @@ def _dq4_picture_scene(key, name, small=False):
     with _DQ4_DRAWING:                                        # (one at a time: the page asks for many)
         img = _dq4_scene(key, c, 2 if small else DQ4_SCENE_K)
     if small:
-        img = img.crop((0, 48, img.width, 48 + img.width * 9 // 16)).resize((DQ4_SCENE[0], DQ4_SCENE[0] * 9 // 16), Image.BOX)
+        img = img.crop((0, 48, img.width, 48 + img.width * 9 // 16))
     img.save(buf, "JPEG", quality=90)
     folder.mkdir(parents=True, exist_ok=True)
     f.write_bytes(buf.getvalue())

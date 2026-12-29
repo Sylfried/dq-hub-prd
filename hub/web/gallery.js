@@ -1,6 +1,6 @@
 // The library (#/library[/<platform>/<game>[/<tab>]]: the library and Bonus one page, named the
 // library; #/bonus and #/gallery lead there): the platforms, their games, and a game's tabs: Play (its sheet, library.js),
-// then its Bonus. Bonus: a part of bonuses unlocked by playing (hub/progress.py):
+// then its Bonus, what is shown of it as it is met playing (hub/progress.py):
 // the games' monsters, tiles (a map editor), maps (as a save shows them), title screens, graphics and palettes,
 // read from the player's own files (hub/gallery.py), drawn as the game draws them (its pixels, its palettes, its frames
 // and their durations).
@@ -43,9 +43,9 @@ function glFrame() {
     <header class="ghead"><div class="ghrow"><span class="stile" id="gl-icon" aria-hidden="true"></span><h1 class="t" id="gl-title" tabindex="-1"></h1>
       <span class="ghver">${key("LB")}<button type="button" class="btn dd" id="gl-version" aria-haspopup="listbox"></button>${key("RB")}</span>${PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`}</div></header>
     <section class="jside">
-      <div class="stabs-row jkinds">${key("LT")}<div class="stabs-in" role="tablist" id="gl-groups" aria-label="${esc(t("key.section"))}"></div>${key("RT")}${PRD ? "" : `<button type="button" class="glpoints" id="gl-points" hidden></button>`}</div>
+      <div class="stabs-row jkinds">${key("LT")}<div class="stabs-in" role="tablist" id="gl-groups" aria-label="${esc(t("key.section"))}"></div>${key("RT")}${PRD ? "" : `<span class="glpoints" id="gl-points" hidden></span>`}</div>
       <div class="gsub" id="gl-sub" hidden><div class="seg" role="tablist" id="gl-kinds"></div><span class="gsubctl"><span id="gl-adv"></span><span class="gsubctl" id="gl-ctl"></span></span></div>
-      <div class="glgrid" id="gl-grid"></div><div class="gllock" id="gl-lock" hidden></div>
+      <div class="glgrid" id="gl-grid"></div>
     </section></div>`;
 }
 // The header: the game as the menu names it, and its version (a list of those it has, those the hub cannot play yet too)
@@ -60,8 +60,7 @@ function glHead() {
   b.onclick = () => dropdown(b, all.map((e) => ({ value: e.key, label: name(e), sub: e.status === "playable" ? "" : t(e.status === "files" ? "side.files" : "st." + e.status) })), GL.key, (k) => go("#/library/" + k));
   if (!PRD) glSp();
 }
-// The SP (success points): every game's achievements' points together (not the
-// quizzes'), at the top right of the library; a click: each platform's games, their points of those to win (hub/bonus.py sp);
+// The SP (success points): every game's achievements' points together, at the top right of the library (the development edition alone); a click: each platform's games, their points of those to win (hub/bonus.py sp);
 // their icon the points' of the game shown (glPointsIcon, drawn again with them: glPoints)
 async function glSp() {
   try { GL.sp = await api("bonus_sp", {}); } catch (e) { return; }
@@ -107,7 +106,7 @@ function glKinds() {
   if (glHasShops()) have.add("shops");
   if (mgHas()) have.add("tips");
   if (gpZones().length) have.add("groups");
-  if (GL.bonus) { if (GL.bonus.achievements.length) have.add("achievements"); if (GL.bonus.journal) have.add("journal"); }    // (a game with points: hub/bonus.py)
+  if (GL.bonus) { if (GL.bonus.achievements.length) have.add("achievements"); if (GL.bonus.journal) have.add("journal"); }    // (hub/bonus.py)
   if (GL.bonus && g.gallery) have.add("quiz");              // (its quizzes: the monsters, the sounds)
   if (PRD) have.delete("tiles");                            // (the published edition: no Designer)
   return Object.values(GL_GROUPS).flat().filter((k) => have.has(k));
@@ -153,17 +152,18 @@ function glTabs() {
 }
 // What the part shown lets choose, at the right of its tabs: what is shown of it, all of it shown, hidden again or unlocked for good (bonus.js glEvery)
 function glControls() {
-  const box = $("gl-ctl"), kind = GL.kind, open = !glLocked(kind);
-  const filter = open && GL.seen && GL_FILTERED.includes(kind), news = open ? glFresh()[kind] || {} : {}, fresh = Object.values(news).some((x) => x.length);
-  box.innerHTML = (fresh ? `<button type="button" class="btn small ghost" id="gl-allseen">${esc(t("bonus.seen.all"))}</button>` : "") + (filter ? `<button type="button" class="btn small dd" id="gl-filter" aria-haspopup="listbox"><span class="muted">${esc(t("gl.filter"))}</span><span class="strong">${esc(t("gl.filter." + glFilter()))}</span><span class="caret">▾</span></button>` : "") + glVeilButtons(glVeils(kind));
+  const box = $("gl-ctl"), kind = GL.kind, filter = GL.seen && GL_FILTERED.includes(kind), news = glFresh()[kind] || {}, fresh = Object.values(news).some((x) => x.length);
+  box.innerHTML = (kind === "groups" ? gpViews() : "") + (fresh ? `<button type="button" class="btn small ghost" id="gl-allseen">${esc(t("bonus.seen.all"))}</button>` : "") + (filter ? `<button type="button" class="btn small dd" id="gl-filter" aria-haspopup="listbox"><span class="muted">${esc(t("gl.filter"))}</span><span class="strong">${esc(t("gl.filter." + glFilter()))}</span><span class="caret">▾</span></button>` : "") + glVeilButtons(glVeils(kind));
   box.querySelectorAll("[data-veil]").forEach((b) => (b.onclick = () => glEvery(kind, b.dataset.veil)));
+  box.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => gpTurn(b.dataset.view)));
+  if (box.querySelector(".gpviews")) arrowList(box.querySelector(".gpviews"), "button", (b) => b.click(), true);
   if (filter) $("gl-filter").onclick = () => dropdown($("gl-filter"), ["all", "on", "off"].map((v) => ({ value: v, label: t("gl.filter." + v) })), glFilter(), (v) => {
     store("hub.gallery.filter", v); glTabs(); glCards(false); if (GL.kind === "jukebox") jbRows(true);
   });
   if (fresh) $("gl-allseen").onclick = async () => {        // (everything new in this part looked at)
     for (const [k, ids] of Object.entries(news)) { GL.viewed[k].push(...ids); await markViewed(GL.key, k, ids, GL.viewed); }
     if (JB.key === GL.key) JB.viewed = GL.viewed;
-    glTabs(); if (GL.kind === "jukebox") { jbTabs(); jbRows(true); } else glCards(false);
+    glTabs(); if (GL.kind === "jukebox") jbRows(true); else glCards(false);
   };
 }
 // Another part of the game shown: its address in the history (Back, Forward: tab() of the view), the game's data kept
@@ -191,7 +191,6 @@ function glDefault() {
   if (GL.walk) { GL.walk.on = false; GL.walk.held = null; }
   for (const m of Object.values(GL.msgs || {})) m.page = 0;
   if (GL.eds && GL.eds[GL.key]) GL.eds[GL.key].view = null;
-  delete JB.kinds[GL.key];
 }
 
 // the filter of what is unlocked: all, unlocked alone, locked alone; the musics and sounds, the
@@ -199,14 +198,11 @@ function glDefault() {
 const GL_FILTERED = ["jukebox", "achievements"];
 const glFilter = () => (["on", "off"].includes(store("hub.gallery.filter")) ? store("hub.gallery.filter") : "all");
 const glShows = (on) => glFilter() === "all" || (glFilter() === "on") === !!on;
-// --- what the player has seen (the gallery, a part of bonuses unlocked by playing; hub/progress.py):
-// the enemies met; all of them when its tab is unlocked (unlocked()), or when nothing is known of the game. The maps work as
-// before, whatever was played (his request, the same night): only what a save changes on them follows it. The tiles'
-// editor: to buy (hub/bonus.py TABS). ---
+// --- what the player has seen (hub/progress.py): the enemies met; all of them when the bestiary is shown whole, or when nothing is known of the game ---
 const glAll = () => glOpenTab("monsters") || !GL.seen;
 // (a card of several forms, DQ IV's: met as one of them is)
 const glSeenAs = (m, k) => (m.forms || [m.n]).some((n) => GL[k].enemies.includes(n));
-const glMet = (m) => glAll() || m.kind !== "monsters" || glSeenAs(m, "seen") || glOwned("enemy." + m.n);   // (or bought)
+const glMet = (m) => glAll() || m.kind !== "monsters" || glSeenAs(m, "seen") || glOwned("enemy." + m.n);
 // new: met in the game, not opened in the hub yet; the musics and sounds: heard, not played here
 const glNew = (m) => !!(m.kind === "monsters" && GL.seen && GL.viewed && glSeenAs(m, "seen") && !glSeenAs(m, "viewed"));
 const GL_NEWS = { monsters: ["enemies"], jukebox: ["musics", "sounds"], achievements: ["achievements"] };      // (each part's kinds, hub/progress.py VIEWED_KINDS)
@@ -254,7 +250,7 @@ function glCards(fresh) {
   clearTimeout(GL.skTimer);                                 // (its parts' places, once drawn: its loading next time, app.js skKeep)
   if (kind !== "play") GL.skTimer = setTimeout(() => { if (GL.key === k && GL.kind === kind) skKeep($("gl-grid"), k + "|" + kind, kind); }, 1500);
   let drawn;
-  try { drawn = glCardsIn(fresh); } catch (e) {
+  try { drawn = glCardsDraw(fresh); } catch (e) {
     console.error(e);
     const box = $("gl-grid");
     if (box) { box.className = "glgrid"; box.innerHTML = `<p class="muted glerr">${esc(String((e && e.message) || e))}</p>`; }
@@ -265,20 +261,6 @@ function glCards(fresh) {
     if (again && !grid.contains(document.activeElement)) again.focus({ preventScroll: true });
   });
   return drawn;
-}
-// a tab still to buy: its content drawn behind, blurred, nothing in it answering (GL.peek: its
-// bonus seen as owned meanwhile; no music, no keys), its price asked in a window in the middle
-const glLocked = (k) => { const b = GL_BONUS_OF[k], was = GL.peek; if (!b || !GL.bonus) return false; GL.peek = null; const no = !glOwned(b); GL.peek = was; return no; };
-function glCardsIn(fresh) {
-  const box = $("gl-grid"), lock = $("gl-lock"), locked = glLocked(GL.kind) ? GL_BONUS_OF[GL.kind] : null;
-  GL.peek = locked;
-  box.classList.toggle("glpeek", !!locked); box.inert = !!locked;
-  if (lock) {
-    lock.hidden = !locked;
-    lock.innerHTML = locked ? glShopCard(locked) : "";
-    if (locked) { lock.style.top = box.offsetTop + "px"; glShopBind(lock); if (fresh) animateIn(lock, 0); }
-  }
-  return glCardsDraw(fresh);
 }
 function glCardsDraw(fresh) {
   const box = $("gl-grid");
@@ -293,12 +275,13 @@ function glCardsDraw(fresh) {
   box.classList.remove("glsection");                         // (a section left for another tab: its block layout undid the tab's grid)
   box.classList.toggle("glmaps", GL.kind === "maps" && !!(GL.data.maps || GL.data.maps4));
   box.classList.remove("glshelves", "mgs", "alone");                         // (a list and its sheet: glShelf)
-  box.classList.toggle("gledit", GL.kind === "tiles" && !!(GL.data.maps && GL.data.maps.editor) && glOwned("designer") && glEdMode() !== "message");
+  box.classList.toggle("glitems", GL.kind === "items"); box.classList.toggle("glstores", GL.kind === "shops"); box.classList.toggle("glzones", GL.kind === "groups");
+  box.classList.toggle("gledit", GL.kind === "tiles" && !!(GL.data.maps && GL.data.maps.editor) && glEdMode() !== "message");
   box.classList.toggle("gljuke", GL.kind === "jukebox");
-  box.classList.toggle("glquizzes", GL.kind === "quiz" && glOwned("quiz"));
-  const message = GL.kind === "tiles" && glOwned("designer") && !!GL.data.maps && glEdMode() === "message";
+  box.classList.toggle("glquizzes", GL.kind === "quiz");
+  const message = GL.kind === "tiles" && !!GL.data.maps && glEdMode() === "message";
   box.classList.toggle("glmsgs", message);
-  box.classList.toggle("glbonus", ["achievements", "journal"].includes(GL.kind) || !!(GL_BONUS_OF[GL.kind] && !glOwned(GL_BONUS_OF[GL.kind])));
+  box.classList.toggle("glbonus", ["achievements", "journal"].includes(GL.kind));
   if (GL.kind === "jukebox") { box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null; box.style.backgroundImage = ""; return jbMount(box, GL.key); }
   if (box.querySelector("#jb-list")) box.innerHTML = "";
   jbMini();                                                  // (the jukebox left: its mini player)
@@ -328,9 +311,8 @@ async function glOpen(k, want = "play") {
   LIB.data = GL.lib; LIB.platform = GL.platform; LIB.focus[GL.platform] = Math.max(0, p.games.findIndex((x) => x.key === k));
   glFrame(); glHead(); sideAt(k);
   const seq = (GL.openSeq = (GL.openSeq || 0) + 1), current = () => seq === GL.openSeq && GL.key === k && $("gl-grid");
-  const g = GL.games.find((x) => x.key === k), box = $("gl-grid"), ready = !!(g && g.ready);
+  const g = GL.games.find((x) => x.key === k), ready = !!(g && g.ready);
   const key = k + "|" + LANG, loaded = GL.dataKey === key;
-  const waiting = !loaded || !LIB.info[k];                  // (not all of it at hand: its tabs' and its tab's places, loading)
   const [platform, game] = k.split("/");
   const sheet = SHEET.prepare(k).catch(() => null);
   const ask = (name, args) => (ready ? api(name, { platform, game, ...args }).catch(() => null) : null);
@@ -380,6 +362,36 @@ async function glPreload(k) {
     if (GL.key !== k) return;
     await Promise.all([g.gallery ? glModels(g.key) : null, gameInfo(g.key).catch(() => null)]);
   }
+}
+
+// The pictures of a long page's cards (make), each as it comes near the sight, the nearest first; the tab shown once those in sight are there (app.js hold)
+function glNear(box, cards, make) {
+  const todo = new Set(), work = async () => {
+    for (work.on = true; todo.size && [...todo][0].isConnected;) {
+      const r = box.getBoundingClientRect(), far = (el) => { const e = el.getBoundingClientRect(); return Math.abs(e.top + e.height / 2 - r.top - r.height / 2); };
+      const el = [...todo].reduce((x, y) => (far(y) < far(x) ? y : x));
+      todo.delete(el); near.unobserve(el);
+      await make(el);
+    }
+    work.on = false;
+  };
+  const near = new IntersectionObserver((all) => { all.forEach((e) => todo[e.isIntersecting ? "add" : "delete"](e.target)); if (!work.on) waitFor(work()); }, { root: box, rootMargin: "300px 0px" });
+  cards.forEach((el) => near.observe(el));
+}
+// Blocks side by side in columns at least `min` wide (`most` of them), each one under the shortest column, laid out again when their number changes
+function glColumns(box, min, most = 99) {
+  const all = [...box.children], gap = 16;
+  let n = 0;
+  const lay = () => {
+    const now = Math.max(1, Math.min(most, all.length, Math.floor((box.clientWidth + gap) / (min + gap))));
+    if (now === n) return;
+    n = now;
+    const cols = Array.from({ length: n }, () => Object.assign(document.createElement("div"), { className: "glcol" }));
+    box.replaceChildren(...cols);
+    for (const e of all) cols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a)).append(e);
+  };
+  lay();
+  new ResizeObserver(lay).observe(box);
 }
 
 // --- what is played, followed at once (each new save, the hub changes): every 2 s while a game's Bonus

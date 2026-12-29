@@ -812,7 +812,7 @@ def _item(i):
 
 
 # --- the glossary's items (every item of the game by kind, debug ones left out; each shown once owned,
-# or bought 5 points): weapon, shield, armor, helmet, accessory, tool (consumables), key (important items). Dragon Warrior's:
+# or by hand): weapon, shield, armor, helmet, accessory, tool (consumables), key (important items). Dragon Warrior's:
 # ItemCostTbl's order (DW_ITEM_NAMES; the ball of light and the tablet are no items of the bag), their price where a shop
 # sells them (the keys': each key shop's, ChkBuyKey), what a shop gives for them (half of ItemCostTbl's, the weapons' and
 # armour's when another is bought), what those used do (the hub's texts gl.iuse.<use>), the bonus each piece of equipment gives (LoadStats' tables; the

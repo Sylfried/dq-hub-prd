@@ -339,7 +339,7 @@ function winHtml(r, raw, base, mine, lang) {      // base: the text it is compar
   const menu = cls === "w-dq" && !r.file.startsWith("b0") ? " w-menu" : "";
   const fixed = ["label", "button", "cell"].includes(z.kind) || (cls === "w-nes" && z.kind !== "dialog");
   const look = cls !== "w-dq" || r.file.startsWith("b0") ? "" : { button: " w-plate w-in", cell: " w-in", label: " w-bare" }[z.kind] ?? "";   // (the menus: a button on its plate, a cell in its window, a label whose place is unknown with no frame)
-  const btn = z.kind === "button", side = menu ? z.align : null;      // (where its text starts in the room: from the left, in the middle, up to the right)
+  const side = menu ? z.align : null;      // (where its text starts in the room: from the left, in the middle, up to the right)
   const m = r.measure || {};
   const over = mine && (m.over || r.checks.some((c) => c.code === "too_long"));
   const size = (z.width ? `width:calc(${z.width} * var(--u) + ${side === 1 ? 0 : menu ? 1 : 2} * var(--pad));` : "") + (z.lines ? `height:calc(${z.lines} * var(--lh) + 2 * var(--pad));` : "")

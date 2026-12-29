@@ -93,7 +93,7 @@ def _steps(rate, ground):
 
 def _near(key, world, squares):
     """The places a zone of a world is around (their maps), the nearest first, three at most."""
-    at = [(16 * (s[0] + .5), 16 * (s[1] + .5)) for s in squares]
+    at = [(16 * (x + .5), 16 * (y + .5)) for x, y in sorted(set().union(*squares.values()))]
     places = [(p["map"], p["x"] / 16, p["y"] / 16) for p in maps4.symbols(key, world) if p["map"] and not p["map"].startswith("ev")]      # (ev: a scene of the story)
     near = Counter()
     for x, y in at:
@@ -103,9 +103,9 @@ def _near(key, world, squares):
 
 
 def dq4(key):
-    """{zones: [{id, level, ch: the chapters, world and squares ([x, y], 16 x 16 tiles), or maps; near: the places it is around; walk: {a ground, "" in a dungeon: how many steps
+    """{zones: [{id, level, ch: the chapters, world and squares ({a table: [[x, y], 16 x 16 tiles]}, none: everywhere), or maps; near: the places it is around; walk: {a ground, "" in a dungeon: how many steps
     from a battle to the next}, scenes: its battles' sceneries, by: {"d", "n" or "a" (any time): [[its chance, [[a monster, the least, the most]]]], the most likely first}}],
-    widths: {a monster: the room it takes in a battle, in pixels of the game}}."""
+    tables: [the chapters of each], widths: {a monster: the room it takes in a battle, in pixels of the game}}."""
     import numpy as np
     lib = gallery4._library(key, gallery4._dq456_files(key)[1])
     rows, special = gallery4._dq4_table(lib, "encount"), gallery4._dq4_table(lib, "special")
@@ -120,24 +120,24 @@ def dq4(key):
         kinds = np.frombuffer(c["WTEX"][:len(c["WTEX"]) // 6 * 6], np.uint8).reshape(-1, 6)[:, 0]
         return kinds[np.minimum((np.frombuffer(c["WMAP"], "<u2")[:w * bw * h * bh].astype(int) - 1) & 0x3FF, len(kinds) - 1)].reshape(h * bh, w * bw)
 
-    def world(n, table, side, chapters, sea=False, first=0):
-        ground = land[n]
-        for i, r in enumerate(maps4._asset(key, f"param/param_map_{table}.dat")[4:4 + side * side]):
-            x, y = first + i % side, first + i // side
+    def world(t, table, sea=False):
+        ground, n = land[0], 0
+        for i, r in enumerate(maps4._asset(key, f"param/param_map_{table}.dat")[4:4 + 256]):
+            x, y = i % 16, i // 16
             here = {int(a) for a in np.unique(ground[16 * y:16 * y + 16, 16 * x:16 * x + 16])} & set(LANDS)
             here = {a for a in here if (LANDS[a] == "se") == sea}
             if r == 0xFF or not here:
                 continue
-            z = zones.setdefault((n, r), {"id": f"w{n}.{r}", "row": r, "world": n, "squares": set(), "ch": set(), "on": set()})
-            z["squares"].add((x, y)); z["ch"].update(chapters); z["on"].update(here)
+            z = zones.setdefault((n, r), {"id": f"w{n}.{r}", "row": r, "world": n, "squares": {}, "ch": set(), "on": set()})
+            z["squares"].setdefault(t, set()).add((x, y)); z["ch"].update(TILES[t][1]); z["on"].update(here)
     land = {n: grounds(n) for n in range(3)}
-    for table, chapters in TILES:
-        world(0, table, 16, chapters)
-    world(0, "seatile", 16, (5, 6), sea=True)
+    for t, (table, _) in enumerate(TILES):
+        world(t, table)
+    world(2, "seatile", sea=True)
     for n, table in ((1, "gottile"), (2, "yamitile")):        # (one zone, everywhere)
         r = maps4._asset(key, f"param/param_map_{table}.dat")[4]
         on = {int(a) for a in np.unique(land[n])} & set(LANDS) - {8, 9}
-        zones[n, r] = {"id": f"w{n}.{r}", "row": r, "world": n, "squares": set(), "ch": {5, 6}, "on": on}
+        zones[n, r] = {"id": f"w{n}.{r}", "row": r, "world": n, "squares": {}, "ch": {5, 6}, "on": on}
     chapter, floor = 1, {gallery4._text(r[2:10]): gallery4._scenery_of(gallery4._text(r[10:21])) for r in gallery4._dq4_table(lib, "floor")}
     for r in gallery4._dq4_table(lib, "monster_map"):         # (+ 2 the chapter, at a dungeon's first map; a row of 0: no monster)
         row, chapter, name = struct.unpack_from("<H", r)[0], r[2] or chapter, gallery4._text(r[3:11])
@@ -158,12 +158,12 @@ def dq4(key):
         in_order = lambda g: [[round(p, 4), [list(x) for x in m]] for m, p in sorted(g.items(), key=lambda v: (-v[1], v[0])) if p > 0]      # noqa: E731
         kept = {k: z[k] for k in ("id", "world", "maps") if k in z}
         out.append({**kept, "ch": sorted(z["ch"]), "level": r[0x1E], "by": {t: in_order(g) for t, g in by.items()},
-                    "squares": sorted(z.get("squares", ())), "near": _near(key, z["world"], z["squares"]) if "world" in z and z["squares"] else [],
+                    "squares": {t: sorted(on) for t, on in z.get("squares", {}).items()}, "near": _near(key, z["world"], z["squares"]) if z.get("squares") else [],
                     "walk": {LANDS.get(a, ""): _steps(r[0x1F], GROUND_OF.get(a, 0)) for a in sorted(z["on"])},
                     "scenes": {l: "btl_" + l if "btl_" + l in scenes[z["row"]] else max(scenes[z["row"]], key=scenes[z["row"]].get) for a in z["on"] for l in [LANDS[a]]} if "world" in z
                     else {"": s for s in sorted({floor.get(m) for m in z["maps"]} - {None}, reverse=True)}})
     out.sort(key=lambda z: ("maps" in z, z.get("world", 0), "se" in z["walk"], z["ch"][:1 if "maps" in z else None], z["level"], z["id"]))
-    return {"zones": out, "widths": {n: width(n) for z in out for groups in z["by"].values() for _, group in groups for n, _, _ in group}}
+    return {"zones": out, "tables": [ch for _, ch in TILES], "widths": {n: width(n) for z in out for groups in z["by"].values() for _, group in groups for n, _, _ in group}}
 
 
 # --- DQ V and VI (btl::EncountData): a row (encount_data) of ten monsters, A to J (+ 2), a special party (+ 0xc: encount_special), its level (+ 0xd), its rate (+ 0xf, 3 bits from
@@ -260,10 +260,9 @@ def dq56(key):
         for n, how, table, square, grounds in gallery56.blocks(key, z, lib):
             for i, r in enumerate(table):
                 if r and grounds:
-                    x = zones.setdefault((n, r, how), {"id": f"w{n}.{r}" + (".se" if how == "sea" else ""), "row": r, "world": n, "squares": set(), "ch": set(), "on": Counter()})
-                    x["squares"].add(square); x["on"].update(grounds)
-                    if v == 5:
-                        x["ch"].update((i + 1 + (how == "sea"),) if n == 0 else CHAPTERS5[n])
+                    x = zones.setdefault((n, r, how), {"id": f"w{n}.{r}" + (".se" if how == "sea" else ""), "row": r, "world": n, "squares": {}, "ch": set(), "on": Counter()})
+                    ch = CHAPTERS5[n] or (i + 1 + (how == "sea"),) if v == 5 else (1,)
+                    x["squares"].setdefault(ch[0] - 1, set()).add(square); x["on"].update(grounds); x["ch"].update(ch if v == 5 else ())
         scenes = gallery56._field(key, z, lib)
         link, at = (None, None) if v == 5 else (z.read("assets/monster/link_list.dat"), z.read("assets/monster/monster_at.bin"))
     if v == 5:
@@ -298,11 +297,11 @@ def dq56(key):
         land = lambda kind: "se" if gallery56.LANDS[v][0].get(kind) == "btl_se" else LANDS.get(kind, "")      # noqa: E731
         order = lambda g: [[round(p, 4), [list(m) for m in group]] for group, p in sorted(g.items(), key=lambda i: (-i[1], i[0])) if p > 0]      # noqa: E731
         out.append({**{k: x[k] for k in ("id", "world", "maps") if k in x}, "ch": sorted(x["ch"]), "level": r[0xD], "by": {t: order(g) for t, g in by.items()},
-                    "squares": sorted(x.get("squares", ())), "near": _near(key, n, x["squares"]) if n is not None else [],
+                    "squares": {t: sorted(on) for t, on in x.get("squares", {}).items()}, "near": _near(key, n, x["squares"]) if n is not None else [],
                     "walk": {land(a): round(2 * (START / (2 * loss(a)) + 1)) for a in sorted(x["on"])},
                     "scenes": {land(a): scene(x, a) for a in sorted(x["on"])} if n is not None else {"": s for m in x["maps"][::-1] for s in floor[m][:1] if s}})
     out.sort(key=lambda x: ("maps" in x, x.get("world", 0), "se" in x["walk"], x["ch"][:1 if "maps" in x else None], x["level"], x["id"]))
-    return {"zones": out, "widths": {n: width(n) for x in out for groups in x["by"].values() for _, group in groups for n, _, _ in group}}
+    return {"zones": out, "tables": [(1,), (2,), (3,)] if v == 5 else [()], "widths": {n: width(n) for x in out for groups in x["by"].values() for _, group in groups for n, _, _ in group}}
 
 
 # Dragon Warrior and Dragon Quest (the same code): a battle is one monster, one of the five of a row of EnemyGroupsTbl, each as likely (GetEnemyInRow); a zone is a row: the
@@ -333,14 +332,14 @@ def dw(prg, at, maps):
         near = [w[0] for w in ways if (w[1] // DW_SIDE, w[2] // DW_SIDE) in here] or [min(ways, key=far)[0]] if here and ways else []
         walk = {land: round(1 / (DW_ODDS[c] * (1 if row else 0.25 if land == "mt" else 0.5))) for c, land in DW_LANDS.items() if any(land in lands[q] for q in here)}
         if here:
-            out.append(zone(f"w0.{row}", row, walk, world=0, squares=here, near=list(dict.fromkeys(near)), scenes={"": "outside"}))
+            out.append(zone(f"w0.{row}", row, walk, world=0, squares={0: here}, near=list(dict.fromkeys(near)), scenes={"": "outside"}))
     for n, m in every.items():
         if n in DW_ROWS or n in DW_CAVES:
             floors.setdefault((m["name"], DW_ROWS[n] if n in DW_ROWS else prg[at["en_caves"] + n - DW_CAVES[0]]), []).append(m)
     for (name, row), on in sorted(floors.items(), key=lambda f: sum(prg[at["en_groups"] + 5 * f[0][1]: at["en_groups"] + 5 * f[0][1] + 5])):      # (the monsters: from the weakest on)
         odds = [DW_ODDS[c] for m in on for c in base64.b64decode(m["cells"]) if c in DW_ODDS]
         out.append(zone(f"m{row}.{name}", row, {"": round(len(odds) / sum(odds)) if odds else 16}, maps=[m["id"] for m in on], scenes={"": "dungeon"}))
-    return {"zones": out, "side": DW_SIDE}
+    return {"zones": out, "tables": [()], "side": DW_SIDE}
 
 
 @functools.lru_cache(maxsize=3)

@@ -399,14 +399,14 @@ class Api:
         if name in ("studio_save", "studio_remove", "studio_export"):
             with self.lock:
                 return getattr(studio, {"studio_save": "design_save", "studio_remove": "design_remove", "studio_export": "export_animation"}[name])(**args)
-        if name in ("bonus_state", "bonus_history", "bonus_journal", "bonus_sp"):    # (the port's files only read: outside the lock)
+        if name in ("bonus_state", "bonus_journal", "bonus_sp"):    # (the port's files only read: outside the lock)
             return getattr(bonus, name[6:])(**args)
         if name == "progress_viewed":
             return progress.viewed(**args)
         if name == "progress_view":
             with self.lock:
                 return progress.view(**args)
-        if name in ("bonus_buy", "bonus_unlock", "bonus_reset", "reveal", "quiz_start", "quiz_end"):
+        if name in ("bonus_unlock", "bonus_reset", "quiz_end"):
             lang = args.pop("lang", "en-us")
             with self.lock:
                 got = getattr(bonus, name.removeprefix("bonus_"))(**args)

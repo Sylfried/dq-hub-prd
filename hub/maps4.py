@@ -368,11 +368,40 @@ def people(key, d, name):
     return chapters
 
 
+# a door or a container, by what its objects are called: a jar, a barrel; a wardrobe, a chest of drawers
+THINGS = (("door", "door"), ("tbox", "chest"), ("tubo", "jar"), ("taru", "jar"), ("tansu", "drawer"), ("hikidashi", "drawer"))
+
+
+def things(key, d, c):
+    """The doors and containers (the empty ones too) of a map (its .stg, its picture's objects: the port's cache): [{i: its objects, kind (THINGS; other), n, x, y, z,
+    item, gold, monster, flag}], and {an object (uid): the sound it makes, opened}."""
+    rows, r3 = furniture(key, d), lambda v: round(v, 3)
+    sounds = {uid: furniture_sounds(key)[r["kind"]] for uid, r in rows.items() if r["kind"] in furniture_sounds(key)}
+    out = {}
+    for o in (c or {}).get("objects", ()):
+        row = rows.get(o["uid"]) if o["uid"] else None
+        label = c["names"].get(o["i"], "")
+        if row is None and "door" not in label:
+            continue
+        kind = next((k for part, k in THINGS if part in label), "other")
+        t = out.setdefault((kind, o["uid"] or -1 - o["i"]), {**(row or {}), "i": [], "kind": kind, "x": r3(o["pos"][0]), "y": r3(o["pos"][1]), "z": r3(o["pos"][2])})
+        t["i"].append(o["i"])
+    return [dict(t, n=n) for (_, n), t in out.items() if t["kind"] in ("door", "chest") or n in sounds or t.get("item") or t.get("gold") or t.get("monster")], sounds
+
+
+def holds(key, names):
+    """What there is to take on each map: {a map: [[its kind (THINGS), its taken flag] or, with nothing in it, [its kind, 0, its objects]]}."""
+    out = {}
+    for name in names:
+        have, _ = things(key, _asset(key, f"map/{name}.stg"), gallery4._dq4_map_cache(key, name, day_first=False))
+        out[name] = [[t["kind"], t["flag"]] if t.get("flag") else [t["kind"], 0, *t["i"]] for t in have if t["kind"] != "door"]
+    return {name: have for name, have in out.items() if have}
+
+
 def stage(key, name):
     """What a map has beside its picture (JSON): {floors: [[x, y, z, ...] a polygon], walls: [[x, z, x, z, lowest, highest,
     its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat}],
-    things: [{i: its objects, kind: door, chest or other, x, y, z, item, gold, monster, flag}], sounds: {an object (uid): the one it
-    makes, opened}, people, shown: [the objects (uid) its script shows or hides], music, wagon}."""
+    things, sounds: (things), people, shown: [the objects (uid) its script shows or hides], music, wagon}."""
     d, r3 = _asset(key, f"map/{name}.stg"), lambda v: round(v, 3)
     if d is None:
         raise LookupError(name)
@@ -391,18 +420,7 @@ def stage(key, name):
             ys = [p[1] for p in points]
             out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
     c = gallery4._dq4_map_cache(key, name, day_first=False)
-    rows = furniture(key, d)
-    out["sounds"] = {uid: furniture_sounds(key)[r["kind"]] for uid, r in rows.items() if r["kind"] in furniture_sounds(key)}
-    things = {}
-    for o in (c or {}).get("objects", ()):
-        row = rows.get(o["uid"]) if o["uid"] else None
-        label = c["names"].get(o["i"], "")
-        if row is None and "door" not in label:
-            continue
-        kind = "door" if "door" in label else "chest" if "tbox" in label else "other"
-        t = things.setdefault((kind, o["uid"] or -1 - o["i"]), {**(row or {}), "i": [], "kind": kind, "x": r3(o["pos"][0]), "y": r3(o["pos"][1]), "z": r3(o["pos"][2])})
-        t["i"].append(o["i"])
-    out["things"] = [dict(t, n=n) for (_, n), t in things.items() if t["kind"] in ("door", "chest") or n in out["sounds"] or t.get("item") or t.get("gold") or t.get("monster")]      # (the empty containers too)
+    out["things"], out["sounds"] = things(key, d, c)
     script = _asset(key, f"script/{name}.bin")
     out["people"] = people(key, script, name) if script else []
     uids = {o["uid"] for o in (c or {}).get("objects", ()) if o["uid"]}
@@ -644,7 +662,7 @@ def world(key, n):
 # --- the list of its maps, for their menu ---
 def listing(key, lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
-    label (hub/gallery4.py dq4_map_label)}], story: when it is reached (_story)}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops,
+    label (hub/gallery4.py dq4_map_label)}], story: when it is reached (_story)}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops, holds,
     sheets: the characters' it has, none as long as they were not drawn}; none without the port's maps."""
     from . import sound_contexts
     all_ = gallery4.dq4_map_names(key)
@@ -653,7 +671,8 @@ def listing(key, lang):
         return None
     threading.Thread(target=ENGINES[key].warm, daemon=True).start()
     named = lambda keys: {**sound_contexts.game_names(key, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(key, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
-    common = {"worlds": list(world_ids(key)), "wells": wells(key), "outside": outside(key), "shops": shops(key), "sheets": gallery4.sheets(key)}
+    common = {"worlds": list(world_ids(key)), "wells": wells(key), "outside": outside(key), "shops": shops(key), "sheets": gallery4.sheets(key),
+              "holds": gallery4._dq4_kept(key, f"holds-{len(names)}", gallery4._dq456_files(key), lambda: holds(key, names))}      # (more maps drawn since: read again)
     if _own(key):
         groups, worlds = _own(key).groups(key, lang, names)
         _story(key, groups, _own(key).steps(key))

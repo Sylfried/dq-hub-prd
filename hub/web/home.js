@@ -143,7 +143,7 @@ async function filesOf(entry) {
 function findOpen() {
   if (document.querySelector(".modal.find")) return;
   document.querySelectorAll(".modal").forEach((m) => m.remove());
-  const plain = (x) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), games = [...sideSeriesOf(SIDE.lib).values()].flatMap((s) => s.entries);
+  const games = [...sideSeriesOf(SIDE.lib).values()].flatMap((s) => s.entries);
   const shown = APP.views[APP.current] === APP.views.gallery && GL.data && GL.key;
   const items = [
     ...(shown ? glKinds().filter((k) => k !== "play").map((k) => ({ label: k === "settings" ? t("gl.tab.settings") : glTabName(k), sub: $("gl-title").textContent, hash: `#/library/${GL.key}/${k}` })) : []),
@@ -158,8 +158,8 @@ function findOpen() {
   let at = 0, found = [];
   const mark = () => { [...list.children].forEach((e, i) => { e.setAttribute("aria-selected", i === at); if (i === at) e.scrollIntoView({ block: "nearest" }); }); if (found.length) q.setAttribute("aria-activedescendant", "find-" + at); else q.removeAttribute("aria-activedescendant"); };
   const draw = () => {
-    const words = plain(q.value).split(/\s+/).filter(Boolean);
-    found = (words.length ? items.filter((x) => words.every((w) => plain(`${x.label} ${x.sub} ${x.more || ""}`).includes(w))) : items.filter((x) => x.mine)).slice(0, 40);
+    const words = seekable(q.value).split(/\s+/).filter(Boolean);
+    found = (words.length ? items.filter((x) => words.every((w) => seekable(`${x.label} ${x.sub} ${x.more || ""}`).includes(w))) : items.filter((x) => x.mine)).slice(0, 40);
     at = 0;
     list.innerHTML = found.map((x, i) => { const img = x.tile && tilePic(x.tile); return `<a role="option" tabindex="-1" id="find-${i}" class="hsmall" href="${x.hash}">${x.tile ? `<span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(x.tile.mark)}</span>` : ""}<span><span class="strong">${esc(x.label)}</span>${x.sub ? `<span class="muted small">${esc(x.sub)}</span>` : ""}</span></a>`; }).join("")
       || `<p class="muted" role="status">${esc(t("find.none"))}</p>`;

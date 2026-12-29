@@ -25,7 +25,7 @@ const mgNumber = (v) => v.toLocaleString(LANG);
 function mgTable(head, rows, cls = "") {                      // (cells: HTML)
   return `<div class="mgwrap"><table class="mgtable ${cls}"><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-const mgPart = (k, html) => (html ? `<section><h4>${esc(t("mg.head." + k))}</h4>${html}</section>` : "");
+const mgPart = (k, html) => (html ? `<section><h4 aria-level="3">${esc(t("mg.head." + k))}</h4>${html}</section>` : "");
 const mgList = (keys, vars) => `<ul>${keys.flatMap((k) => t("mg." + k, vars).split("\n")).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const mgEvery = (n) => esc(t("mg.col.every", { n: mgNumber(n) }));
 // what a game has beside its rules: a table by thing
@@ -47,16 +47,16 @@ const MG_PARTS = {
   ranks: (g) => mgPart("prizes", mgTable(["rank", "fee", "prize", "foes"].map((k) => t("mg.col." + k)), g.ranks.map(([fee, n, name, teams], i) => [`<b>${"HGFEDCBA"[i]}</b>`, mgNumber(fee), mgItem(n, name),
     teams.map((team) => `<div>${esc(team.map(([m, many, who]) => mgMonster(m, who) + (many > 1 ? ` ×${many}` : "")).join(", "))}</div>`).join("")]), "mgranks")),
   levels: (g) => mgPart("prizes", mgTable(["level", "style", "who", "prize"].map((k) => t("mg.col." + k)), g.levels.map(([need, who, n, name], i) => [`<b>${i + 1}</b>`, mgNumber(need), esc(t("mg.who." + who)), mgItem(n, name)]), "")),
-  sets: (g) => mgPart("sets", `<div class="mgsets">${[...new Set(g.sets.map((s) => s[0]))].map((bonus) => `<h5>+${bonus}</h5><ul>${g.sets.filter((s) => s[0] === bonus).map((s) => `<li>${esc(s[1].map((x) => x[1] || GL_UNKNOWN).join(", "))}</li>`).join("")}</ul>`).join("")}</div>`),
+  sets: (g) => mgPart("sets", `<div class="mgsets">${[...new Set(g.sets.map((s) => s[0]))].map((bonus) => `<h5 aria-level="4">+${bonus}</h5><ul>${g.sets.filter((s) => s[0] === bonus).map((s) => `<li>${esc(s[1].map((x) => x[1] || GL_UNKNOWN).join(", "))}</li>`).join("")}</ul>`).join("")}</div>`),
   courses: (g) => mgPart("pays", mgTable([t("mg.col.course"), t("mg.col.score")], g.courses.map((need, i) => [`<b>${i + 1}</b>`, need ? esc(t("mg.points", { n: mgNumber(need) })) : "–"]), "num")),
 };
 function mgSheet(g) {
   const places = [...new Set(g.at.map(mgPlace))].filter((x) => x !== GL_UNKNOWN);
-  return `${GL.data.maps4 && g.at.length ? `<div class="gsscene" aria-hidden="true"></div>` : ""}<div class="gshead${GL.data.maps4 && g.at.length ? "" : " flat"}"><span class="gsicon" aria-hidden="true">${glIcon(MG_ICONS[g.id], 18)}</span><div><h3>${esc(t("mg." + g.id))}</h3><p class="muted">${esc(places.join(", ") || GL_UNKNOWN)}</p></div></div>
+  return `${GL.data.maps4 && g.at.length ? `<div class="gsscene" aria-hidden="true"></div>` : ""}<div class="gshead${GL.data.maps4 && g.at.length ? "" : " flat"}"><span class="gsicon" aria-hidden="true">${glIcon(MG_ICONS[g.id], 18)}</span><div><h3 aria-level="2">${esc(t("mg." + g.id))}</h3><p class="muted">${esc(places.join(", ") || GL_UNKNOWN)}</p></div></div>
     <div class="mgbody"><div>${mgPart("rules", mgList(g.rules.map((k) => (k.startsWith("poker.") ? k : k + ".rules")), {}))}${mgPart("tips", mgList(g.tips.map((k) => k + ".tips"), { back: g.back != null ? mgNumber(g.back) : "" }))}</div><div>${
       Object.keys(MG_PARTS).filter((k) => g[k]).map((k) => MG_PARTS[k](g)).join("")}</div></div>`;
 }
-const mgAdvice = () => GL.data.tips.map((th) => `<section class="mgtheme"><h3><span class="gsicon" aria-hidden="true">${glIcon(MG_THEMES[th.id], 18)}</span>${esc(t("tip." + th.id))}</h3>
+const mgAdvice = () => GL.data.tips.map((th) => `<section class="mgtheme"><h3 aria-level="2"><span class="gsicon" aria-hidden="true">${glIcon(MG_THEMES[th.id], 18)}</span>${esc(t("tip." + th.id))}</h3>
     <ul class="mgtips">${th.tips.map(([k, vars]) => `<li>${esc(mgTip(k, vars))}</li>`).join("")}</ul></section>`).join("");
 function mgShow(fresh) {
   const box = $("gl-grid"), row = (b, name, icon, more) => ({ b, name, icon: `<span class="gsicon" aria-hidden="true">${glIcon(icon, 18)}</span>`, known: true, hand: false, ...more });

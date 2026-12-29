@@ -1,6 +1,5 @@
-// A game's shops, the special ones too, place by place in the order of the story: one known once its place was explored (or unlocked by hand); a
-// place's sheet: its shops to choose from, then the one chosen where it is in the game itself (its keeper at its counter), its sign, its goods on
-// their shelf, their price on a tag.
+// A game's shops, the special ones too, place by place in the order of the story, all those of a place side by side: each one where it is in the game itself (its keeper at
+// its counter), its goods and their prices; known once its place was explored (or unlocked by hand). The places' index at their left.
 "use strict";
 
 const GL_SHOPS = {                                           // (what each kind sells: its sign)
@@ -30,7 +29,7 @@ function glShops() {
 const glShopKnown = (s) => s.seen || glOwned("shop." + s.id);
 const glShopHand = (s) => glShopKnown(s) && glByHand("shops", !!GL.seen && s.seen, "shop." + s.id);
 const GL_DW_STORY = [5, 4, 8, 9, 7, 11, 13, 10, 14];         // (Dragon Warrior's maps with a shop, as its journal goes to them)
-// their places, in the order of the story (the game's own steps: hub/maps4.py _story; a place from the first chapter it has a shop in on): {name, known, hand, shops, at: the one shown, ch, step, head: its chapter's name}
+// their places, in the order of the story (the game's own steps: hub/maps4.py _story; a place from the first chapter it has a shop in on): {name, known, shops, open: how many of them are known, ch, step, head: its chapter's name}
 function glShopPlaces() {
   const by = new Map();
   for (const s of glShops()) { const of = s.m || m4Group(s.map); if (!by.has(of)) by.set(of, []); by.get(of).push(s); }
@@ -38,9 +37,7 @@ function glShopPlaces() {
     const seen = shops.some((s) => (s.m ? s.seen : glPlaceSeen(s.map))), open = shops.filter(glShopKnown), from = Math.min(...shops.flatMap((s) => s.lists.flatMap((l) => l.ch || 0)));
     const [ch, step] = Object.entries(of.story || {}).map(([c, n]) => [+c, n]).sort((a, b) => a[1] - b[1]).find(([c]) => c >= from) || [from, GL_DW_STORY.indexOf(of.number)];
     shops.sort((a, b) => GL_SHOP_ORDER.indexOf(a.kind) - GL_SHOP_ORDER.indexOf(b.kind) || (a.lists[0].ch || [0])[0] - (b.lists[0].ch || [0])[0] || a.whole.localeCompare(b.whole, LANG, { numeric: true }));
-    const kept = shops.findIndex((s) => GL.shop && GL.shop.key === GL.key && GL.shop.id === s.id);
-    return { name: shops[0].place, known: seen || open.length > 0, hand: !seen && open.length > 0 && open.every(glShopHand), shops, at: kept >= 0 ? kept : Math.max(0, shops.findIndex(glShopKnown)), kept: kept >= 0,
-      ch, step, head: of.story ? m4ChapterName(m4Four() ? Math.min(ch, 5) : ch) : "" };
+    return { name: shops[0].place, known: seen || open.length > 0, shops, open: open.length, ch, step, head: of.story ? m4ChapterName(m4Four() ? Math.min(ch, 5) : ch) : "" };
   }).sort((a, b) => a.ch - b.ch || a.step - b.step);
 }
 // where a shop is in its place; what a place's are called: two of a kind told apart by where they are, else numbered
@@ -50,7 +47,6 @@ function glShopNames(shops) {
   const at = kinds.map((n, i) => (twice(kinds, i) && glShopPart(shops[i]) ? `${n} · ${glShopPart(shops[i])}` : n));
   return at.map((n, i) => (twice(at, i) ? `${n} (${at.slice(0, i + 1).filter((x) => x === n).length})` : n));
 }
-const glShopIcon = (kind) => `<span class="gsicon" aria-hidden="true">${glIcon(GL_SHOPS[kind], 18)}</span>`;
 // a price as this kind of shop asks it: gold, the casino's coins, mini medals
 function glShopPrice(kind, v) {
   const n = v.toLocaleString(LANG);
@@ -64,33 +60,29 @@ function glShopNotes(s) {
 }
 function glShopGoods(s, l) {
   const good = (x, price) => { const i = x.n != null ? glItemOf(x.n) : (GL.data.items || []).find((o) => o.name === x.name);
-    return `<button type="button" class="gsgood"${i ? ` data-n="${i.n}" title="${esc(t("gl.shop.item"))}"` : " disabled"}>${i && GL.data.icons ? glItemIcon(i.icon) : ""}<span class="gsname">${esc(x.name)}</span>${price != null ? `<span class="gstag">${esc(price)}</span>` : ""}</button>`; };
-  const shelf = (list, head) => (list && list.length ? `${head ? `<h4>${esc(t("gl.svc.trade." + head))}</h4>` : ""}<div class="gsshelf${GL.data.icons ? "" : " bare"}">${list.map((x) => good(x, x.price != null ? glShopPrice(s.kind, x.price) : null)).join("")}</div>` : "");
-  if (s.kind === "trade") return shelf(s.svc.give, "give") + shelf(s.svc.take, "take") + shelf(s.svc.need, "need");
-  const one = (k) => `<div class="gsshelf bare"><span class="gsgood"><span class="gsname">${esc(t(k))}</span><span class="gstag">${esc(glShopPrice("", l.price))}</span></span></div>`;
-  return s.kind === "inn" ? one("gl.svc.inn.night") : s.kind === "coins" ? one("gl.shop.coin") : shelf(l.items);
+    return `<button type="button" class="gsgood"${i ? ` data-n="${i.n}" title="${esc(t("gl.shop.item"))}"` : " disabled"}>${i && GL.data.icons ? glItemIcon(i.icon) : ""}<span>${esc(x.name)}</span>${price != null ? `<b class="gsprice">${esc(price)}</b>` : ""}</button>`; };
+  const list = (all, head) => (all && all.length ? (head ? `<h5 aria-level="4">${esc(t("gl.svc.trade." + head))}</h5>` : "") + all.map((x) => good(x, x.price != null ? glShopPrice(s.kind, x.price) : null)).join("") : "");
+  if (s.kind === "trade") return list(s.svc.give, "give") + list(s.svc.take, "take") + list(s.svc.need, "need");
+  const one = (k) => `<div class="gsgood"><span>${esc(t(k))}</span><b class="gsprice">${esc(glShopPrice("", l.price))}</b></div>`;
+  return s.kind === "inn" ? one("gl.svc.inn.night") : s.kind === "coins" ? one("gl.shop.coin") : list(l.items);
 }
-function glShopSheet(p) {
-  if (!p.known) return glShopUnknown();
-  const names = glShopNames(p.shops), s = p.shops[p.at];
-  return `<h3 class="gsplace">${esc(p.name)}</h3>${p.shops.length > 1 ? `<div class="opts gspick" role="radiogroup" aria-label="${esc(t("gl.shops"))}">${p.shops.map((x, i) =>
-    `<button type="button" role="radio" class="opt" aria-checked="${i === p.at}" data-i="${i}">${glShopKnown(x) ? glIcon(GL_SHOPS[x.kind], 16) : ""}${esc(names[i])}</button>`).join("")}</div>` : ""}<div class="gsone">${glShopKnown(s) ? glShopOne(s) : glShopUnknown()}</div>`;
+// a shop: its sign and what it is called, when it sells (its chapters: a list each), its goods, what is said of it
+function glShopOne(s, name, at = 0) {
+  const l = s.lists[at], where = glShopPart(s), when = (x) => { const c = x.ch.filter((n) => n < 6); return m4ChapterNames(c.length ? c : [5]); };
+  const several = s.lists.length > 1, said = [where && !name.includes(where) ? where : "", l.ch && !several ? when(l) : ""].filter(Boolean).join(" · ");
+  return `<h4 aria-level="3">${glIcon(GL_SHOPS[s.kind], 18)}<span>${esc(name)}</span></h4>${said ? `<p class="muted small">${esc(said)}</p>` : ""}${
+    several ? `<div class="opts gswhen" role="radiogroup" aria-label="${esc(t("gl.map4.chapters"))}">${s.lists.map((x, i) => `<button type="button" role="radio" class="opt" aria-checked="${x === l}" data-l="${i}">${esc(when(x))}</button>`).join("")}</div>` : ""}
+    ${glShopGoods(s, l)}${glShopNotes(s).map((x) => `<p class="muted small gsnote">${esc(x)}</p>`).join("")}`;
 }
-function glShopOne(s, at = 0) {
-  const l = s.lists[Math.min(at, s.lists.length - 1)], where = glShopPart(s), when = (x) => { const c = x.ch.filter((n) => n < 6); return m4ChapterNames(c.length ? c : [5]); };
-  return `<div class="gsscene" aria-hidden="true"></div><div class="gshead">${glShopIcon(s.kind)}<div><h4>${esc(glSvcTitle(s))}</h4>${where ? `<p class="muted">${esc(where)}</p>` : ""}</div></div>${
-    s.lists[0].ch ? s.lists.length > 1 ? `<div class="opts gswhen" role="radiogroup" aria-label="${esc(t("gl.map4.chapters"))}">${s.lists.map((x, i) => `<button type="button" role="radio" class="opt" aria-checked="${x === l}" data-l="${i}">${esc(when(x))}</button>`).join("")}</div>` : `<p class="muted small gswhen">${esc(when(l))}</p>` : ""}
-    <section>${glShopGoods(s, l)}</section>${glShopNotes(s).map((x) => `<p class="small gsnote">${esc(x)}</p>`).join("")}`;
-}
-const glShopUnknown = () => `<div class="gsscene">${glItemQ()}</div><div class="gshead"><div><h3>${GL_UNKNOWN}</h3></div></div>`;
 // its place as the game shows it, its keeper in the middle: DQ IV's in 3D (maps4.js), Dragon Warrior's by its blocks
 function glShopScene(box, s, at) {
-  if (GL.data.maps4) { m4Scene(box, s.map, s.lists[at || 0].ch[0], s); return; }
+  if (GL.data.maps4) return m4Shot(box, s.map, s.lists[at].ch[0], s);
   const m = s.m, W = Math.min(15, m.w), H = Math.min(8, m.h), x0 = Math.max(0, Math.min(m.w - W, s.who.x - (W >> 1))), y0 = Math.max(0, Math.min(m.h - H, s.who.y - 3));
   const cv = document.createElement("canvas"), g = cv.getContext("2d"), one = document.createElement("canvas"), map = glMapCanvas(m, undefined, true), models = new Map(GL.data.models.filter((x) => x.kind === "characters").map((x) => [x.id, x]));
   const d = devicePixelRatio || 1, bw = box.clientWidth, bh = box.clientHeight, k = Math.ceil(Math.max(bw / W, bh / H) / 16 * d - 1e-6) / d;      // (over the whole place, a pixel of the game a whole number of the screen's)
   cv.width = W * 16; cv.height = H * 16; box.append(cv);
-  Object.assign(cv.style, { width: cv.width * k + "px", height: cv.height * k + "px", left: Math.round((bw - cv.width * k) / 2 * d) / d + "px", top: Math.round((bh - cv.height * k) / 2 * d) / d + "px" });
+  const mid = (room, side, at) => Math.round(Math.min(0, Math.max(room - side * 16 * k, room / 2 - (at + 0.5) * 16 * k)) * d) / d + "px";      // (its keeper in the middle, but at the map's edge)
+  Object.assign(cv.style, { width: cv.width * k + "px", height: cv.height * k + "px", left: mid(bw, W, s.who.x - x0), top: mid(bh, H, s.who.y - y0) });
   const draw = () => {
     if (!cv.isConnected) return;
     g.drawImage(map, (x0 + 1) * 16, (y0 + 1) * 16, W * 16, H * 16, 0, 0, W * 16, H * 16);
@@ -105,35 +97,52 @@ function glShopScene(box, s, at) {
   requestAnimationFrame(draw);
 }
 function glShopList(fresh) {
-  const box = $("gl-grid"), places = glShopPlaces();
+  const box = $("gl-grid"), places = glShopPlaces(), key = (s) => "shop." + s.id, by = new Map(places.flatMap((p) => { const names = glShopNames(p.shops); return p.shops.map((s, i) => [key(s), [s, names[i]]]); }));
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
   glGameFont();
-  const key = (s) => "shop." + s.id, count = (list) => `<span class="jcount">${list.filter((p) => p.known).length}/${list.length}</span>`;
-  const rows = places.map((p, i) => {
-    const open = p.shops.filter(glShopKnown), first = p.head && (!i || places[i - 1].head !== p.head);
-    // (its key: that of the shop it is known by alone, or that a click unlocks)
-    return { ...p, num: i + 1, b: !p.known ? key(p.shops[p.at]) : p.hand && open.length === 1 ? key(open[0]) : "", more: `<span class="gssigns" aria-hidden="true">${[...new Set(open.map((s) => s.kind))].map((k) => glIcon(GL_SHOPS[k], 15)).join("")}</span>`,
-      head: first ? `<h3 class="glirow" aria-level="2"><span>${esc(p.head)}${count(places.filter((x) => x.head === p.head))}</span></h3>` : "" };
-  });
-  const bind = (card, s, at) => {
-    glShopScene(card.querySelector(".gsscene"), s, at);
-    card.querySelectorAll(".gsgood[data-n]").forEach((b) => (b.onclick = () => { GL.item = { key: GL.key, n: +b.dataset.n }; glGo("items"); }));
-    card.querySelectorAll(".gswhen [data-l]").forEach((b) => (b.onclick = () => {
-      const i = +b.dataset.l;
-      card.querySelector(".gsone").innerHTML = glShopOne(s, i);
-      bind(card, s, i); card.querySelector(`.gswhen [data-l="${i}"]`).focus();
-    }));
+  const shop = (s) => {
+    const b = key(s), known = glShopKnown(s), hand = glShopHand(s), name = by.get(b)[1], came = glCame(b, hand) ? " glreveal" : "";
+    return known ? `<article class="panel gsb${hand ? " glmanual" : ""}${came}" data-v="${b}">${hand ? glPress(false, t("bonus.hide"), name, true) : ""}<div class="gsscene" aria-hidden="true"></div><div class="gsone">${glShopOne(s, name)}</div></article>`
+      : `<article class="panel gsb unmet glclick${came}" data-v="${b}">${glPress(true, t("bonus.unveil"), GL_UNKNOWN)}<div class="gsscene">${glItemQ()}</div><div class="gsone"><h4 class="mystery" aria-level="3">${GL_UNKNOWN}</h4></div></article>`;
   };
-  glShelf(box, rows, { tab: "shops", most: 460, sheet: glShopSheet, at: rows.findIndex((r) => r.kept), all: places.flatMap((p) => p.shops.map(key)),
-    on: (r) => { const s = r.shops[r.at]; return { b: key(s), known: glShopKnown(s), hand: glShopHand(s), name: glSvcTitle(s), num: r.num }; },
-    pick: (r, card, again) => {
-      const s = r.shops[r.at], pick = card.querySelector(".gspick");
-      GL.shop = { key: GL.key, id: s.id };
-      if (glShopKnown(s)) bind(card, s, 0);
-      if (pick) arrowList(pick, "button", (b) => b.click(), true);
-      card.querySelectorAll(".gspick button").forEach((b) => (b.onclick = () => { r.at = +b.dataset.i; again().querySelector(".gspick [aria-checked=true]").focus(); }));
-    } });
-  if (fresh) animateIn(box, 0);
+  const name = (p) => (p.known ? p.name : GL_UNKNOWN), heads = [...new Set(places.map((p) => p.head))], under = (h) => places.filter((p) => p.head === h);
+  box.innerHTML = `<div class="gss"><nav class="panel gsidx" aria-label="${esc(t("mg.col.place"))}">${heads.map((h) => (h ? `<h3 aria-level="2">${esc(h)}</h3>` : "") + under(h).map((p) =>
+      `<button type="button" data-p="${places.indexOf(p)}"><span${p.known ? "" : ' class="mystery"'}>${esc(name(p))}</span><span class="jcount">${p.open}/${p.shops.length}</span></button>`).join("")).join("")}</nav>
+    <div><label class="gsto"><span class="muted">${esc(t("mg.col.place"))}</span><select class="sel">${heads.map((h) => { const all = under(h).map((p) => `<option value="${places.indexOf(p)}">${esc(name(p))}</option>`).join(""); return h ? `<optgroup label="${esc(h)}">${all}</optgroup>` : all; }).join("")}</select></label>
+    <div class="gsall">${places.map((p, i) => `<section class="gsp" data-p="${i}" style="--n:${p.shops.length}"><h3 aria-level="2"${p.known ? "" : ' class="mystery"'}>${esc(name(p))}<span class="muted small">${esc([p.head, p.open + "/" + p.shops.length].filter(Boolean).join(" · "))}</span></h3><div class="gsbs">${p.shops.map(shop).join("")}</div></section>`).join("")}</div></div></div>`;
+  const index = [...box.querySelectorAll(".gsidx button")], parts = [...box.querySelectorAll(".gsp")], pick = box.querySelector(".gsto select"), nav = box.querySelector(".gsidx");
+  const mark = (i) => {
+    index.forEach((x, k) => (k === i ? x.setAttribute("aria-current", "true") : x.removeAttribute("aria-current"))); pick.value = i;
+    if (index[i].offsetTop < nav.scrollTop || index[i].offsetTop + index[i].offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = index[i].offsetTop - nav.clientHeight / 2;
+  };
+  const go = (i) => { mark(i); parts[i].scrollIntoView({ block: "start", behavior: $("app").dataset.motion === "reduced" ? "auto" : "smooth" }); };
+  index.forEach((b) => (b.onclick = () => go(+b.dataset.p)));
+  pick.onchange = () => go(+pick.value);
+  if (index.length) arrowList(nav, "button");
+  const seen = () => {                                        // (the place at the top of the sight lit in the index: the one chosen when several are side by side there)
+    const line = box.getBoundingClientRect().top + 60, tops = parts.map((x) => x.getBoundingClientRect().top), top = tops[Math.max(0, tops.findLastIndex((y) => y <= line))];
+    if (tops[index.findIndex((x) => x.hasAttribute("aria-current"))] !== top) mark(tops.indexOf(top));
+  };
+  box.onscroll = () => { if (parts[0] && parts[0].isConnected) requestAnimationFrame(seen); else box.onscroll = null; };
+  if (parts.length) seen();
+  const goods = (el) => {
+    const [s, called] = by.get(el.dataset.v);
+    el.querySelectorAll(".gsgood[data-n]").forEach((b) => (b.onclick = () => { GL.item = { key: GL.key, n: +b.dataset.n }; glGo("items"); }));
+    el.querySelectorAll(".gswhen [data-l]").forEach((b) => (b.onclick = () => {
+      const at = +b.dataset.l;
+      el.querySelector(".gsone").innerHTML = glShopOne(s, called, at);
+      glShopScene(el.querySelector(".gsscene"), s, at); goods(el); el.querySelector(`.gswhen [data-l="${at}"]`).focus();
+    }));
+    if (el.querySelector(".gswhen button")) arrowList(el.querySelector(".gswhen"), "button", (b) => b.click(), true);
+  };
+  box.querySelectorAll(".gsb").forEach((el) => {
+    const unmet = el.classList.contains("unmet");
+    if (!unmet) goods(el);
+    const press = el.querySelector(".glpress");
+    if (press) press.onclick = () => (unmet ? glUnveil(el.dataset.v) : glHide(el.dataset.v));
+  });
+  glNear(box, box.querySelectorAll(".gsb:not(.unmet)"), (el) => glShopScene(el.querySelector(".gsscene"), by.get(el.dataset.v)[0], 0));
+  if (fresh) { box.scrollTop = 0; animateIn(box, 0); }
 }

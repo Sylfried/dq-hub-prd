@@ -2,7 +2,7 @@
 adventure; once unlocked, for good. The RetroAchievements set's moments (the DS game's), his list (every item, every monster and its loot, every
 destination of Zoom, the mini medal king's last reward, every character at level 99, everything found), the Dragon Warrior port's equivalents (the
 level, the first victory, an excellent move, the difficulty, the challenges, the randomizer modes, its own: no wipe-out, a low level, a swift end)
-and their points (the hub's DQ4M: they pay for its bonuses, hub/bonus.py). Their names and descriptions are in the language files
+and their points (the hub's DQ4M, hub/bonus.py). Their names and descriptions are in the language files
 (`achievements.<id>`, `achievements.<id>.desc`); here, what unlocks each one and its points.
 
 Kept with what the player has seen (core/progress.py, <saves>/progress.json): `facts` only ever grow, `achievements` {id: time}. Read by the hub

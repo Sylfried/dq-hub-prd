@@ -262,13 +262,11 @@ function glEditor(fresh) {
     const cvs = glEdBlocks(ed.set).cvs;
     pal.innerHTML = `<div class="gledsets" role="tablist" aria-label="${esc(t("gl.ed.kind"))}">${Object.keys(E.sets).map((k) => `<button type="button" class="stab" role="tab" data-set="${k}" aria-selected="${k === ed.set}">${esc(t("gl.group." + k))}</button>`).join("")}</div>
       <div class="gledblocks">${E.sets[ed.set].map((b) => {
-        const own = glTileOwned(b), name = own ? glEdName(ed.set, b) : lockedName("tile." + b);
-        return `<button type="button" class="gledblock${own ? "" : " locked"}" data-b="${b}" aria-pressed="${b === ed.block}" title="${esc(name)}" aria-label="${esc(name)}"><canvas width="16" height="16"></canvas></button>`;
+        const name = glEdName(ed.set, b);
+        return `<button type="button" class="gledblock" data-b="${b}" aria-pressed="${b === ed.block}" title="${esc(name)}" aria-label="${esc(name)}"><canvas width="16" height="16"></canvas></button>`;
       }).join("")}</div>`;
     pal.querySelectorAll(".gledblock").forEach((el) => {
       el.querySelector("canvas").getContext("2d").drawImage(cvs[+el.dataset.b], 0, 0);
-      // (a block not shown in the game yet: bought here, 5 points)
-      if (el.classList.contains("locked")) { el.onclick = () => glBuy("tile." + el.dataset.b, () => { ed.block = +el.dataset.b; }); return; }
       el.onclick = () => { ed.block = +el.dataset.b; if (ed.tool === "erase" || ed.tool === "select") tool("pencil"); swatch(); shut(); };
     });
     pal.querySelectorAll("[data-set]").forEach((el) => (el.onclick = () => {
@@ -278,7 +276,6 @@ function glEditor(fresh) {
       build(); swatch(); palette(); draw(); status();
     }));
   };
-  const lockedName = (b) => `${GL.bonus && GL.bonus.prices[b] ? `${GL.bonus.prices[b]} ${glPointsName()} ` : ""}???`;
   pick.onclick = () => { palette(); if (open(pal, pick)) (pal.querySelector('.gledblock[aria-pressed="true"]') || pal.querySelector(".gledblock")).focus(); };
   const npcSwatch = () => {
     const m = models.get(ed.npc) || glEdModels()[0];
@@ -290,8 +287,8 @@ function glEditor(fresh) {
   const npcPalette = () => {
     const m = models.get(ed.npc), dirs = ["up", "right", "down", "left"];
     npcPal.innerHTML = `<div class="gledblocks">${glEdModels().map((x) => {
-        const own = glCharOwned(x.id), name = own ? glName(x) : lockedName("char." + x.id);
-        return `<button type="button" class="gledblock${own ? "" : " locked"}" data-m="${esc(x.id)}" aria-pressed="${x.id === ed.npc}" title="${esc(name)}" aria-label="${esc(name)}"><canvas width="16" height="16"></canvas></button>`;
+        const name = glName(x);
+        return `<button type="button" class="gledblock" data-m="${esc(x.id)}" aria-pressed="${x.id === ed.npc}" title="${esc(name)}" aria-label="${esc(name)}"><canvas width="16" height="16"></canvas></button>`;
       }).join("")}</div>
       <div class="gleddirs" role="group" aria-label="${esc(t("gl.ed.dir"))}">${dirs.map((d) => `<button type="button" class="btn small" data-d="${d}" aria-pressed="${d === ed.dir}"${m && !m.orients.includes(d) ? " disabled" : ""}>${esc(t("gl.ed.dir." + d))}</button>`).join("")}</div>`;
     npcPal.querySelectorAll("[data-m]").forEach((el) => {
@@ -299,7 +296,6 @@ function glEditor(fresh) {
       // (each facing the way chosen; one that cannot: as it stands)
       const cv = el.querySelector("canvas");
       cv.getContext("2d").drawImage(glSpriteCv(x, x.orients.includes(ed.dir) ? npcFrame({ model: x.id, dir: ed.dir }, 0) : x.poses[x.front] ?? 0), 0, 0);
-      if (el.classList.contains("locked")) { cv.insertAdjacentHTML("afterend", glSweep(glShapeUrl(cv, 2))); el.onclick = () => glBuy("char." + x.id, () => { ed.npc = x.id; ed.tool = "npc"; }); return; }
       el.onclick = () => { ed.npc = x.id; if (!x.orients.includes(ed.dir)) ed.dir = x.front; tool("npc"); npcSwatch(); npcPalette(); };
     });
     npcPal.querySelectorAll("[data-d]").forEach((el) => (el.onclick = () => { ed.dir = el.dataset.d; tool("npc"); npcSwatch(); npcPalette(); }));
@@ -317,7 +313,7 @@ function glEditor(fresh) {
         <label class="field"><span class="lbl">${esc(t("gl.ed.height"))}</span><input type="number" min="1" max="${GL_ED_MAX}" value="${ed.h}" data-k="h"></label>
         <button type="button" class="btn small gledresize">${esc(t("gl.ed.resize"))}</button></div>
       <label class="field"><span class="lbl">${esc(t("gl.ed.load"))}</span><select class="sel gledload"><option value="">${esc(t("gl.ed.load.none"))}</option>${
-        M.groups.map((g) => `<optgroup label="${esc(g.maps.some(glMapOwned) ? (g.place || t("gl.mapgroup." + g.id)) : "???")}">${g.maps.map((x) => `<option value="${esc(x.id)}">${esc(glMapOwned(x) ? glMapName(x) : lockedName("map." + x.number))}</option>`).join("")}</optgroup>`).join("")}</select></label>
+        M.groups.map((g) => `<optgroup label="${esc(g.place || t("gl.mapgroup." + g.id))}">${g.maps.map((x) => `<option value="${esc(x.id)}">${esc(glMapName(x))}</option>`).join("")}</optgroup>`).join("")}</select></label>
       <button type="button" class="btn small gledclear">${esc(t("gl.ed.clear"))}</button>
       <div class="field gleddesigns"><span class="lbl">${esc(t("gl.ed.design"))}</span>
         <div class="row-wrap"><input type="text" class="gledname" maxlength="60" placeholder="${esc(t("gl.ed.design.name"))}" aria-label="${esc(t("gl.ed.design.name"))}"><button type="button" class="btn small gledsave">${esc(t("gl.ed.design.save"))}</button></div>
@@ -338,7 +334,6 @@ function glEditor(fresh) {
     mapPop.querySelector(".gledload").onchange = (ev) => {
       const m = glMapOf(ev.target.value);
       if (!m) return;
-      if (!glMapOwned(m)) { ev.target.value = ""; glBuy("map." + m.number); return; }      // (as in Maps, the same price)
       keep();
       const raw = atob(m.cells), cells = new Uint8Array(m.w * m.h);
       for (let i = 0; i < cells.length; i++) { const b = raw.charCodeAt(i); cells[i] = m.set === "world" && E.water.includes(b) ? E.water[0] : b; }    // (its shores: drawn)
@@ -402,10 +397,9 @@ function glEditor(fresh) {
     if (ev.button === 1 || (ev.button === 0 && space)) { drag = { pan: true, x: ev.clientX, y: ev.clientY }; cv.setPointerCapture(ev.pointerId); box.classList.add("moving"); ev.preventDefault(); return; }
     if (ev.button === 2 || (ev.button === 0 && ed.tool === "pick")) {      // (the block under it, as RPG Maker's right button; a character: it)
       const i = inside(at) ? npcAt(at[0], at[1]) : -1;
-      // (only what is unlocked)
-      if (i >= 0) { if (glCharOwned(ed.npcs[i].model)) { ed.npc = ed.npcs[i].model; ed.dir = ed.npcs[i].dir; npcSwatch(); tool("npc"); } return; }
+      if (i >= 0) { ed.npc = ed.npcs[i].model; ed.dir = ed.npcs[i].dir; npcSwatch(); tool("npc"); return; }
       const b = inside(at) ? ed.cells[at[1] * ed.w + at[0]] : -1;
-      if (E.sets[ed.set].includes(b) && glTileOwned(b)) { ed.block = b; swatch(); if (["erase", "select", "npc", "pick"].includes(ed.tool)) tool("pencil"); }
+      if (E.sets[ed.set].includes(b)) { ed.block = b; swatch(); if (["erase", "select", "npc", "pick"].includes(ed.tool)) tool("pencil"); }
       return;
     }
     if (ev.button === 0 && ed.tool === "npc") {               // (a character put there, or the one there replaced)
@@ -668,10 +662,6 @@ const glEdModes = () => `<div class="opts gledmodes" role="radiogroup" aria-labe
 function glEdModesBind(box) {
   box.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { if (glEdMode() === b.dataset.mode) return; glEd().mode = b.dataset.mode; glShow(); }));
 }
-// the Designer's characters: loaded once in the game, or bought (5 points each), all of them once the
-// game is finished (hub/bonus.py: char.<model>); its blocks the same (tile.<block>)
-const glCharOwned = (id) => glOwned("char." + id);
-const glTileOwned = (b) => glOwned("tile." + b);
 // the exports: everything (the game's screen, the message over it), the map alone, the message alone
 function glDesignerExport(anchor, parts, folder) {         // (folder: every part saved, together in a folder of their own)
   const f = store("hub.bonus.format") || "png", sc = +(store("hub.bonus.scale") || 3), what = parts.find((x) => x.id === store("hub.designer.export")) || parts[0];
@@ -714,15 +704,12 @@ function glMessages(fresh) {
   const box = $("gl-grid");
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
-  const S = glMsgState(), p = glPointsName();
+  const S = glMsgState();
   const M = GL.data.maps, designs = (GL.designs && GL.designs.key === GL.key && GL.designs.list) || {}, chars = M.chars || [];
   if (!GL.designs || GL.designs.key !== GL.key) glDesigns().then(() => { if (GL.kind === "tiles" && box.querySelector(".glmsgtext")) glMessages(false); });
-  if (S.back !== GL_MSG_EDITOR && !glDesignOf(S.back) && !(glMapOf(S.back) && glMapOwned(glMapOf(S.back)))) S.back = GL_MSG_EDITOR;
+  if (S.back !== GL_MSG_EDITOR && !glDesignOf(S.back) && !glMapOf(S.back)) S.back = GL_MSG_EDITOR;
   const dirs = ["up", "right", "down", "left"], people = glEdModels();
-  if (!glCharOwned(S.hero.model)) S.hero.model = "hero";
-  const price = (b) => (GL.bonus && GL.bonus.prices[b] ? `${GL.bonus.prices[b]} ${p} ` : "");
-  // (the backgrounds: the Designer's map, its scenes, the maps of the game unlocked in Maps; the others
-  // to buy here as there, at the same price)
+  // (the backgrounds: the Designer's map, its scenes, the maps of the game)
   box.innerHTML = `<div class="glmsgside">${glEdModes()}
       <label class="field"><span class="lbl">${esc(t("gl.msg.text"))}</span><textarea class="glmsgtext" rows="8" spellcheck="false" placeholder="${esc(t(glMsgLayout().font ? "gl.msg.placeholder.ja" : "gl.msg.placeholder"))}">${esc(S.text)}</textarea></label>
       ${chars.length ? `<div class="glmsgchars panel" role="group" aria-label="${esc(t("gl.msg.chars"))}">${chars.map((c) => `<button type="button" class="glmsgchar" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
@@ -730,9 +717,9 @@ function glMessages(fresh) {
       <div class="glmsgscreen"${S.screen ? "" : " hidden"}>
       <label class="field glmsgback"><span class="lbl">${esc(t("gl.msg.back"))}</span><select class="sel"><option value="${GL_MSG_EDITOR}"${S.back === GL_MSG_EDITOR ? " selected" : ""}>${esc(t("gl.msg.back.editor"))}</option>${
         Object.keys(designs).length ? `<optgroup label="${esc(t("gl.ed.design"))}">${Object.keys(designs).map((n) => `<option value="${esc("design:" + n)}"${"design:" + n === S.back ? " selected" : ""}>${esc(n)}</option>`).join("")}</optgroup>` : ""}${
-        M.groups.map((g) => `<optgroup label="${esc(g.maps.some(glMapOwned) ? (g.place || t("gl.mapgroup." + g.id)) : "???")}">${g.maps.map((x) => `<option value="${esc(x.id)}"${x.id === S.back ? " selected" : ""}>${esc(glMapOwned(x) ? glMapName(x) : price("map." + x.number) + "???")}</option>`).join("")}</optgroup>`).join("")}</select></label>
+        M.groups.map((g) => `<optgroup label="${esc(g.place || t("gl.mapgroup." + g.id))}">${g.maps.map((x) => `<option value="${esc(x.id)}"${x.id === S.back ? " selected" : ""}>${esc(glMapName(x))}</option>`).join("")}</optgroup>`).join("")}</select></label>
       <div class="glmsghero"><label class="check"><input type="checkbox" class="glmsgshow"${S.hero.show ? " checked" : ""}><span>${esc(t("gl.msg.hero.show"))}</span></label>
-        <label class="field"><span class="lbl">${esc(t("gl.msg.hero.skin"))}</span><select class="sel glmsgskin">${people.map((x) => `<option value="${esc(x.id)}"${x.id === S.hero.model ? " selected" : ""}>${esc(glCharOwned(x.id) ? glName(x) : price("char." + x.id) + "???")}</option>`).join("")}</select></label>
+        <label class="field"><span class="lbl">${esc(t("gl.msg.hero.skin"))}</span><select class="sel glmsgskin">${people.map((x) => `<option value="${esc(x.id)}"${x.id === S.hero.model ? " selected" : ""}>${esc(glName(x))}</option>`).join("")}</select></label>
         <span class="lbl">${esc(t("gl.ed.dir"))}</span><div class="gleddirs" role="group" aria-label="${esc(t("gl.ed.dir"))}">${dirs.map((d) => `<button type="button" class="btn small" data-d="${d}" aria-pressed="${d === S.hero.dir}">${esc(t("gl.ed.dir." + d))}</button>`).join("")}</div>
         <p class="muted small">${esc(t("gl.msg.hero.move"))}</p></div></div>
       <div class="row-wrap"><button type="button" class="btn small glmsgplay">${glIcon("M7 4.5v15l12-7.5z", 16)}${esc(t("gl.msg.play"))}</button>
@@ -764,16 +751,13 @@ function glMessages(fresh) {
   box.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { S.screen = b.dataset.s === "1"; box.querySelectorAll("[data-s]").forEach((x) => x.setAttribute("aria-checked", x === b)); box.querySelector(".glmsgscreen").hidden = !S.screen; show(); }));
   const backSel = box.querySelector(".glmsgback select");
   backSel.onchange = () => {
-    const x = glMapOf(backSel.value);
-    if (x && !glMapOwned(x)) { const was = S.back; backSel.value = was; glBuy("map." + x.number, () => { S.back = x.id; S.hero.at = null; }); return; }
     S.back = backSel.value; S.hero.at = null; glMsgState(); show();
   };
-  // the character: shown or not, his look (those unlocked; the others to buy), the way he faces; a click on the screen moves
+  // the character: shown or not, his look, the way he faces; a click on the screen moves
   // him where he can walk, or opens (or closes again) a chest or a door there
   box.querySelector(".glmsgshow").onchange = (ev) => { S.hero.show = ev.target.checked; show(); };
   const skin = box.querySelector(".glmsgskin");
   skin.onchange = () => {
-    if (!glCharOwned(skin.value)) { const id = skin.value; skin.value = S.hero.model; glBuy("char." + id, () => { S.hero.model = id; }); return; }
     S.hero.model = skin.value; show();
   };
   box.querySelectorAll(".glmsghero [data-d]").forEach((b) => (b.onclick = () => { S.hero.dir = b.dataset.d; box.querySelectorAll(".glmsghero [data-d]").forEach((x) => x.setAttribute("aria-pressed", x === b)); show(); }));
@@ -943,7 +927,7 @@ function glEdPicture(k) {
 // the map editor's keys (the tiles' tab), unless something is typed or a window is over it
 const glEdKey = (ev) => {
   const box = $("gl-grid"), typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
-  if (GL.peek || !GL.edKeys || !box || !box.classList.contains("gledit") || APP.views[APP.current] !== APP.views.gallery || typing || document.querySelector(".modal")) return;
+  if (!GL.edKeys || !box || !box.classList.contains("gledit") || APP.views[APP.current] !== APP.views.gallery || typing || document.querySelector(".modal")) return;
   if (GL.edKeys(ev)) { ev.preventDefault(); ev.stopPropagation(); }
 };
 window.addEventListener("keydown", glEdKey, true);

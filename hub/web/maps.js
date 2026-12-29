@@ -9,13 +9,15 @@
 // the middle of the sight the place where they lead; on the world only, under each entrance, the name of where it
 // leads in the game's window and font. Each map drawn once (its blocks in the palette of its kind). ---
 const GL_MAP_Z = 2;                                         // the maps' 100 %
-const GL_VEIL = "#8898a0";                                  // (the lands not explored: the grey of DQ IV's map)
+// the lands not explored: a colour of the theme; the maps (the Groups' too) drawn again when it changes (app.js applyTheme)
+const glVeil = () => (GL.veil = getComputedStyle($("gl-grid")).getPropertyValue("--surface2").trim());
+function glRetint() { const was = GL.veil; if (was && $("gl-grid") && ["maps", "groups"].includes(GL.kind) && GL.dataKey === GL.key + "|" + LANG && glVeil() !== was) glCards(false); }
 function glMapCanvas(m, inside, clear) {
   const M = GL.data.maps;
   if (!GL.mapCache || GL.mapCache.key !== GL.dataKey) GL.mapCache = { key: GL.dataKey, imgs: {}, cvs: {} };
   const C = GL.mapCache;
-  const fog = clear ? null : glFog(m);                       // (clear: under the magnifier)
-  const key = m.id + "|" + (m.changes || []).filter((c) => glDone(c.when)).map((c) => c.when).join(",") + (inside ? "|in" : "") + "|" + glOpened(m).join(";") + (fog ? "|" + fog.key : "");
+  const fog = clear ? null : glFog(m), veil = fog && glVeil();      // (clear: under the magnifier)
+  const key = m.id + "|" + (m.changes || []).filter((c) => glDone(c.when)).map((c) => c.when).join(",") + (inside ? "|in" : "") + "|" + glOpened(m).join(";") + (fog ? "|" + fog.key + veil : "");
   if (C.cvs[key]) return C.cvs[key];
   if (!C.imgs[m.set]) {
     const rgb = M.palettes[m.set].map((c) => (c ? [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : [0, 0, 0]));
@@ -36,8 +38,8 @@ function glMapCanvas(m, inside, clear) {
     m.ring.left.forEach((b, y) => ctx.putImageData(img[b], 0, (y + 1) * 16));
     m.ring.right.forEach((b, y) => ctx.putImageData(img[b], (m.w + 1) * 16, (y + 1) * 16));
   }
-  // (the overworld's lands not explored yet: their grey shape on the sea, as DQ IV's map in the game)
-  ctx.fillStyle = GL_VEIL;
+  // (the overworld's lands not explored yet: their shape on the sea, as DQ IV's map in the game)
+  if (fog) ctx.fillStyle = veil;
   for (let i = 0; i < cells.length; i++) {
     const b = cells.charCodeAt(i), x = i % m.w, y = Math.floor(i / m.w);
     if (fog && !fog.seen(x, y) && !M.editor.water.includes(b)) ctx.fillRect((x + 1) * 16, (y + 1) * 16, 16, 16);
@@ -49,7 +51,61 @@ function glMapCanvas(m, inside, clear) {
   cv.dataset.beyond = dark ? "" : tile.toDataURL();
   return (C.cvs[key] = cv);
 }
-// --- the maps (as the monsters, a map unlocked stays unlocked), shown as a file has them or free. A file
+// --- the tab, the same for every game: at the left a panel (the adventure, the map, what Libre chooses, the places known and what is left to take there,
+// the map's music: jukebox.js jbMini), beside it the stage where the map shows; both kept from one map to the next ---
+const GL_SITE_ICONS = { town: "M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5", castle: "M4 21V8h3v3h3V6h4v5h3V8h3v13zM10 21v-5h4v5", cave: "M3 20c0-9 4-15 9-15s9 6 9 15zM9 20c0-4 1-6 3-6s3 2 3 6",
+  tower: "M8 21V8l4-5 4 5v13zM6 21h12M12 11v3", place: "M12 21c4.500-4.500 7-8 7-11.500a7 7 0 1 0-14 0C5 13 7.500 16.500 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z" };
+const GL_SITE_HEADS = { town: "gl.site.towns", castle: "gl.site.towns", cave: "gl.site.caves", tower: "gl.site.caves", place: "gl.site.others" }, GL_TAKES = ["chest", "jar", "drawer", "other"];
+function glStage() {
+  if (!$("gl-stage")) $("gl-grid").innerHTML = `<aside class="panel mpside" id="gl-side" aria-label="${esc(t("gl.maps.go"))}"><div class="mptop"></div>
+    <input type="search" class="inp" placeholder="${esc(t("gl.site.find"))}" aria-label="${esc(t("gl.site.find"))}" hidden><div class="mplist"></div><section class="mphold"></section><div id="gl-mapmusic"></div></aside><div class="panel mpstage" id="gl-stage"></div>`;
+  return $("gl-stage");
+}
+// what several places hold together: {a kind of container: [those taken, all of them]}
+const glHold = (all) => Object.fromEntries(GL_TAKES.map((k) => [k, all.reduce(([a, b], h) => (h[k] ? [a + h[k][0], b + h[k][1]] : [a, b]), [0, 0])]).filter(([, n]) => n[1]));
+// menus: [[its name (none: several menus, unnamed), its menu]]; sites: the places known, in the story's order ({id, name, icon, to: its map, have: what it holds: glHold}); here: the one shown;
+// at: {name, have} of what is shown; go(a map): shown
+function glMapSide({ menus, sites, here, at, go }) {
+  const side = $("gl-side"), [top, find, list, hold] = side.children, free = !glFile(), was = document.activeElement;
+  const again = side.contains(was) && was !== find && !GL.walk.on && (was.dataset.k ? `[data-k="${was.dataset.k}"]` : "." + was.classList[1]);
+  const count = ([got, all]) => (free ? all : got + "/" + all), sum = (have) => Object.values(have).reduce(([a, b], n) => [a + n[0], b + n[1]], [0, 0]);
+  top.innerHTML = menus.filter(([, menu]) => menu).map(([name, menu]) => (name ? `<label class="mpsel"><span class="muted">${esc(name)}</span>${menu}</label>` : `<div class="mpfree">${menu}</div>`)).join("");
+  find.hidden = !sites.length;
+  const row = (s) => { const n = sum(s.have); return `<button type="button" data-k="${esc(s.id)}"${s.id === here ? ' aria-current="true"' : ""}><i>${glIcon(GL_SITE_ICONS[s.icon], 17)}</i><span>${esc(s.name)}</span>${n[1] ? `<span class="jcount">${count(n)}</span>` : ""}</button>`; };
+  const head = (s) => (s.icon === "cave" && !GL.data.maps4 ? "gl.mapgroup.caves" : GL_SITE_HEADS[s.icon]), heads = ["gl.site.towns", "gl.site.caves", "gl.mapgroup.caves", "gl.site.others"], y = list.scrollTop, moved = list.dataset.here !== here;
+  list.innerHTML = heads.map((h) => { const of = sites.filter((s) => head(s) === h); return of.length ? `<section><h3 aria-level="2">${esc(t(h))}</h3>${of.map(row).join("")}</section>` : ""; }).join("") + `<p class="muted" hidden>${esc(t("find.none"))}</p>`;
+  list.dataset.here = here;
+  const rows = [...list.querySelectorAll("button")], sift = () => {
+    const q = seekable(find.value.trim());
+    rows.forEach((b) => (b.hidden = !seekable(b.children[1].textContent).includes(q)));
+    list.querySelectorAll("section").forEach((x) => (x.hidden = !x.querySelector("button:not([hidden])")));
+    list.lastElementChild.hidden = !rows.length || rows.some((b) => !b.hidden);
+  };
+  rows.forEach((b) => (b.onclick = () => go(sites.find((s) => s.id === b.dataset.k).to)));
+  find.oninput = sift; sift();
+  find.onkeydown = (ev) => { const b = ev.key === "Enter" && rows.find((x) => !x.hidden); if (b) b.click(); };
+  if (rows.length) arrowList(list, "button:not([hidden])");
+  list.scrollTop = y;
+  const on = list.querySelector("[aria-current]");            // (another place shown: its row in sight)
+  if (on && moved && (on.offsetTop < y || on.offsetTop + on.offsetHeight > y + list.clientHeight)) list.scrollTop = on.offsetTop - list.clientHeight / 2;
+  const kinds = at ? Object.entries(at.have) : [];
+  hold.hidden = !kinds.length;
+  hold.innerHTML = at ? `<h3 aria-level="2">${esc(at.name)}</h3><ul>${kinds.map(([k, n]) => `<li>${free ? "" : `<i class="mpdot${n[0] < n[1] ? "" : " taken"}"></i>`}<span>${esc(t(k === "other" ? "side.fam.others" : "gl.take." + k))}</span><span class="jcount">${count(n)}</span></li>`).join("")}</ul>` : "";
+  const focus = again && side.querySelector(again);
+  if (focus) focus.focus({ preventScroll: true });
+}
+// over the map: closer or farther (100 %: back to it), the magnifier (lens), back where it opens, then what the map adds (more)
+const GL_HOME_ICON = "M12 3v4M12 17v4M3 12h4M17 12h4M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z";
+function glMapBar(lens, more) {
+  const zoom = (d, icon, name) => `<button type="button" class="btn icon ghost" data-z="${d}" title="${esc(t(name))}" aria-label="${esc(t(name))}">${glIcon(icon, 16)}</button>`;
+  return `<div class="mpbar">${zoom(-1, "M5 12h14", "gl.zoom.out")}<button type="button" class="glzv" title="${esc(t("gl.zoom.whole"))}">100 %</button>${zoom(1, "M5 12h14M12 5v14", "gl.zoom.in")}<i></i>${lens ? glLensButton() : ""}
+    <button type="button" class="btn small ghost mphome" title="${esc(t("gl.zoom.reset"))}">${glIcon(GL_HOME_ICON, 17)}<span>${esc(t("gl.map.home"))}</span></button>${more}</div>`;
+}
+// what its colours say, a journal's: what is left to take there, what is taken, the lands still to explore ("left", "taken", "veil")
+const glMapKey = (kinds) => (kinds.length ? `<div class="mpkey">${kinds.map((k) => `<span><i class="mpdot ${k}"></i>${esc(t("gl.key." + k))}</span>`).join("")}</div>` : "");
+// the next zoom, closer (d 1) or farther (-1): a quarter of it, a pixel of the game a whole number of the screen's (one: how many of the page it takes at a zoom of 1)
+const glZoomStep = (z, d, one = 1) => { const k = one * (devicePixelRatio || 1), n = Math.round(z * k); return d < 0 ? (n > 1 ? Math.min(n - 1, Math.round(n / 1.25)) / k : z / 1.25) : n < 1 ? Math.min(1 / k, z * 1.25) : Math.max(n + 1, Math.round(n * 1.25)) / k; };
+// --- the maps, shown as a file has them or free. A file
 // (the menu: an adventure, its latest save): its events, the maps its adventure explored, the doors and chests it opened for
 // good, its chests' and shops' contents (its randomizer's), its hero where and as it is; nothing changed for good by hand (no
 // trigger; a door or a chest opened by a click until one leaves the map). Libre: every map, the game's contents as its code has them, the events reached once (any
@@ -76,7 +132,7 @@ function glFileMenu() {
   const list = glLogs(), f = glFile();
   const opt = (v, text, on) => `<option value="${esc(v)}"${on ? " selected" : ""}>${esc(text)}</option>`;
   if (!list.length && !glEnded()) return "";
-  return `<select class="sel glsave" aria-label="${esc(t("gl.source"))}" title="${esc(t("gl.source"))}">${glEnded() ? opt("free", t("gl.source.free"), !f) : ""}${
+  return `<select class="sel glsave">${glEnded() ? opt("free", t("gl.source.free"), !f) : ""}${
     list.map((a) => opt(a.id, glLogName(a), f && f.adventure.id === a.id)).join("")}</select>`;
 }
 // the events: a file's as its save has them; Libre's made by hand, kept on its map only
@@ -130,7 +186,7 @@ function glGameState(m) {
 const glChanged = (m) => (!glFile() && GL.freeStory.ids.size > 0) || (!!GL.opened && GL.opened.map === m.id && GL.opened.cells.size > 0);
 // the overworld discovered: where a file's hero walked, 5 blocks around him, its other lands grey; the
 // Dragonlord defeated: a file's that did it, and Libre's (open since), shown whole, every map too
-const glWon = (f) => !f || glAllMaps() || (f.adventure.story || f.save.state.story || []).includes("dragonlord");
+const glWon = (f) => !f || (f.adventure.story || f.save.state.story || []).includes("dragonlord");
 function glFog(m) {
   const f = glFile();
   if (m.number !== 1 || !GL.seen || glWon(f)) return null;
@@ -153,17 +209,23 @@ function glExplored(m) {
 const GL_TANTEGEL = 0x04;                                    // MAP_TANTCSTL_GF: the castle the world map is centred on
 function glMapMenu(m) {
   const M = GL.data.maps;
-  return `<select class="sel glmsel" aria-label="${esc(t("gl.maps.go"))}">${m ? "" : `<option value="" selected hidden>${esc(t("gl.maps.go"))}</option>`}${
+  return `<select class="sel glmsel">${m ? "" : `<option value="" selected hidden>${esc(t("gl.maps.go"))}</option>`}${
     M.groups.map((g) => `<optgroup label="${esc(g.maps.some(glExplored) ? (g.place || t("gl.mapgroup." + g.id)) : "???")}">${g.maps.map((x) => `<option value="${esc(x.id)}"${m && x.id === m.id ? " selected" : ""}${glExplored(x) ? "" : " disabled"}>${esc(glExplored(x) ? glMapName(x) : "???")}</option>`).join("")}</optgroup>`).join("")}</select>`;
 }
-function glMapMenuBind(box, m) {
-  const sel = box.querySelector(".glmsel");
-  sel.onchange = () => {
-    const x = glMapOf(sel.value);
-    if (!x) return;
-    GL.mapId = x.id; GL.mapView = null; glShowMap(true);
-  };
-  const file = box.querySelector(".glsave");
+// the places of these maps a file explored (Libre: all of them), the chests it took there (a place: the maps whose names begin alike)
+function glSites() {
+  const f = glFile(), took = new Set(((f && (f.adventure.explored || {}).chests) || []).map(String)), by = new Map();
+  for (const g of GL.data.maps.groups.slice(1)) for (const m of g.maps) { const id = m.name.split("_")[0]; if (!by.has(id)) by.set(id, { id, of: g.id, maps: [] }); by.get(id).maps.push(m); }
+  return [...by.values()].filter((s) => s.maps.some(glExplored)).map(({ id, of, maps }) => {
+    const chests = maps.flatMap((m) => (m.chests || []).map((c) => took.has([m.number, c.x, c.y].join())));
+    return { id, name: glPlaceName(maps[0]), icon: of === "caves" ? "cave" : of === "towns" || id === "brecconary" ? "town" : "castle", to: maps.find(glExplored).id, have: glHold([{ chest: [chests.filter(Boolean).length, chests.length] }]) };
+  });
+}
+function glMapsSide(m) {
+  const sites = m ? glSites() : [], here = m && m.name.split("_")[0], on = sites.find((s) => s.id === here), go = (id) => { GL.mapId = id; GL.mapView = null; glShowMap(true); };
+  glMapSide({ menus: [[t("gl.site.adventure"), glFileMenu()], [t("gl.maps"), glMapMenu(m)]], sites, here, go, at: on || (m && { name: glMapName(m), have: glHold(sites.map((s) => s.have)) }) });
+  const side = $("gl-side"), sel = side.querySelector(".glmsel"), file = side.querySelector(".glsave");
+  sel.onchange = () => go(sel.value);
   if (file) file.onchange = () => {                          // (another file: its hero's map; Libre: the world)
     GL.source = file.value; GL.walkKey = null; GL.opened = null;
     const f = glFile(), at = f ? glMapByNumber(f.save.state.map) : glMapOf(GL.data.maps.start.map);
@@ -176,12 +238,12 @@ function glMapsNone(box) {
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   glMusic(null);
-  box.innerHTML = `<p class="glmnone muted">${esc(t("gl.maps.none.play"))}</p><div class="glmbar">${glFileMenu()}${glMapMenu(null)}</div>`;
-  glMapMenuBind(box, null);
+  box.innerHTML = `<p class="glmnone muted">${esc(t("gl.maps.none.play"))}</p>`;
+  glMapsSide(null);
 }
 // walking the hero: Libre only, free (a journal: no button); over its button, his four looks to
 // choose, one of them walks
-const glWalkButton = () => (glFile() ? "" : `<button type="button" class="btn icon glwalkbtn" aria-pressed="${!!GL.walk.on}" title="${esc(t("gl.walk"))}" aria-label="${esc(t("gl.walk"))}">${glIcon(GL_WALK_ICON, 18)}</button>`);
+const glWalkButton = () => (glFile() ? "" : `<button type="button" class="btn icon ghost glwalkbtn" aria-pressed="${!!GL.walk.on}" title="${esc(t("gl.walk"))}" aria-label="${esc(t("gl.walk"))}">${glIcon(GL_WALK_ICON, 18)}</button>`);
 // (open while the pointer is over the button or the looks, closed a moment after it leaves them; a look chosen: the hero
 // walks in it; small, centred under the button)
 function glSkinHover(btn) {
@@ -204,25 +266,22 @@ document.addEventListener("pointerover", (ev) => {
   clearTimeout(S.t);
   if (!(S.btn.contains(ev.target) || (ev.target.closest && ev.target.closest(".glskins")))) S.t = setTimeout(glSkinShut, 300);
 });
-// a map's things revealed: the button on, a chest's content or what a character offers (a shop, an
-// inn...) shown for 5 points each (11-30: always); once only: a thing revealed (or a chest the game opened)
-// is told again for free (hub/bonus.py reveal, its keys), its price asked first in a small window over it; Libre's free
-// (open once the Dragonlord is defeated), a journal's always paid (the maps' tab unlocked whatever was
-// played too); off, nothing told. Free without points.
+// a map's things revealed: the button on, a click on a chest shows what is in it, on a character what it offers (a shop, an inn...); off, nothing told
 const GL_EYE_ICON = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z";
+const GL_RV = { taken: glIcon("M5 12.5l4.5 4.5L19 7.5", 10), unknown: "?", left: "" };      // (a container's mark in a journal)
 const glRevealOn = () => store("hub.gallery.reveal") === "1";
 // The magnifier: on, a round glass over the pointer shows a journal's lands not explored yet, their places as the game draws them (no
 // frame, no name: those already discovered alone); move(x, y): where it is in the box's pixels, or null (gone: the pointer out, the glass off)
 const GL_LENS = 90, GL_LENS_ICON = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8";
 const glLensOn = () => store("hub.gallery.lens") === "1";
-const glLensButton = () => `<button type="button" class="btn icon gllensbtn" aria-pressed="${glLensOn()}" title="${esc(t("gl.lens"))}" aria-label="${esc(t("gl.lens"))}">${glIcon(GL_LENS_ICON, 18)}</button>`;
+const glLensButton = () => `<button type="button" class="btn small ghost gllensbtn" aria-pressed="${glLensOn()}" title="${esc(t("gl.lens"))}">${glIcon(GL_LENS_ICON, 17)}<span>${esc(t("gl.lens.name"))}</span></button>`;
 function glLens(box, move) {
   const ring = document.createElement("div"), btn = box.querySelector(".gllensbtn");
   ring.className = "gllens"; ring.hidden = true; box.append(ring);
   const off = () => { ring.hidden = true; move(null); };
   const on = (ev) => {
     if (!ring.isConnected) return;
-    if (!glLensOn() || ev.target.closest(".glmbar, .glmzoom, .glpop")) return off();
+    if (!glLensOn() || ev.target.closest(".mpbar, .mpkey, .glpop")) return off();
     const r = box.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     ring.hidden = false; ring.style.transform = `translate(${x - GL_LENS}px, ${y - GL_LENS}px)`; move(x, y);
   };
@@ -230,19 +289,7 @@ function glLens(box, move) {
   if (btn) btn.onclick = () => { store("hub.gallery.lens", glLensOn() ? "0" : "1"); btn.setAttribute("aria-pressed", glLensOn()); btn.blur(); off(); };
 }
 const glLatestOf = (a) => a.saves.reduce((best, v) => ((v.time || 0) > (best.time || 0) ? v : best), a.saves[0]);
-const glMapFree = () => PRD || !GL.bonus || !glFile();       // (the published edition: always free)
-function glRevealButton() {
-  const title = t("gl.reveal") + (glMapFree() ? "" : "\n" + t("gl.reveal.desc", { n: GL.bonus.reveal, p: glPointsName() }));
-  return `<button type="button" class="btn icon glrevealbtn" aria-pressed="${glRevealOn()}" title="${esc(title)}" aria-label="${esc(t("gl.reveal"))}">${glIcon(GL_EYE_ICON, 18)}</button>`;
-}
-const glRevealed = (key) => !!GL.bonus && (GL.bonus.revealed || []).includes(key);
-async function glMapPay(key) {                               // -> whether it is paid
-  if (glMapFree()) return true;
-  const p = glPointsName();
-  if (GL.bonus.left < GL.bonus.reveal) { toast(t("bonus.short", { n: GL.bonus.reveal - GL.bonus.left, p, name: t("gl.reveal") }), true); return false; }
-  const [platform, game] = GL.key.split("/");
-  try { GL.bonus = await api("reveal", { platform, game, lang: LANG, key }); glPoints(); return true; } catch (e) { toast(e.message, true); return false; }
-}
+const glRevealButton = () => `<button type="button" class="btn icon ghost glrevealbtn" aria-pressed="${glRevealOn()}" title="${esc(t("gl.reveal"))}" aria-label="${esc(t("gl.reveal"))}">${glIcon(GL_EYE_ICON, 18)}</button>`;
 function glCells(m, inside) {                               // (inside: true / false, the view under roofs; else as the game reads it)
   const cells = atob(m.cells).split(""), cover = m.cover ? atob(m.cover) : null, R = GL.data.maps.roof;
   for (const c of m.changes || []) if (glDone(c.when)) cells[c.y * m.w + c.x] = String.fromCharCode(c.block);
@@ -358,7 +405,7 @@ async function glMusic(id) {
     if (!GL.tracks || GL.tracks.key !== key) GL.tracks = { key, lang: LANG, list: (await api("jukebox_tracks", { platform, game, lang: LANG })).tracks };
     if (!JB.games.length) JB.games = await api("jukebox");                      // (the mini player names the game)
   };
-  if (!id || !glMusicOn() || GL.peek) {                    // (paused: the mini player names the map's music, to play)
+  if (!id || !glMusicOn()) {                    // (paused: the mini player names the map's music, to play)
     if (mine()) jbStop();
     GL.music = null; jbShow();
     if (id) tracks().then(() => { if (GL.musicWant === id) jbShow(); }, () => {});
@@ -477,15 +524,15 @@ function glPrep(m) {
 }
 // the map shown once ready (the one asked last); the first time, the page's placeholder meanwhile
 async function glShowMap(fresh, at, from) {
-  const box = $("gl-grid"), M = GL.data.maps, m = glMapOf(GL.mapId) || M.groups[0].maps[0], want = (GL.mapWant = {});
+  const box = glStage(), M = GL.data.maps, m = glMapOf(GL.mapId) || M.groups[0].maps[0], want = (GL.mapWant = {});
   if (!box.querySelector(".glplane")) { box.innerHTML = skeleton.block(); box.onwheel = box.onpointerdown = null; }
   await busy(box, glPrep(m));
-  if (GL.mapWant !== want || GL.kind !== "maps" || !$("gl-grid")) return;
+  if (GL.mapWant !== want || GL.kind !== "maps" || !box.isConnected) return;
   glMaps(fresh, at, from);
 }
 
 function glMaps(fresh, at, from) {
-  const box = $("gl-grid"), M = GL.data.maps, all = M.groups.flatMap((g) => g.maps), W = GL.walk;
+  const box = glStage(), M = GL.data.maps, all = M.groups.flatMap((g) => g.maps), W = GL.walk;
   if (!glFile() && !glEnded()) { glMapsNone(box); return; }       // (no adventure, Libre not open yet)
   glGameState();
   let m = glMapOf(GL.mapId) || (W.shown && glMapOf(W.map)) || all[0];                  // (by default: the hero's map)
@@ -504,10 +551,6 @@ function glMaps(fresh, at, from) {
   const chests = (m.chests || []).map((c) => (randomChest(c) ? { x: c.x, y: c.y, sound: c.sound, ...randomChest(c) } : c));
   const svcOf = (v) => (v && v.shop != null && R.shops && R.shops[v.shop] ? { ...v, items: R.shops[v.shop] } : v);
   const reached = glReached();
-  // (what a thing revealed is called, kept: its map, its place; a randomized adventure's its own)
-  const own_ = file ? "@" + file.adventure.id : "";
-  const chestKey = (c) => `${m.id}:chest:${c.x},${c.y}${randomChest(c) ? own_ : ""}`;
-  const npcKey = (n) => `${m.id}:npc:${n.slot}${n.service && n.service.shop != null && R.shops && R.shops[n.service.shop] ? own_ : ""}`;
   const takenOf = new Set(((file ? (file.adventure.explored || {}).chests : GL.seen && GL.seen.chests) || []).filter((c) => c[0] === m.number).map((c) => c[1] + "," + c[2]));
   const taken = (c) => takenOf.has(c.x + "," + c.y);             // (a chest the game opened: its content known)
   const trigs = file ? [] : (M.triggers || []).filter((x) => x.map === m.id && !glDone(x.id) && reached.has(x.id));
@@ -519,14 +562,10 @@ function glMaps(fresh, at, from) {
       const name = (world ? glPlaceName : glMapName)(glMapOf(h.to[0]));
       return `<button type="button" class="glhot${h.ring ? " ring" : ""}${h === back ? " here" : ""}" data-i="${i}" title="${esc(name)}" aria-label="${esc(name)}">${world ? `<span class="win w-nes glmtag">${esc(name)}</span>` : ""}</button>`;
     }).join("")}${chests.map((c, i) => `<button type="button" class="glchest" data-i="${i}" aria-label="${esc(t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${doors.map((c, i) => `<button type="button" class="glchest gldoor" data-i="${i}" aria-label="${esc(t("gl.block.door"))}"></button>`).join("")}${trigs.map((x, i) => `<button type="button" class="gltrig" data-i="${i}" title="${esc(t("gl.trig." + x.id))}" aria-label="${esc(t("gl.trig." + x.id))}"></button>`).join("")}<div class="win w-nes glpop" hidden></div></div><div class="glblack" hidden></div>
-    <div class="glmbar">${glFileMenu()}${glMapMenu(m)}
-      <button type="button" class="btn small glreset"${glChanged(m) ? "" : " hidden"}>${esc(t("gl.map.reset"))}</button>
-      ${glWalkButton()}${glRevealButton()}${fog ? glLensButton() : ""}
-</div>
-    <div class="glmzoom"><div class="glzoom" title="${esc(t("gl.zoom"))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
-        <input type="range" min="0" max="1" step="0.001" value="0" aria-label="${esc(t("gl.zoom"))}"><button type="button" class="glzv" title="${esc(t("gl.zoom.reset"))}">100 %</button></div></div>`;
+    ${glMapBar(!!fog, glWalkButton() + glRevealButton() + `<button type="button" class="btn small ghost glreset"${glChanged(m) ? "" : " hidden"}>${esc(t("gl.map.reset"))}</button>`)}${glMapKey(!file ? [] : fog ? ["veil"] : chests.length ? ["left", "taken"] : [])}`;
+  glMapsSide(m);
   const plane = box.querySelector(".glplane"), reset = box.querySelector(".glreset");
-  const bar = box.querySelector(".glzoom input"), zv = box.querySelector(".glzv"), spots = [...box.querySelectorAll(".glhot")], labels = box.querySelector(".glmlabels");
+  const zv = box.querySelector(".glzv"), spots = [...box.querySelectorAll(".glhot")], labels = box.querySelector(".glmlabels");
   const chestEls = [...box.querySelectorAll(".glchest:not(.gldoor)")], doorEls = [...box.querySelectorAll(".gldoor")], trigEls = [...box.querySelectorAll(".gltrig")], pop = box.querySelector(".glpop");
   if (!GL.opened || GL.opened.map !== m.id) GL.opened = { map: m.id, cells: new Set() };     // (another map: all closed again)
   let opened = new Set(glOpened(m));
@@ -573,18 +612,17 @@ function glMaps(fresh, at, from) {
   const size = () => [box.clientWidth, box.clientHeight];
   // the view: a point of the map at x + z * its place; the zoom from the whole map in sight (or 50 %) to 400 %
   const mw = m.w * 16, mh = m.h * 16;
-  const fitZ = () => { const [vw, vh] = size(); return Math.min((vw - 80) / mw, (vh - 110) / mh); };
+  const fitZ = () => { const [vw, vh] = size(); return Math.min((vw - 40) / mw, (vh - 40) / mh); };
   const zMin = () => Math.min(GL_MAP_Z / 2, fitZ()), zMax = GL_MAP_Z * 4;
   const show = () => {
-    const v = GL.mapView, [vw, vh] = size(), cx = vw / 2, cy = (vh + 40) / 2;
+    const v = GL.mapView, [vw, vh] = size(), cx = vw / 2, cy = vh / 2;
     // (no further than the game goes: its sight follows the hero, so its middle stays on a block of
     // the map; beyond the edges what the game shows there)
     v.x = Math.min(cx - 8 * v.z, Math.max(cx - v.z * (mw - 8), v.x)); v.y = Math.min(cy - 8 * v.z, Math.max(cy - v.z * (mh - 8), v.y));
     const d = devicePixelRatio || 1, x = Math.round(v.x * d) / d, y = Math.round(v.y * d) / d;       // (on the screen's own pixels)
     plane.style.transform = `translate(${x}px, ${y}px) scale(${v.z})`;
     box.style.backgroundPosition = `${x}px ${y}px`; box.style.backgroundSize = `${16 * v.z}px`;
-    const lo = Math.log(zMin()), hi = Math.log(zMax);
-    bar.value = (Math.log(v.z) - lo) / (hi - lo); zv.textContent = Math.round(v.z / glWhole(GL_MAP_Z) * 100) + " %";
+    zv.textContent = Math.round(v.z / glWhole(GL_MAP_Z) * 100) + " %";
     labels.style.setProperty("--tagfs", Math.max(10, Math.min(16, 8 + 8 * v.z)) + "px");      // (the names smaller when the map is far)
     spots.forEach((s, i) => {
       const h = hots[i];
@@ -616,14 +654,7 @@ function glMaps(fresh, at, from) {
   };
   const close = () => { if (!open) return; if (open.npc) open.npc.held = false; open = null; pop.hidden = true; };
   const show_ = (html, o) => { open = o; pop.innerHTML = html; pop.hidden = false; place(); };
-  // (Reveal on: what it holds, at once when known or in Libre, else its price asked in the window over it)
-  const tell = (key, known, o, html) => {
-    if (!glRevealOn()) return;
-    if (known || glMapFree() || glRevealed(key)) { show_(html(), o); return; }
-    show_(`<p>${esc(t("gl.reveal.ask", { n: GL.bonus.reveal, p: glPointsName() }))}</p><div class="glpbtns"><button type="button" class="btn small btn-a glpyes">${esc(t("gl.reveal"))}</button><button type="button" class="btn small glpno">${esc(t("cancel"))}</button></div>`, o);
-    pop.querySelector(".glpno").onclick = close;
-    pop.querySelector(".glpyes").onclick = async () => { if (!(await glMapPay(key)) || open !== o) return close(); show_(html(), o); marks(); };
-  };
+  const tell = (o, html) => { if (glRevealOn()) show_(html, o); };
   npcs.forEach((n) => {
     if (!n.service) {                                         // (the others: the beep of their message; a journal: nothing)
       if (file) n.el.classList.add("inert"); else n.el.onclick = () => { close(); glSound(M.talk); };
@@ -635,7 +666,7 @@ function glMaps(fresh, at, from) {
       glSound(M.talk);                                        // (what it offers: revealed, else its beep only)
       if (!glRevealOn()) return;
       n.held = true;
-      tell(npcKey(n), false, { npc: n, at: () => [n.x * 16 + n.mx + 8, n.y * 16 + n.my] }, () => glSvcCard(svcOf(n.service), M.gold));
+      tell({ npc: n, at: () => [n.x * 16 + n.mx + 8, n.y * 16 + n.my] }, glSvcCard(svcOf(n.service), M.gold));
     };
   });
   chestEls.forEach((s, i) => (s.onclick = () => {
@@ -644,22 +675,20 @@ function glMaps(fresh, at, from) {
     close();
     if (file) glSound(M.talk);                                // (a journal: its beep, nothing opened; Libre: opened, its sound)
     else if (c.sound) { glSound(c.sound); open_(c); }
-    tell(chestKey(c), taken(c), { chest: c, at: () => [c.x * 16 + 8, c.y * 16] }, () => `<p>${esc(glChestText(c, M.gold))}</p>`);
+    tell({ chest: c, at: () => [c.x * 16 + 8, c.y * 16] }, `<p>${esc(glChestText(c, M.gold))}</p>`);
   }));
-  // revealing: on each chest of a journal, what the player knows of it: nothing, revealed in the hub,
-  // opened in the game (revealed before or not); without Reveal, nothing in a journal answers but what changes the map
-  const RV = { taken: "M5 12.5l4.5 4.5L19 7.5", known: GL_EYE_ICON, unknown: "", left: "" };
+  // on each chest of a journal, whether the game opened it; with Reveal, those that would tell: "?"; without it, nothing in a journal answers but what changes the map
   const marks = () => {
     const on = glRevealOn();
-    box.classList.toggle("revealing", on && !!file); box.classList.toggle("gljournal", !!file);
+    box.classList.toggle("gljournal", !!file);
     chestEls.forEach((el) => el.classList.toggle("inert", !!file && !on));
     npcs.forEach((n) => n.service && n.el.classList.toggle("inert", !!file && !on));
     chestEls.forEach((el, i) => {
-      const c = chests[i], was = taken(c) ? "taken" : glRevealed(chestKey(c)) ? "known" : "unknown", st = on || was === "taken" ? was : "left";
+      const st = taken(chests[i]) ? "taken" : on ? "unknown" : "left";
       el.title = file ? t("gl.rv." + st) : "";
       if (el.dataset.rv === st) return;
       el.dataset.rv = st;
-      el.firstChild.innerHTML = RV[st] ? glIcon(RV[st], 10) : st === "left" ? "" : "?";
+      el.firstChild.innerHTML = GL_RV[st];
     });
     paint();
   };
@@ -714,9 +743,9 @@ function glMaps(fresh, at, from) {
     if (me) me.draw(sim.f);
     requestAnimationFrame(tick);
   };
-  let anim = 0;
+  let anim = 0, aim = 0;                                    // (aim: the zoom it goes to)
   const go = (to, smooth) => {                              // (the zoom by its ratio and the middle together, in .45 s)
-    cancelAnimationFrame(anim);
+    cancelAnimationFrame(anim); aim = to.z;
     if (!smooth || $("app").dataset.motion === "reduced") { GL.mapView = to; show(); return; }
     const [vw, vh] = size(), from = GL.mapView, t0 = performance.now();
     const mid = (v) => [(vw / 2 - v.x) / v.z, (vh / 2 - v.y) / v.z], a = mid(from), b = mid(to);
@@ -729,25 +758,26 @@ function glMaps(fresh, at, from) {
     };
     anim = requestAnimationFrame(step);
   };
-  // 100 %, a place of the map (in pixels of the game) in the middle of the sight; by default the hero,
+  // 100 % (a small map larger, up to 200 % as long as it all shows), a place of the map (in pixels of the game) in the middle of the sight; by default the hero,
   // on his map; the world map: Tantegel; else the map's middle
   const homeAt = () => {
     if (me) return [me.x * 16 + 8, me.y * 16 + 8];
     const castle = world && hots.find((h) => (glMapOf(h.to[0]) || {}).number === GL_TANTEGEL);
     return castle ? [(castle.x + castle.w / 2) * 16, (castle.y + castle.h / 2) * 16] : [mw / 2, mh / 2];
   };
-  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(GL_MAP_Z); go({ z, x: vw / 2 - z * px, y: (vh + 40) / 2 - z * py }, smooth); };
+  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(Math.max(GL_MAP_Z, Math.min(2 * GL_MAP_Z, Math.floor(fitZ())))); go({ z, x: vw / 2 - z * px, y: vh / 2 - z * py }, smooth); };
   const zoomed = (z, px, py) => { const v = GL.mapView; return { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; };
   let still = 0;                                            // (the zoom left alone: pixel perfect, glWhole)
   const zoomAt = (z, px, py) => {
     cancelAnimationFrame(anim); clearTimeout(still);
-    GL.mapView = zoomed(Math.max(zMin(), Math.min(zMax, z)), px, py); show();
+    GL.mapView = zoomed(aim = Math.max(zMin(), Math.min(zMax, z)), px, py); show();
     still = setTimeout(() => { if (plane.isConnected) go(zoomed(glWhole(GL.mapView.z), px, py), true); }, 180);
   };
   GL.mapPlace = (v) => { GL.mapView = { z: +v.z || 1, x: +v.x || 0, y: +v.y || 0 }; show(); };
-  glMapMenuBind(box, m);
-  bar.oninput = () => { const lo = Math.log(zMin()), hi = Math.log(zMax), [vw, vh] = size(); zoomAt(Math.exp(lo + (hi - lo) * +bar.value), vw / 2, vh / 2); };
-  zv.onclick = () => home(true);
+  const zoomTo = (z) => { const [vw, vh] = size(); clearTimeout(still); go(zoomed(Math.max(zMin(), Math.min(zMax, z)), vw / 2, vh / 2), true); };      // (from the middle of the sight)
+  box.querySelectorAll("[data-z]").forEach((b) => (b.onclick = () => zoomTo(glZoomStep(aim || GL.mapView.z, +b.dataset.z))));
+  zv.onclick = () => zoomTo(glWhole(GL_MAP_Z));
+  box.querySelector(".mphome").onclick = () => home(true);
   // a change of maps as the game fades: every 4 frames the map, its characters and what is beyond
   // it darker by a step ($10 off each colour), to black; the next one back the same way; the frames, names and cards
   // hidden meanwhile
@@ -816,12 +846,12 @@ function glMaps(fresh, at, from) {
     if (GL.mapId === to[0] && plane.isConnected) glMaps(true, [to[1], to[2]], m.id);
   }));
   box.onwheel = (ev) => {
-    if (ev.target.closest(".glmbar, .glmzoom")) return;
+    if (ev.target.closest(".mpbar, .mpkey")) return;
     const r = box.getBoundingClientRect();
     wheelView(ev, (k) => zoomAt(GL.mapView.z * k, ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { cancelAnimationFrame(anim); GL.mapView.x += dx; GL.mapView.y += dy; show(); });
   };
   let drag = null;
-  const own = ".glmbar, .glmzoom, .glhot:not(.ring), .glchest, .gltrig, .glnpc, .glpop";
+  const own = ".mpbar, .mpkey, .glhot:not(.ring), .glchest, .gltrig, .glnpc, .glpop";
   box.onpointerdown = (ev) => { if (ev.button !== 0 || ev.target.closest(own)) return; cancelAnimationFrame(anim); drag = { x: ev.clientX, y: ev.clientY, far: 0, on: ev.target }; box.setPointerCapture(ev.pointerId); box.classList.add("moving"); };
   box.onpointermove = (ev) => { if (!drag) return; GL.mapView.x += ev.clientX - drag.x; GL.mapView.y += ev.clientY - drag.y; drag.far += Math.abs(ev.clientX - drag.x) + Math.abs(ev.clientY - drag.y); drag.x = ev.clientX; drag.y = ev.clientY; show(); };
   box.onpointerup = box.onpointercancel = (ev) => {
@@ -872,8 +902,8 @@ function glMaps(fresh, at, from) {
   if (GL.fadeIn) { GL.fadeIn = false; dim(4); fade(M.fade.in); }
 }
 
-// a map of the game unlocked: explored by any save, bought, or the game finished (hub/bonus.py)
-const glMapOwned = (m) => !!m && (!GL.seen || glOwned("map." + m.number) || GL.seen.maps.includes(m.number));
+// a map explored by any save (the game finished: all of them)
+const glMapSeen = (m) => !!m && (!GL.seen || glGiven("maps") || GL.seen.maps.includes(m.number));
 
 // --- the hero on the maps (glMaps puts him on the map shown; 11-30: once the game is finished, walked,
 // from before the king; until then, where the latest save has him, not walked): where he was on this map, else where he
@@ -922,7 +952,7 @@ function glWalker(m, c) {
   };
   me.follow = () => {                                       // (the sight: it in the middle)
     const v = GL.mapView || { z: GL_MAP_Z }, [vw, vh] = c.size();
-    GL.mapView = { z: v.z, x: vw / 2 - v.z * (me.x * 16 + me.mx + 8), y: (vh + 40) / 2 - v.z * (me.y * 16 + me.my + 8) };
+    GL.mapView = { z: v.z, x: vw / 2 - v.z * (me.x * 16 + me.mx + 8), y: vh / 2 - v.z * (me.y * 16 + me.my + 8) };
     c.show();
   };
   me.draw = (f) => {
@@ -935,7 +965,7 @@ function glWalker(m, c) {
 }
 // its keys: the arrows or W A S D (Z Q S D on a French keyboard: the same keys), Space or Enter; the gamepad's
 // directions and A (a block a press)
-const glWalking = () => GL.walk.on && GL.kind === "maps" && !GL.peek && APP.views[APP.current] === APP.views.gallery &&
+const glWalking = () => GL.walk.on && GL.kind === "maps" && APP.views[APP.current] === APP.views.gallery &&
   !document.querySelector(".modal") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
 const GL_WALK_KEYS = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
 window.addEventListener("keydown", (ev) => {
