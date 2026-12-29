@@ -917,7 +917,7 @@ class GameWindow(pyglet.window.Window):
             self.texture_kind, self.picture_size, self.original = kind, (columns, rows), display["picture"] == "original"
             self.refresh_picture()
         width_shown, height_shown = columns * aspect * pixel, rows * pixel
-        self.picture_rect = ((width - width_shown) / 2, (height - height_shown) / 2, width_shown, height_shown)
+        self.picture_rect = ((width - width_shown) // 2, (height - height_shown) // 2, width_shown, height_shown)      # (on the window's pixels)
         self.quad.place(*self.picture_rect)
 
     def on_resize(self, width, height):

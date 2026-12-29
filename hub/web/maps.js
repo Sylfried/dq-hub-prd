@@ -320,15 +320,15 @@ function glGameFont() {                                     // the games' fonts,
   // (Dragon Quest's kana: its own ROM's letters, ゛ ゜ above them, in the same family: translation/gamefont.py "famicom")
   st.id = "gl-font"; st.textContent = `@font-face { font-family: "gf-nes"; src: url("/gamefont/nes/dq1/nes.ttf") format("truetype"); font-display: block; }
     @font-face { font-family: "gf-nes"; src: url("/gamefont/famicom/dq1/famicom.ttf") format("truetype"); unicode-range: U+3000-30FF; font-display: block; }
-    @font-face { font-family: "gf-dq4"; src: url("/gamefont/mobile/dq4/message.ttf") format("truetype"); font-display: block; }`;
+    ${["dq4", "dq5", "dq6"].map((g) => `@font-face { font-family: "gf-${g}"; src: url("/gamefont/mobile/${g}/message.ttf") format("truetype"); font-display: block; }`).join("\n    ")}`;
   document.head.appendChild(st);
 }
+const glFamily = () => "gf-" + (GL.platform === "mobile" ? GL.key.split("/")[1] : "nes");
 // its texts shown only once it has loaded (a missing font answers at once; at most 8 s)
 function glGameFontReady() {
   glGameFont();
   if (!document.fonts) return Promise.resolve();
-  const family = GL.key === "mobile/dq4" ? "gf-dq4" : "gf-nes";
-  return Promise.race([document.fonts.load(`8px "${family}"`, GL.key === "famicom/dq1" ? "Hあ" : undefined).catch(() => {}), new Promise((ok) => setTimeout(ok, 8000))]);
+  return Promise.race([document.fonts.load(`8px "${glFamily()}"`, GL.key === "famicom/dq1" ? "Hあ" : undefined).catch(() => {}), new Promise((ok) => setTimeout(ok, 8000))]);
 }
 // A map's music: the game's, in the jukebox's player (its mini player, its volume), looping as
 // in the game; the same music from one map to the next goes on; on with the map bar's button (kept; off by default),
@@ -934,7 +934,7 @@ function glWalker(m, c) {
 }
 // its keys: the arrows or W A S D (Z Q S D on a French keyboard: the same keys), Space or Enter; the gamepad's
 // directions and A (a block a press)
-const glWalking = () => GL.walk.on && GL.kind === "maps" && !GL.peek && APP.views[APP.current] === APP.views.gallery && !GL.room &&
+const glWalking = () => GL.walk.on && GL.kind === "maps" && !GL.peek && APP.views[APP.current] === APP.views.gallery &&
   !document.querySelector(".modal") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
 const GL_WALK_KEYS = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 };
 window.addEventListener("keydown", (ev) => {

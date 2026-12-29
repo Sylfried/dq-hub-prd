@@ -2,7 +2,9 @@
 their names, from the player's own files (hub/gallery56.py reads the tables)."""
 
 import functools
+import re
 import struct
+import unicodedata
 
 from . import gallery56, maps4
 
@@ -79,6 +81,8 @@ def service(key, name, chapter, kind):
         return {"kind": what, "price": COIN}
     if what == "medals":
         return {"kind": what, "items": medals(key)}
+    if what == "smith":                                       # (an item's better one, its price: status::UseItem::getBlacksmithItem, getBlacksmithPrice)
+        return {"kind": what, "items": [[n, price] for n, r in enumerate(gallery56.rows(key, "item_list")) for better, price in [struct.unpack_from("<2H", r, 0x18)] if better]}
     if first is None:
         return {"kind": what}
     towns, sections = _areas(key)
@@ -93,6 +97,38 @@ def service(key, name, chapter, kind):
     return {"kind": what, "items": items} if items else None
 
 
+# a world's tiles (FieldData::setupBlock): its first tile of each kind (0, 8, 0x18), and how far its coasts are walked on (FieldData::isEnable: from, to; DQ VI: reached)
+TILE_BASE = {"mobile/dq5": ((0, 373, 877), (973, 1149, 1461), (1557, 1733, 2045), (2141, 2330, 2762)), "mobile/dq6": ((0, 441, 617), (0, 420, 572), (0, 242, 0), (0, 221, 309))}
+COASTS = ((3, 25), (0, 35), (0, 35), (0, 36))
+NOT_WALKED = (6, 8, 9, 11, 12, 13)                            # (the ground of a tile: mountains, the sea...)
+
+
+def field(key, n):
+    """A world (hub/maps4.py field): its tiles turned (the high four bits: CWorldMap::getUV)."""
+    import numpy as np
+    c = maps4._field(key, n)
+    w, h, bw, bh = c["WSYN"][:4]
+    w, h = w * bw, h * bh
+    rows = np.frombuffer(c["WTEX"][:len(c["WTEX"]) // 6 * 6], np.uint8).reshape(-1, 6)
+    cells = np.minimum((np.frombuffer(c["WMAP"], "<u2")[:w * h].astype(int) - 1) & 0x3FF, len(rows) - 1)
+    attr, kind = rows[:, 0], rows[:, 1]
+    s2, s4 = rows[:, 2:4].copy().view("<i2").ravel().astype(int), rows[:, 4:6].copy().view("<i2").ravel().astype(int)
+    b0, b8, b24 = TILE_BASE[key][n]
+    tile = np.where(kind == 0, s4 + b0, np.where(kind == 8, s2 + b8, np.where(kind == 0x18, s2 + b24, s2)))
+    turns = np.frombuffer(c["WUVT"][:128], np.uint8).reshape(16, 8)[:, 0]
+    half = np.frombuffer(c["WUVT"][128:128 + w * h // 2], np.uint8)
+    turn = turns[np.stack([half >> 4, half & 15], 1).ravel()].astype(int)
+    if key == "mobile/dq6":
+        walked = reached(n, "bbl" if n == 2 else "wlk").ravel()      # (the bottom of the sea: in the ship's bubble)
+        sailed = reached(n, "shp").ravel() & ~walked if n < 2 else np.zeros(w * h, bool)
+    else:
+        shore, (first, last) = np.where(kind == 0, np.arange(len(rows)), s2), COASTS[n]
+        walked = np.where(np.isin(attr, NOT_WALKED), False, np.where(attr == 7, (shore >= first) & (shore < last), True))[cells]
+        sailed = np.isin(attr, (7, 8))[cells] & ~walked
+    bits = walked * 1 + sailed * 2 + (attr == 8)[cells] * 4 + (attr == 7)[cells] * 8
+    return {"w": w, "h": h, "tiles": (tile[cells] | turn << 12).astype("<u2"), "kinds": bits.astype(np.uint8)}
+
+
 @functools.lru_cache(maxsize=8)
 def reached(n, how):
     """Where one goes in a world of DQ VI on foot (wlk), by ship (shp)...: a bit a tile (assets/field/coll: two sizes, 4 bytes each, less
@@ -102,3 +138,92 @@ def reached(n, how):
     bits = np.unpackbits(np.frombuffer(d[8:], np.uint8))
     side = 256 if len(bits) == 256 * 256 else 192
     return bits[:side * side].reshape(side, side).astype(bool)
+
+
+# --- their names ---
+WORLD_NAMES = {"mobile/dq5": ("gl.map4.world", "gl.map4.winter", "gl.map4.spring", "gl.map4.nadiria"), "mobile/dq6": tuple(f"gl.map6.world{n}" for n in range(4))}
+FAIRIES = "mc"                                                # (DQ V: the place whose name is the fairies' world's)
+HOME = "%a000090"                                             # (the hero's name, in the name of his house)
+
+
+def labels(key, lang):
+    """{a map: {place, text: its part of the place, none for the place itself, part: "out" where it is outdoors, var: its letter among those of the same
+    name}}: its name in the game (a message a map, by its number), cut at its colon; a language that writes none there: the name whole."""
+    from . import library, sound_contexts
+    home = library.ui_texts(lang)["gl.map6.home"]
+    of = {name: gallery56.message(key, 1007000 + n) for n, name in gallery56.floors(key).items() if not name.startswith(("ev", "za"))}
+    said, out = sound_contexts.game_texts(key, lang, list(of.values())), {}
+    for name, k in of.items():
+        whole = home if HOME in said.get(k, "") else sound_contexts.name(said.get(k, "").replace(";", " "))
+        if whole:
+            place, _, text = (x.strip() for x in re.sub(r"\s*[::\u3000]\s*", ":", whole, count=1).partition(":"))
+            out[name] = {"place": place, "text": text or None, "part": "out" if "out" in name else None, "var": ""}
+    same = {}
+    for name in sorted(out):
+        same.setdefault((maps4.place_code(key, name), out[name]["place"], out[name]["text"]), []).append(name)
+    for names in same.values():
+        for i, name in enumerate(names if len(names) > 1 else ()):
+            out[name]["var"] = chr(65 + i) if len(names) < 27 else str(i + 1)
+    return out
+
+
+def groups(key, lang, names):
+    """The places of these maps (those the game names), in the alphabet's order: [{place: its name in the game (that of its map outdoors, else of most of its maps; its world's added where
+    another place has the same), maps: [{id, label}]}], and the worlds' names."""
+    from . import library
+    texts, named, of = library.ui_texts(lang), labels(key, lang), {}
+    for name in names:
+        if name in named:
+            of.setdefault(maps4.place_code(key, name), []).append({"id": name, "label": named[name]})
+    title = {}
+    for code, maps in of.items():
+        maps.sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
+        called = [m["label"]["place"] for m in maps]
+        title[code] = called[0] if maps[0]["label"]["part"] else max(called, key=called.count)
+    worlds = [texts[k].replace("{place}", title.get(FAIRIES, "")) for k in WORLD_NAMES[key]]
+    twice = [t for t in title.values() if sum(t == x for x in title.values()) > 1]
+    if key == "mobile/dq6":
+        title = {code: f"{t} ({worlds['udsm'.index(code[3])]})" if t in twice else t for code, t in title.items()}
+    plain = lambda t: unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode().lower() or t      # noqa: E731
+    return [{"place": title[code], "maps": of[code]} for code in sorted(of, key=lambda c: (plain(title[c]), c))], worlds
+
+
+# the story's steps (the table "event_list"): where a row says its step, the map it is at, its chapter (Status::setEventParty: DQ V's childhood, youth, the rest; 5: the end)
+STEPS = {"mobile/dq5": (0, 0x10, 152), "mobile/dq6": (4, 0x16, 0xA2)}
+
+
+def chapters(key, names):
+    """{a chapter: {start: the first of these maps its story goes to, steps: [[its first step, none], [its last one, none]], maps: none (every one), choice: []}} (hub/maps4.py chapters)."""
+    at, name, chapter = STEPS[key]
+    out = {}
+    for r in sorted(gallery56.rows(key, "event_list"), key=lambda r: struct.unpack_from("<H", r, at)[0]):
+        step, n = struct.unpack_from("<H", r, at)[0], r[chapter] & 15
+        if step and r[name] and 0 < n < 5:
+            where = re.findall(rb"[A-Z][A-Z0-9_]{2,}", r[r.find(b"\0", name):])
+            c = out.setdefault(n, {"start": None, "steps": [[step, None], None], "maps": None, "choice": []})
+            c["start"] = c["start"] or (where and next(iter({where[0].decode("ascii").lower()} & names), None)) or None
+            c["steps"][1] = [step, None]
+    return out
+
+
+# --- an adventure log (its blocks: profile::Profile::setup): where its party is (collect_PROFILE_LOCATION: its way, its place, its map, its world), what it did
+# (collect_PROFILE_PARTY: + 4 the switches, + 0x84 the containers taken, a bit each from the high one, + 0x108 its chapter, the time of day, the worlds' veils) ---
+LOG = {"mobile/dq5": {"way": 0x1E14, "at": 0x1E18, "map": 0x1E6C, "world": 0x1E7C, "party": 0x1F10, "time": 0x122, "veil": (0x134,), "first": 0},
+       "mobile/dq6": {"way": 0x2114, "at": 0x2118, "map": 0x20F4, "world": 0x20DD, "party": 0x222C, "time": None, "veil": (0x110, 0x130), "first": 1}}
+
+
+def log(key, d):
+    """What an adventure log says, its plain text (hub/maps4.py log); its party: the engine's answer alone."""
+    from . import progress
+    from ports.dq456.persistence import logfile_format
+    L, game = LOG[key], key[7:]
+    if struct.unpack_from("<I", d, logfile_format.FORMATS[game].header)[0] != logfile_format.MAGIC1:
+        return None
+    text = lambda at, n: d[at:at + n].split(b"\0")[0].decode("utf-8", "replace")      # noqa: E731
+    bits = lambda at: [8 * i + k for i, b in enumerate(d[at:at + 128]) for k in range(8) if b & 0x80 >> k]      # noqa: E731
+    name, (x, y, z), way, party = text(L["map"], 16), (v / 4096 for v in struct.unpack_from("<3i", d, L["at"])), struct.unpack_from("<H", d, L["way"])[0], L["party"]
+    outside = name in ("field", "")
+    return {"map": maps4.world_ids(key)[d[L["world"]] % 4] if outside else name, "x": x, "y": y, "z": z if outside else -z, "a": (4 - way) % 8 / 8 if outside else way / 65536,
+            "chapter": d[party + 0x108] - L["first"], "night": bool(L["time"]) and d[party + L["time"]] in maps4.NIGHT, "wagon": False, "party": [], "switches": bits(party + 4),
+            "taken": bits(party + 0x84), "veil": [list(struct.unpack_from("<16H", d, party + at)) for at in L["veil"]],
+            "hero": text(progress.DQ456_HERO[game], 32).strip()}

@@ -67,11 +67,12 @@ async function ftActs(place, bar, f, stances) {
   const views = (await Promise.all((stances || [f.n]).map((n) => ftView(n)))).filter(Boolean), runs = views.flatMap((v) => v.acts.map((run) => ({ v, run })));
   if (place.ftwant !== want || !bar.isConnected) return;
   const names = runs.map((x) => { const s = ftName(x.run.action); return s[0].toUpperCase() + s.slice(1); });
-  bar.innerHTML = runs.map((x, i) => {
+  bar.innerHTML = `<div class="slide">${runs.map((x, i) => {
     const same = names.filter((s) => s === names[i]).length > 1 ? names.slice(0, i + 1).filter((s) => s === names[i]).length : 0;
     return `<button type="button" class="btn small ftact" data-i="${i}">${glIcon("M7 5l12 7-12 7z", 13)}<span>${esc(names[i])}${same ? ` ${same}` : ""}</span></button>`;
-  }).join("");
-  bar.hidden = !runs.length;
+  }).join("")}</div>`;
+  slideRow(bar.firstChild);
+  if (runs.length) arrowList(bar.firstChild, ".ftact", null, true);
   let next = 0;
   const play = async (i) => {
     if (place.ftend || place.ftbusy || !place.fight || !runs.length) return;

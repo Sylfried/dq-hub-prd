@@ -434,7 +434,7 @@ def _resume(game, mode):
             continue
         if game == "dq4":
             from . import maps4
-            state = maps4.log(str(f), mtime) or {}
+            state = maps4.log("mobile/dq4", str(f), mtime) or {}
             return {"slot": n, "hero": state.get("hero"), "chapter": state.get("chapter"), "time": mtime}
         return {"slot": n, "hero": _dq456_hero(str(f), mtime, game), "chapter": None, "time": mtime}
     return None
@@ -542,14 +542,10 @@ def saves(platform, game, lang="en-us"):
         out = [{"id": _dq456_id(mode, k), "log": n, "mode": mode, "hero": None,
                 "saves": [{"id": f"slot{k}", "time": f.stat().st_mtime, "picture": None, "state": None}]}
                for mode, n, k, f in shown]
-        if key == "mobile/dq4":                                  # (its maps: where each party is, hub/maps4.py)
-            from . import maps4
-            for a, (mode, n, k, f) in zip(out, shown):
-                state = a["saves"][0]["state"] = maps4.log(str(f), f.stat().st_mtime)
-                a.update(hero=state["hero"] if state else None, explored=maps4.explored(_rules(platform, game, a["id"]).get("achievements"), state))
-        else:                                                    # (DQ V, VI: their hero's name, the adventure's in the menus)
-            for a, (mode, n, k, f) in zip(out, shown):
-                a["hero"] = _dq456_hero(str(f), f.stat().st_mtime, game)
+        from . import maps4
+        for a, (mode, n, k, f) in zip(out, shown):               # (its maps: where each party is, hub/maps4.py)
+            state = a["saves"][0]["state"] = maps4.log(key, str(f), f.stat().st_mtime)
+            a.update(hero=state["hero"] if state else None, explored=maps4.explored(key, _rules(platform, game, a["id"]).get("achievements"), state))
         latest = max(out, key=lambda a: a["saves"][0]["time"]) if out else None
         return {"adventures": out, "latest": [latest["id"], latest["id"]] if latest else None}
     if key not in GAMES:

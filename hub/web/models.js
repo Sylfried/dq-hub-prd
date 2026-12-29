@@ -61,7 +61,7 @@ function glParts(m, f, dark) {
 }
 // the pictures of a game's models (DQ IV's monsters: their textures), loaded before they are drawn
 async function glAtlases(data) {
-  const ms = ((data && data.models) || []).filter((m) => m.atlas && !m._atlas && (!["resources", "maps"].includes(m.kind) || data.resources));
+  const ms = ((data && data.models) || []).filter((m) => m.atlas && !m._atlas);
   await waitFor(Promise.all(ms.map(async (m) => { m._atlas = await picture(m.atlas); })));
 }
 // (dark: its shape only; "mask": its shape only, without its battle's backdrop)
@@ -93,11 +93,6 @@ function glDrawAt(cv, m, fi, dark, k, kept = {}) {
 // What is not revealed yet: its shape swept by the light of the "???", the light masked by the
 // shape (a picture at the size shown, so its edges stay pixels).
 const glShapeUrl = (src, s) => glScaled(src, s).toDataURL();
-// a file's name: the game's (its platform and title), then what it shows
-function glFileName(m) {
-  const p = ((GL.lib && GL.lib.platforms) || []).find((x) => x.games.some((g) => g.key === GL.key)), g = p && p.games.find((x) => x.key === GL.key);
-  return [g ? g.title : GL.key, p ? p.name : "", m ? glName(m) : ""].filter(Boolean).join(" ");
-}
 // a picture (ImageData or canvas) at s pixels a pixel, its pixels kept sharp
 function glScaled(src, s) {
   if (src instanceof ImageData) { const o = document.createElement("canvas"); o.width = src.width; o.height = src.height; o.getContext("2d").putImageData(src, 0, 0); src = o; }
@@ -107,31 +102,26 @@ function glScaled(src, s) {
   return c;
 }
 const glSweep = (url) => `<i class="glsweep" style="--shape:url(${url})" aria-hidden="true"></i>`;
-// The size of a model's largest frame (its place, whatever its frame).
-const glSize = (m) => { const bd = glBackdrop(m); return bd ? [bd.w, bd.h] : [Math.max(...m.frames.map((f) => f.w)), Math.max(...m.frames.map((f) => f.h))]; };
 
 // --- animation: players drawn at the game's own pace (its frames, 60.1 a second) ---
 // A player: a canvas, a model, the orientation shown, the animation playing (or none: its frame at rest). The
-// animation at rest loops; another plays once (once: then at rest again, and done() if given).
-function glPlayer(cv, m, orient) { return { cv, m, orient: orient || m.front, anim: null, t0: 0 }; }
+// animation at rest loops.
+function glPlayer(cv, m) { return { cv, m, orient: m.front, anim: null, t0: 0 }; }
 const glPaint = (p, fi) => (p.k ? glDrawAt(p.cv, p.m, fi, false, p.k, (p.kept = p.kept || {})) : glDraw(p.cv, p.m, fi));     // (p.k: drawn pixel perfect at that size, glDrawAt)
 function glPose(p) { glPaint(p, p.m.poses[p.orient] ?? 0); }
-const glIdle = (m) => m.anims.find((a) => a.id === m.idle);
-function glPlay(p, anim, once) {
-  const step = anim && anim.steps.find((s) => s.orient === p.orient);
-  if (!step) { glStop(p); return; }
-  p.anim = anim; p.step = step; p.once = !!once; p.t0 = performance.now(); p.total = step.times.reduce((a, b) => a + b, 0); p.shown = -1;
+function glRest(p) {                                          // (no animation at rest: its frame at rest)
+  const anim = p.m.anims.find((a) => a.id === p.m.idle), step = anim && anim.steps.find((s) => s.orient === p.orient);
+  if (!step) { GL.players.delete(p); p.anim = null; glPose(p); return; }
+  p.anim = anim; p.step = step; p.t0 = performance.now(); p.total = step.times.reduce((a, b) => a + b, 0); p.shown = -1;
   GL.players.add(p);
   if (!GL.raf) GL.raf = requestAnimationFrame(glTick);
 }
-function glRest(p) { glPlay(p, glIdle(p.m)); }                // (no animation at rest: its frame at rest)
 function glTick(now) {
   GL.raf = 0;
   const fps = (GL.data && GL.data.fps) || 60;
   for (const p of [...GL.players]) {
     if (!p.cv.isConnected) { GL.players.delete(p); continue; }
     let f = Math.floor((now - p.t0) / 1000 * fps), i = 0;
-    if (p.once && f >= p.total) { glRest(p); if (p.done) p.done(); continue; }
     f %= p.total;
     while (f >= p.step.times[i]) f -= p.step.times[i++];
     const fi = p.step.frames[i];
@@ -141,164 +131,4 @@ function glTick(now) {
 }
 // (fewer animations: the frames still change, as the game's own)
 
-// --- close-up, as a game's box: over everything (the page dimmed: a click there or Escape closes it), growing from
-// its card; every model of the game at one whole scale, the largest that holds the largest of them
-// (their sizes as in the game, in every tab), all on the same line (the bottom of the largest one's
-// room, in its middle), its animation at rest playing; a click plays its other
-// animations one after the other, each once; the left button held turns it (a quarter turn every 48 pixels; the
-// other directions of its animation at rest), the wheel zooms (as the bar: from its feet), the wheel's button held moves it (sideways); a
-// double click: whole and from the front again; a click of the wheel or on the zoom's percentage: its zoom and place
-// as at first; the arrows on its sides, and ← →: the
-// previous or next model of the kind, the window staying, its model sliding in. Under it, its other animations as
-// buttons without pictures, if it has some: the one chosen plays once. A bar for the zoom (in
-// its head), two arrows that turn the model (on its floor), a light behind the model (on its middle, following it), a
-// floor under them: a block the stage's width down to its bottom (the bar of the animations on it), the models' feet
-// always on it; Space plays its animations as a click. ---
 const glIcon = (d, n = 22) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-function glRoom(m, from, d) {
-  const old = d && GL.room, haloWas = old && old.room.querySelector(".glhalo").style.transform;
-  if (old) { glDrop(old); GL.room = null; } else glClose(true);
-  const others = m.anims.filter((a) => a.id !== m.idle), many = glList().length > 1;
-  const grounded = m.kind === "characters" || m.kind === "monsters";      // (the others in the middle, no floor)
-  const shade = old ? old.shade : document.createElement("div"), room = old ? old.room : document.createElement("section");
-  if (!old) {
-    shade.className = "boxshade"; shade.onclick = () => glClose();
-    room.className = "glroom panel"; room.setAttribute("role", "dialog");
-  }
-  room.setAttribute("aria-label", glName(m));
-  const tip = [m.orients.length > 1 ? t("gl.turn") : "", others.length ? t("gl.click") : ""].filter(Boolean).join("\n");
-  const turns = m.orients.length > 1, spin = (c, d, label) => `<button type="button" class="glturn ${c}" title="${esc(t(label))}" aria-label="${esc(t(label))}">${glIcon(d, 30)}</button>`;
-  room.innerHTML = `<div class="glhead"><span class="strong">${esc(glName(m))}</span>
-      <div class="glzoom" title="${esc(t("gl.zoom"))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
-        <input type="range" min="1" max="${GL_ZOOM}" step="0.05" value="1" aria-label="${esc(t("gl.zoom"))}"><button type="button" class="glzv" title="${esc(t("gl.zoom.reset"))}">100 %</button></div>
-      <button type="button" class="btn icon ghost small" id="gl-save" title="${esc(t("gl.res.download"))}" aria-label="${esc(t("gl.res.download"))}">${glIcon(GL_ED_ICONS.export, 16)}</button>
-      <button type="button" class="btn icon ghost small" id="gl-close" title="${esc(t("close"))}" aria-label="${esc(t("close"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
-    <div class="glstage" title="${esc(tip)}"><span class="glhalo"></span>${grounded ? `<span class="glfloor"></span>` : ""}<div class="glmove"><canvas id="gl-big"></canvas></div></div>
-    ${turns ? spin("l", "M3 12c0-2.8 4-5 9-5s9 2.2 9 5-4 5-9 5M14.5 14.5 12 17l2.5 2.5", "gl.turn.left") + spin("r", "M21 12c0-2.8-4-5-9-5s-9 2.2-9 5 4 5 9 5M9.5 14.5 12 17l-2.5 2.5", "gl.turn.right") : ""}
-    ${many ? `<button type="button" class="glnav prev" title="${esc(t("gl.prev"))}" aria-label="${esc(t("gl.prev"))}">${glIcon("M15 5l-7 7 7 7")}</button>
-      <button type="button" class="glnav next" title="${esc(t("gl.next"))}" aria-label="${esc(t("gl.next"))}">${glIcon("M9 5l7 7-7 7")}</button>` : ""}
-    ${others.length ? `<div class="glanims">${others.map((a, i) => `<button type="button" class="glanim" data-i="${i}"><span>${esc(t("gl.anim." + a.id))}</span></button>`).join("")}</div>` : ""}
-`;
-  if (!old) $("app").append(shade, room);
-  const big = room.querySelector("#gl-big"), main = glPlayer(big, m), mover = room.querySelector(".glmove"), stage = room.querySelector(".glstage");
-  if (!grounded && !others.length) stage.style.paddingBottom = "0";       // (no bar: the whole stage)
-  // the common scale: from the largest model but whole screens and sheets, from the window, not the stage (the list
-  // under it or not, the same scale; its arrows and head, a list's room kept); a whole screen or sheet: as high (or
-  // wide) as the stage holds it; the box: the largest model's room on the floor, else its own
-  const [w, h] = glSize(m), common = GL.data.models.filter((x) => !x.fit).reduce(([a, b], x) => { const [c, e] = glSize(x); return [Math.max(a, c), Math.max(b, e)]; }, [0, 0]);
-  const [W, H] = grounded ? common : [w, h];
-  const s = m.fit ? Math.min((stage.clientWidth - 140) / w, (stage.clientHeight - parseFloat(getComputedStyle(stage).paddingBottom) - 24) / h)
-    : old && !old.m.fit ? old.scale : Math.max(1, Math.floor(Math.min((room.clientWidth - 120) * 0.9 / common[0], (room.clientHeight - 140) * 0.9 / common[1])));
-  big.style.width = w * s + "px"; big.style.height = h * s + "px";
-  mover.style.width = W * s + "px"; mover.style.height = H * s + "px";      // (the largest model's room: each model at its bottom, in its middle)
-  // the scene: the floor, a block the stage's width, down against the bar of the animations
-  // (its room kept without one), the models' feet in the middle of its top (GL_FEET above the bar), their room on it;
-  // the light behind, at that room's middle; the arrows that turn the model on the floor, beside that room (from the
-  // window: the same for every model)
-  const bar = stage.clientHeight - parseFloat(getComputedStyle(stage).paddingBottom), line = bar - GL_FEET, floor = stage.querySelector(".glfloor");
-  const lift = grounded ? line - (bar / 2 + H * s / 2) : 0;   // (the room of the models, centred in the stage, brought down onto it)
-  stage.style.setProperty("--hr", Math.min(stage.clientWidth, stage.clientHeight) * 0.42 + "px");      // (the light: the same everywhere)
-  const halo = stage.querySelector(".glhalo");
-  room.style.setProperty("--half", W * s * 0.55 + "px");
-  GL.room = { m, room, shade, main, scale: s, zoom: 1, pan: [0, 0], next: 0 };
-  const mark = () => room.querySelectorAll(".glanim").forEach((b) => b.classList.toggle("on", others[+b.dataset.i] === main.anim));
-  main.done = mark;
-  const play = (a) => { glPlay(main, a, a.id !== m.idle); mark(); };
-  const rest = () => { glRest(main); mark(); moved(); };
-  const zoom = room.querySelector(".glzoom input"), zv = room.querySelector(".glzv");
-  // the floor stays where it is, the model's feet on it: moved (sideways only) or zoomed, its bottom edge stays
-  //
-  if (floor) { floor.style.top = line - 22 + "px"; room.style.setProperty("--line", stage.offsetTop + line + "px"); }
-  // the light on the model's middle, following it (zoomed, moved) half a second behind
-  const place = () => {
-    if (grounded) GL.room.pan[1] = lift + (1 - GL.room.zoom) * H * s / 2;
-    mover.style.transform = `translate(${GL.room.pan[0]}px, ${GL.room.pan[1]}px) scale(${GL.room.zoom})`;
-    halo.style.transform = `translate(${stage.clientWidth / 2 + GL.room.pan[0]}px, ${grounded ? line - h * s * GL.room.zoom / 2 : bar / 2 + GL.room.pan[1]}px)`;
-    zoom.value = GL.room.zoom; zv.textContent = Math.round(GL.room.zoom * 100) + " %";
-    moved();
-  };
-  const whole = () => { GL.room.zoom = 1; GL.room.pan = [0, 0]; place(); };      // (the percentage, the wheel's click: zoom and place as at first)
-  zv.onclick = whole;
-  // the zoom (the bar, the wheel): from the model's feet, where it stands (it stays centred: it grows upward)
-  const zoomTo = (z) => { GL.room.zoom = z; place(); };
-  zoom.oninput = () => zoomTo(+zoom.value);
-  const turn = (d) => {
-    const order = GL_TURN.filter((o) => m.orients.includes(o)), i = order.indexOf(main.orient);
-    if (order.length < 2) return;
-    main.orient = order[(i + d + order.length) % order.length]; rest();
-  };
-  // a click (or Space): its next other animation that it has facing this way, once
-  const next = () => {
-    const can = others.filter((a) => a.steps.some((st) => st.orient === main.orient));
-    if (can.length) play(can[GL.room.next++ % can.length]);
-  };
-  GL.room.play = next;
-  // at once where it stands (no sliding into place), the light from where it was (the model before)
-  mover.style.transition = halo.style.transition = "none";
-  rest(); place();
-  const target = halo.style.transform;
-  if (haloWas) halo.style.transform = haloWas;
-  mover.getBoundingClientRect(); mover.style.transition = halo.style.transition = "";
-  halo.style.transform = target;
-  room.querySelectorAll(".glanim").forEach((b) => {
-    const a = others[+b.dataset.i];
-    b.onclick = () => { if (!a.steps.some((st) => st.orient === main.orient)) main.orient = a.steps[0].orient; play(a); };
-  });
-  room.querySelectorAll(".glnav").forEach((b) => (b.onclick = () => glSwap(b.classList.contains("next") ? 1 : -1)));
-  room.querySelectorAll(".glturn").forEach((b) => (b.onclick = () => turn(b.classList.contains("r") ? 1 : -1)));
-  room.querySelector("#gl-close").onclick = () => glClose();
-  // (what the game has, downloaded: the picture shown, its frame as it is now)
-  room.querySelector("#gl-save").onclick = (ev) => glDesignerExport(ev.currentTarget, [{ id: "picture", name: glFileName(m), render: (k) => glScaled(big, k) }]);
-  // (a reload: its direction, zoom and place as they were)
-  GL.room.set = (st) => { if (m.orients.includes(st.orient)) main.orient = st.orient; GL.room.zoom = Math.max(1, Math.min(GL_ZOOM, +st.zoom || 1)); GL.room.pan[0] = +st.x || 0; rest(); place(); };
-  const again = () => { GL.room.zoom = 1; GL.room.pan = [0, 0]; GL.room.next = 0; main.orient = m.front; rest(); place(); };
-  stage.onwheel = (ev) => wheelView(ev, (k) => zoomTo(Math.max(1, Math.min(GL_ZOOM, GL.room.zoom * k))), (dx, dy) => { GL.room.pan = [GL.room.pan[0] + dx, GL.room.pan[1] + dy]; place(); });
-  stage.onmousedown = (ev) => { if (ev.button === 1) ev.preventDefault(); };   // (no autoscroll)
-  stage.ondblclick = again;
-  let drag = null, turned = false;
-  stage.onpointerdown = (ev) => { if (ev.button !== 0 && ev.button !== 1) return; drag = { x: ev.clientX, y: ev.clientY, sx: ev.clientX, move: ev.button === 1, moved: false }; stage.setPointerCapture(ev.pointerId); };
-  stage.onpointermove = (ev) => {
-    if (!drag) return;
-    if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 4) return;
-    drag.moved = true; stage.classList.toggle("moving", drag.move);
-    if (drag.move) { GL.room.pan = [GL.room.pan[0] + ev.clientX - drag.x, GL.room.pan[1] + ev.clientY - drag.y]; place(); }
-    else while (Math.abs(ev.clientX - drag.sx) >= GL_STEP) { const d = Math.sign(ev.clientX - drag.sx); turn(d); drag.sx += d * GL_STEP; }
-    drag.x = ev.clientX; drag.y = ev.clientY;
-  };
-  stage.onpointerup = (ev) => { if (drag && !drag.moved && ev.button === 1) whole(); turned = !!(drag && drag.moved && !drag.move); drag = null; stage.classList.remove("moving"); };
-  stage.onpointercancel = () => { drag = null; stage.classList.remove("moving"); };
-  stage.onclick = (ev) => { if (ev.button === 0 && !turned && ev.detail < 2) next(); turned = false; };   // (the second click of a double click: none)
-  const motion = $("app").dataset.motion !== "reduced";
-  if (from && motion) {
-    const a = from.getBoundingClientRect(), b = room.getBoundingClientRect();
-    room.animate([{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${Math.min(a.width / b.width, a.height / b.height)})` },
-                  { transform: "none" }], { duration: 380, easing: "cubic-bezier(.22, .8, .24, 1)" });
-  } else if (d && motion) {
-    big.animate([{ opacity: 0, transform: `translateX(${d * 80}px)` }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.22, .8, .24, 1)" });
-    room.querySelector(".glhead .strong").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
-  }
-  room.querySelector("#gl-close").focus();
-}
-
-function glSwap(d) {
-  const list = glList().filter(glMet), i = list.indexOf(GL.room.m);
-  if (list.length > 1) glRoom(list[(i + d + list.length) % list.length], null, d);
-}
-const glDrop = (r) => r.room.querySelectorAll("canvas").forEach((cv) => { for (const p of GL.players) if (p.cv === cv) GL.players.delete(p); });
-function glClose(now) {
-  const r = GL.room;
-  if (!r) return;
-  GL.room = null;
-  glDrop(r);
-  moved();
-  if (now) { r.room.remove(); r.shade.remove(); return; }
-  fadeOut(r.room); fadeOut(r.shade);
-}
-window.addEventListener("keydown", (ev) => {
-  if (!GL.room) return;
-  if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); glClose(); }
-  else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); ev.stopPropagation(); glSwap(ev.key === "ArrowRight" ? 1 : -1); }
-  else if (ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat) GL.room.play(); }   // (Space: its animations, as a click)
-}, true);
-window.addEventListener("keyup", (ev) => { if (GL.room && ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); } }, true);   // (not the button in focus)
-window.addEventListener("hashchange", () => glClose(true));

@@ -462,6 +462,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         a = self.args; files = getattr(a, 'files', None)
         try: pics = files.title_pictures(a.cache) if files is not None else LF.title_pictures(os.path.join(a.apk, LF.PACK), a.cache)
         except Exception as ex: print('Title pictures not read: %r' % (ex,), flush=True); pics = {}
+        if getattr(a, 'studio', None): pics = LF.studio_title(a.studio, self.game_language, pics, a.cache)
         self.title_pics = pics
         if 'taptostart' in pics: self.pre_game_files['taptostart'] = pics['taptostart']
         ts = getattr(self, 'title_screen', None)

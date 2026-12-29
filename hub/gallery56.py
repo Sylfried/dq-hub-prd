@@ -14,8 +14,10 @@ V_GAMES = {"mobile/dq5": 5, "mobile/dq6": 6}
 # drop, how often (its low 4 bits, one in RATES: MonsterStatus::getDropItem)
 STATS = {5: (("hp", 2, "H"), ("mp", 4, "H"), ("atk", 6, "H"), ("def", 8, "H"), ("gold", 0xA, "H"), ("exp", 0xC, "H"), ("agi", 0x1F, "B")),
          6: (("hp", 0, "H"), ("mp", 2, "H"), ("atk", 4, "H"), ("def", 6, "H"), ("gold", 8, "H"), ("exp", 0xA, "H"), ("agi", 0x1C, "H"))}
+ACTIONS = {5: 0xE, 6: 0xC}                                    # (its six actions)
 DROP, RATES = {5: (0x1A, 0x32), 6: (0x18, 0x33)}, (None, 1, 8, 16, 32, 64, 128, 256, 4096)
 GRAPHICS5 = 0x14ACF0                                          # (libdq5core.so: GameMonsterData::getAnimationFileIndex; DQ VI's: assets/monster/link_list.dat)
+JOINS5 = (256, 64, 32, 16, 4, 2, 2), (1024, 128, 64, 64, 64, 64, 32), (1024, 256, 128, 64, 64, 64, 16)
 FLOOR_BATTLE = {5: (2, 3), 6: (1, 2)}                         # (floor_param: a map's battle scenery, its events' one)
 FIGHTS = {5: (157, 158, 159), 6: (96, 97, 98)}                # (the commands of the scripts that start a fight: its kind, its row)
 # the ground of a world's tile (FieldPlayerManager::getLandType) -> its battle scenery (StageAttribute::setBtlMapNameOnField), by the world: DQ V's human
@@ -89,6 +91,12 @@ def stats(key, n):
     return {k: struct.unpack_from("<" + f, r, at)[0] for k, at, f in STATS[v]}, item if rate else None, rate
 
 
+def joins(key, n):
+    """How often a beaten monster of DQ V asks to join: one time in how many, the first of its kind, the second, the third (MonsterStatus::isAddParty, by its rank: + 0x20 of its row); none for another."""
+    rank = rows(key, "monster")[n][0x20] if V_GAMES.get(key) == 5 else 0
+    return [chances[rank - 1] for chances in JOINS5] if rank else None
+
+
 def book(key):
     """The monsters of the game's book, in its order (the others: its bosses, fought in the story)."""
     return [n for r in rows(key, "book_data") for n in struct.unpack_from("<H", r) if n]
@@ -114,11 +122,11 @@ def bosses(key):
     return sorted(first, key=lambda m: (first[m], m))
 
 
-def _field(key, z, lib):
-    """{an encounters' row: {battle scenery: the world's blocks it has it on}} of the worlds."""
+def blocks(key, z, lib):
+    """The worlds' blocks of 16 tiles: (a world, "land" or "sea", the encounters' rows, one a table of TILES5 or TILES6, its place (x, y), in blocks, the grounds it has there)."""
     import numpy as np
     from . import maps4, maps56
-    v, out = V_GAMES[key], {}
+    v = V_GAMES[key]
     for n, tiles in enumerate(TILES5 if v == 5 else TILES6):
         c = maps4._field(key, n)
         w, h, bw, bh = c["WSYN"][:4]
@@ -126,30 +134,34 @@ def _field(key, z, lib):
         ground = kinds[np.minimum((np.frombuffer(c["WMAP"], "<u2")[:w * bw * h * bh].astype(int) - 1) & 0x3FF, len(kinds) - 1)].reshape(h * bh, w * bw)
         if v == 6:                                            # (only where one walks, or sails: assets/field/coll)
             on = {how: maps56.reached(n, vehicle) for how, vehicle in (("land", "bbl" if n == 2 else "wlk"), ("sea", "shp")) if how in tiles}
-        for y in range(0, h * bh, 16):
-            for x in range(0, w * bw, 16):
-                here, met = ground[y:y + 16, x:x + 16], {}
+        for y in range(h * bh // 16):
+            for x in range(w * bw // 16):
+                here = np.s_[16 * y:16 * y + 16, 16 * x:16 * x + 16]
                 for how, table in tiles.items():
                     if v == 6:
-                        d = z.read(f"assets/leveldata/dq6ds_encount_tile_{table}.dat")[4:]
-                        zones, mine = {d[y // 16 * (w * bw // 16) + x // 16]}, here[on[how][y:y + 16, x:x + 16]]
+                        rows_ = (z.read(f"assets/leveldata/dq6ds_encount_tile_{table}.dat")[4 + y * (w * bw // 16) + x],)
+                        mine = ground[here][on[how][here]]
                     else:
                         side = 16 if n == 0 else 4
-                        bx, by = (x // 16, y // 16) if n == 0 else (min(max(x // 16 - 4, 0), 3), min(max(y // 16 - 4, 0), 3))
-                        zones, mine = {lib[at + by * side + bx] for at in table}, here
-                    met[how] = zones - {0}, set(mine.flat)
-                for how, (zones, lands) in met.items():
-                    names = {LANDS[v][n][a] for a in lands if a in LANDS[v][n]}
-                    if "sea" in met:
-                        names = {s for s in names if (s == "btl_se") == (how == "sea")}
-                    other = lambda x0, y0, x1, y1: x0 < x + 16 and x < x1 and y0 < y + 16 and y < y1      # noqa: E731
-                    if names and how == "land" and (n == 0 and v == 5 and any(other(*r) for r in ISLES5)):
-                        names = {"btl_is"}
-                    if names and how == "land" and (n == 1 and v == 6 and any(other(*r) for r in SNOW6)):
-                        names |= {"btl_sn02" if s == "btl_wd" else "btl_sn01" for s in names}
-                    for zone in zones:
-                        for s in names:
-                            out.setdefault(zone, {})[s] = out.get(zone, {}).get(s, 0) + 1
+                        bx, by = (x, y) if n == 0 else (min(max(x - 4, 0), 3), min(max(y - 4, 0), 3))
+                        rows_, mine = tuple(lib[at + by * side + bx] for at in table), ground[here]
+                    grounds = {int(a) for a in set(mine.flat)} & set(LANDS[v][n])
+                    yield n, how, rows_, (x, y), {a for a in grounds if len(tiles) == 1 or (LANDS[v][n][a] == "btl_se") == (how == "sea")}
+
+
+def _field(key, z, lib):
+    """{an encounters' row: {battle scenery: the world's blocks it has it on}} of the worlds."""
+    v, out = V_GAMES[key], {}
+    for n, how, zones, (x, y), grounds in blocks(key, z, lib):
+        names = {LANDS[v][n][a] for a in grounds}
+        other = lambda x0, y0, x1, y1: x0 < 16 * x + 16 and 16 * x < x1 and y0 < 16 * y + 16 and 16 * y < y1      # noqa: E731, B023
+        if names and how == "land" and (n == 0 and v == 5 and any(other(*r) for r in ISLES5)):
+            names = {"btl_is"}
+        if names and how == "land" and (n == 1 and v == 6 and any(other(*r) for r in SNOW6)):
+            names |= {"btl_sn02" if s == "btl_wd" else "btl_sn01" for s in names}
+        for zone in {*zones} - {0}:
+            for s in names:
+                out.setdefault(zone, {})[s] = out.get(zone, {}).get(s, 0) + 1
     return out
 
 
@@ -198,6 +210,8 @@ ITEM = {5: {"casino": 0, "about": 4, "price": 0x10, "sell": 0x12, "value": 0x16,
 TYPES = {1: "weapon", 2: "armor", 3: "helmet", 4: "shield", 5: "accessory", 6: "tool", 7: "key", 8: "key", 9: "key", 10: "key"}      # (11: unused)
 RAISES = {5: {1: "atk", 2: "def", 3: "str", 4: "agi", 5: "wis", 6: "luck"}, 6: {1: "atk", 2: "def", 3: "agi"}}
 TWICE = 10000                                                 # (the meteorite bracer: agility doubled)
+WORN = {5: {147: [["walkmp", 4]], 160: [["walkhp1"]], 271: [["walkexp"]], 273: [["joins"]]},      # (cmn::WalkEffect, MonsterStatus::isAddParty)
+        6: {175: [["walkmp", 8]], 256: [["alone"]], 264: [["walkhp", 8]], 266: [["walkexp"]]}}
 COPIES = {5: (220, 224, 231, 232, 241, 249), 6: ()}           # (a second one of an item, for a step of the story)
 NO_USE = {5: (0x119, 0xDC), 6: (0x145, 0x112)}                # (UseItem::isUsuallyUse, isBattleUse)
 SEEDS = {12: "str", 13: "agi", 14: "res", 15: "wis", 16: "hp", 17: "mp"}      # (what an action that raises for good raises)
@@ -272,7 +286,7 @@ def items(key):
         value = struct.unpack_from("<h", r, at["value"])[0]
         raises = RAISES[v].get(r[0x28] >> 2 & 7 if v == 5 else r[0x2B] >> 4 & 3)
         casino, about = struct.unpack_from("<2I", r)
-        fx = [["agi2"]] if value == TWICE else []
+        fx = [["agi2"]] * (value == TWICE) + WORN[v].get(n, [])
         used, battle = u16("used") != NO_USE[v][0], u16("battle")
         use = _used(key, battle, used) if battle and battle != NO_USE[v][1] else None
         worn = [k for k, (_, g, _) in enumerate(who) if r[bits[g][0]] >> bits[g][1] & 1] if kind not in ("tool", "key") else []

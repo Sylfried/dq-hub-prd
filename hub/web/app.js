@@ -236,8 +236,9 @@ async function hold(box, draw) {
 // a copy of what box shows, over it (its canvases' pictures, its videos' frames), nothing in it answering
 function holdSnap(box) {
   const c = box.cloneNode(true), fixed = getComputedStyle(box).position === "fixed", r = box.getBoundingClientRect();
-  c.removeAttribute("id"); c.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+  c.removeAttribute("id"); c.querySelectorAll("[id]").forEach((e) => { e.classList.add("id-" + e.id); e.removeAttribute("id"); });      // (what an id styles, its class does here: style.css)
   const a = box.querySelectorAll("canvas"), b = c.querySelectorAll("canvas");
+  if (typeof M4 !== "undefined" && M4.again && box.contains(M4.cv)) M4.again();      // (its picture is only there right after it is drawn)
   a.forEach((cv, i) => { try { b[i].width = cv.width; b[i].height = cv.height; b[i].getContext("2d").drawImage(cv, 0, 0); } catch (e) { /* (its picture not readable) */ } });
   const va = box.querySelectorAll("video");
   c.querySelectorAll("video").forEach((v, i) => {
@@ -248,7 +249,7 @@ function holdSnap(box) {
   });
   c.classList.add("holdsnap"); c.classList.remove("holding", "enter", "from-left", "from-right", "from-below"); c.inert = true; c.setAttribute("aria-hidden", "true");
   Object.assign(c.style, fixed ? { position: "fixed", left: r.left + "px", top: r.top + "px" } : { position: "absolute", left: box.offsetLeft + "px", top: box.offsetTop + "px" },
-    { width: box.offsetWidth + "px", height: box.offsetHeight + "px", margin: "0", zIndex: getComputedStyle(box).zIndex === "auto" ? 6 : getComputedStyle(box).zIndex, pointerEvents: "none" });
+    { width: box.offsetWidth + "px", height: box.offsetHeight + "px", boxSizing: "border-box", margin: "0", zIndex: getComputedStyle(box).zIndex === "auto" ? 6 : getComputedStyle(box).zIndex, pointerEvents: "none" });
   box.after(c);
   c.scrollTop = box.scrollTop; c.scrollLeft = box.scrollLeft;
   return c;
@@ -272,6 +273,7 @@ function modal(html, cls) {
 const INTROS = {
   studio: ['<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.4-1-1.6-1-2.8 0-.9.7-1.3 1.6-1.3H17a4 4 0 0 0 4-4c0-4.6-4-8-9-8z"/><path d="M7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01"/>', '<path d="M4 5h16v12H4zM9 21h6M12 17v4"/>',
     '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>', '<path d="M4 5h16v14H4zM4 9h16M4 15h16M9 5v4M15 5v4M9 15v4M15 15v4"/>', '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>'],
+  titles: ['<path d="M7 3h10v18H7zM10 18h4M9.5 7h5M10.5 10h3"/>', '<path d="M7 4l13 8-13 8z"/>'],
   translation: ['<path d="M3 5h10M8 3v2M11 5c-1 4-4 7-7 8M5 8c1.5 3 4 4.5 6 5M12 21l4.5-10L21 21M13.5 18h6"/>', '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     '<path d="M4 20l1-4L16 5l3 3L8 19zM13 20h7"/>', '<path d="M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/>', '<path d="M12 15V4M7.5 8L12 3.5 16.5 8M5 14v6h14v-6"/>'],
 };
@@ -848,11 +850,24 @@ function moveFocus(dx, dy) {
   if (best) { best.focus(); best.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 }
 
+// A line that scrolls sideways (.slide): the wheel over it, an arrow at the end where it goes on (the keyboard has its own: arrowList).
+function slideRow(row) {
+  const box = document.createElement("div");
+  box.className = "slbox"; row.replaceWith(box); box.append(row);
+  box.insertAdjacentHTML("beforeend", ["‹", "›"].map((c) => `<button type="button" class="slmore" tabindex="-1" aria-hidden="true">${c}</button>`).join(""));
+  const more = [...box.querySelectorAll(".slmore")];
+  more.forEach((b, i) => (b.onclick = () => row.scrollBy({ left: (i ? .8 : -.8) * row.clientWidth, behavior: "smooth" })));
+  const ends = () => [row.scrollLeft > 1, row.scrollLeft + row.clientWidth < row.scrollWidth - 1].forEach((on, i) => { more[i].hidden = !on; row.style.setProperty(i ? "--r" : "--l", on ? "44px" : "0px"); });
+  row.addEventListener("wheel", (ev) => { if (ev.deltaX || row.scrollWidth <= row.clientWidth) return; ev.preventDefault(); row.scrollLeft += ev.deltaY; }, { passive: false });
+  row.addEventListener("scroll", ends);
+  new ResizeObserver(ends).observe(row);
+}
+
 // A long list, a row of tabs (across: true) or a grid read from left to right, then down (across: "grid"), is one stop of the Tab key: the arrows,
 // Home and End move in it (pick: what the one reached does, if anything).
 function arrowList(box, sel, pick, across) {
   const rows = () => [...box.querySelectorAll(sel)], stop = (row) => rows().forEach((b) => (b.tabIndex = b === row ? 0 : -1));
-  stop(box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-current])`) || box.querySelector(sel));
+  stop(box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current])`) || box.querySelector(sel));
   if (!box.dataset.arrows) { box.dataset.arrows = 1; box.addEventListener("focusin", (ev) => { const row = ev.target.closest(sel); if (row) stop(row); }); }
   box.onkeydown = (ev) => {
     const list = rows(), i = list.indexOf(document.activeElement), line = { ArrowDown: 1, ArrowUp: -1 }[ev.key];

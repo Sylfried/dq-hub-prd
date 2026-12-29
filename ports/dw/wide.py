@@ -60,6 +60,7 @@ HEIGHT = BOTTOM - TOP
 
 WIDTH = 256
 TV_ASPECT = 8 / 7                     # shape of a NES pixel on a television
+WHOLE = 0.06                          # how far from it a pixel of 6 by 5, 7 by 6... may be
 MAX_COLUMNS, MAX_ROWS = 768, 720      # extended picture: at most one NES screen on each side (the NPCs are found one screen away)
 
 
@@ -67,11 +68,16 @@ def layout(width, height, display):
     """(pixel size, pixel shape, columns, rows) of the picture in a window of `width` x `height`, for the display settings.
 
     The base of both pictures is the NES picture as a television showed it: 256 x 224 NES pixels (the top and bottom 8 lines were
-    hidden), at the largest pixel size at which it fits. The extended picture keeps it where the 4:3 mode has it (in the middle) and
-    fills the rest of the window with the map."""
+    hidden), at the largest pixel size at which it fits, a whole number of the window's pixels each way (a television's shape: the
+    nearest one, WHOLE at most from it, else as large as the window allows). The extended picture keeps it where the 4:3 mode has it
+    (in the middle) and fills the rest of the window with the map."""
     aspect = TV_ASPECT if display["aspect"] == "tv" else 1.0
     lines = HEIGHT
     pixel = min(width / (WIDTH * aspect), height / lines)
+    tall = math.floor(pixel + 1e-6)
+    across = round(tall * aspect)
+    if tall and abs(across / tall / aspect - 1) < WHOLE and across * WIDTH <= width:
+        pixel, aspect = tall, across / tall
     columns, rows = WIDTH, lines
     if display["picture"] == "extended":            # (even margins: the NES picture in the middle)
         columns = max(WIDTH, min(MAX_COLUMNS, math.ceil(width / (pixel * aspect) - 1e-6)))

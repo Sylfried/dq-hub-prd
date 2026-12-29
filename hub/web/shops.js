@@ -10,11 +10,13 @@ const GL_SHOPS = {                                           // (what each kind 
   trade: "M4 8h13M13.5 4.5 17 8l-3.5 3.500M20 16H7M10.5 12.5 7 16l3.5 3.5", coins: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8l3.5 4-3.5 4-3.5-4z",
   prizes: "M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7C10.5 3 6 3 7 6c.4 1 2.5 1 5 1zM12 7c1.5-4 6-4 5-1-.4 1-2.5 1-5 1z", medals: "M12 9a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM8.5 9.5 5 3h4l3 5 3-5h4l-3.5 6.5",
   bank: "M3 9l9-5 9 5v2H3zM5.5 11v7M10 11v7M14 11v7M18.5 11v7M3 20.500h18", family: "M4 9l1.5-5h13L20 9M4 9v11.500h16V9M4 9a2.5 2.5 0 0 0 5 0 3 3 0 0 0 6 0 2.5 2.5 0 0 0 5 0M9 20.500V15h6v5.5",
-  foxes: "M4 4l4 3h8l4-3-1 9-7 8-7-8zM9 12h.01M15 12h.01", buyer: "M12 4v16M7 20h10M5 7h14M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z",
+  general: "M4 9h16l-1.500 11h-13zM8 9l3-6M16 9l-3-6M9 13v4M12 13v4M15 13v4", keeper: "M7.500 11a1.8 2.3 0 1 0 0-4.6 1.8 2.3 0 0 0 0 4.600zM16.5 11a1.8 2.3 0 1 0 0-4.6 1.8 2.3 0 0 0 0 4.600zM12 8a1.6 2.2 0 1 0 0-4.4A1.6 2.200 0 0 0 12 8zM12 11.500c-3 0-5 3.2-5 5.700 0 2 1.6 2.800 2.900 2.300 1.400-.5 2.800-.5 4.200 0 1.300.5 2.900-.3 2.900-2.300 0-2.500-2-5.700-5-5.700z",
+  party: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.500 2.5-6 6-6s6 2.500 6 6M16 11a2.5 2.5 0 1 0-1-4.800M17 14c2.500.5 4 2.700 4 5.500", naming: "M4 4h8l8 8-8 8-8-8zM8 8h.01", smith: "M4 6h9l3 3h4v3h-7l-2-2H4zM9 10v11M6 21h6",
+  abbey: "M12 3l2.600 5.500 6 .8-4.400 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900L3.400 9.300l6-.8z", foxes: "M4 4l4 3h8l4-3-1 9-7 8-7-8zM9 12h.01M15 12h.01", buyer: "M12 4v16M7 20h10M5 7h14M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z",
 };
 GL_SHOPS.weapons = GL_SHOPS.arms;
 // (those of a kind by chapter: the order they are met in)
-const GL_SHOP_ORDER = ["arms", "weapons", "armour", "tools", "keys", "fairy", "inn", "save", "mp", "curse", "trade", "coins", "prizes", "medals", "bank", "family", "foxes", "buyer"];
+const GL_SHOP_ORDER = ["arms", "weapons", "armour", "tools", "general", "keys", "fairy", "inn", "save", "mp", "curse", "trade", "coins", "prizes", "medals", "bank", "family", "foxes", "buyer", "smith", "keeper", "party", "abbey", "naming"];
 const glHasShops = () => !!(GL.data && (GL.data.maps4 ? GL.data.maps4.shops.length : GL.data.maps));
 // every shop: {id, kind, place: its name, seen: whether its place was explored, lists: [{items: [{name, price, n}], price, ch: its chapters}], and where it is}
 function glShops() {
@@ -35,7 +37,7 @@ function glShopPrice(kind, v) {
 function glShopNotes(s) {
   const nes = !GL.data.maps4;
   return ({ weapons: ["gl.svc.weapons.back"], tools: nes ? ["gl.svc.tools.sell"] : [], keys: ["gl.svc.keys.max"], inn: ["gl.svc.inn.rest"], save: nes ? ["gl.svc.save.1", "gl.svc.save.2"] : ["gl.svc.save.1", "gl.svc.save.2", "gl.shop.church"], mp: ["gl.svc.mp.1"], curse: ["gl.svc.curse.1"],
-    bank: ["gl.shop.bank"], medals: ["gl.shop.medals.d"], family: ["gl.shop.family"], foxes: ["gl.shop.foxes"], buyer: ["gl.shop.buyer"] }[s.kind] || []).map((k) => t(k, { n: s.svc && s.svc.max }));
+    bank: ["gl.shop.bank"], medals: ["gl.shop.medals.d"], family: ["gl.shop.family"], foxes: ["gl.shop.foxes"], buyer: ["gl.shop.buyer"], smith: ["gl.shop.smith"], keeper: ["gl.shop.keeper"], party: ["gl.shop.party"], abbey: ["gl.shop.abbey"], naming: ["gl.shop.naming"] }[s.kind] || []).map((k) => t(k, { n: s.svc && s.svc.max }));
 }
 function glShopGoods(s, l) {
   const good = (x, price) => { const i = x.n != null ? glItemOf(x.n) : (GL.data.items || []).find((o) => o.name === x.name);
@@ -46,7 +48,7 @@ function glShopGoods(s, l) {
   return s.kind === "inn" ? one("gl.svc.inn.night") : s.kind === "coins" ? one("gl.shop.coin") : shelf(l.items);
 }
 function glShopSheet(s, at = 0) {
-  const l = s.lists[Math.min(at, s.lists.length - 1)], when = (x) => { const c = x.ch.filter((n) => n < 6); return c.length > 1 ? t("gl.shop.when", { list: c.join(", ") }) : t("gl.map4.chapter", { n: c[0] || 5 }); };
+  const l = s.lists[Math.min(at, s.lists.length - 1)], when = (x) => { const c = x.ch.filter((n) => n < 6); return m4ChapterNames(c.length ? c : [5]); };
   return `<div class="gsscene" aria-hidden="true"></div><div class="gshead">${glShopIcon(s.kind)}<div><h3>${esc(glSvcTitle(s))}</h3><p class="muted">${esc(s.whole)}</p></div></div>${
     s.lists[0].ch ? s.lists.length > 1 ? `<div class="opts gswhen" role="radiogroup" aria-label="${esc(t("gl.map4.chapters"))}">${s.lists.map((x, i) => `<button type="button" role="radio" class="opt" aria-checked="${x === l}" data-l="${i}">${esc(when(x))}</button>`).join("")}</div>` : `<p class="muted small gswhen">${esc(when(l))}</p>` : ""}
     <section>${glShopGoods(s, l)}</section>${glShopNotes(s).map((x) => `<p class="small gsnote">${esc(x)}</p>`).join("")}`;
@@ -95,7 +97,7 @@ function glShopList(fresh) {
       bind(r, card, i); card.querySelector(`.gswhen [data-l="${i}"]`).focus();
     }));
   };
-  glShelf(box, rows, { tab: "shops", sheet: (r) => glShopSheet(r.s), at: rows.findIndex((r) => GL.shop && GL.shop.key === GL.key && r.s.id === GL.shop.id),
+  glShelf(box, rows, { tab: "shops", most: 320, sheet: (r) => glShopSheet(r.s), at: rows.findIndex((r) => GL.shop && GL.shop.key === GL.key && r.s.id === GL.shop.id),
     pick: (r, card) => { GL.shop = { key: GL.key, id: r.s.id }; if (r.known) bind(r, card, 0); } });
   if (fresh) animateIn(box, 0);
 }

@@ -31,7 +31,7 @@ from translation import workshop as workshop_module
 from translation.pack import fields
 from translation.workshop import Workshop
 
-from . import bonus, edition, gallery, gallery4, games, install, jobs, jukebox, library, maps4, media, migrate, phone, ports, progress, studio
+from . import bonus, edition, gallery, gallery4, games, install, jobs, jukebox, library, maps4, media, migrate, phone, ports, prepare, progress, studio, titles
 from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime, system_language
 
 TASKS = {                                   # long tasks (hub/jobs.py): name -> function(job, **args)
@@ -105,6 +105,7 @@ class Api:
         self.quit, self.front, self.ui = threading.Event(), False, {}     # (its page in hub/__main__.py's window: shell)
         self.devtools = False                                    # (F1's debugger: WebView2's developer tools asked for, shell)
         self.booted = threading.Event()                          # (the page's first view: the warm-up after it)
+        self.warming = threading.Lock()
         self.calls, self.last_call, self.calls_lock = 0, 0.0, threading.Lock()     # (the page's calls under way: the warm-up waits for none, idle)
 
     def asked(self, n):
@@ -120,6 +121,10 @@ class Api:
             time.sleep(0.2)
 
     def warm(self):
+        with self.warming:                                       # (asked again by a game added: after the one under way)
+            self._warm()
+
+    def _warm(self):
         """What the pages show read before they are opened (everything loaded from the start, every
         count there at once): the font of the library's game windows, each game's sounds and Bonus, then the checks of every translation (a few seconds each the
         first time; a few texts at a time, between the pages' own calls)."""
@@ -144,9 +149,13 @@ class Api:
             if g["ready"]:
                 self.idle()
                 quietly(gallery._read, g["platform"], g["game"])
-        for key in gallery4.DQ456_GALLERY:                       # (DQ IV's Bonus: its models, ready before they are asked)
+        for key in gallery4.DQ456_GALLERY:                       # (their maps, if the game never made them; their models, ready before they are asked)
             if quietly(gallery4._dq456_ready, key):
                 platform, game = key.split("/")
+                if not sources.ready(key):                       # (its names in the hub's language)
+                    with self.work:
+                        quietly(sources.build, key)
+                quietly(prepare.maps, key)
                 self.idle()
                 quietly(gallery.models, platform, game, library.settings().get("language") or "en-us")
         for game, family in SLIMES.items():                     # (the loading screens' slimes, the next time)
@@ -166,6 +175,11 @@ class Api:
                     project = quietly(self.workshop.project, game, language)
                     for k in keys[i:i + 50] if project else ():
                         quietly(project.levels, k)
+
+    def _add_files(self, job, **args):
+        out = library.add_files(job, **args)
+        threading.Thread(target=self.warm, daemon=True).start()     # (what the pages of the games added show)
+        return out
 
     def pick(self, title, types, multiple=True):
         """Paths chosen by the player in a file dialog ([] when cancelled)."""
@@ -308,7 +322,7 @@ class Api:
                 raise LookupError("unknown task " + task)
             if task == "play":
                 library.set_settings(last_game=args["game"])
-            return jobs.start(args.pop("title", task), TASKS[task], lasting=task == "play", **args)
+            return jobs.start(args.pop("title", task), self._add_files if task == "add_files" else TASKS[task], lasting=task == "play", **args)
         if name == "job_status":
             return jobs.status(args["id"], args.get("since", 0))
         if name == "job_cancel":
@@ -375,6 +389,11 @@ class Api:
                 return getattr(gallery, name)(**args)
         if name in ("studio_designs", "studio_load", "studio_import", "studio_check"):     # (the Studio: hub/studio.py; its files only read)
             return getattr(studio, {"studio_designs": "designs", "studio_load": "design_load", "studio_import": "import_picture", "studio_check": "check"}[name])(**args)
+        if name == "studio_title":                              # (DQ IV, V and VI: hub/titles.py)
+            return titles.state(**args)
+        if name == "studio_title_save":
+            with self.lock:
+                return titles.save(**args)
         if name in ("studio_save", "studio_remove", "studio_export"):
             with self.lock:
                 return getattr(studio, {"studio_save": "design_save", "studio_remove": "design_remove", "studio_export": "export_animation"}[name])(**args)

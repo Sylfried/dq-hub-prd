@@ -549,7 +549,9 @@ class Window:
                 for nid, dd in fx['d'].items():
                     node = self.N.get(int(nid))
                     if not node: continue
-                    if 'pos' in dd: node.setdefault('pos0', list(node['pos'])); node['pos'] = list(dd['pos'])
+                    if 'pos' in dd:
+                        node.setdefault('pos0', list(node['pos'])); node['pos'] = list(dd['pos'])
+                        if getattr(self, 'is_name_list', False): node['pos'][2] += self.names_offset.get(i, 0.0)          # (row i's text: in its row, wherever the preset put it; DQ VI places it at each code)
                     if 'act' in dd: node['act'] = bool(dd['act'])
                 cache = {int(n) for v in e['fx'].values() for n, dd in v['d'].items() if dd.get('act') is False}
                 for nid in cache:                   # an element that other codes hide is visible for this one if it does not hide it
@@ -591,7 +593,9 @@ class Window:
                     while x is not None:
                         if x['id'] == nid: lineage = True; break
                         x = self.N.get(x['par'])
-                    if lineage: node['pos'][2] += d
+                    if lineage:
+                        node['pos'][2] += d
+                        if 'pos0' in node: node['pos0'][2] += d
                 self.names_offset[k] = dz
 
     def _mask_code(self, e, c):
@@ -619,10 +623,12 @@ class Window:
 
     # ---- church (type 66, Make_ChurchRoot)
     # The game makes the buttons in the window's code (Sub_ShopButton): the layout exporter only sees the title and the exit button ("Rien"). They are rebuilt here
-    # from the code received from the engine (0: five buttons, otherwise four): (x, z from the bottom of the screen, width without the borders); nine-slice mesh of
+    # from the code received from the engine (0: five buttons, otherwise four; DQ VI, that has no blessing: four, otherwise three): (x, z from the bottom of the screen, width without the borders); nine-slice mesh of
     # the exit plate, button n = number n, gamepad 16 (confirm).
     CHURCH = {True: ((-111.5, 170.75, 177.1), (111.5, 170.75, 177.1), (-145.0, 106.25, 110.0), (0.0, 106.25, 110.0), (145.0, 106.25, 110.0)),
-              False: ((0.0, 170.75, 177.1), (-145.0, 106.25, 110.0), (0.0, 106.25, 110.0), (145.0, 106.25, 110.0))}
+              False: ((0.0, 170.75, 177.1), (-145.0, 106.25, 110.0), (0.0, 106.25, 110.0), (145.0, 106.25, 110.0))} if GM.profile().key != 'dq6' else {
+              True: ((-108.5, 170.75, 177.1), (108.5, 170.75, 177.1), (-108.5, 106.25, 177.1), (108.5, 106.25, 177.1)),
+              False: ((0.0, 170.75, 177.1), (-108.5, 106.25, 177.1), (108.5, 106.25, 177.1))}
 
     def _church(self, c):
         for n in self.eg_ids: self.N.pop(n, None)

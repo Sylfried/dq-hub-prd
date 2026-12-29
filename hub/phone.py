@@ -420,14 +420,15 @@ def sign(job, folder, out):
 def install(job, n, code):
     """Makes the patched files of DQ n in the language code, signs them, backs up the phone's adventure logs, then
     uninstalls the game from the phone and installs the patched version (the logs are restored afterwards)."""
-    from . import games
+    from . import games, titles
     phone = connect()
     job.log(f"phone: {phone.model}")
     info = game_on_phone(phone, n)
     game = f"mobile/dq{n}"
     job.log("patched files…")
     job.progress(None, "patch")
-    folder = games.build(game, code, games.patched_dir(game, code), log=job.log)
+    title = titles.in_game(game, code)                         # (a title screen of the Studio: its own files, the port plays the others)
+    folder = games.build(game, code, games.patched_dir(game, code + "-studio" if title else code), log=job.log, title=title)
     signed = sources.DATA / "cache" / "games" / game / f"{code}-signed"
     apks = sign(job, folder, signed)
     job.log(f"{len(apks)} APK files signed", "ok")

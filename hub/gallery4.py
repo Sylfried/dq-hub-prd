@@ -6,8 +6,7 @@ import functools, json, re, struct
 from translation import sources
 
 
-# --- Dragon Quest IV (mobile: all the game's resources in its Bonus, its monsters first;
-# its Bestiary as Dragon Warrior's, each monster on its battle's scenery), from the player's files (read in
+# --- Dragon Quest IV (mobile): its Bestiary as Dragon Warrior's, each monster on its battle's scenery, from the player's files (read in
 # libdq4core.so and the game files; the port draws them through the engine, its battle_scene.py):
 # - a monster's graphic, by its own number: libdq4core.so's table DQ4_GRAPHICS, 4 bytes a row: its texture m<n> (none: 0 for
 #   another number than 0), its animation file assets/monster/m<n>.dssa (GameMonsterData::getAnimationFileIndex);
@@ -36,7 +35,7 @@ from translation import sources
 # name (a name of its own). The graphics without a name (parts of the last boss's forms) and those without an animation:
 # not yet. shortcut: the effects of another texture (flag 0x40) are not drawn; their texture's choice still to read.
 DQ4 = "mobile/dq4"
-DQ456_GALLERY = (DQ4,)
+DQ456_GALLERY = (DQ4, "mobile/dq5", "mobile/dq6")
 DQ4_GRAPHICS = (0xC94F8, 326)
 DQ4_TABLES = {"encount": (0xEA198, 256, 40, 168480), "monster_map": (0xED834, 201, 12, 636), "floor": (0xE297C, 544, 42, 256728),
               "special": (0xECB30, 128, 32, 73332), "sea": (0xFD019, 1, 256, 396)}
@@ -53,6 +52,7 @@ DQ4_LANDS = {1: "pl", 2: "pl", 3: "sd", 4: "wd", 5: "mt", 7: "pl", 8: "se", 9: "
 # the bosses whose later forms come by the game's own change of form (Psaro, Aamon, Kon the Knight, Nimzo, Murdaw, Mortamor): {the first: the numbers after it, one after the
 # other}; the others' are stances of the same monster (Foo Yung's, Chow Mein's: an action of their own swaps them, the same stats and look, other moves)
 CHANGES = {DQ4: {174: range(205, 211), 304: range(305, 310)}, "mobile/dq5": {17: (35,), 231: range(232, 235)}, "mobile/dq6": {210: (211,), 238: range(239, 244)}}
+PLAYED = {"mobile/dq5": {35}, "mobile/dq6": {240, 242}}         # (those DQ V's and VI's battles play; the others: a scene of the story between two battles)
 LIVES = {"mobile/dq5": {233: 232, 234: 232}}                 # (the same form with its HP again: Nimzo's second falls three times, BattleActorManager::execEndOfTurn)
 # their order: the game's book's (param::BookData: a page 8 bytes, its monster the first u16; the monsters, then
 # the bosses), those it lacks after another (Attila the Two to Knight Samson after Master Kung...); the mimic's copies of the party:
@@ -69,11 +69,6 @@ DQ4_FIGHT_SCENES = {243: tuple("btldpou%d" % n for n in range(1, 10))}
 TIMES = {DQ4: {1: "n", 2: "d", 3: "e", 4: "n"}, "mobile/dq5": {1: "d", 2: "d", 3: "e", 4: "n"}, "mobile/dq6": {1: "d", 2: "d", 3: "d", 4: "n"}}
 DQ4_STATS = ("gold", "exp", "mp", "hp", "atk", "def", "agi")
 DQ4_DROP, DQ4_DROP_RATE, DQ4_RATES = 0x10, 0x1F, (1, 8, 16, 32, 64, 128, 256, 4096)       # (its row: the item it may drop, its chance, one in these, none above; MonsterStatus::getDropItem)
-# its Resources (all the game's pictures): its 2D textures by group (gl.<group>: the title screens and
-# logos, the characters' sheets, the maps, the other sheets: windows, menus, spells' effects), its 3D ones (.tim) left out
-DQ4_RESOURCES = (("titles", r"retro4_splash_1536x2048|taptostart|Retro4_copyright|sqex|arte_logo720_240|warning"),
-                 ("pal.sprites", r"h\d{3}"), ("maps", r"\w\w_map\d|dsdq4wmap01|gw|yw"),
-                 ("sheets", r"MenuTexture|Button|PotalButton|waku3?|common|shop|encyclopedia|field|bgkm|tama|m[589]\d{3}"))
 # its Maps (hub/maps4.py; the port's own 3D maps, its cache): each named by its place as the game's saves name it
 # (profile::SaveLoad::getPlaceNameNo of libdq4core.so: a map's first two letters -> b1007000#<n>; the castles of Burland,
 # Endor and Canalot, entered from their towns: by them)
@@ -382,7 +377,7 @@ def _dq4_scene(key, c, k):
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
-DQ4_KEPT = {"monsters": 5, "resources": 1, "sold": 2, "found": 1, "games": 1, "groups": 1}
+DQ4_KEPT = {"monsters": 6, "sold": 2, "found": 1, "games": 2, "groups": 2}
 
 
 def _kept_folder(key):
@@ -501,7 +496,7 @@ def _dq4_monsters(key, apk, libs):
                 pictures[f"m{tex:03d}"] = buf.getvalue()
             stats, drop, rate = _stats(key, params, n)
             where = sorted(places.get(n, {}).items(), key=lambda kv: -sum(kv[1].values())) or [("btl_pl", {"": 1})]      # (the most met first)
-            out.append({"id": f"m{n:03d}", "kind": "monsters", "n": n, "key": _name(key, n), "boss": "@3" not in raw or n in DQ4_BOSSES if key == DQ4 else n not in book and AFTER[key].get(n) not in book, "stats": stats, "drop": drop, "rate": rate,
+            out.append({"id": f"m{n:03d}", "kind": "monsters", "n": n, "key": _name(key, n), "boss": "@3" not in raw or n in DQ4_BOSSES if key == DQ4 else n not in book and AFTER[key].get(n) not in book, "stats": stats, "drop": drop, "rate": rate, "joins": gallery56.joins(key, n),
                         "scenes": [{"id": scene, "at": sorted(at, key=lambda k: -at[k])} for scene, at in where],
                         "at": [FEET[key][0] + x0, FEET[key][1] + y0], "feet": list(FEET[key]), "atlas": f"/gallery/{key}/m{tex:03d}.png", "cells": [cells[c] for c in used],
                         "frames": [{"w": x1 - x0, "h": y1 - y0, "parts": _dq4_parts(f, index, x0, y0)} for f in frames],
@@ -516,14 +511,16 @@ VIEWS = 1
 
 
 def _actions(key):
-    """The numbers of every action a monster of a game has (param_monster_monster.dat: + 0x12, six of them)."""
-    from . import maps4
+    """The numbers of every action a monster of a game has (param_monster_monster.dat: + 0x12, six of them; DQ V and VI: gallery56.ACTIONS)."""
+    from . import gallery56, maps4
+    if key != DQ4:
+        return sorted({a for r in gallery56.rows(key, "monster") for a in struct.unpack_from("<6H", r, gallery56.ACTIONS[gallery56.V_GAMES[key]])})
     d = maps4._asset(key, "param/param_monster_monster.dat")
     return sorted({a for at in range(4, len(d) - 59, 60) for a in struct.unpack_from("<6H", d, at + 0x12)})
 
 
 def dq4_view(key, n, to=None):
-    """A monster's actions, or its change into the form `to`, for the page (hub/web/fights.js), JSON bytes compressed: {cells, acts} or {cells, to, frames, sounds}; None without the engine."""
+    """A monster's actions, or its change into the form `to`, for the page (hub/web/fights.js), JSON bytes compressed: {cells, acts} or {cells, to, frames, sounds}, null for a change no battle plays; None without the engine."""
     import zlib
     from . import maps4
     f = _kept_folder(key) / f"view{VIEWS}-{n}{f'-{to}' if to else ''}.z"
@@ -532,11 +529,13 @@ def dq4_view(key, n, to=None):
     known = {m["n"]: m for m in _dq4_read(key)[0]}
     if n not in known or to is not None and to not in known:
         return None
+    if to is not None and to not in PLAYED.get(key, known):
+        return zlib.compress(b"null")
     with _DQ4_TEXTURES:
         textures = _dq4_textures(key)
         sizes = _STATE[key].setdefault("sizes", {}) or {int(name[1:]): [d.m_Width, d.m_Height] for name, o in textures.items() if re.fullmatch(r"m\d+", name) for d in [o.read()]}
         _STATE[key]["sizes"] = sizes
-    got = maps4._Engine.ask({"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "sizes": sizes})
+    got = maps4.ENGINES[key].ask({"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "sizes": sizes})
     if got is None:
         return None
     out = zlib.compress(json.dumps({"cells": got["cells"], **(got["changes"][0] if to else {"acts": got["acts"]})}, separators=(",", ":")).encode(), 6)
@@ -756,7 +755,7 @@ def _dq4_models(key, lang):
     shops = _STATE[key].get("shops", {})
     things = dq4_items(key)
     items_ = sound_contexts.game_names(key, lang, [f"b1000000#{n - 1}" for n in set(shops) | {i["n"] for i in things}])
-    texts = sound_contexts.game_texts(key, lang, [k for i in things for k in (i["about"], *i["said"])] + [f"b1000000#{i['n'] - 1}" for i in things])
+    texts = sound_contexts.game_texts(key, lang, [k for i in things for k in (i["about"], *i["said"]) if k] + [f"b1000000#{i['n'] - 1}" for i in things])
     spells = sound_contexts.game_names(key, lang, [f[1] for i in things for f in i["fx"] if f[0] == "ondeath"])
     wearers = [(c, None if n < 3 else f"b1001000#{n - 1}") for c, n in DQ4_WEARERS] if key == DQ4 else [(c, name) for c, _, name in gallery56.wearers(key)]
     worn = sound_contexts.game_names(key, lang, [name for _, name in wearers if name])
@@ -786,8 +785,6 @@ def _dq4_models(key, lang):
                       "scenes": {n: {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "times": times} for n, times in scenes.items()}},
            "models": _dq4_phases(key, [{**m, "name": up(names.get(m["key"])), "scenes": [x for x in m["scenes"] if x["id"] in scenes],
                                         "battle": next((x["id"] for x in m["scenes"] if x["id"] in scenes), None)} for m in items])}
-    if key == DQ4:
-        out["models"] += _dq4_kept(key, "resources", (sources.DATA / "games" / key / "base.apk", _dq456_files(key)[0]), lambda: _dq4_resources(key))
     return out
 
 
@@ -812,25 +809,13 @@ def _dq4_textures(key):
     return kept["textures"]
 
 
-def _dq4_resources(key):
-    """DQ IV's Resources tab: a model per texture of DQ4_RESOURCES (one piece: the whole picture, its address)."""
-    import re
-    with _DQ4_TEXTURES:
-        textures, out = _dq4_textures(key), []
-    for group, pattern in DQ4_RESOURCES:
-        order = pattern.split("|")
-        for name in sorted((n for n in textures if re.fullmatch(pattern, n)), key=lambda n: (next(i for i, p in enumerate(order) if re.fullmatch(p, n)), n)):
-            with _DQ4_TEXTURES:
-                d = textures[name].read()
-            w, h = d.m_Width, d.m_Height
-            if not w or not h:
-                continue
-            ident = "title.title_screen" if name.startswith("retro4_splash") else "res." + name
-            out.append({"id": ident, "kind": "resources", "group": group, "name": None if ident == "title.title_screen" else name, "fit": True,
-                        "atlas": f"/gallery/{key}/res.{name}.png", "cells": [[0, 0, w, h, 0, 0]],
-                        "frames": [{"w": w, "h": h, "parts": [[0, 0, 0, 0, 1, 1, 0, 1]]}],
-                        "orients": ["down"], "front": "down", "poses": {"down": 0}, "anims": [], "idle": None})
-    return out
+def sheets(key):
+    """The numbers of the characters' sheets a game has, once drawn (_dq4_picture_res: all of them at once); None before. (Some characters have none:
+    the game does not draw them, or as a monster.)"""
+    try:
+        return json.loads((_kept_folder(key) / "sheets.json").read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def _dq4_picture_res(key, name):
@@ -840,15 +825,20 @@ def _dq4_picture_res(key, name):
     if file(name).is_file():
         return file(name).read_bytes()
     sheet = re.fullmatch(r"h\d+", name)
+    if sheet and int(name[1:]) not in (sheets(key) or [int(name[1:])]):
+        return None
     with _DQ4_TEXTURES:
         textures = _dq4_textures(key)
-        if name not in textures:
+        if name not in textures and not sheet:
             return None
-        for n in [n for n in textures if re.fullmatch(r"h\d+", n)] if sheet else [name]:      # (a character's sheet: all of them at once, a map asks for many)
+        names = [n for n in textures if re.fullmatch(r"h\d+", n)] if sheet else [name]      # (a character's sheet: all of them at once, a map asks for many)
+        for n in names:
             if not file(n).is_file():
                 buf = io.BytesIO(); textures[n].read().image.convert("RGBA").save(buf, "PNG", compress_level=1)
                 file(n).parent.mkdir(parents=True, exist_ok=True); file(n).write_bytes(buf.getvalue())
-    return file(name).read_bytes()
+        if sheet:
+            (_kept_folder(key) / "sheets.json").write_text(json.dumps(sorted(int(n[1:]) for n in names)))
+    return file(name).read_bytes() if name in names else None
 
 
 # DQ IV's items: its item table (libdq4core.so, sound_contexts.DQ4_TABLES "item", 32 bytes a row: + 0 what a casino asks for it, + 4 its

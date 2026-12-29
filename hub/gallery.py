@@ -44,7 +44,7 @@ import base64, json, struct
 from translation import sources
 from translation.pack import Pack, fields, pack_path
 
-from . import gallery4, tips
+from . import encounters, gallery4, tips
 
 GAMES = ("famicom/dq1", "nes/dq1")
 FPS = 60.0988                                            # the NES's frames a second (the durations are in frames)
@@ -311,6 +311,7 @@ def _dw_models(rom):
     out += _dw_palettes(prg, at, colours)
     maps = _dw_maps(prg, at, blocks)
     maps["battle"] = _dw_battle(prg, chr_rom, at, colours)
+    maps["encounters"] = encounters.dw(prg, at, maps)
     if japanese:
         maps["message"] = dict(DQ_MESSAGE, font=_dq_font(rom.chr))
     return out, maps
@@ -1142,7 +1143,7 @@ def models(platform, game, lang="en-us"):
     out = [dict(m, name=_name(words, m["name"], english) if m["name"] else None, **({"article": _text(words, m["article"], english)} if "article" in m else {}))
            for m in items]
     maps = json.loads(json.dumps({k: v for k, v in maps.items() if k != "_raw"}))
-    battle = maps.pop("battle", None)
+    battle, zones = maps.pop("battle", None), maps.pop("encounters", None)
     maps = _named(maps, words, english)
     if f"{platform}/{game}" == JAPANESE:
         for m in out:
@@ -1159,7 +1160,7 @@ def models(platform, game, lang="en-us"):
         battle["texts"] = {k: text(v) for k, v in battle["texts"].items()}
     things = _named(json.loads(json.dumps(_dw_items(raw, battle["hero"]))), words, english) if raw and battle else []
     said = tips.listing(f"{platform}/{game}", lambda keys: {k: _name(words, [k + ".1", k + ".2"] if k.startswith("item") else [k], english) for k in keys})
-    return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said}
+    return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said, "groups": zones}
 
 
 def _read(platform, game):
@@ -1423,7 +1424,7 @@ def _slime_sheet(game, n):
 
 def picture(platform, game, name):
     """(PNG bytes, type) of a picture of a game the gallery draws from (DQ IV: a monster's texture m<n>, a battle scenery
-    scene.<name>[.small], a texture of its Resources res.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>)."""
+    scene.<name>[.small], one of its textures res.<name>, its Studio's title.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>)."""
     key = f"{platform}/{game}"
     if name.startswith("plate."):
         from . import minigames
@@ -1433,6 +1434,13 @@ def picture(platform, game, name):
         return data, "image/png"
     if key not in gallery4.DQ456_GALLERY:
         raise LookupError(key)
+    if name.startswith("title."):                             # (its Studio's: hub/titles.py)
+        from . import titles
+        is_font = name == "title.font.otf"
+        data = titles.font(key) if is_font else titles.picture(key, name[6:].removesuffix(".png"))
+        if data is None:
+            raise LookupError(name)
+        return data, "font/otf" if is_font else "image/png"
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
         return maps4.file(key, name[3:])

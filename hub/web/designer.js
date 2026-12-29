@@ -943,7 +943,7 @@ function glEdPicture(k) {
 // the map editor's keys (the tiles' tab), unless something is typed or a window is over it
 const glEdKey = (ev) => {
   const box = $("gl-grid"), typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
-  if (GL.room || GL.peek || !GL.edKeys || !box || !box.classList.contains("gledit") || APP.views[APP.current] !== APP.views.gallery || typing || document.querySelector(".modal")) return;
+  if (GL.peek || !GL.edKeys || !box || !box.classList.contains("gledit") || APP.views[APP.current] !== APP.views.gallery || typing || document.querySelector(".modal")) return;
   if (GL.edKeys(ev)) { ev.preventDefault(); ev.stopPropagation(); }
 };
 window.addEventListener("keydown", glEdKey, true);

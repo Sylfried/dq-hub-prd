@@ -485,10 +485,10 @@ const SHEET = {
     // and the exported ROM take it): shown when the game's language has one
     if (ST_IN_GAME.includes(info.key)) {
       const code = gameLanguage(info.key, info.languages.map((l) => l.code));
-      const made = await api("studio_designs", { platform, game }).catch(() => []);
-      if (seg !== $("gl-mode") || seq !== LIB.playSeq || !made.some((d) => d.language === code)) return;
-      const all = APP.settings.studio_titles || {}, mine = all[info.key] || {}, on = mine[o.key] !== false;     // (each mode, timed or not, its own)
-      $("playopts").insertAdjacentHTML("beforeend", sw(on, t("play.studio"), t("play.studio.desc", { mode: playModeName(o.key) })));
+      const phone = TI_KEYS.includes(info.key), made = phone ? await api("studio_title", { platform, game }).then((r) => Object.keys(r.made)).catch(() => []) : (await api("studio_designs", { platform, game }).catch(() => [])).map((d) => d.language);
+      if (seg !== $("gl-mode") || seq !== LIB.playSeq || !made.includes(code)) return;
+      const all = APP.settings.studio_titles || {}, mine = all[info.key] || {}, on = mine[o.key] ?? !(phone && o.key.startsWith("normal"));     // (each mode, timed or not, its own; the phone's game: as it is, unless asked)
+      $("playopts").insertAdjacentHTML("beforeend", sw(on, t("play.studio"), t(phone ? "play.studio.desc.phone" : "play.studio.desc", { mode: playModeName(o.key) })));
       $("playopts").lastElementChild.querySelector(".switch").onclick = async (ev) => {
         const b = ev.currentTarget, v = b.getAttribute("aria-checked") !== "true";
         b.setAttribute("aria-checked", v);

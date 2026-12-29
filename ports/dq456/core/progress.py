@@ -8,7 +8,7 @@ the port then follows instead of writing back what it had.
 Nothing is noted while a battle is replayed (`paused`), nor in the normal game (`off`: only its run's end told, `on_final`, and, timed, what it did itself, `mine`: its speedrun's moments). An adventure where a cheat was used (`cheated`) notes what it does for itself only: an
 achievement it reaches that was not unlocked is unlocked without points (`unearned`, its card dashed; unlocked later in an adventure without cheats, it
 gives them). Each adventure keeps what it did itself too (`mine`, the same facts, and `done`: the achievements its facts reached; kept in its rules'
-file, game_rules "achievements"; `times`: when the facts of the hub's journal first came; DQ IV's `explored`, the maps it entered, and `worlds`, the tiles of the world maps its party came
+file, game_rules "achievements"; `times`: when the facts of the hub's journal first came; `explored`, the maps it entered, and `worlds`, the tiles of the world maps its party came
 near: the hub's maps): an achievement already unlocked that the adventure reaches again calls
 `on_again` (its card again, dashed, no points).
 
@@ -61,7 +61,8 @@ GLOBAL_STADIUM = 0x1c
 TOWN_STAGES = tuple('ss%dout' % n for n in range(6))           # Pioneer Town's maps, one a stage: the empty land, its four stages, the castle
 SETS = ("beaten", "owned", "joined", "events", "switches", "dropped")      # the facts that are sets (dropped: the monsters whose item the party got)
 DATED = ("owned", "joined", "chapter", "switches")             # the facts whose time is kept (the journal's)
-WORLD_SIZES, SIGHT, FIELD_TYPE = (256, 192, 192), 6, 4          # the world maps' sizes (tiles); how far around the party they are explored; g_Global + 4: the one shown
+WORLD_SIZES = {'dq4': (256, 192, 192), 'dq5': (256, 192, 192, 192), 'dq6': (256, 256, 256, 192)}      # the world maps' sizes (tiles)
+SIGHT, FIELD_TYPE = 6, 4                                       # how far around the party they are explored; g_Global + 4: the one shown
 WORLDS_EVERY = 300                                             # the steps between two writes of the tiles explored
 DOUBLE_OVER, DOUBLE_TWELFTH, DOUBLE_WON = 824035, 824039, 824049        # poker's double or nothing: over 10000 tokens; its twelfth round; a round won
 
@@ -150,16 +151,14 @@ class Progress:
         if self.mine is None or not self.mine_changed: return None
         self.mine_changed = False
         record = {"facts": self._kept(self.mine), "done": sorted(self.done), "times": dict(self.times)}
-        if self.game == 'dq4':
-            record.update(maps=sorted(self.explored), worlds={str(n): base64.b64encode(zlib.compress(bytes(b))).decode() for n, b in self.worlds.items()})
-            self._worlds_changed = False
+        record.update(maps=sorted(self.explored), worlds={str(n): base64.b64encode(zlib.compress(bytes(b))).decode() for n, b in self.worlds.items()})
+        self._worlds_changed = False
         return record
 
-    @staticmethod
-    def _worlds_of(kept):
+    def _worlds_of(self, kept):
         """The tiles of the worlds as kept in a file -> as kept here, what is not valid dropped."""
         out = {}
-        for n, size in enumerate(WORLD_SIZES):
+        for n, size in enumerate(WORLD_SIZES[self.game]):
             try: raw = zlib.decompress(base64.b64decode(kept[str(n)]))
             except (KeyError, TypeError, ValueError, zlib.error): continue
             if len(raw) == size * size // 8: out[n] = bytearray(raw)
@@ -175,8 +174,8 @@ class Progress:
         self._tile = tile
         if tile is None: self.mine_changed = self.mine_changed or self._worlds_changed; return          # (the world map left)
         n = struct.unpack('<I', engine.core.mem(engine._global() + FIELD_TYPE, 4))[0]
-        if n >= len(WORLD_SIZES): return
-        size = WORLD_SIZES[n]; bits = self.worlds.setdefault(n, bytearray(size * size // 8))
+        if n >= len(WORLD_SIZES[self.game]): return
+        size = WORLD_SIZES[self.game][n]; bits = self.worlds.setdefault(n, bytearray(size * size // 8))
         for dy in range(-SIGHT, SIGHT + 1):
             for dx in range(-SIGHT, SIGHT + 1):
                 if dx * dx + dy * dy > SIGHT * SIGHT + 4: continue
@@ -318,7 +317,7 @@ class Progress:
             elif t == 37 and 0 <= v < 0x4000: self._add(self.musics, v & (0xfff if self.game == 'dq4' else 0xff))          # (DQ V / VI: bits 8-11 a fade, sound.py)
         game_map = getattr(st, 'game_map', None)
         if isinstance(game_map, str) and game_map: self._add(self.maps, game_map)
-        if self.game == 'dq4' and self.mine is not None:
+        if self.mine is not None:
             try: self._explore(engine, st, game_map)
             except Exception: pass
         if self.game == 'dq4' and game_map in TOWN_STAGES:

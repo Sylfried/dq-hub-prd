@@ -12,12 +12,6 @@
 
 const GL = { games: [], lib: null, key: null, platform: null, kind: "play", part: {},
              data: null, dataKey: "", players: new Set(), raf: 0, room: null };
-const GL_SCALE = 3;                                         // pixels of the screen a pixel of the game, in the list (every tab)
-const GL_TURN = ["down", "right", "up", "left"];            // a model turned with the pointer: to its right, step by step
-const GL_STEP = 48;                                         // pixels the pointer moves for a quarter turn
-const GL_ZOOM = 6;                                          // the close-up's largest zoom
-const GL_FEET = 34;                                         // pixels from the models' feet down to the bar of the animations (the floor's top, its edge)
-const GL_BOX = 64;                                          // pixels of the game a card holds: a larger model smaller in its card
 
 // A model's name: the game's (in the hub's language), else a hub text by its kind; a boss's second form: the game's
 // same name, its phase added.
@@ -31,6 +25,7 @@ const GL_NAMES = {
 // level, its area
 function gl4MapName(L) {
   if (!L) return "";
+  if (L.text !== undefined) return (L.text ? t("gl.map4.of", { place: L.place, part: L.text }) : L.place) + (L.var ? ` (${L.var})` : "");      // (DQ V, VI: the game names each map)
   const stage = L.stage != null ? ` (${L.stage})` : "", place = (L.place || t("gl.map4." + L.kind, { x: L.x })) + stage;
   const bits = [L.part && t("gl.map4." + L.part, { n: L.n || "" }).trim(), L.level && t("gl.map4." + L.level, { n: L.ln })].filter(Boolean);
   const part = bits.join(", "), area = L.var ? ` (${L.var})` : "";
@@ -40,7 +35,6 @@ const glName = (m) => {                                     // (the resources: b
   const by = GL_NAMES[m.kind === "resources" ? m.group : m.kind], n = m.name || (by ? by(m) : t("gl.char." + m.id));
   return m.phase ? t(TEXTS["gl.phase." + m.phase] != null ? "gl.phase." + m.phase : "gl.phase.n", { name: n, n: m.phase }) : n;
 };
-const glGroupName = (g) => t("gl.group." + g);
 
 // --- the page: a game's header (its title, its version), its three tabs (GL_GROUPS), then the parts of the one shown, each at its own address ---
 function glFrame() {
@@ -185,10 +179,9 @@ function glKind(d) {
 }
 // Each tab opened at its place by default (at each opening; Bonus entered, a game, a tab): the maps
 // on the hero's map at their zoom and place by default, the walk stopped; the walkthrough's
-// chapters hidden; the jukebox on its first kind; the lists at their top (glCards(true)); a close-up closed. What the
+// chapters hidden; the jukebox on its first kind; the lists at their top (glCards(true)). What the
 // player made stays (a message written, a map of the Designer: its view fitted again).
 function glDefault() {
-  if (GL.room) glClose(true);
   GL.mapId = null; GL.mapView = null;
   if (GL.walk) { GL.walk.on = false; GL.walk.held = null; }
   for (const m of Object.values(GL.msgs || {})) m.page = 0;
@@ -196,12 +189,6 @@ function glDefault() {
   delete JB.kinds[GL.key];
 }
 
-// The models of the kind shown: each at rest, its animation at rest while the pointer is on it; a click: in close-up.
-// Every model at the same scale, in every tab; a card holds a model of up to 64 pixels of the
-// game: a larger one (Dragon Warrior's true Dragonlord) smaller in its card, at its true size in close-up. Whole
-// screens and sheets (fit: none holds in a card) at the game's size; models in groups (the tiles by kind of map) under
-// their group's name.
-const glList = () => GL.data.models.filter((m) => m.kind === GL.kind && (!GL_FILTERED.includes(m.kind) || glShows(glMet(m))));
 // the filter of what is unlocked: all, unlocked alone, locked alone; the musics and sounds, the
 // achievements (the maps no more)
 const GL_FILTERED = ["jukebox", "achievements"];
@@ -289,7 +276,7 @@ function glCardsIn(fresh) {
   return glCardsDraw(fresh);
 }
 function glCardsDraw(fresh) {
-  const box = $("gl-grid"), list = glList();
+  const box = $("gl-grid");
   if (GL.edWant && GL.kind === "tiles" && GL.data.maps && GL.data.maps.editor) { glEd().mode = GL.edWant; GL.edWant = null; }
   box.classList.toggle("glplay", GL.kind === "play");
   // (another tab: nothing of the Play tab's sheet left in it: the sheet squeezed in the Resources tab)
@@ -323,38 +310,13 @@ function glCardsDraw(fresh) {
   if (GL.kind === "tiles" && GL.data.maps && GL.data.maps.editor) { return glEditor(fresh); }
   if (GL.kind === "maps" && GL.data.maps4) { return m4Show(fresh); }
   if (GL.kind === "maps" && GL.data.maps) { return glShowMap(fresh); }
-  box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
-  box.style.backgroundImage = box.style.backgroundPosition = box.style.backgroundSize = "";
-  // each group its own grid, its cards' size from its models (a palette and a title screen side by side: each its own)
-  const groups = [];
-  list.forEach((m, i) => { if (!groups.length || m.group !== list[i - 1].group) groups.push([]); groups[groups.length - 1].push(i); });
-  const sizes = groups.map((ids) => {
-    const ms = ids.map((i) => list[i]), fits = ms.filter((m) => Math.max(...glSize(m)) <= GL_BOX), s = fits.length ? GL_SCALE : 1;
-    const [cw, ch] = (fits.length ? fits : ms).reduce(([w, h], m) => { const [a, b] = glSize(m); return [Math.max(w, a), Math.max(h, b)]; }, [0, 0]);
-    const cap = ms[0].atlas ? Math.min(1, 192 / Math.max(cw, ch)) : 1;     // (DQ IV's pictures, up to 1024 pixels: each made smaller in its card)
-    return { s, cw: cw * cap, ch: ch * cap };
-  });
-  box.innerHTML = groups.map((ids, g) => `<section class="glsub" style="--cell:${Math.max(120, sizes[g].cw * sizes[g].s + 28)}px">${
-    list[ids[0]].group ? `<h3 class="glgroup" aria-level="2">${esc(glGroupName(list[ids[0]].group))}</h3>` : ""}${ids.map((i) => `<button type="button" class="glcard" data-i="${i}" data-g="${g}" title="${esc(glName(list[i]))}">
-      <span class="glpic" style="height:${sizes[g].ch * sizes[g].s}px"><canvas></canvas></span><span class="glname">${esc(glName(list[i]))}</span></button>`).join("")}</section>`).join("");
-  box.querySelectorAll(".glcard").forEach((b) => {
-    const m = list[+b.dataset.i], { s, cw, ch } = sizes[+b.dataset.g], cv = b.querySelector("canvas"), p = glPlayer(cv, m), [w, h] = glSize(m), k = Math.min(s, cw * s / w, ch * s / h);
-    const draw = () => { glPose(p); cv.style.width = cv.width * k + "px"; cv.style.height = cv.height * k + "px"; };
-    if (m.atlas && !m._atlas) glAtlases({ models: [m], resources: true }).then(() => cv.isConnected && draw());     // (DQ IV's pictures: each loaded as its card shows)
-    else draw();
-    b.onpointerenter = () => glRest(p);
-    b.onpointerleave = () => glStop(p);
-    b.onfocus = b.onpointerenter; b.onblur = b.onpointerleave;
-    b.onclick = () => glRoom(m, b);
-  });
-  if (fresh) { box.scrollTop = 0; animateIn(box, 0); }
 }
 
 // A game opened: everything its tabs show read first (its sheet, its port's settings, its Bonus, what was played, its sounds),
 // then the tabs and the tab shown at once, in one block; the loading animation until then.
 async function glOpen(k, want = "play") {
   const opened = APP.entered || k !== GL.key;               // (the library entered, another game: its tabs by default)
-  if (k !== GL.key) GL.part = {};
+  if (k !== GL.key) { GL.part = {}; m4Forget(); }
   GL.key = k; GL.platform = k.split("/")[0];
   if (opened) glDefault();
   const p = GL.lib.platforms.find((x) => x.id === GL.platform);         // (the sheet's game: library.js SHEET.selected)
@@ -437,7 +399,7 @@ async function glFollow() {
   if (typeof JB !== "undefined" && JB.key === key) { JB.seen = seen; JB.viewed = viewed; }
   glTabs(); if (!PRD) glSp();
   if (GL.kind === "play" && LIB.info[key]) SHEET.playOptions(LIB.info[key], true);     // (a new save: where Continue goes on from)
-  const open = GL.room || document.querySelector(".modal") || ["play", "quiz", "tiles", "jukebox"].includes(GL.kind);
+  const open = document.querySelector(".modal") || ["play", "quiz", "tiles", "jukebox"].includes(GL.kind);
   if (!open && (savesChanged || ["achievements", "journal", "items", "monsters", "maps"].includes(GL.kind))) hold($("gl-grid"), () => glCards(false));     // (drawn again out of sight: app.js hold)
 }
 setInterval(() => { glFollow().catch(() => {}); }, GL_FOLLOW);
@@ -445,14 +407,13 @@ setInterval(() => { glFollow().catch(() => {}); }, GL_FOLLOW);
 APP.views.gallery = {
   hints: () => [["LB", t("key.platform")], ["LT", t("key.section")]],
   pad: { LB: () => glPlatform(-1), RB: () => glPlatform(1), LT: () => glKind(-1), RT: () => glKind(1),
-         B: () => { if (!GL.room) return false; glClose(); return true; },   // (B: as Escape in a close-up)
          up: () => glPadWalk(0), right: () => glPadWalk(1), down: () => glPadWalk(2), left: () => glPadWalk(3),   // (a character walked, else the focus)
          A: () => { if (!glWalking() || !GL.walk.act) return false; GL.walk.act(); return true; },
          Y: () => { const b = $("lang-btn"); if (!b || b.disabled || b.offsetParent === null) return false; b.click(); return true; },
          SELECT: () => { if (GL.kind !== "play" || !$("vid")) return false; SHEET.videoMode(LIB.vmode ? 0 : 1); return true; } },
   stick(x, y) { if (GL.kind === "play") SHEET.stick(x, y); },      // (the right stick turns the game's box)
-  // a reload of the hub (app.js): its tab, its model in close-up as it was
-  here: () => ({ room: GL.room ? { id: GL.room.m.id, orient: GL.room.main.orient, zoom: GL.room.zoom, x: GL.room.pan[0] } : null, map: GL.kind === "maps" ? { id: GL.mapId, ...GL.mapView } : null }),
+  // a reload of the hub (app.js): its tab, its map as it was
+  here: () => ({ map: GL.kind === "maps" ? { id: GL.mapId, ...GL.mapView } : null }),
   // another part of the game shown (Back, Forward, a link): nothing read again
   tab(args) {
     if (args.slice(0, 2).join("/") !== GL.key || !$("gl-grid") || GL.dataKey !== GL.key + "|" + LANG || !GL.data) return false;
@@ -463,8 +424,6 @@ APP.views.gallery = {
   resume(r) {
     if (r.map && GL.kind === "maps" && GL.data.maps4) { GL.mapId = r.map.id; m4Show(false); }
     else if (r.map && GL.kind === "maps" && GL.data.maps && glMapOf(r.map.id)) { GL.mapId = r.map.id; GL.mapView = { z: +r.map.z || 1, x: +r.map.x || 0, y: +r.map.y || 0 }; glShowMap(false); }
-    const m = r.room && glList().find((x) => x.id === r.room.id);
-    if (m) { glRoom(m); if (GL.room && GL.room.m === m) GL.room.set(r.room); }
   },
   async show(args) {
     jbMini();

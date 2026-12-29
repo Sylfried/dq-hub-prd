@@ -844,9 +844,6 @@ class Core:
 
     h__Znwm = h__Znam
 
-    def h__ZdlPv(self, p, *a):
-        return self.h_free(p)
-
     def h__ZdaPv(self, p, *a):
         self.free(p); return 0
 

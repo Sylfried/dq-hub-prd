@@ -12,6 +12,8 @@ import threading
 import zipfile
 import zlib
 
+from ports.dq456.core.progress import WORLD_SIZES
+from ports.dq456.world.place_icons import CH_ICONS_DQ4, CH_ICONS_V2
 from translation import sources
 from . import gallery4, progress
 
@@ -19,7 +21,6 @@ DQ4 = "mobile/dq4"
 WORLDS = {DQ4: ("field", "field_gott", "field_yami"),         # (the main world, the island of Zenithia's tower, Nadiria)
           "mobile/dq5": ("field", "fairy_a", "fairy_b", "evil"),           # (the human world, the fairies' in winter and in spring, the dark one)
           "mobile/dq6": ("fieldu", "fieldd", "fields", "fieldm")}          # (the upper one, the lower one, the bottom of the sea, the one between)
-WORLD_SIZES = (256, 192, 192)                                # (DQ IV's: their side, in tiles)
 TILE_BASE = ((1, 327, 936), (1, 327, 936), (1033, 1196, 1709))        # DQ IV: a world's first tile of each kind (0, 8, 0x18)
 WELL, SLOT = 5, 9                                            # (a polygon's surface; a kind of furniture: the casinos' machines)
 EXITS, NOT_FLOOR = (1, WELL, 7), (1, WELL, 7, 11)             # a polygon's surface (its high four bits): a door or stairs, a well, the map's edge; a hole
@@ -213,7 +214,7 @@ OP_OTHER_SHOP, OP_FAMILY = 60, 140                            # (DQ IV, chapter 
 # the minigame a character opens: its command, its first number (hub/minigames.py)
 GAMES = {DQ4: {(17, 0): "poker", (17, 2): "arena", (152, 28): "job", **{(61, n): "tourney" for n in range(1, 6)}},
          "mobile/dq5": {(54, 0): "poker", (54, 2): "race", (54, 3): "arena", (54, 5): "tnt", (176, 24): "tombola"},
-         "mobile/dq6": {(66, 0): "poker", (66, 2): "slimopolis", (339, 10): "contest"}}
+         "mobile/dq6": {(66, 0): "poker", (66, 2): "slimopolis"}}
 # what a character of DQ IV offers (its shop's first number: MaterielMenu_WINDOW_MANAGER::openMaterielWindow), and the rows of its town's prices
 # (libdq4core.so's param::ShopDataFirst, chapters 1 to 4, and ShopDataSecond, from chapter 5: u16, + 1 a night at the inn, pairs of an
 # item and its price: the weapons, the armours, the items, the casino's prizes, then another shop's of each), by the map's first letters
@@ -331,7 +332,7 @@ def people(key, d, name):
     """A map's characters (its script): [a chapter's: [{h: its sheet, d: its way (0 south, 1 east, 2 north, 3 west), x, y, z,
     when: [its conditions: [[a switch, its value] or ["time", t]], one list enough], stroll, k: its number, svc: its services}]]."""
     chapters, ops, games = [], OPS[key], GAMES[key]
-    for chapter, (g, _) in enumerate(_parts(d, 0)):
+    for chapter, (g, _) in enumerate(_parts(d, 0)[key == "mobile/dq6":]):      # (DQ VI's first chapter: its third group, the two before the game's own tests)
         objects = []
         for o, _ in _parts(d, g):
             secs = _parts(d, o)
@@ -590,6 +591,8 @@ def _field(key, n):
 def field(key, n):
     """A world: {w, h (tiles), tiles: each one's number in the texture (u16), kinds: each one's bits: 1 walked on, 2 sailed on, 4 the sea, 8 a coast}."""
     import numpy as np
+    if _own(key):
+        return _own(key).field(key, n)
     c = _field(key, n)
     w, h, bw, bh = c["WSYN"][:4]
     w, h = w * bw, h * bh
@@ -615,35 +618,45 @@ def symbols(key, n):
     return out
 
 
-@functools.lru_cache(maxsize=3)
-def tints(key):
-    """The mean colour of each tile of the worlds' texture (RGB, 64 tiles a row, the first at its bottom): a world seen from afar."""
+def atlas(key, n):
+    """The texture of a world's tiles (DQ VI: one a world)."""
+    return f"field{n}" if key == "mobile/dq6" else "field"
+
+
+@functools.lru_cache(maxsize=6)
+def tints(key, name):
+    """The mean colour of each tile of a worlds' texture (RGB, row after row, the first at its bottom): a world seen from afar."""
     import numpy as np
     with gallery4._DQ4_TEXTURES:
-        px = np.asarray(gallery4._dq4_textures(key)["field"].read().image.convert("RGBA"))[::-1, :, :3]
+        px = np.asarray(gallery4._dq4_textures(key)[name].read().image.convert("RGBA"))[::-1, :, :3]
     h, w = px.shape[0] // 16, px.shape[1] // 16
     return px[:16 * h, :16 * w].reshape(h, 16, w, 16, 3).mean((1, 3)).round().astype(np.uint8).reshape(-1, 3)
 
 
 def world(key, n):
-    """A world for the page (JSON): its size, its tiles, their colours and kinds (base64), its places."""
+    """A world for the page (JSON): its size, its tiles, their colours and kinds (base64), its places, the textures of its tiles and of its places."""
     import base64
     f = field(key, n)
     b64 = lambda a: base64.b64encode(a.tobytes()).decode()     # noqa: E731
-    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "tints": b64(tints(key)), "kinds": b64(f["kinds"]), "places": symbols(key, n), **floors(key).get(WORLDS[key][n], {"music": [0, 0]})}
+    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "tints": b64(tints(key, atlas(key, n))), "atlas": atlas(key, n), "symbols": "symbol" if key == "mobile/dq6" else "field", "icons": CH_ICONS_V2.get(key[7:], CH_ICONS_DQ4), "kinds": b64(f["kinds"]), "places": symbols(key, n), **floors(key).get(WORLDS[key][n], {"music": [0, 0]})}
 
 
 # --- the list of its maps, for their menu ---
 def listing(key, lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
-    label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops};
-    none without the port's maps."""
+    label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops,
+    sheets: the characters' it has, none as long as they were not drawn}; none without the port's maps."""
     from . import sound_contexts
     all_ = gallery4.dq4_map_names(key)
     names = [n for n in all_ if n in links(key) and not n.startswith("ev") and _there(key, f"map/{n}.stg")]      # (ev: the story's scenes)
     if not names:
         return None
+    threading.Thread(target=ENGINES[key].warm, daemon=True).start()
     named = lambda keys: {**sound_contexts.game_names(key, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(key, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
+    common = {"worlds": list(world_ids(key)), "wells": wells(key), "outside": outside(key), "shops": shops(key), "sheets": gallery4.sheets(key)}
+    if _own(key):
+        groups, worlds = _own(key).groups(key, lang, names)
+        return {**common, "names": worlds, "groups": groups, "members": {}, "chapters": _own(key).chapters(key, {m["id"] for g in groups for m in g["maps"]})}
     places = named([f"b1007000#{n}" for n in gallery4.DQ4_PLACE_OF.values()])
     groups = {}
     for name in names:
@@ -657,10 +670,8 @@ def listing(key, lang):
     for g in groups.values():                                # (a place's outside first)
         g["maps"].sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
     members = named([f"b1001000#{n - 1}" for n in MEMBERS if n > 2])
-    threading.Thread(target=_Engine.warm, daemon=True).start()
-    return {"worlds": list(world_ids(key)), "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
-            "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names),
-            "wells": wells(key), "outside": outside(key), "shops": shops(key)}
+    return {**common, "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
+            "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names)}
 
 
 # --- the story: what each chapter holds (assets/param/param_player_event1-4.dat: the game's own steps, rows of 156 bytes: + 0 its
@@ -714,70 +725,71 @@ def chapters(names):
 # --- a map as the game has it at a moment of the story: asked to the game's own engine, the port's (its core/map_state.py), a
 # process of its own kept ready ---
 ENGINE_WAIT = 180                                             # (seconds: its start can be long)
-EXTRA_EXITS, LINK_WORLD, LINK_NONE = 400, 2, 4                # cmn::ExtraMapLink
+EXTRA_EXITS, LINK_WORLDS, LINK_NONE = 400, (2, 9), 4            # cmn::ExtraMapLink (9: from a world of DQ VI to another)
 
 
 class _Engine:
-    lock, proc = threading.Lock(), None
+    def __init__(self, key):
+        self.key, self.lock, self.proc = key, threading.Lock(), None
 
-    @classmethod
-    def ask(cls, question):
-        with cls.lock:
+    def ask(self, question):
+        with self.lock:
             for _ in range(2):                               # (one that stopped: another one)
-                if cls.proc is None or cls.proc.poll() is not None:
-                    cls.proc = cls.start()
-                if cls.proc is None:
+                if self.proc is None or self.proc.poll() is not None:
+                    self.proc = self.start()
+                if self.proc is None:
                     return None
-                late = threading.Timer(ENGINE_WAIT, cls.proc.kill)
+                late = threading.Timer(ENGINE_WAIT, self.proc.kill)
                 late.start()
                 try:
-                    cls.proc.stdin.write(json.dumps(question) + "\n")
-                    cls.proc.stdin.flush()
-                    answer = json.loads(cls.proc.stdout.readline())
+                    self.proc.stdin.write(json.dumps(question) + "\n")
+                    self.proc.stdin.flush()
+                    answer = json.loads(self.proc.stdout.readline())
                     return None if "error" in answer else answer
                 except (OSError, ValueError):
-                    cls.proc.kill()
-                    cls.proc = None
+                    self.proc.kill()
+                    self.proc = None
                 finally:
                     late.cancel()
         return None
 
-    @classmethod
-    def warm(cls):
+    def warm(self):
         """Started ahead of the first question."""
-        with cls.lock:
-            if cls.proc is None or cls.proc.poll() is not None:
-                cls.proc = cls.start()
+        with self.lock:
+            if self.proc is None or self.proc.poll() is not None:
+                self.proc = self.start()
 
-    @staticmethod
-    def start():
-        apk = _apk(DQ4).parent
+    def start(self):
+        apk, name = _apk(self.key).parent, self.key.replace("/", "-")
         if not importlib.util.find_spec("unicorn") or not (apk / "split_config.arm64_v8a.apk").is_file():
             return None
-        folder = sources.DATA / "cache" / "gallery" / "mobile-dq4" / "engine"
+        folder = sources.DATA / "cache" / "gallery" / name / "engine"
         folder.mkdir(parents=True, exist_ok=True)
         (sources.DATA / "logs").mkdir(parents=True, exist_ok=True)
-        with open(sources.DATA / "logs" / "mobile-dq4-maps.log", "w", encoding="utf-8") as notes:
-            return subprocess.Popen([sys.executable, "-u", "-m", "ports.dq456.core.map_state", str(apk), str(folder)], cwd=sources.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes,
+        with open(sources.DATA / "logs" / f"{name}-maps.log", "w", encoding="utf-8") as notes:
+            return subprocess.Popen([sys.executable, "-u", "-m", "ports.dq456.core.map_state", str(apk), str(folder), self.key[7:]], cwd=sources.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes,
                                     text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def state(map, adventure=None, at=None, step=None, time=None):
+ENGINES = {key: _Engine(key) for key in WORLDS}
+
+
+def state(key, map, adventure=None, at=None, step=None, time=None):
     """A map as a log's adventure has it, or (Libre) as the game has it at a step of its story and a time of day: {music, tint, top,
     bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
-    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown]}; none without
+    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party}; none without
     the engine."""
-    logs = [(progress._dq456_id(mode, n), f, log(str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs("dq4")]
+    logs = [(progress._dq456_id(mode, n), f, log(key, str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(key[7:])]
     logs = [x for x in logs if x[2] and (adventure is None or x[0] == adventure)]
-    if map not in world_ids(DQ4) and not (map in links(DQ4) and _there(DQ4, f"map/{map}.stg")):
+    if map not in world_ids(key) and not (map in links(key) and _there(key, f"map/{map}.stg")):
         return None
     logs.sort(key=lambda x: (-x[2]["chapter"], -x[1].stat().st_mtime))      # (Libre: the furthest one, any would do)
-    world = world_ids(DQ4).index(map) if map in world_ids(DQ4) else -1
+    world = world_ids(key).index(map) if map in world_ids(key) else -1
     if world >= 0 and at is None:
-        at = next(0x7000 | p["id"] for p in symbols(DQ4, world) if p["map"])
+        at = next(0x7000 | p["id"] for p in symbols(key, world) if p["map"])
     for _, f, have in logs:
         go = step is not None or have["map"] != map
-        a = _Engine.ask({"log": str(f), "map": map, "at": at, "go": go, "step": step, "time": time})
+        a = ENGINES[key].ask({"log": str(f), "map": map, "at": at, "go": go, "step": step, "time": time})
         if a and (a["part"] == 14 if world >= 0 else a["map"] == map):
             break
     else:
@@ -785,21 +797,23 @@ def state(map, adventure=None, at=None, step=None, time=None):
     exits = {}
     for where, kind, to, here, there in a["links"]:          # (a map's: asked for the exits from EXTRA_EXITS on only, unless it takes one away)
         if world >= 0 or here == map and (kind == LINK_NONE or where & 0xFFF >= EXTRA_EXITS):
-            exits[where] = None if kind == LINK_NONE else [to | 0x7000, "world"] if kind == LINK_WORLD else [to, there] if there else None
+            exits[where] = None if kind == LINK_NONE else [to | 0x7000, "world"] if kind in LINK_WORLDS else [to, there] if there else None
     people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow"), p), h=p[0] & 0xFFF) for p in a["people"]]
-    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter")}, "people": people, "exits": exits}
+    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line")}, "people": people, "exits": exits}
 
 
 # --- an adventure log: where its party is, who it is, what it did ---
-@functools.lru_cache(maxsize=32)
-def log(path, mtime):
-    """What an adventure log of DQ IV says (the port's data<n>.dat): {map (or world<n>), x, y, z (a world: x, y in pixels), a:
+@functools.lru_cache(maxsize=48)
+def log(key, path, mtime):
+    """What an adventure log says (the port's data<n>.dat): {map (or world<n>), x, y, z (a world: x, y in pixels), a:
     its way (a turn: 1; 0 south, a quarter east; the log's own on a world: 0 to 7, from north by east), chapter, night, wagon, party: [{n: a member, h: its sheet, dead}], switches,
-    taken: [numbers], veil: [16 numbers], hero: its name}; none when it cannot be read."""
+    taken: [numbers], veil: [[16 numbers] a world the game veils], hero: its name}; none when it cannot be read."""
     from ports.dq456.persistence import logfile_format
     try:
         with open(path, "rb") as f:
             d = logfile_format.decrypt(f.read())
+        if _own(key):
+            return _own(key).log(key, d)
         if struct.unpack_from("<I", d)[0] in (logfile_format.NEW, logfile_format.DELETED):      # (an empty bank)
             return None
         u32 = lambda at, n: struct.unpack_from("<%dI" % n, d, LOG + at)        # noqa: E731
@@ -816,37 +830,37 @@ def log(path, mtime):
                 "party": [{"n": n, "h": SHEET_COFFIN if hp.get(n) == 0 else MEMBERS[n], "dead": hp.get(n) == 0} for n in dict.fromkeys(line)],
                 "switches": [8 * i + k for i, b in enumerate(bits) for k in range(8) if b & 0x80 >> k],
                 "taken": [8 * i + k for i, b in enumerate(taken) for k in range(8) if b >> k & 1],
-                "veil": list(struct.unpack_from("<16H", d, LOG + 0x19C)), "hero": text(LOG + 0x487, 32)}
+                "veil": [list(struct.unpack_from("<16H", d, LOG + 0x19C))], "hero": text(LOG + 0x487, 32)}
     except (OSError, ValueError, struct.error, IndexError):
         return None
 
 
-FINAL = (174, 205, 206, 207, 208, 209, 210)                   # Psaro the Manslayer's forms (the port's persistence/achievements.py)
+FINAL = {DQ4: (174, *range(205, 211)), "mobile/dq5": range(231, 235), "mobile/dq6": range(238, 244)}      # the last boss's forms (the port's persistence/achievements.py)
 
 
-def explored(record, state):
+def explored(key, record, state):
     """What an adventure explored: {maps: the port's notes (its rules' file), none: kept before them, worlds: [the tiles of each
-    world it saw, a bit each, base64; the main one's with the game's own veil], won: Psaro defeated}."""
+    world it saw, a bit each, base64, with the game's own veil], won: its last boss defeated}."""
     import base64
     import zlib
     import numpy as np
     record = record if isinstance(record, dict) else {}
     noted = record.get("worlds") if isinstance(record.get("worlds"), dict) else {}
     worlds = []
-    for n, side in enumerate(WORLD_SIZES):
+    for n, side in enumerate(WORLD_SIZES[key.split("/")[1]]):
         size = side * side
         try:
             raw = zlib.decompress(base64.b64decode(noted.get(str(n)) or ""))
         except (ValueError, TypeError, zlib.error):
             raw = b""
         seen = np.unpackbits(np.frombuffer(raw[:size // 8].ljust(size // 8, b"\0"), np.uint8)).reshape(side, side)
-        if n == 0 and state:                                 # (the veil: 16 x 16 squares of 16 tiles)
-            veil = np.array([[row >> x & 1 for x in range(16)] for row in state["veil"]], np.uint8)
+        if state and n < len(state["veil"]):                 # (the veil: 16 x 16 squares of 16 tiles)
+            veil = np.array([[row >> x & 1 for x in range(16)] for row in state["veil"][n]], np.uint8)
             seen = seen | np.repeat(np.repeat(1 - veil, 16, 0), 16, 1)
         worlds.append(base64.b64encode(np.packbits(seen).tobytes()).decode())
     maps = record.get("maps")
     return {"maps": [m for m in maps if isinstance(m, str)] if isinstance(maps, list) else None, "worlds": worlds,
-            "won": bool(set(FINAL) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
+            "won": bool(set(FINAL[key]) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
 
 
 def file(key, name):

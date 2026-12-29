@@ -284,7 +284,7 @@ async function glQuizNext() {
 }
 // the keys: 1 to 9 answer (the quiz's tab shown, nothing typed, no window over it)
 window.addEventListener("keydown", (ev) => {
-  if (GL.kind !== "quiz" || GL.peek || !GL.quiz || GL.quiz.over || APP.views[APP.current] !== APP.views.gallery || document.querySelector(".modal") || GL.room) return;
+  if (GL.kind !== "quiz" || GL.peek || !GL.quiz || GL.quiz.over || APP.views[APP.current] !== APP.views.gallery || document.querySelector(".modal")) return;
   const i = +ev.key - 1, q = GL.quiz.qs[GL.quiz.i];
   if (/^[1-9]$/.test(ev.key) && GL.quiz.picked === null && i < q.options.length) { ev.preventDefault(); glQuizAnswer(i); }
 }, true);

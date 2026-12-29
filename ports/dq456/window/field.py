@@ -551,7 +551,7 @@ class FieldMixin:
             sky_key = self.flat_sky['key'] if self.flat_sky is not None else (self.zoom_sky['key'] if self.zoom_sky is not None else None)          # (the title sky has its own vertices: never any culling)
             ranges = None
             if only is not None:                                             # (a run of objects of the characters' queue: each group's state is set when the run changes group, then one draw per object)
-                place = {key: (i, tex, vl) for i, (tex, vl, key) in enumerate(entries)}; ranges = [x for x in only if x[0] in place]; last = None
+                place = {key: (i, tex, vl) for i, (tex, vl, key) in enumerate(entries)}; ranges = [x for x in only if x[0] in place]; last = t = None
                 entries_drawn = [place[k] + (k, d, n) for k, d, n in ranges]
             else: entries_drawn = [(i, tex, vl, key, 0, None) for i, (tex, vl, key) in enumerate(entries)]
             culled = None; sent = {}                                         # (state already given to the graphics card in this pass: a map has 50 to 150 groups, nearly all with the same culling, sharpness and texel shift)

@@ -242,8 +242,9 @@ def game_texts(game, code, keys):
         if code in MSG_FOLDERS and code != "en-us":
             mine.update(_apk_texts(game, MSG_FOLDERS[code], files))
         elif code not in MSG_FOLDERS:
-            got = _official_texts(game, code, keys)
-            same = sources.load(game).get("official", {}).get("texts", {}).get(code, {}) if len(got) < len(keys) else {}
+            got, same = _official_texts(game, code, keys), {}
+            if len(got) < len(keys) and sources.ready(game):     # (not read yet, or no DS ROM to read them in: the English)
+                same = sources.load(game).get("official", {}).get("texts", {}).get(code, {})
             mine.update({**{k: same[k] for k in keys if same.get(k)}, **got})   # (a name the pack leaves out: the DS ROM's, the same number)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return {}

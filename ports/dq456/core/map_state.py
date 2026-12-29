@@ -1,11 +1,11 @@
-"""What a map of Dragon Quest IV holds at a moment of the game, from the game's own engine (the hub's Maps tab): a process
-apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder of its own>`, which answers each line of JSON it reads by one:
+"""What a map of Dragon Quest IV, V or VI holds at a moment of the game, from the game's own engine (the hub's Maps tab): a process
+apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder of its own> <dq4, dq5 or dq6>`, which answers each line of JSON it reads by one:
 
   {log: an adventure log (data<n>.dat), map: a map or world<n>, at: the exit arrived by (none: its first; go false: the log is there),
    step, time: as at this step of the story and time of day (1 dawn, 2 day, 3 evening, 4 night; none: as the log has them)}
   -> {map, chapter, music, tint, top, bottom (colours of the sky, or none), me: [x, y, z, way], people: [[sheet, x, y, z, way,
-      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow]], objects: {object: {on, anim, pos, rot, alpha}}, event, links: [[exit or place of a world, kind
-      (0, 4: none; 1, 3, 13, 14: a map; 2: a world), where, the map it is on, the one it leads to]], places: [those of a world shown]}
+      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow]], objects: {object: {on, anim, pos, rot, alpha}}, event, line: the sheets of its party, links: [[exit or place of a world, kind
+      (0, 4: none; 1, 3, 13, 14: a map; 2, DQ VI's 9: a world), where, the map it is on, the one it leads to]], places: [those of a world shown]}
 
 Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes}).
 
@@ -21,13 +21,22 @@ WAYS = (0.5, 0.25, 0.0, 0.75)                                # a sheet's row -> 
 LOADED, SETTLED = 90, 24                                     # steps waited for at most, then those of the map's first scripts
 PARTY = 8                                                    # the party's characters, in the engine's list
 WORLD = 14                                                   # the game's part: a world
-PLACES, PLACES_COUNT, PLACE_SIZE = 0x170, 0x1A0, 10          # FieldData: + 3 n a place shown, its rows (+ 2 its number), how many
-LINK, LINK_SIZE = 8, 0x30                                    # cmn::ExtraMapLink: + 0 how many, + 8 each: + 0 its exit, + 4 where, + 0x18 its kind, + 0x1c the map it is on, + 0x26 the one it leads to
+PLACE_SIZE = 10                                              # a row of a world's places (+ 2 its number)
+# FieldData: a place's state (its size; + 0 shown, + 2 how much, DQ V and VI), its rows, how many
+PLACES = {'dq4': (3, 0x170, 0x1A0), 'dq5': (3, 0x1F8, 0x200), 'dq6': (4, 0x6C8, 0x6D0)}
+# the links the story changes (cmn::ExtraMapLink, BasicMapLink::setData): how many, the first one, its size, then in it: its exit, where it leads, its kind, the map it is on, the one it leads
+# to, how a map is written
+LINKS = {'dq4': (0, 8, 0x30, 0, 4, 0x18, 0x1c, 0x26, '10s'), 'dq5': (0, 8, 0x24, 0, 4, 0x18, 0x1c, 0x20, '<I'), 'dq6': (0x3B0, 0x68, 0x1c, 0x10, 0x14, 0xc, 0x18, 0x1a, '<H')}
+LINKS_MOST = 45
+TIME = {'dq4': ('_ZN6status11StageStatus11setTimeZoneE9TIME_ZONE', '_ZN6status7g_StageE'), 'dq5': ('_ZN6status9StageInfo11setTimeZoneEN3dq59TIME_ZONEE', '_ZN6status11g_StageInfoE'),
+        'dq6': ('_ZN6status9StageInfo11setTimeZoneEN3dq69TIME_ZONEE', '_ZN6status11g_StageInfoE')}
+ANY_MAP = 'm01uout'
+FIRST_CHAPTER = {'dq6': 1}                                   # (DQ VI counts its first chapter 2)
 
 
 class Worker:
-    def __init__(self, apk, folder):
-        os.environ['DQ_GAME'] = 'dq4'
+    def __init__(self, apk, folder, key='dq4'):
+        os.environ['DQ_GAME'] = self.key = key
         from ports.dq456.core import engine as ENGINE
         from ports.dq456.debug import catalog as CAT
         self.ENGINE, self.CAT, self.apk = ENGINE, CAT, apk
@@ -38,7 +47,10 @@ class Worker:
         self.engine = self.ENGINE.Engine(self.apk, self.folder, self.folder)
         self.engine.core.read_only = True                                                     # (the game's auto-save)
         fs = self.engine.core.fs
-        self.links = self.CAT.map_links(fs.names[self.CAT.MAP_LINK].read(self.CAT.MAP_LINK))
+        floors = self.CAT.FLOOR_LIST % self.key
+        self.names = self.CAT.floor_names(fs.names[floors].read(floors)) if self.key != 'dq4' else None      # (DQ V, VI: their maps by number)
+        self.numbers = {name: n for n, name in (self.names or {}).items()}
+        self.links = self.CAT.map_links(fs.names[self.CAT.MAP_LINK].read(self.CAT.MAP_LINK), self.names)
         self.entrances, self.exits = self.CAT.entrances(self.links), self.CAT.world_exits(self.links)
 
     def call(self, name, *args):
@@ -68,21 +80,26 @@ class Worker:
         e, core, CAT = self.engine, self.engine.core, self.CAT; before = e.state.loaded_maps
         world = name.startswith('world')
         if world:
-            obj, fn = CAT.GO_TO_FIELD['dq4']; where = core.malloc(16); core.uc.mem_write(where, bytes(16))
-            todo = [lambda: core.call(core.export(fn), core.export(obj), (at or 0) & CAT.SYMBOL_MASK['dq4'], where, label=fn)]
+            obj, fn = CAT.GO_TO_FIELD[self.key]; where = core.malloc(16); core.uc.mem_write(where, bytes(16))
+            todo = [lambda: core.call(core.export(fn), core.export(obj), (at or 0) & 0xfff, where, label=fn)]
         else:
-            obj, fn = CAT.GO_TO_EXIT['dq4']; key = self.entrances.get(name, -1) if at is None else at
-            todo = [lambda: core.call(core.export(fn), core.export(obj), core.cstr(name.encode()), key & 0xffffffff, label=fn)]
+            obj, fn = CAT.GO_TO_EXIT[self.key]; key = self.entrances.get(name, -1) if at is None else at if self.names is None else at >> 12 << 16 | at & 0xfff      # (an exit as DQ IV writes it)
+            todo = [lambda: core.call(core.export(fn), core.export(obj), self.numbers[name] if self.names else core.cstr(name.encode()), key & 0xffffffff, label=fn)]
         def calls(): now = list(todo); todo.clear(); return now
         e.step_calls = calls; e.state.object_cmds = []
+        if world: e.state.symbols.clear(); e.state.sprites.clear()                            # (from a world to another: what the new one shows alone)
         for _ in range(LOADED):
             e.step(0, 0)
-            if not todo and (e.state.part == WORLD if world else e.state.loaded_maps > before): break
+            if not todo and (e.state.part == WORLD and e.state.symbols if world else e.state.loaded_maps > before): break
         e.step_calls = None
 
     def view(self, q):
         from ports.dq456.core import battle_view
-        if self.engine is None or self.battle is None: self.start(); self.run(SETTLED); self.battle = battle_view.View(self.engine, self.CAT); self.battle.start()
+        if self.engine is None or self.battle is None or self.battle.spent:
+            self.start(); self.run(SETTLED)
+            for _ in range(5 if self.key == 'dq6' else 0):                                    # (no fight starts out of a map: the opening's scene, left)
+                if self.engine.state.game_map != ANY_MAP: self.run(SETTLED); self.go(ANY_MAP, None); self.run(SETTLED)
+            self.battle = battle_view.OF[self.key](self.engine, self.CAT); self.battle.start()
         return self.battle.answer(q['view'], q['sizes'], q.get('stances'), q.get('changes') or ())
 
     def answer(self, q):
@@ -93,7 +110,7 @@ class Worker:
         if q.get('step') is not None:
             self.memory_clear('_ZN6status10g_AreaFlagE', 128)                                 # (the containers: none taken)
             self.call(self.CAT.SET_EVENT_FLAG, q['step']); self.call(self.CAT.SET_EVENT_PARTY, q['step'])
-        if q.get('time') is not None: self.call('_ZN6status11StageStatus11setTimeZoneE9TIME_ZONE', e.core.export('_ZN6status7g_StageE'), q['time'])
+        if q.get('time') is not None: self.call(TIME[self.key][0], e.core.export(TIME[self.key][1]), q['time'])
         if q.get('go', True): self.go(name, q.get('at')); self.run(SETTLED)
         return self.state()
 
@@ -114,29 +131,39 @@ class Worker:
         people = []
         for slot, p in sorted(s.sprites.items()):
             if slot < PARTY or p['pos'] is None or len(p['pos']) < 3 or not p.get('visible', True) or p['col'][3] < 0.02: continue
-            people.append([p['id'], *r(p['pos']), way(p['dir']), round(float(p.get('scale', 1.0)), 3), round(float(p['col'][3]), 3), [*p.get('sleeping_rot', (0.0, 0)), round(float(s.sleeping_height), 4)] if p.get('sleeping') else None,
+            people.append([p['id'] & 0xfff, *r(p['pos']), way(p['dir']), round(float(p.get('scale', 1.0)), 3), round(float(p['col'][3]), 3), [*p.get('sleeping_rot', (0.0, 0)), round(float(s.sleeping_height), 4)] if p.get('sleeping') else None,
                            p.get('shadow', True) is not False])
-        me = s.sprites.get(0); links = []
-        g = self.memory('_ZN3cmn14g_extraMapLinkE', LINK)
-        for i in range(min(struct.unpack_from('<I', g)[0], 45)):
-            d = self.memory('_ZN3cmn14g_extraMapLinkE', LINK_SIZE, LINK + LINK_SIZE * i); text = lambda at: d[at:at + 10].split(b'\0')[0].decode('latin1')
-            links.append([struct.unpack_from('<I', d)[0], struct.unpack_from('<I', d, 0x18)[0], struct.unpack_from('<I', d, 4)[0], text(0x1c), text(0x26)])
-        return {'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0], 'music': s.music, 'tint': r(s.tint),
+        me = s.sprites.get(0); line = [p['id'] & 0xfff for slot, p in sorted(s.sprites.items()) if slot < PARTY and p['pos'] is not None and p.get('visible', True)]
+        return {'line': line, 'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0] - FIRST_CHAPTER.get(self.key, 0), 'music': s.music, 'tint': r(s.tint),
                 'top': r(s.top_background) if s.top_background else None, 'bottom': r(s.bottom_background) if s.bottom_background else None,
                 'me': r(me['pos']) + [way(me['dir'])] if me and me['pos'] else None, 'people': people, 'objects': objects, 'event': event,
-                'links': links, 'places': self.places() if s.part == WORLD else []}
+                'links': self.changed(), 'places': self.places() if s.part == WORLD else []}
+
+    def changed(self):
+        """The links the story changed: [[exit, kind, where it leads, the map it is on, the one it leads to]]."""
+        count, first, size, exit_, to, kind, here, there, form = LINKS[self.key]; name = self.CAT.GO_TO_EXIT[self.key][0]; out = []
+        u32 = lambda d, at: struct.unpack_from('<I', d, at)[0]
+        link = lambda a: a if self.names is None else a >> 16 << 12 | a & 0xfff              # (as DQ IV writes it)
+        def called(d, at):
+            v = struct.unpack_from(form, d, at)[0]
+            return v.split(b'\0')[0].decode('latin1') if self.names is None else self.names.get(v, '')
+        for i in range(min(u32(self.memory(name, 4, count), 0), LINKS_MOST)):
+            d = self.memory(name, size, first + size * i)
+            out.append([link(u32(d, exit_)), u32(d, kind), link(u32(d, to)), called(d, here), called(d, there)])
+        return out
 
     def places(self):
-        core = self.engine.core; at = self.call('_ZN10FieldStage12getSingletonEv')
-        rows, n = struct.unpack('<Q', core.mem(at + PLACES, 8))[0], struct.unpack('<i', core.mem(at + PLACES_COUNT, 4))[0]
-        return [struct.unpack('<H', core.mem(rows + PLACE_SIZE * i + 2, 2))[0] for i in range(max(0, min(n, 114))) if core.mem(at + 3 * i, 1)[0]]
+        core, at = self.engine.core, self.engine.fielddata; size, rows, count = PLACES[self.key]
+        rows, n = struct.unpack('<Q', core.mem(at + rows, 8))[0], struct.unpack('<i', core.mem(at + count, 4))[0]
+        shown = lambda i: (lambda d: d[0] and (self.key == 'dq4' or d[2]))(core.mem(at + size * i, 3))
+        return [struct.unpack('<H', core.mem(rows + PLACE_SIZE * i + 2, 2))[0] for i in range(max(0, min(n, 384))) if shown(i)]
 
 
 def main():
     out = os.fdopen(os.dup(1), 'w', encoding='utf-8'); os.dup2(2, 1)                          # (the engine's own messages: not in the answers)
     note = lambda text: print(time.strftime('%H:%M:%S'), text, file=sys.stderr, flush=True)
     note('started')
-    w = Worker(*sys.argv[1:3]); note('modules read')
+    w = Worker(*sys.argv[1:4]); note('modules read')
     try: w.start(); note('engine ready')
     except Exception as ex: note('engine: %r' % ex); w.engine = None
     for line in sys.stdin:

@@ -32,7 +32,7 @@ TEXTS = {
         "prep.games": "Original menus of the games", "prep.game": "Menus of {game}",
         "prep.patches": "Game files in the patch's languages", "prep.patch": "{game} in {language}",
         "prep.sources": "Texts read for the translator", "prep.pages": "Pages of the hub: fonts, sounds, Bonus",
-        "prep.monsters": "Monsters of DQ IV", "prep.slimes": "Slimes of the loading screens", "prep.checks": "Checks of the translations",
+        "prep.maps": "Maps, shops and monsters of {game}", "prep.slimes": "Slimes of the loading screens", "prep.checks": "Checks of the translations",
         "prep.ok": "ready", "prep.skip": "skipped ({why})", "prep.done": "Everything is prepared ({time}).",
     },
     "fr": {
@@ -52,7 +52,7 @@ TEXTS = {
         "prep.games": "Menus d'origine des jeux", "prep.game": "Menus de {game}",
         "prep.patches": "Fichiers des jeux dans les langues du patch", "prep.patch": "{game} en {language}",
         "prep.sources": "Textes lus pour le traducteur", "prep.pages": "Pages du hub : polices, sons, Bonus",
-        "prep.monsters": "Monstres de DQ IV", "prep.slimes": "Gluants des écrans de chargement", "prep.checks": "Vérifications des traductions",
+        "prep.maps": "Cartes, magasins et monstres de {game}", "prep.slimes": "Gluants des écrans de chargement", "prep.checks": "Vérifications des traductions",
         "prep.ok": "prêt", "prep.skip": "passé ({why})", "prep.done": "Tout est prêt ({time}).",
     },
 }

@@ -29,7 +29,7 @@ function glFoundAt(i) {
   return GL.data.maps ? glHidden(GL.data.maps.groups.flatMap((g) => g.maps).filter((m) => (m.chests || []).some((c) => c.name === i.name)).map((m) => (seen(m) ? glMapName(m) : GL_UNKNOWN))) : [];
 }
 // (a question mark in the game's own letters, made big: the sheet of one not known yet)
-const glItemQ = () => `<span class="giq" style="font-family:${GL.key === "mobile/dq4" ? '"gf-dq4"' : '"gf-nes"'},serif" aria-hidden="true">?</span>`;
+const glItemQ = () => `<span class="giq" style='font-family:"${glFamily()}",serif' aria-hidden="true">?</span>`;
 function glItemUnknown() {
   const q = `<p class="mystery">${GL_UNKNOWN}</p>`, part = (k) => `<section><h4>${esc(t("gl.item." + k, { who: GL.data.wearers && GL.data.wearers[6] ? GL.data.wearers[6].name : "" }))}</h4>${q}</section>`;
   return `<div class="gihead">${glItemQ()}<h3>${GL_UNKNOWN}</h3></div>${q}${["fx", "wear", "price", "sold", "drop", "found"].map(part).join("")}`;
@@ -122,7 +122,7 @@ function glEnemyStat(m, k) {
   return String(v);
 }
 // the battle's window drawn: its background (CmbtBGPlcmntTbl's order), then the enemy
-function glPaintBattle(ctx, scene, m) {
+function glPaintBattle(ctx, scene, m, off = 0) {               // (off: from there, a part of it)
   const B = GL.data.battle, BW = scene.w, BH = scene.h, raw = atob(scene.px), brgb = scene.palette.map((c) => glRgb(c)), img = new ImageData(BW, BH);
   for (const [bx, by] of B.order) {
     for (let y = by * 8; y < by * 8 + 16; y++) for (let x = bx * 8; x < bx * 8 + 16; x++) {
@@ -136,7 +136,7 @@ function glPaintBattle(ctx, scene, m) {
     const c = rgb[px.charCodeAt(i)], x = ox + (i % f.w), y = oy + Math.floor(i / f.w);
     if (c && x >= 0 && y >= 0 && x < BW && y < BH) { const j = 4 * (y * BW + x); img.data[j] = c[0]; img.data[j + 1] = c[1]; img.data[j + 2] = c[2]; }
   }
-  ctx.putImageData(img, 0, 0);
+  ctx.putImageData(img, off, off);
 }
 
 // The bestiary: as the items, a list beside one enemy's sheet, one enemy at a time: its
@@ -155,13 +155,14 @@ function glExtent(m) {
   }
   return [side, up, down];
 }
-// (the biggest monster's room: every monster drawn at its scale, a slime smaller than the last boss)
-function glBeastRoom() {
+// (the room of the biggest monsters: every one drawn at their scale, a slime smaller than the last boss; the two that go beyond it, in all their forms,
+// at a smaller one of their own: DQ V's and VI's made all the others tiny)
+function glBeastRoom(forms) {
   if (!GL.beastSize || GL.beastSize.key !== GL.key) {
     const all = GL.data.models.filter((m) => m.kind === "monsters" || m.kind === "forms").map(glExtent);
-    GL.beastSize = { key: GL.key, room: [0, 1, 2].map((k) => Math.max(...all.map((x) => x[k]))) };
+    GL.beastSize = { key: GL.key, room: [0, 1, 2].map((k) => all.map((x) => x[k]).sort((a, b) => b - a)[Math.min(2, all.length - 1)]) };
   }
-  return GL.beastSize.room;
+  return GL.beastSize.room.map((v, k) => Math.max(v, ...forms.map((f) => glExtent(f)[k])));
 }
 // A carousel (the quizzes): the card chosen in the middle, set apart from the others on each side,
 // smaller, turned and dimmer; the arrows, the wheel, a click on a card or the slider move it, each step sliding there. Its cards
@@ -212,10 +213,10 @@ function glTimesOf(id) {
 }
 // A monster on a scenery, both as the game shows them (every monster and scenery at one scale, a pixel of the game a whole
 // number of the screen's; each form of a boss at its own place, from the same point), once both are there
-async function glFight(place, f, map) {
+async function glFight(place, f, map, forms) {
   const W = place.clientWidth, H = place.clientHeight, d = devicePixelRatio || 1, whole = (v) => Math.round(v * d) / d;
   if (!W) return;
-  const want = (place.want = {}), [side, up, down] = glBeastRoom(), k = glSnap(0.82 * Math.min(W / 2 / side, H / (up + down))), at = [whole(W / 2), whole((H + (up - down) * k) / 2)];
+  const want = (place.want = {}), [side, up, down] = glBeastRoom(forms), k = glSnap(0.82 * Math.min(W / 2 / side, H / (up + down))), at = [whole(W / 2), whole((H + (up - down) * k) / 2)];
   const [scene] = await Promise.all([map ? m4Battle(place, map, k, at) : null, glAtlases({ models: [f] })]);
   if (place.want !== want || !place.isConnected) return;
   const cv = document.createElement("canvas"), p = glPlayer(cv, glSprite(f));
@@ -230,7 +231,7 @@ async function glFight(place, f, map) {
 function glSceneBar(m, id, time) {
   const all = (m.scenes || []).filter((x) => glTimesOf(x.id).length), has = new Set(glTimesOf(id).map(([n]) => n)), map = (x) => (glTimesOf(x.id).find(([n]) => n === time) || glTimesOf(x.id)[0])[1];
   const names = (x) => glHidden(x.at.map((a) => (!a ? t("gl.map4.world") : !m4Group(a) ? "" : glPlaceSeen(a) ? m4Place(a) : GL_UNKNOWN)).filter(Boolean)).join(", ");
-  return (all.length < 2 ? "" : `<div class="gibgrow" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}">${all.map((x) =>
+  return (all.length < 2 ? "" : `<div class="gibgrow slide" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}">${all.map((x) =>
     `<button type="button" role="radio" class="gibg" aria-checked="${x.id === id}" aria-pressed="${x.id === id}" data-bg="${x.id}" title="${esc(names(x))}" aria-label="${esc(names(x))}"><img src="${glSceneUrl(map(x), true)}" alt="" draggable="false"></button>`).join("")}</div>`)
     + `<div class="seg gibgtime" role="radiogroup" aria-label="${esc(t("gl.map4.time"))}">${[2, 3, 4].map((n) =>
       `<button type="button" role="radio" aria-checked="${n === time}" aria-pressed="${n === time}" data-time="${n}"${has.has(n) ? "" : ` disabled title="${esc(t("gl.view.time.none"))}"`}>${esc(t("gl.map4.time." + n))}</button>`).join("")}</div>`;
@@ -242,13 +243,13 @@ function glBeastSheet(m, form, num) {
   const more = (forms.length > 1 ? `<button type="button" class="btn small glform">${esc(t("gl.form.next"))}</button>` : "") + (bgs.length ? `<div class="opts glbgs" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}" title="${esc(t("gl.view.bg"))}">${
     bgs.map((k) => `<button type="button" role="radio" class="opt" aria-checked="${k === m.battle}" data-bg="${k}">${esc(t("gl.view.bg." + k))}</button>`).join("")}</div>` : "");
   return `<div class="gihead"><span class="ginum">${num}</span><h3>${esc(glName(f))}</h3></div><div class="gimon glbdon"><div class="gimonbox"></div></div>${B.scenes ? `<div class="gibgs"></div><div class="ftacts" role="group" aria-label="${esc(t("gl.view.action"))}"></div>` : ""}
-    <section><dl>${glStats().map((k) => `<dt>${esc(glStatLabel(k))}</dt><dd>${esc(glEnemyStat(f, k))}</dd>`).join("")}<dt>${esc(t("gl.stat.drop"))}</dt><dd>${drop}</dd></dl></section>${gpMetHtml(m.looks || m.stances ? m.forms : [m.n])}
+    <section><dl>${glStats().map((k) => `<dt>${esc(glStatLabel(k))}</dt><dd>${esc(glEnemyStat(f, k))}</dd>`).join("")}<dt>${esc(t("gl.stat.drop"))}</dt><dd>${drop}</dd>${m.joins ? `<dt>${esc(t("gl.stat.joins"))}</dt><dd title="${esc(t("gl.stat.joins.d"))}">${m.joins.map((n) => "1/" + n).join(" · ")}</dd>` : ""}</dl></section>${gpMetHtml(m.looks || m.stances ? m.forms : [m.n])}
     ${more ? `<section class="giacts">${more}</section>` : ""}`;
 }
 const glBeastUnknown = (num) => `<div class="gihead"><span class="ginum">${num}</span><h3>${GL_UNKNOWN}</h3></div><div class="gimon"><div class="gimonbox">${glItemQ()}</div></div>
   <section><dl>${glStats().concat("drop").map((k) => `<dt>${esc(k === "drop" ? t("gl.stat.drop") : glStatLabel(k))}</dt><dd class="mystery">${GL_UNKNOWN}</dd>`).join("")}</dl></section>`;
 function glBeasts(fresh) {
-  const list = glList(), box = $("gl-grid");
+  const list = GL.data.models.filter((m) => m.kind === "monsters"), box = $("gl-grid");
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   glGameFont();
@@ -262,11 +263,12 @@ function glBeasts(fresh) {
       const bar = card.querySelector(".gibgs");
       bar.innerHTML = id ? glSceneBar(m, id, time) : ""; bar.hidden = !bar.innerHTML;
       arrowList(bar.querySelector(".gibgrow") || bar, ".gibg", (x) => x.click(), true);
+      if (bar.querySelector(".slide")) slideRow(bar.querySelector(".slide"));
       if (id) arrowList(bar.querySelector(".gibgtime"), "button:not(:disabled)", (x) => x.click(), true);
       const again = (sel) => { draw(r, card); const x = card.querySelector(sel); if (x) { x.focus(); x.scrollIntoView({ block: "nearest", inline: "nearest" }); } };
       bar.querySelectorAll(".gibg").forEach((x) => (x.onclick = () => { bgs.set(m.n, x.dataset.bg); again(`.gibg[data-bg="${x.dataset.bg}"]`); }));
       bar.querySelectorAll("[data-time]").forEach((x) => (x.onclick = () => { GL.beastTime = +x.dataset.time; again(`[data-time="${x.dataset.time}"]`); }));
-      glFight(place, f, map);
+      glFight(place, f, map, all);
       if (card.ftof !== f.n) { card.ftof = f.n; ftActs(place, card.querySelector(".ftacts"), f, m.stances ? m.forms : null); }
       if (form % all.length < all.length - 1) ftView(f.n, all[form % all.length + 1].n);      // (its change of form, ready)
       return;

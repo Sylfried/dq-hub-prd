@@ -10,7 +10,10 @@ are; another language (French...) from the APK files its patch made (the hub's, 
   - titles: the title screen's pictures (`m8901`: the logo and its subtitle; `taptostart`), read once into the cache from the files of the language played.
 So a language can change while the game runs, and a savestate or an adventure log is the same in every language (Engine.lib_prints: the savestates of the earlier
 engines, the patched library's, load too)."""
+import base64
 import hashlib
+import io
+import json
 import os
 import struct
 import zipfile
@@ -131,6 +134,27 @@ def title_pictures(apk, cache, log=print):
         except Exception as ex:
             log('Title pictures unavailable: %r' % (ex,)); return {}
     return {n: p for n, p in files.items() if os.path.isfile(p)}
+
+
+def studio_title(folder, language, pics, cache, log=print):
+    """The title pictures `pics` ({name: PNG file}, title_pictures) with the title screen made in the hub's Studio for `language` (<folder>/<language>.json: its "Tap to Start", its subtitle
+    and the place it takes in the logo's picture), written in `cache`/titles/studio; `pics` as they are without one."""
+    try:
+        with open(os.path.join(folder, language + '.json'), encoding='utf-8') as f: made = json.load(f)
+        picture = lambda part: base64.b64decode(part['png'].split(',', 1)[1])
+        out = {}
+        if made.get('tap') and 'taptostart' in pics: out['taptostart'] = picture(made['tap'])
+        if made.get('subtitle') and 'm8901' in pics:
+            from PIL import Image
+            logo = Image.open(pics['m8901']).convert('RGBA'); logo.paste(Image.open(io.BytesIO(picture(made['subtitle']))).convert('RGBA'), tuple(made['subtitle']['box']))
+            buf = io.BytesIO(); logo.save(buf, 'PNG'); out['m8901'] = buf.getvalue()
+        own = os.path.join(cache, 'titles', 'studio'); os.makedirs(own, exist_ok=True)
+        for name, png in out.items():
+            with open(os.path.join(own, name + '.png'), 'wb') as f: f.write(png)
+        return {**pics, **{name: os.path.join(own, name + '.png') for name in out}}
+    except FileNotFoundError: return pics
+    except Exception as ex:
+        log("The Studio's title screen is not shown: %r" % (ex,)); return pics
 
 
 def patched_fingerprint(image, changes):

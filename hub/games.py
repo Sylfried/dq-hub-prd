@@ -14,7 +14,7 @@ of its own: the same port on its ROM (Dragon Warrior's, when there, gives the le
 
 Each game runs in a process of its own (python -m ports.dq456, python -m ports.dw): the hub goes on if it stops on an error.
 """
-import hashlib, importlib.util, json, os, re, runpy, shutil, subprocess, sys, time, types, zipfile
+import base64, hashlib, importlib.util, io, json, os, re, runpy, shutil, subprocess, sys, time, types, zipfile
 from pathlib import Path
 
 from translation import sources
@@ -106,9 +106,20 @@ def _title_art(art, P, dst):
     return dst
 
 
-def title_bundle(n, pack, log=print):
+def _title_drawn(title, P, dst):
+    """The pictures of a title screen of the Studio (hub/titles.py) in place of the patch's in the folder dst."""
+    from PIL import Image
+    for part, name, size in (("subtitle", "subtitle_fr-fr.png", None), ("tap", "tap_to_start_fr-fr.png", tuple(P.get("TAP_SIZE", (328, 61))))):
+        if title.get(part):
+            im = Image.open(io.BytesIO(base64.b64decode(title[part]["png"].split(",", 1)[1]))).convert("RGBA")
+            (im.resize(size, Image.LANCZOS) if size else im).save(dst / name)
+    return dst
+
+
+def title_bundle(n, pack, log=print, title=None):
     """The title screen bundle in French (logo subtitle, "Tap to Start") made from the original one of the asset pack and
-    the pictures of the patch; kept in data/cache (only the first time is long). None when it cannot be made."""
+    the pictures of the patch, or of a title screen of the Studio (title); kept in data/cache (only the first time is long). None
+    when it cannot be made."""
     if not title_ready():
         log("French title screen: UnityPy, Pillow or numpy missing (Settings > Dependencies): the title screen stays in English", "warn")
         return None
@@ -118,14 +129,15 @@ def title_bundle(n, pack, log=print):
         h = hashlib.sha1(script.read_bytes())
         for f in sorted(art.glob("*.png")):
             h.update(f.read_bytes())
-        h.update(repr((TITLE_STRETCH, TITLE_DISPLAY, TITLE_MAX)).encode())
-        cache = sources.DATA / "cache" / "games" / "mobile" / f"dq{n}" / "title" / f"{info.CRC:08x}-{info.file_size}-{h.hexdigest()[:16]}.bin"
+        h.update(repr((TITLE_STRETCH, TITLE_DISPLAY, TITLE_MAX, title)).encode())
+        cache = sources.DATA / "cache" / "games" / "mobile" / f"dq{n}" / ("title-studio" if title else "title") / f"{info.CRC:08x}-{info.file_size}-{h.hexdigest()[:16]}.bin"
         if cache.is_file():
             return cache.read_bytes()
         bundle = z.read(info)
     log("French title screen: made once (a minute or two)")
     P = runpy.run_path(str(script), run_name="dq_title_screen")
-    tb, msg = P["patch_title_bundle"](bundle, _title_art(art, P, cache.parent / "images"))
+    images = _title_art(art, P, cache.parent / "images")
+    tb, msg = P["patch_title_bundle"](bundle, _title_drawn(title, P, images) if title else images)
     log("French title screen: " + str(msg))
     if tb is None:
         return None
@@ -162,9 +174,9 @@ def official_languages(game):
     return [c for v in sources.versions(platform, name) for c in v["languages"]]
 
 
-def build(game, code, out, log=None):
+def build(game, code, out, log=None, title=None):
     """The patched APK files of game in language code, in the folder out (made again only when needed), with the French
-    title screen when its modules are there. -> out"""
+    title screen when its modules are there (title: a title screen of the Studio's pictures in it, hub/titles.py). -> out"""
     log = log or (lambda *a: None)
     st = status(game)
     if code not in st["patch_languages"]:
@@ -172,7 +184,7 @@ def build(game, code, out, log=None):
                                                           else "no DS ROM" if not st["rom"] else "not this language yet") + ")")
     out = Path(out)
     stamp_file = out / "made_from.json"
-    stamp = _stamp(game, code)
+    stamp = _stamp(game, code) + (hashlib.sha256(repr(title).encode()).hexdigest() if title else "")
     if stamp_file.is_file() and json.loads(stamp_file.read_text("utf-8")).get("stamp") == stamp and all((out / f).is_file() for f in APK_FILES):
         return out
     n = _n(game)
@@ -188,7 +200,7 @@ def build(game, code, out, log=None):
     if r.returncode:
         shutil.rmtree(tmp, ignore_errors=True)
         raise RuntimeError("the patch failed: " + (r.stderr or r.stdout).strip().splitlines()[-1])
-    tb = title_bundle(n, sources.mobile_dir(n) / "split_UnityDataAssetPack.apk", log)
+    tb = title_bundle(n, sources.mobile_dir(n) / "split_UnityDataAssetPack.apk", log, title)
     if tb is not None:                                      # the French title screen in the asset pack
         P = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq_title_screen")
         pack = tmp / "split_UnityDataAssetPack.apk"
@@ -211,7 +223,8 @@ def build(game, code, out, log=None):
 def patch(job, game, code, dest=None):
     """The patched files, for another device: data/exports/<platform>/<game>/<code>/, then copied into dest (a folder
     the player chose) when given."""
-    out = build(game, code, sources.DATA / "exports" / game / code, log=job.log if job else None)
+    from . import titles
+    out = build(game, code, sources.DATA / "exports" / game / code, log=job.log if job else None, title=titles.in_game(game, code))
     names = sorted(f.name for f in out.glob("*.apk"))
     if dest:
         dest = Path(dest)
@@ -275,9 +288,9 @@ def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
         if platform == "famicom" and sources.nes_rom():
             env["DW_US_ROM"] = str(sources.nes_rom())                       # (the letters and names of the port's menu)
         command += ["ports.dw", str(rom), f"--language={code}"]              # (the game sheet's)
-        from . import progress, studio
-        if studio.in_game_on(game, (progress.play_options(platform, name) or {}).get("key", "enhanced")):
-            command.append(f"--studio={studio._folder(platform, name)}")       # (the Studio's title screens: the port takes its language's)
+    from . import progress, studio
+    if studio.in_game_on(game, saves or (progress.play_options(platform, name) or {}).get("key", "enhanced")):
+        command.append(f"--studio={studio.folder(game)}")                      # (the Studio's title screens: the port takes its language's)
     if os.name != "nt":
         raise OSError("the games run on Windows")
     job.progress(SHARE["modules"], "@modules" if not install.ready() else "@start")

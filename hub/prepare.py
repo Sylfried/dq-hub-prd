@@ -1,10 +1,11 @@
 """Everything the hub and its games make from the player's files, made at once with its progress, so that the hub is quick from its first start
 (install_hub.bat runs it; `python -m hub.prepare` runs it again at any time): the games' original menus, each game's patched files, the texts the
-translator reads, what the pages show (the games' fonts, sounds and Bonus, DQ IV's monsters), the translations' checks. What is already made is skipped quickly.
+translator reads, what the pages show (the games' fonts, sounds and Bonus, DQ IV, V and VI's maps and monsters), the translations' checks. What is already made is skipped quickly.
 
     python -m hub.prepare              everything
 """
 import os, subprocess, sys, time
+from pathlib import Path
 
 from . import SLIMES
 from .install import t
@@ -64,12 +65,28 @@ def texts():
     _line(t("prep.sources"), len(games), len(games), end=True)
 
 
+def maps(key, tell=lambda n: None):
+    """The maps of DQ IV, V or VI, its characters' sheets and its monsters' pictures read into its cache, as its own first start does (ports/dq456/world/data.py): without them
+    the hub has neither its maps, its shops nor its groups of monsters. Nothing done once they are all there. tell(how many files are there)."""
+    from . import gallery4, install
+    cache = Path(gallery4._dq4_cache_folders(key)[0])
+    if not gallery4._dq456_ready(key) or (cache / "preparation.json").is_file():
+        return
+    cache.mkdir(parents=True, exist_ok=True)
+    quiet = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    with subprocess.Popen([install.python(), "-m", "ports.dq456.world.data", str(gallery4._dq456_files(key)[0]), str(cache)], cwd=str(install.ROOT), creationflags=quiet,
+                          env=dict(os.environ, DQ_GAME=key.split("/")[1], PYTHONUTF8="1"), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
+        while p.poll() is None:                            # (it stops once its input is closed)
+            tell(len(os.listdir(cache)))
+            time.sleep(1)
+
+
 def pages():
-    """What the hub's pages show: the games' fonts, sounds and Bonus, DQ IV's monsters, the loading screen's slimes and covers."""
+    """What the hub's pages show: the games' fonts, sounds and Bonus, DQ IV, V and VI's maps and monsters, the loading screen's slimes and covers."""
     from translation.workshop import Workshop
     from . import gallery, gallery4, jukebox, library, media
     work = Workshop()
-    steps = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"))]
+    steps = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"), *((f"mobile/dq{n}", "message") for n in (4, 5, 6)))]
     steps += [lambda g=g: jukebox.tracks(g["platform"], g["game"]) for g in _list(_quietly(jukebox.games)) if g["ready"]]
     steps += [lambda g=g: gallery._read(g["platform"], g["game"]) for g in _list(_quietly(gallery.games)) if g["ready"]]
     steps.append(media.loading_covers)                     # (the loading screen's bands of covers)
@@ -87,9 +104,11 @@ def pages():
         if _quietly(gallery4._dq456_ready, key) is not True:
             continue
         platform, game = key.split("/")
-        _line(t("prep.monsters"))
+        label = t("prep.maps", game={"dq4": "DQ IV", "dq5": "DQ V", "dq6": "DQ VI"}[game])
+        _line(label)
+        _quietly(maps, key, lambda n: _line(f"{label}  {n}"))
         _quietly(gallery.models, platform, game, lang)
-        _line(t("prep.monsters"), end=True)
+        _line(label, end=True)
 
 
 def checks():

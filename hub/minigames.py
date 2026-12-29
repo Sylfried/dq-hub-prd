@@ -9,12 +9,12 @@ import struct
 import zipfile
 from collections import Counter
 
-from . import gallery4, maps4, sound_contexts
+from . import encounters, gallery4, maps4, sound_contexts
 
 DQ4_ODDS, DQ4_PAYS, DQ4_CARDS = (0x246D00, 5, 9), 0x246E14, (0x24407E, 46)      # (libdq4core.so: Casino_Slot::avesTable_, Casino_SlotMachine::bingoBonusTable_, FightStadiumManager::cardDataList_)
 DQ4_OPEN = ((0, 18), ("ch5", 23), (15, 28), (25, 34), (30, 37), (35, 46))      # (FightStadiumManager::getCardCount: from the start, in chapter 5, then by the highest level of the party)
 # where to look and who stands there (a sheet of characters, its place, its side) when a game's scene is not its map as one enters it: the shop's work, Torneko at the counter
-SCENES = {"job": {"x": 0, "y": 0, "z": 1.35, "cast": [[118, 0, 0, 1.6, 0], [67, 0, 0, 0.1, 2]]}, "tourney": {"x": 0, "y": -1.5, "z": 1.5, "cast": [[109, 0, -1.5, -0.5, 2]]}}
+SCENES = {"contest": {"x": 0, "y": 1, "z": -0.5}, "job": {"x": 0, "y": 0, "z": 1.35, "cast": [[118, 0, 0, 1.6, 0], [67, 0, 0, 0.1, 2]]}, "tourney": {"x": 0, "y": -1.5, "z": 1.5, "cast": [[109, 0, -1.5, -0.5, 2]]}}
 JOB_SOLD = (10, 9, 5, 4, 2, 2)                                # (of 32: what a seller brings, one visitor in 8: MaterielMenu_EXTRA_SIDEJOB_SELL::getSellItem)
 DQ4_FOES = (175, 176, 177, 178, 170)                          # (the Endor Tourney's: script cccf2)
 # the poker's hands, from the highest, as the game names them: the first one's text; what each pays, and what it gives back played at
@@ -29,7 +29,7 @@ TOMBOLA = ((1, 256, 252), (1, 128, 167), (1, 36, 182), (1, 16, 181), (1, 8, 177)
 
 # DQ V's and VI's: the games their scripts open (a command and its first number), the furniture that opens one, by the game's name
 V_COMMANDS = {5: {(54, 0): "poker", (54, 2): "race", (54, 3): "arena", (54, 5): "tnt", (176, 24): "tombola"},
-              6: {(66, 0): "poker", (66, 2): "slimopolis", (339, 10): "contest"}}
+              6: {(66, 0): "poker", (66, 2): "slimopolis", (339, 2): "contest"}}
 V_FURNITURE = {5: {1: "slots", 2: "slots", 3: "slots", 4: "touch"}, 6: {1: "slots", 2: "slots", 3: "slots", 4: "slots", 40: "curling"}}
 V_BOARDS = {"mdc1b1": 0, "spb2a": 12, "stout": 24, "suf2": 36, "svb1": 48}      # (the T'n'T boards: their first row of sugoroku_data, their die rolls in it: TownSugorokuManager::startSugoroku)
 V_PLACES = "b1007000"                                         # (the name of the map n: #n - 1)
@@ -226,11 +226,22 @@ def _names(key, lang, file, ids):
     return {n: up(re.sub(r"\s+", " ", re.sub(r"\s*:\s*", " : " if lang == "fr-fr" else ": ", names.get(f"{file}#{n - first}") or "")).strip()) for n in set(ids)}
 
 
+def _where(key, name, game):
+    """Where a game of DQ V or VI is played on a map: {ch: the chapters it is, x, y, z: its character's place (h: its sheet), else its machine's}."""
+    chapters = maps4.people(key, maps4._asset(key, f"script/{name}.bin"), name) if maps4._there(key, f"script/{name}.bin") else []
+    who = [(c, p) for c, there in enumerate(chapters) if c for p in there if p.get("game") == game]
+    if who:
+        return {"ch": sorted({c for c, _ in who}), **{k: who[0][1][k] for k in ("h", "x", "y", "z")}}
+    machines = {uid for uid, r in maps4.furniture(key, maps4._asset(key, f"map/{name}.stg")).items() if V_FURNITURE[int(key[-1])].get(r["kind"]) == game}
+    x, y, z = next((o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in machines), (0, 0, 0))
+    return {"ch": [c for c, there in enumerate(chapters) if c and there] or [1], "x": x, "y": y, "z": z, **SCENES.get(game, {})}
+
+
 def _placed(key, lang, games, at):
-    """`games` with where each is played ("at": [{map, name}]), the maps' numbers of `at` and of their tables by their maps' names."""
+    """`games` with where each is played ("at": [{map, name, _where()}]), the maps' numbers of `at` and of their tables by their maps' names."""
     maps, names = _maps(key), _names(key, lang, V_PLACES, {m for places in at.values() for m in places})
     for g in games:
-        g["at"] = [{"map": maps[m], "name": names[m], **({"double": sorted(p["double"])} if "double" in p else {})} for m, p in sorted(at.get(g["id"], {}).items()) if m in maps]
+        g["at"] = [{"map": maps[m], "name": names[m], **_where(key, maps[m], g["id"]), **({"double": sorted(p["double"])} if "double" in p else {})} for m, p in sorted(at.get(g["id"], {}).items()) if m in maps]
         for row in g.get("machines", []) + g.get("boards", []):
             row["map"] = maps[row["map"]]
     return games
@@ -270,10 +281,12 @@ def dq6(key, lang):
     ranks, levels = _rows(key, "arena_param")[1:], _rows(key, "dresser_rank_list")[1:]
     sets = sorted(([r[6], [x for x in r[1:6] if x]] for r in _rows(key, "dresser_bonus_equipment")[1:] if r[7] & 7 and r[6]), key=lambda x: (-x[0], len(x[1])))
     items = _names(key, lang, sound_contexts.ITEMS, {r[12] for r in ranks} | {r[4] for r in levels} | {x for _, row in sets for x in row})
+    fights = [encounters.fights(key, [z for z in r[8:12] if z]) for r in ranks]      # (three a rank, the champion after the last one's)
+    beasts = _names(key, lang, sound_contexts.MONSTERS, {n for rank in fights for team in rank for n, _ in team})
     return _placed(key, lang, [
         {"id": "slots", "tab": "casino", "rules": ["reels5", "reels3"], "tips": ["slots5"], "plates": ["slots5", "slots3"], "machines": _machines(key, at["slots"])},
         {"id": "poker", "tab": "casino", "rules": ["poker", "poker.hilo", "poker.pick"], "tips": ["poker.keep", "poker.joker", "poker.hilo", "poker.pick", "poker"], "hands": _hands(key, 6, lang), "back": POKER_BACK[6]},
-        {"id": "slimopolis", "tab": "minigames", "rules": ["slimopolis"], "tips": ["slimopolis"], "ranks": [[struct.unpack_from("<H", r)[0], r[12], items[r[12]]] for r in ranks]},
+        {"id": "slimopolis", "tab": "minigames", "rules": ["slimopolis"], "tips": ["slimopolis"], "ranks": [[struct.unpack_from("<H", r)[0], r[12], items[r[12]], [[[n, many, beasts[n]] for n, many in team] for team in rank]] for r, rank in zip(ranks, fights)]},
         {"id": "contest", "tab": "minigames", "rules": ["contest"], "tips": ["contest"], "levels": [[struct.unpack_from("<H", r)[0], r[5] & 3, r[4], items[r[4]]] for r in levels],
          "sets": [[bonus, [[x, items[x]] for x in row]] for bonus, row in sets]},
         {"id": "curling", "tab": "minigames", "rules": ["curling"], "tips": ["curling"], "courses": [struct.unpack_from("<H", r, 12)[0] for r in _rows(key, "curling_cource_menu")[1:]]}], at)

@@ -1,7 +1,7 @@
 """The Studio (a main tab between the Library and the Translator): a game's title screen redrawn from
 what the hub reads in the player's own files (hub/gallery.py models: the title screen and its animation, the logo, the
-graphics; the game's font), on as many frames as an animation needs. Dragon Warrior, Dragon Quest (Famicom) and DQ IV
-for now (GAMES); what each game can do with its creation (put back in the game) to be decided with him.
+graphics; the game's font), on as many frames as an animation needs. Dragon Warrior and Dragon Quest (Famicom)
+(GAMES); DQ IV, V and VI: hub/titles.py.
 
 A title screen for each language, as the translations' packs: data/studio/<platform>.<game>/
 <language>.json {format, language, w, h, layers: [{id, name, hidden, opacity}] from the bottom, frames:
@@ -22,8 +22,8 @@ import time
 
 from translation import sources
 
-GAMES = ("nes/dq1", "famicom/dq1", "mobile/dq4")
-IN_GAME = ("nes/dq1",)                  # the games whose port and exported ROM take a title screen of the Studio (ports/dw/studio_title.py)
+GAMES = ("nes/dq1", "famicom/dq1")
+IN_GAME = ("nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6")      # the games whose port and exported files take a title screen of the Studio (ports/dw/studio_title.py)
 FORMAT = 1
 MAX_SIDE, MAX_FRAMES, MAX_MS, MAX_ITEMS, MAX_LAYERS = 4096, 600, 60000, 256, 32
 PNG = "data:image/png;base64,"
@@ -32,10 +32,15 @@ ANIMATIONS = {"gif": "GIF", "webp": "WEBP"}
 SCALES = range(1, 9)
 
 
+def folder(key):
+    """Where the title screens of a game are, a file a language."""
+    return sources.DATA / "studio" / key.replace("/", ".")
+
+
 def _folder(platform, game):
     if f"{platform}/{game}" not in GAMES:
         raise LookupError(f"{platform}/{game}: not in the Studio")
-    return sources.DATA / "studio" / f"{platform}.{game}"
+    return folder(f"{platform}/{game}")
 
 
 def _path(platform, game, language):
@@ -195,9 +200,10 @@ def import_picture(data, w, h, animated):
 
 def in_game_on(game, mode):
     """The Play tab's option of a game for a game mode (progress.MODES: timed or not, each its own): its Studio title screens in
-    the game (on unless turned off)."""
+    the game (on unless turned off; the normal game of DQ IV, V and VI, the phone's: off unless turned on)."""
     from . import library
-    return game in IN_GAME and (library.settings().get("studio_titles") or {}).get(game, {}).get(mode, True) is not False
+    usual = not (game.startswith("mobile/") and mode.startswith("normal"))
+    return game in IN_GAME and (library.settings().get("studio_titles") or {}).get(game, {}).get(mode, usual) is not False
 
 
 def in_game(platform, game, language, mode):

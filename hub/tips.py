@@ -13,8 +13,12 @@ ITEM, PERSON, SPELL, JOB = _of("b1000000"), _of("b1001000", 0), _of("b1003000"),
 # PlayerStatus::walkNormal; DQ IV: MonsterParty::getSpecialDropItem (Torneko), WorldLocation::getCurrentTimeZone, FieldStage::ChangeTime (a step: 8 frames, 16 of time)
 FLEE = [("flee", {}), ("sure", {})]
 DW = [("meet", [("dw.ground", {}), ("dw.start", {}), ("dw.repel", {"item": {"v": "item.22"}, "spell": {"v": "spell.07"}})]),        # ChkFight, DoRandomFight, ChkFightRepel
-      ("fight", [("dw.crit", {}), ("dw.flee", {}), ("dw.weak", {})]),                                                           # PlyrFight, TryRun, CheckEnRun
-      ("hero", [("dw.name", {}), ("dw.floor", {"item": {"v": "item.13"}}), ("sell.12", {})])]                                   # LoadStats, DoSwampDamage, SellableTool
+      ("fight", [("dw.first", {}), ("dw.crit", {}), ("dw.flee", {}), ("dw.weak", {}), ("dw.sleep", {}),                          # CalcWhoIsNext, PlyrFight, TryRun, CheckEnRun, StartPlayerTurn
+                 ("dw.spells", {"a": {"v": "item.12"}, "b": {"v": "item.13"}})]),                                               # EnCalcSpllDmg, CalcPlyrDmg
+      ("hero", [("dw.name", {}), ("dw.heal", {"item": {"v": "item.17"}, "a": {"v": "spell.00"}, "b": {"v": "spell.08"}}), ("dw.death", {}),      # LoadStats, HerbHeal, DoHeal, InitDeathSequence
+                ("dw.ring", {"item": {"v": "item_b.02"}}), ("sell.12", {})]),                                                    # ChkRing, SellableTool
+      ("travel", [("dw.light", {"item": {"v": "item.18"}, "spell": {"v": "spell.03"}}), ("dw.floor", {"item": {"v": "item.13"}}),                # GameEngineLoop, DoSwampDamage
+                  ("walk.hp", {"item": {"v": "item.12"}, "n": 4}), ("walk.hp.1", {"item": {"v": "item.13"}})])]                  # MovementUpdates
 TIPS = {
     "nes/dq1": DW, "famicom/dq1": DW,
     "mobile/dq4": [

@@ -1,7 +1,7 @@
 // --- The Studio (a main tab between the Library and the Translator; hub/studio.py): a game's title
 // screen redrawn from what the hub reads in the player's own files (hub/gallery.py models: its title screen and its
-// animation, its logo, its graphics; the game's font), on as many frames as an animation needs. Dragon Warrior, Dragon
-// Quest (Famicom) and DQ IV for now; what each game does with a creation (put back in the game) comes later.
+// animation, its logo, its graphics; the game's font), on as many frames as an animation needs. Dragon Warrior and Dragon
+// Quest (Famicom); DQ IV, V and VI: titles.js.
 // Tools: select (and move what is selected, cut, copy, paste), pencil, eraser, paint bucket, eyedropper, line, rectangle,
 // text in the game's font, the game's elements (a part of one of its pictures, placed as a selection); the frames under
 // the picture (added, copied, moved, removed, each its duration), the previous one seen through, played; undo and redo.
@@ -10,8 +10,8 @@
 // pictures or animations. ---
 const ST = { key: null, lang: null, data: null, list: [], docs: {}, tool: "pencil", color: "#FCFCFC", size: 1, filled: false, grid: true, onion: false, all: false, text: 1,
              clip: null, playing: null, wanted: null };
-const ST_GAMES = ["nes/dq1", "famicom/dq1", "mobile/dq4"];
-const ST_IN_GAME = ["nes/dq1"];                                 // (the games whose port and exported ROM take it: hub/studio.py IN_GAME)
+const ST_GAMES = ["nes/dq1", "famicom/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"];
+const ST_IN_GAME = ["nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"];                                 // (the games whose port and exported ROM take it: hub/studio.py IN_GAME)
 const ST_KEYS = { move: "V", select: "M", pencil: "B", erase: "E", fill: "G", pick: "I", line: "L", rect: "R", text: "T" };
 const ST_ICONS = {
   move: "M5 3l14 7-6 2-3 6z", upload: "M12 15V3M7 8l5-5 5 5M4 15v5h16v-5",
@@ -25,12 +25,9 @@ const ST_ICONS = {
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",
   hidden: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM4 4l16 16", all: "M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5", grid: "M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16", save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
 };
-const ST_GRID = { "mobile/dq4": 32 };                         // (a tile of the NES: 8 pixels)
-const ST_FONT = { "mobile/dq4": "gf-dq4" };                    // (the NES's: gf-nes, its letters 8 pixels high; Dragon Quest's kana in it)
 const ST_UNDO = 20;
 const stIcon = (d, n = 18) => glIcon(d, n);
 const stTip = (k, keys) => esc(t(k) + (keys ? ` (${keys})` : ""));
-const stNes = () => ST.key !== "mobile/dq4";
 const stDoc = () => ST.docs[ST.key + "|" + ST.lang];
 const stFrame = () => { const D = stDoc(); return D && D.frames[D.at]; };
 // the frames a change is made on (a title screen animated, its every frame changed at once): the one
@@ -75,9 +72,11 @@ APP.views.studio = {
     $("view").innerHTML = `<div class="studio"><h1 class="sr">${esc(t("nav.studio"))}</h1>
       <header class="ghead"><div class="ghrow"><div role="tablist" class="hscroll" id="st-plats" aria-label="${esc(t("platforms"))}"></div><span class="stwhat">${esc(t("st.title"))}</span>${introButton()}</div></header>
       <div class="stbody" id="st-body"><div class="skel sk-cards"></div></div></div>`;
-    intro("studio");
+    const own = TI_KEYS.includes(key);
+    intro(own ? "titles" : "studio");
     if (SIDE.lib) platTabs($("st-plats"), sideVersions(key).filter((e) => ST_GAMES.includes(e.key)), key, (k) => go("#/studio/" + k));
     ST.key = key; stStop();
+    if (own) { await tiShow(key); return; }
     const [platform, game] = key.split("/");
     let data = null, list = [];
     const e = SIDE.lib && sideVersions(key).find((x) => x.key === key);
@@ -89,7 +88,7 @@ APP.views.studio = {
     ST.title = ST.els.find((m) => m.id === "title.title_screen");
     if (!ST.title) { $("st-body").innerHTML = `<p class="muted stnone">${esc(t("st.none"))}</p>`; return; }
     glGameFont();
-    await Promise.all([glAtlases({ models: [ST.title], resources: true }), document.fonts ? document.fonts.load(`32px "${ST_FONT[key] || "gf-nes"}"`).catch(() => {}) : null]);
+    if (document.fonts) await document.fonts.load('32px "gf-nes"').catch(() => {});
     if (APP.views[APP.current] !== this || ST.key !== key) return;
     // (its language: the one shown last, else the first made, else the game's, else the hub's)
     const made = list.map((x) => x.language), was = store("hub.studio.lang." + key), mine = (APP.settings.game_languages || {})[key];
@@ -247,9 +246,8 @@ function stHead() {
 function stSide() {
   const box = $("st-side");
   if (!box) return;
-  if (ST.seen) { ST.seen.disconnect(); ST.seen = null; }
   const sw = (c) => `<button type="button" class="stsw${c.toLowerCase() === ST.color.toLowerCase() ? " on" : ""}" data-c="${c}" style="--c:${c}" title="${c}" aria-label="${c}"></button>`;
-  const own = stColours(), nes = stNes() && ST.data.maps ? [...new Set(ST.data.maps.fade.nes)] : [];
+  const own = stColours(), nes = ST.data.maps ? [...new Set(ST.data.maps.fade.nes)] : [];
   // (the side in tabs, Drawing, Layers, Elements; their parts folded or not, as they were left)
   const tab = ST.sideTab = ST.sideTab || store("hub.studio.tab") || "draw", shut = new Set(JSON.parse(store("hub.studio.shut") || "[]"));
   const group = (id, label, body, n) => `<section class="stsec"><button type="button" class="stgrp glgroup" data-g="${id}" aria-expanded="${!shut.has(id)}"><span>${esc(label)}${n != null ? `<span class="jcount">${n}</span>` : ""}</span><span class="caret"></span></button>
@@ -265,7 +263,7 @@ function stSide() {
       ${nes.length ? `<p class="muted small">${esc(t("st.colors.console"))}</p><div class="stsws">${nes.map(sw).join("")}</div>` : ""}`)
     + group("size", t("st.size"), `<div class="opts" role="radiogroup">${[1, 2, 4, 8].map((n) => `<button type="button" role="radio" class="opt" data-size="${n}" aria-checked="${ST.size === n}">${n}</button>`).join("")}</div>
       <label class="check"><input type="checkbox" id="st-filled"${ST.filled ? " checked" : ""}><span>${esc(t("st.filled"))}</span></label>`)
-    + group("text", t("st.text.size"), `<div class="opts" role="radiogroup">${[1, 2, 3, 4].map((n) => `<button type="button" role="radio" class="opt" data-tsize="${n}" aria-checked="${ST.text === n}">${stNes() ? "×" + n : 16 * n + 8}</button>`).join("")}</div>`));
+    + group("text", t("st.text.size"), `<div class="opts" role="radiogroup">${[1, 2, 3, 4].map((n) => `<button type="button" role="radio" class="opt" data-tsize="${n}" aria-checked="${ST.text === n}">×${n}</button>`).join("")}</div>`));
   box.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { ST.sideTab = b.dataset.tab; store("hub.studio.tab", ST.sideTab); stSide(); }));
   box.querySelectorAll(".stgrp").forEach((b) => (b.onclick = () => {
     const open = b.getAttribute("aria-expanded") !== "true", id = b.dataset.g;
@@ -280,10 +278,8 @@ function stSide() {
       cv.width = Math.max(1, Math.round(pic.width * k)); cv.height = Math.max(1, Math.round(pic.height * k));
       const g = cv.getContext("2d"); g.imageSmoothingEnabled = k >= 1; g.drawImage(pic, 0, 0, cv.width, cv.height);
     };
-    b.onclick = async () => { if (m.atlas && !m._atlas) await busy(b, glAtlases({ models: [m], resources: true })); stElement(m); };
-    if (!m.atlas || m._atlas) { draw(); return; }
-    b.load = () => glAtlases({ models: [m], resources: true }).then(() => cv.isConnected && draw());      // (DQ IV's pictures: each loaded once in sight)
-    (ST.seen ||= new IntersectionObserver((xs) => xs.forEach((x) => { if (x.isIntersecting) { ST.seen.unobserve(x.target); x.target.load(); } }), { root: $("st-side") })).observe(b);
+    b.onclick = () => stElement(m);
+    draw();
   });
   box.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => stColor(b.dataset.c)));
   if ($("st-color")) $("st-color").oninput = (ev) => stColor(ev.target.value);
@@ -443,7 +439,7 @@ function stStage() {
   cv.width = D.w; cv.height = D.h;
   const zMin = () => Math.min(1, (stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h) / 2, zMax = 16;
   const fit = () => {                                        // (the whole picture in sight; the NES's at a whole zoom)
-    const room = Math.min((stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h), z = Math.max(zMin(), stNes() && room >= 1 ? glSnap(room) : Math.min(1, room));
+    const room = Math.min((stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h), z = Math.max(zMin(), room >= 1 ? glSnap(room) : Math.min(1, room));
     ST.view = { z, x: (stage.clientWidth - D.w * z) / 2, y: (stage.clientHeight - D.h * z) / 2 };
   };
   if (!ST.view) fit();
@@ -453,7 +449,7 @@ function stStage() {
     plane.style.transform = `translate(${V.x}px, ${V.y}px) scale(${V.z})`; plane.style.width = D.w + "px"; plane.style.height = D.h + "px";
     plane.style.setProperty("--z", V.z);
     bar.value = toBar(V.z); zv.textContent = Math.round(V.z * 100) + " %";
-    const g = $("st-grid"), n = ST_GRID[ST.key] || 8;
+    const g = $("st-grid"), n = 8;                             // (a tile of the NES)
     g.hidden = !ST.grid || V.z * n < 6; g.style.backgroundSize = `${n}px ${n}px`;
     stSelShow(); stTextPlace();
   };
@@ -712,8 +708,8 @@ function stTextPlace() {
   const V = ST.view;
   inp.style.left = V.x + ST.textAt[0] * V.z + "px"; inp.style.top = V.y + (ST.textAt[1] + stTextHeight()) * V.z + 6 + "px";
 }
-const stTextHeight = () => (stNes() ? 8 * ST.text : 16 * ST.text + 8);
-const stTextFont = () => `${stTextHeight()}px "${ST_FONT[ST.key] || "gf-nes"}"`;
+const stTextHeight = () => 8 * ST.text;
+const stTextFont = () => `${stTextHeight()}px "gf-nes"`;      // (its letters 8 pixels high; Dragon Quest's kana in it)
 function stTextWidth(text) { const m = stCanvas(1, 1).getContext("2d"); m.font = stTextFont(); return m.measureText(text).width; }
 // the caret and the part selected, over the text typed (in the picture's pixels: they zoom with it)
 function stCaret() {
@@ -744,11 +740,9 @@ function stTextPicture(text) {
   m.font = stTextFont();
   const w = Math.ceil(m.measureText(text).width) + 2, c = stCanvas(Math.max(1, w), size + Math.ceil(size / 4)), g = c.getContext("2d");
   g.font = m.font; g.textBaseline = "top"; g.fillStyle = ST.color; g.fillText(text, 0, 0);
-  if (stNes()) {                                             // (the NES's letters: whole pixels, no softened edge)
-    const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
-    for (let i = 3; i < d.length; i += 4) d[i] = d[i] >= 128 ? 255 : 0;
-    g.putImageData(img, 0, 0);
-  }
+  const img = g.getImageData(0, 0, c.width, c.height), d = img.data;      // (the NES's letters: whole pixels, no softened edge)
+  for (let i = 3; i < d.length; i += 4) d[i] = d[i] >= 128 ? 255 : 0;
+  g.putImageData(img, 0, 0);
   return c;
 }
 function stTextShow() {
@@ -816,7 +810,7 @@ function stElement(m) {
 // --- a picture of the player imported: only the format of the game's title screen (an animated GIF when it is animated,
 // else a PNG), its size, and on the NES its console's colours; its frames in place of the
 // creation's (undone as the rest) ---
-const stConsole = () => (stNes() && ST.data.maps ? ST.data.maps.fade.nes : null);
+const stConsole = () => (ST.data.maps ? ST.data.maps.fade.nes : null);
 function stForeign(frames, allowed) {                        // (the colours of the frames not allowed, transparent pixels left out)
   const ok = new Set(allowed.map((c) => c.toLowerCase())), out = new Set();
   for (const f of frames) {
