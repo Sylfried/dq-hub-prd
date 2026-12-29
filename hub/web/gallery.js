@@ -103,7 +103,7 @@ function glPlatform(d) {
   return true;
 }
 // A game's tabs and what each one holds: an address each, #/library/<platform>/<game>/<part> (Play: none)
-const GL_GROUPS = { play: ["play"], follow: ["journal", "maps", "achievements", "items", "shops", "monsters", "minigames", "casino", "jukebox", "quiz", "tiles"], settings: ["settings"] };
+const GL_GROUPS = { play: ["play"], follow: ["journal", "maps", "achievements", "tips", "items", "shops", "monsters", "groups", "jukebox", "quiz", "tiles"], settings: ["settings"] };
 const glGroupOf = (k) => Object.keys(GL_GROUPS).find((g) => GL_GROUPS[g].includes(k));
 const glTabName = (k) => t("gl." + k);
 function glKinds() {
@@ -111,7 +111,8 @@ function glKinds() {
   if (g.jukebox && g.ready) have.add("jukebox");
   if (glHasItems()) have.add("items");
   if (glHasShops()) have.add("shops");
-  for (const tab of ["minigames", "casino"]) if (mgOf(tab).length) have.add(tab);
+  if (mgHas()) have.add("tips");
+  if (gpZones().length) have.add("groups");
   if (GL.bonus) { if (GL.bonus.achievements.length) have.add("achievements"); if (GL.bonus.journal) have.add("journal"); }    // (a game with points: hub/bonus.py)
   if (GL.bonus && g.gallery) have.add("quiz");              // (its quizzes: the monsters, the sounds)
   if (PRD) have.delete("tiles");                            // (the published edition: no Designer)
@@ -129,6 +130,7 @@ function glCounts() {
   if (items.length) counts.items = [items.filter(glItemKnown).length, items.length];
   if (glHasShops()) { const all = glShops(); counts.shops = [all.filter(glShopKnown).length, all.length]; }
   if (beasts.length) counts.monsters = [beasts.filter(glMet).length, beasts.length];
+  if (gpZones().length) counts.groups = [gpZones().filter(gpKnown).length, gpZones().length];
   if (tracks) counts.jukebox = [tracks.filter((x) => !GL.seen || unlocked(GL.key, "jukebox") || (x.id.startsWith("BGM") ? GL.seen.musics.includes(x.n) : GL.seen.sounds.includes(x.n + seenSoundBase(GL.seen))) || glOwned(jbBonus(x))).length, tracks.length];
   return counts;
 }
@@ -298,7 +300,7 @@ function glCardsDraw(fresh) {
   if (GL.kind === "settings") { box.className = "glgrid glsection"; jbMini(); return glSection(fresh); }
   box.classList.remove("glsection");                         // (a section left for another tab: its block layout undid the tab's grid)
   box.classList.toggle("glmaps", GL.kind === "maps" && !!(GL.data.maps || GL.data.maps4));
-  box.classList.remove("glshelves", "mgs");                         // (a list and its sheet: glShelf)
+  box.classList.remove("glshelves", "mgs", "alone");                         // (a list and its sheet: glShelf)
   box.classList.toggle("gledit", GL.kind === "tiles" && !!(GL.data.maps && GL.data.maps.editor) && glOwned("designer") && glEdMode() !== "message");
   box.classList.toggle("gljuke", GL.kind === "jukebox");
   box.classList.toggle("glquizzes", GL.kind === "quiz" && glOwned("quiz"));
@@ -314,7 +316,8 @@ function glCardsDraw(fresh) {
   if (GL.kind === "tiles" && GL.data.messages4) { box.classList.add("glmsgs"); return glMessages4(fresh); }
   if (GL.kind === "items") { return glItems(fresh); }
   if (GL.kind === "shops") { return glShopList(fresh); }
-  if (GL.kind === "minigames" || GL.kind === "casino") { return mgShow(GL.kind, fresh); }
+  if (GL.kind === "tips") { return mgShow(fresh); }
+  if (GL.kind === "groups") { return gpShow(fresh); }
   if (GL.kind === "monsters" && GL.data.battle) { return glBeasts(fresh); }
   if (message) { return glMessages(fresh); }
   if (GL.kind === "tiles" && GL.data.maps && GL.data.maps.editor) { return glEditor(fresh); }

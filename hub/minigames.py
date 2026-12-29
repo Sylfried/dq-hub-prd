@@ -1,4 +1,4 @@
-"""The minigames and the casinos of Dragon Quest IV, V and VI, for the hub's Casino and Minigames tabs (hub/web/minigames.js):
+"""The minigames and the casinos of Dragon Quest IV, V and VI, for the hub's Tips tab (hub/web/minigames.js):
 where each is played, what it pays and how often, read in the player's files (libdq4core.so, scripts, maps; assets/leveldata).
 Their rules and tips are the hub's texts (mg.<rules>.rules, mg.<rules>.tips); a number that is not in the files is named below
 with the function of the engine it was read in."""
@@ -13,6 +13,9 @@ from . import gallery4, maps4, sound_contexts
 
 DQ4_ODDS, DQ4_PAYS, DQ4_CARDS = (0x246D00, 5, 9), 0x246E14, (0x24407E, 46)      # (libdq4core.so: Casino_Slot::avesTable_, Casino_SlotMachine::bingoBonusTable_, FightStadiumManager::cardDataList_)
 DQ4_OPEN = ((0, 18), ("ch5", 23), (15, 28), (25, 34), (30, 37), (35, 46))      # (FightStadiumManager::getCardCount: from the start, in chapter 5, then by the highest level of the party)
+# where to look and who stands there (a sheet of characters, its place, its side) when a game's scene is not its map as one enters it: the shop's work, Torneko at the counter
+SCENES = {"job": {"x": 0, "y": 0, "z": 1.35, "cast": [[118, 0, 0, 1.6, 0], [67, 0, 0, 0.1, 2]]}, "tourney": {"x": 0, "y": -1.5, "z": 1.5, "cast": [[109, 0, -1.5, -0.5, 2]]}}
+JOB_SOLD = (10, 9, 5, 4, 2, 2)                                # (of 32: what a seller brings, one visitor in 8: MaterielMenu_EXTRA_SIDEJOB_SELL::getSellItem)
 DQ4_FOES = (175, 176, 177, 178, 170)                          # (the Endor Tourney's: script cccf2)
 # the poker's hands, from the highest, as the game names them: the first one's text; what each pays, and what it gives back played at
 # best before Double or Nothing (the 2 869 685 hands of 53 cards, every way to keep them)
@@ -98,10 +101,10 @@ def _hands(key, n, lang):
 
 def places4():
     """{a game of DQ IV: [{map, x, y, z, h: its character's sheet, ch: [the chapters], or for the slot machines: types]}]} (its scripts and maps)."""
-    out = {}
-    for name in maps4.links():
-        there = maps4._there(f"script/{name}.bin") and not name.startswith(("ev", "za"))      # (the story's scenes, the game's own test map)
-        chapters = maps4.people(maps4._asset(f"script/{name}.bin"), name) if there else []
+    key, out = maps4.DQ4, {}
+    for name in maps4.links(key):
+        there = maps4._there(key, f"script/{name}.bin") and not name.startswith(("ev", "za"))      # (the story's scenes, the game's own test map)
+        chapters = maps4.people(key, maps4._asset(key, f"script/{name}.bin"), name) if there else []
         for chapter, objects in enumerate(chapters):
             for p in (p for p in objects if "game" in p and chapter):
                 every = out.setdefault(p["game"], [])
@@ -109,10 +112,10 @@ def places4():
                 if at is None:
                     every.append(at := {"map": name, "ch": [], **{k: p[k] for k in ("h", "x", "y", "z")}})
                 at["ch"] = sorted({*at["ch"], chapter})
-        d = maps4._asset(f"map/{name}.stg") if chapters and maps4._there(f"map/{name}.stg") else None
-        slots = {uid: r["type"] for uid, r in (maps4.furniture(d) if d else {}).items() if r["kind"] == maps4.SLOT}
+        d = maps4._asset(key, f"map/{name}.stg") if chapters and maps4._there(key, f"map/{name}.stg") else None
+        slots = {uid: r["type"] for uid, r in (maps4.furniture(key, d) if d else {}).items() if r["kind"] == maps4.SLOT}
         if slots:
-            objects = {o["uid"]: o["pos"] for o in (gallery4._dq4_map_cache(name, day_first=False) or {}).get("objects", ()) if o["uid"] in slots}
+            objects = {o["uid"]: o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in slots}
             pos = next(iter(objects.values()), (0, 0, 0))
             out.setdefault("slots", []).append({"map": name, "ch": [c for c, x in enumerate(chapters) if c and x], "x": pos[0], "y": pos[1], "z": pos[2], "types": sorted(slots.values())})
     return out
@@ -124,7 +127,7 @@ def dq4(key, lang):
     import json
     files = _files(key)
     lib = _library(str(files[1]), files[1].stat().st_mtime)
-    at = json.loads(json.dumps(gallery4._dq4_kept("games", files, places4)))
+    at = json.loads(json.dumps(gallery4._dq4_kept(key, "games", files, places4)))
     first, types, n = DQ4_ODDS
     odds = [struct.unpack_from(f"<{n}i", lib, first + 4 * n * t) for t in range(types)]
     pays = struct.unpack_from("<8i", lib, DQ4_PAYS)
@@ -153,14 +156,16 @@ def dq4(key, lang):
     row = maps4._shops()[0][maps4.SHOP_ROWS[0]["mf"]]
     pairs = list(zip(row[a:b:2], row[a + 1:b:2]))
     items = _names(key, lang, sound_contexts.ITEMS, {i for i, _ in pairs})
+    monsters = maps4._asset(key, "param/param_monster_monster.dat")
+    does = lambda n: list(dict.fromkeys(struct.unpack_from("<6H", monsters, 4 + 60 * n + 0x12)))      # noqa: E731 (its actions: gallery4 _actions)
     for place in at.get("slots", ()):                         # (open when the casino is: its other games')
         place["ch"] = next((x["ch"] for x in at.get("poker", ()) if x["map"] == place["map"]), place["ch"])
     out = [{"id": "slots", "tab": "casino", "rules": ["reels3"], "tips": ["slots3"], "plates": ["slots3"], "machines": machines},
-           {"id": "poker", "tab": "casino", "rules": ["poker", "poker.pick", "poker.stop"], "tips": ["poker.pick", "poker"], "hands": _hands(key, 4, lang), "back": POKER_BACK[4]},
+           {"id": "poker", "tab": "casino", "rules": ["poker", "poker.pick", "poker.stop"], "tips": ["poker.keep4", "poker.joker", "poker.pick", "poker"], "hands": _hands(key, 4, lang), "back": POKER_BACK[4]},
            {"id": "arena", "tab": "casino", "rules": ["arena"], "tips": ["arena"], "fights": fights},
-           {"id": "tourney", "tab": "minigames", "rules": ["tourney"], "tips": ["tourney"], "foes": [[n, names[n]] for n in DQ4_FOES]},
-           {"id": "job", "tab": "minigames", "rules": ["job"], "tips": ["job"], "stock": [[n, price, price // 16, i < 3, items[n]] for i, (n, price) in enumerate(pairs)]}]
-    return [{**g, "at": at.get(g["id"], [])} for g in out]
+           {"id": "tourney", "tab": "minigames", "rules": ["tourney"], "tips": ["tourney"], "foes": [[n, names[n], does(n)] for n in DQ4_FOES]},
+           {"id": "job", "tab": "minigames", "rules": ["job"], "tips": ["job"], "stock": [[n, price, price // 16, i < 3, _share(sold / 32 / 8), items[n]] for i, ((n, price), sold) in enumerate(zip(pairs, JOB_SOLD))]}]
+    return [{**g, "at": [{**p, **SCENES.get(g["id"], {})} for p in at.get(g["id"], [])]} for g in out]
 
 
 def _maps(key):
@@ -214,8 +219,8 @@ def _machines(key, places):
 
 
 def _names(key, lang, file, ids):
-    """{a number: its name in the game} of things of `file` (b1000000 its items, from 1, V_PLACES its maps, from 1, b1002000 its monsters, from 0)."""
-    first = 0 if file == sound_contexts.MONSTERS else 1
+    """{a number: its name in the game} of things of `file` (b1000000 its items, from 1, V_PLACES its maps, from 1, b1002000 its monsters: from 0 in DQ IV, else 1)."""
+    first = sound_contexts.MONSTER_NAME[int(key[-1])] if file == sound_contexts.MONSTERS else 1
     names = sound_contexts.game_names(key, lang, [f"{file}#{n - first}" for n in set(ids) if n >= first])
     up = lambda s: s[:1].upper() + s[1:] if s else None       # noqa: E731
     return {n: up(re.sub(r"\s+", " ", re.sub(r"\s*:\s*", " : " if lang == "fr-fr" else ": ", names.get(f"{file}#{n - first}") or "")).strip()) for n in set(ids)}
@@ -250,7 +255,7 @@ def dq5(key, lang):
     boards = [{"map": m, "rolls": data[V_BOARDS[maps[m]]][9]} for m in sorted(at.get("tnt", {}), key=lambda m: V_BOARDS.get(maps[m], 0)) if maps[m] in V_BOARDS]
     return _placed(key, lang, [
         {"id": "slots", "tab": "casino", "rules": ["reels5"], "tips": ["slots5"], "plates": ["slots5"], "machines": _machines(key, at["slots"])},
-        {"id": "poker", "tab": "casino", "rules": ["poker", "poker.hilo"], "tips": ["poker.hilo", "poker"], "hands": _hands(key, 5, lang), "back": POKER_BACK[5]},
+        {"id": "poker", "tab": "casino", "rules": ["poker", "poker.hilo"], "tips": ["poker.keep", "poker.joker", "poker.hilo", "poker"], "hands": _hands(key, 5, lang), "back": POKER_BACK[5]},
         {"id": "race", "tab": "casino", "rules": ["race"], "tips": ["race"]},
         {"id": "arena", "tab": "casino", "rules": ["arena"], "tips": ["arena"], "fights": [{"lv": lv, "m": [[*m, beasts[m[0]]] for m in row]} for lv, row in cards]},
         {"id": "tnt", "tab": "minigames", "rules": ["tnt"], "tips": ["tnt"], "boards": boards},
@@ -267,7 +272,7 @@ def dq6(key, lang):
     items = _names(key, lang, sound_contexts.ITEMS, {r[12] for r in ranks} | {r[4] for r in levels} | {x for _, row in sets for x in row})
     return _placed(key, lang, [
         {"id": "slots", "tab": "casino", "rules": ["reels5", "reels3"], "tips": ["slots5"], "plates": ["slots5", "slots3"], "machines": _machines(key, at["slots"])},
-        {"id": "poker", "tab": "casino", "rules": ["poker", "poker.hilo", "poker.pick"], "tips": ["poker.hilo", "poker.pick", "poker"], "hands": _hands(key, 6, lang), "back": POKER_BACK[6]},
+        {"id": "poker", "tab": "casino", "rules": ["poker", "poker.hilo", "poker.pick"], "tips": ["poker.keep", "poker.joker", "poker.hilo", "poker.pick", "poker"], "hands": _hands(key, 6, lang), "back": POKER_BACK[6]},
         {"id": "slimopolis", "tab": "minigames", "rules": ["slimopolis"], "tips": ["slimopolis"], "ranks": [[struct.unpack_from("<H", r)[0], r[12], items[r[12]]] for r in ranks]},
         {"id": "contest", "tab": "minigames", "rules": ["contest"], "tips": ["contest"], "levels": [[struct.unpack_from("<H", r)[0], r[5] & 3, r[4], items[r[4]]] for r in levels],
          "sets": [[bonus, [[x, items[x]] for x in row]] for bonus, row in sets]},

@@ -44,7 +44,7 @@ import base64, json, struct
 from translation import sources
 from translation.pack import Pack, fields, pack_path
 
-from . import gallery4
+from . import gallery4, tips
 
 GAMES = ("famicom/dq1", "nes/dq1")
 FPS = 60.0988                                            # the NES's frames a second (the durations are in frames)
@@ -1158,7 +1158,8 @@ def models(platform, game, lang="en-us"):
         text = lambda v: [text(x) for x in v] if isinstance(v, list) else _text(words, v, english)
         battle["texts"] = {k: text(v) for k, v in battle["texts"].items()}
     things = _named(json.loads(json.dumps(_dw_items(raw, battle["hero"]))), words, english) if raw and battle else []
-    return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things}
+    said = tips.listing(f"{platform}/{game}", lambda keys: {k: _name(words, [k + ".1", k + ".2"] if k.startswith("item") else [k], english) for k in keys})
+    return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said}
 
 
 def _read(platform, game):
@@ -1434,10 +1435,16 @@ def picture(platform, game, name):
         raise LookupError(key)
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
-        return maps4.file(name[3:])
+        return maps4.file(key, name[3:])
+    if name.startswith("view."):                              # (what a monster does in its battle: hub/gallery4.py dq4_view)
+        import zlib
+        data = gallery4.dq4_view(key, *(int(x) for x in name[5:].removesuffix(".json").split(".")))
+        if data is None:
+            raise LookupError(name)
+        return zlib.decompress(data), "application/json"
     scene = name.startswith("scene.")
     name, small = name.removesuffix(".jpg" if scene else ".png"), name.endswith(".small.jpg")
-    data = gallery4._dq4_picture_scene(name[6:].removesuffix(".small"), small) if scene else gallery4._dq4_picture_res(key, name[4:]) if name.startswith("res.") else gallery4._dq4_read(key)[1][name]
+    data = gallery4._dq4_picture_scene(key, name[6:].removesuffix(".small"), small) if scene else gallery4._dq4_picture_res(key, name[4:]) if name.startswith("res.") else gallery4._dq4_read(key)[1][name]
     if data is None:
         raise LookupError(name)
     return data, "image/jpeg" if scene else "image/png"

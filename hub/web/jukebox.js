@@ -365,7 +365,7 @@ function jbRows(fresh) {
       ev.preventDefault(); glHide(b.dataset.v, JB.tracks.map(jbBonus));
     }));
     box.scrollTop = 0; box.dataset.on = "";
-    arrowList(box, "button.jrow");
+    arrowList(box, "button.jrow", null, "grid");
     if (fresh) animateIn(box, 0);
   }
   box.querySelectorAll("button.jrow:not(.unheard)").forEach((b) => {

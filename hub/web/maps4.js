@@ -68,19 +68,22 @@ function m4SeenTiles(n) {
 
 // --- the graphics card: one canvas for every map ---
 const M4_VERT = `#version 300 es
-layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec4 col; layout(location=3) in vec4 pivot;
-uniform mat4 vp, obj; uniform vec3 right, up, ahead, up1, ahead1; out vec2 t; out vec4 c;
+layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec4 col; layout(location=3) in vec4 pivot; layout(location=4) in vec4 cuts;
+uniform mat4 vp, obj; uniform vec3 right, up, ahead, up1, ahead1; out vec2 t; out vec4 c; flat out vec4 b;
 void main() {
   if (pivot.w > 2.5) { vec4 q = vp * vec4(pos - ahead * pivot.x, 1.); gl_Position = vp * vec4(pos, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }
   else if (pivot.w > .5) {
     vec3 d = mat3(obj) * (pos - pivot.xyz); bool full = pivot.w > 1.5;
     gl_Position = vp * vec4(pivot.xyz + obj[3].xyz + right * d.x + (full ? up : up1) * d.y + (full ? ahead : ahead1) * d.z, 1.);
   } else gl_Position = vp * (obj * vec4(pos, 1.));
-  t = uv; c = col;
+  t = uv; c = col; b = cuts;
 }`;
 const M4_FRAG = `#version 300 es
-precision mediump float; in vec2 t; in vec4 c; uniform sampler2D tex; uniform float cut; uniform vec3 tint; out vec4 o;
-void main() { o = texture(tex, t) * c; o.rgb *= tint; if (o.a < cut) discard; }`;
+precision highp float; in vec2 t; in vec4 c; flat in vec4 b; uniform sampler2D tex; uniform float cut; uniform vec3 tint; out vec4 o;
+void main() {
+  vec2 size = vec2(textureSize(tex, 0)), w = fwidth(t * size), m = (b.xy + b.zw) / 2., h = .5 * exp2(ceil(max(0., log2(max(w.x, w.y))))) / size;      // (nothing taken beyond where its piece of the texture stops: hub/maps4.py _cuts)
+  o = textureGrad(tex, clamp(t, min(b.xy + h, m), max(b.zw - h, m)), dFdx(t), dFdy(t)) * c; o.rgb *= tint; if (o.a < cut) discard;
+}`;
 // the sky behind a map: from one colour, at the top, to another
 const M4_SFRAG = `#version 300 es
 precision mediump float; uniform vec3 top, bottom; uniform float high; out vec4 o;
@@ -138,11 +141,13 @@ function m4Gl() {
   M4.shadow = m4Texture(gl, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, dark), true);
   return gl;
 }
-function m4Vao(gl, buf) {
+function m4Vao(gl, buf, cuts) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   [[3, gl.FLOAT, false, 0], [2, gl.FLOAT, false, 12], [4, gl.UNSIGNED_BYTE, true, 20], [4, gl.FLOAT, false, 24]].forEach(([n, type, norm, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, 40, at); });
+  if (cuts) { gl.bindBuffer(gl.ARRAY_BUFFER, cuts); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 16, 0); }
   gl.bindVertexArray(null);
+  gl.vertexAttrib4f(4, -1e6, -1e6, 1e6, 1e6);                 // (none: nowhere)
   return vao;
 }
 function m4Texture(gl, fill, smooth, soft) {
@@ -231,13 +236,15 @@ async function m4LoadMap(gl, id) {
     if (!made.has(at)) made.set(at, m4Texture(gl, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(buf, blob + at, w * h * 4)), true, m4Bare(id)));
     return made.get(at);
   });
+  const cuts = head.cuts >= 0 ? gl.createBuffer() : null;
+  if (cuts) { gl.bindBuffer(gl.ARRAY_BUFFER, cuts); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, blob + head.cuts, head.vertices * 16), gl.STATIC_DRAW); }
   if (m4Bare(id)) {                                           // (its textures smoothed, as the game's: one that is not repeated takes nothing of its other edge)
     const F = new Float32Array(buf, 4 + len, size / 4), away = (a, n) => { for (let v = a * 10 + 3; v < (a + n) * 10; v += 10) if (Math.min(F[v], F[v + 1]) < -0.001 || Math.max(F[v], F[v + 1]) > 1.001) return true; return false; };
     const slides = (a, n) => head.images.some((x) => x[6] >= 0 && x[2] < a + n && a < x[2] + x[3]), once = new Set(textures);
     for (const g of head.groups) if (g.parts.some(([, a, n]) => slides(a, n) || away(a, n))) for (const i of g.pam ? g.pam[2] : [g.t]) once.delete(textures[i]);
     for (const tex of once) { gl.bindTexture(gl.TEXTURE_2D, tex); for (const way of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, way, gl.CLAMP_TO_EDGE); }
   }
-  const S = { id, world: -1, head, stage, textures, vl, src, now: src.slice(), images: new Map(), vao: m4Vao(gl, vb), vaoLive: vl && m4Vao(gl, vl), free: () => { gl.deleteBuffer(vb); if (vl) gl.deleteBuffer(vl); made.forEach((x) => gl.deleteTexture(x)); } };
+  const S = { id, world: -1, head, stage, textures, vl, src, now: src.slice(), images: new Map(), vao: m4Vao(gl, vb, cuts), vaoLive: vl && m4Vao(gl, vl, cuts), free: () => { gl.deleteBuffer(vb); if (vl) gl.deleteBuffer(vl); if (cuts) gl.deleteBuffer(cuts); made.forEach((x) => gl.deleteTexture(x)); } };
   for (const [i, m, first, n, frames, pos, uv, col] of head.images) { if (!S.images.has(i)) S.images.set(i, []); S.images.get(i).push({ m, first, n, frames, pos: floats(pos, frames * n * 3), uv: floats(uv, frames * n * 2), col: floats(col, frames * n * 4) }); }
   S.drawn = new Set(head.groups.flatMap((g) => g.parts.map((p) => p[0])));
   m4Ground(S);
@@ -680,7 +687,7 @@ function m4Line(S, me, count) {
   }
   return out;                                                  // (those not yet behind: on the leader, not shown)
 }
-const m4One = (p, q) => ({ x0: p.x, z0: p.z, wait: Math.random() * 3, go: 0, s: 1, o: 1, shadow: true, lying: null, ...p, stroll: !!q && q.stroll, k: q ? q.k : null, svc: q ? q.svc : null });
+const m4One = (p, q) => ({ x0: p.x, z0: p.z, wait: Math.random() * 3, go: 0, s: 1, o: 1, shadow: true, lying: null, ...p, stroll: !!q && q.stroll, k: q ? q.k : null, svc: q ? q.svc : [] });
 // the characters of a map, as the story has them (what its script says of each: the nearest of its own)
 function m4People(S) {
   const f = glFile(), st = f && f.save.state, ch = m4Chapter(), on = new Set((st && st.switches) || []), night = m4Night(), all = S.stage.people[ch] || [];
@@ -1008,7 +1015,7 @@ async function m4Scene(box, id, chapter, who) {
   try { m4Gl(); await m4Worlds(); S = await m4Load(id); } catch (e) { return; }      // (its sheet without its picture)
   if (!here()) return;
   m4Reset(S, null); S.of = M4.shown = null;                   // (the Maps tab draws its own again)
-  const far = (p) => Math.hypot(p.x - who.x, p.z - who.z), all = (S.stage.people[chapter] || []).filter((p) => far(p) < 9 && (far(p) < 0.1 || (far(p) > 0.8 && !p.when.length)));
+  const far = (p) => Math.hypot(p.x - who.x, p.z - who.z), all = (S.stage.people[chapter] || []).filter((p) => far(p) < 9 && (far(p) < 0.1 || (far(p) > (who.cast ? 3 : 0.8) && !p.when.length))).concat((who.cast || []).map(([h, x, y, z, d]) => ({ h, x, y, z, d })));
   const people = all.map((p) => { const y = S.floor(p.x, p.z, p.y + 0.2); return m4One({ h: p.h, x: p.x, y: y === null ? p.y : y, z: p.z, a: p.d / 4 }, null); });
   let wide = [box.clientWidth, box.clientHeight], last = performance.now();
   const P = m4Painter(S, { at: { x: who.x, y: who.y + 0.5, z: who.z - 0.5 }, tilt: M4_TILT }, { zoom: 1.4, yaw: 0 }, () => wide, { people, line: () => [], near: () => null });
@@ -1023,7 +1030,7 @@ async function m4Scene(box, id, chapter, who) {
   tick(last);
 }
 // A battle's scenery, seen as in the game (GL.data.battle.camera: its screen's w x h pixels) at k pixels of the page one of the game's, the
-// point where the monsters stand (feet) at `at` in the box -> what shows it, or null (no 3D here)
+// point where the monsters stand (feet) at `at` in the box -> {show, look: seen from another camera of the game's, the one at rest without one}, or null (no 3D here)
 async function m4Battle(box, id, k, at) {
   const want = (M4.want = {}), run = (M4.run = {}), B = GL.data.battle, size = () => [box.clientWidth, box.clientHeight];
   glMusic(null);                                              // (the maps' own, left)
@@ -1033,19 +1040,22 @@ async function m4Battle(box, id, k, at) {
   m4Reset(S, null); S.of = M4.shown = null;                   // (the Maps tab draws its own again)
   const P = m4Painter(S, { at: { x: 0, y: 0, z: 0 }, tilt: 0 }, { zoom: 1, yaw: 0 }, size, { people: [], line: () => [], near: () => null }), c = P.cam;
   const [w, h] = size(), kx = B.w * k / w, ky = B.h * k / h, dx = 2 * (at[0] - B.feet[0] * k) / w + kx - 1, dy = 1 - ky - 2 * (at[1] - B.feet[1] * k) / h;
-  c.vp = B.camera.map((v, i) => (i % 4 === 0 ? v * kx + B.camera[i + 3] * dx : i % 4 === 1 ? v * ky + B.camera[i + 2] * dy : v));
+  const seen = (m) => m.map((v, i) => (i % 4 === 0 ? v * kx + m[i + 3] * dx : i % 4 === 1 ? v * ky + m[i + 2] * dy : v));
+  c.vp = seen(B.camera);
   c.right = [1, 0, 0]; c.up = c.up1 = [0, 1, 0]; c.ahead = c.ahead1 = [0, 0, 1];
   const moves = S.head.palettes.length || S.colours.some(Boolean) || S.obj.some((o) => o.motion || o.seq);
-  return () => {
-    let last = performance.now();
-    box.prepend(M4.cv);
-    const tick = (now) => {
-      if (M4.run !== run || !M4.cv.isConnected) return;
-      if (now - last > 30 || now === last) { P.draw(now, Math.min(0.1, (now - last) / 1000)); last = now; }      // (at the game's own pace)
-      if (moves) requestAnimationFrame(tick);
-    };
-    tick(last);
-  };
+  return {
+    show() {
+      let last = performance.now();
+      box.prepend(M4.cv);
+      const tick = (now) => {
+        if (M4.run !== run || !M4.cv.isConnected) return;
+        if (now - last > 30 || now === last) { P.draw(now, Math.min(0.1, (now - last) / 1000)); last = now; }      // (at the game's own pace)
+        if (moves) requestAnimationFrame(tick);
+      };
+      tick(last);
+    },
+    look(m) { if (M4.run === run) { c.vp = seen(m || B.camera); P.draw(performance.now(), 0); } } };
 }
 function m4Draw(S, fresh, at) {
   const box = $("gl-grid"), gl = M4.gl, f = glFile(), W = GL.walk, V = M4.view, world = S.world >= 0, st = f && f.save.state;
@@ -1076,11 +1086,11 @@ function m4Draw(S, fresh, at) {
   }
   const lit = (p) => !fog || fog[((p.y - 4) >> 4) * S.w.w + (p.x >> 4)];
   const hots = world ? m4Places(S).filter((p) => p.map && m4Has(p.map) && m4Explored(p.map) && lit(p)) : S.ways.filter((w) => m4Has(m4To(w)) && m4Explored(m4To(w)));
-  const things = world ? [] : [...S.stage.things.filter((x) => x.kind !== "door"), ...people.filter((p) => p.svc).map((p) => ({ kind: "svc", p }))];
+  const things = world ? [] : [...S.stage.things.filter((x) => x.kind !== "door"), ...people.filter((p) => p.svc.length).map((p) => ({ kind: "svc", p }))];
   box.innerHTML = `<div class="glmlabels m4labels">${hots.map((h, i) => {
       const name = world ? m4Place(h.map) : m4Name(m4To(h));
       return world ? `<button type="button" class="glhot m4place${m4Named(h.map) ? "" : " dim"}" data-i="${i}" aria-label="${esc(name)}"><span class="m4tag">${esc(name)}</span></button>` : `<button type="button" class="m4way" data-i="${i}" title="${esc(name)}" aria-label="${esc(name)}">${glIcon("M12 4v13M6.5 11.5 12 17l5.5-5.5", 14)}</button>`;
-    }).join("")}${things.map((x, i) => `<button type="button" class="glchest m4thing" data-i="${i}" aria-label="${esc(x.p ? glSvcTitle(x.p.svc) : t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${acts.map((x, i) => `<button type="button" class="m4way m4act" data-i="${i}" title="${esc(t("gl.map4.act"))}" aria-label="${esc(t("gl.map4.act"))}" hidden>${glIcon(M4_ACT_ICON, 12)}</button>`).join("")}<div class="win w-dq glpop m4pop" hidden></div></div><div class="glblack" hidden></div>
+    }).join("")}${things.map((x, i) => `<button type="button" class="glchest m4thing" data-i="${i}" aria-label="${esc(x.p ? x.p.svc.map(glSvcTitle).join(", ") : t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${acts.map((x, i) => `<button type="button" class="m4way m4act" data-i="${i}" title="${esc(t("gl.map4.act"))}" aria-label="${esc(t("gl.map4.act"))}" hidden>${glIcon(M4_ACT_ICON, 12)}</button>`).join("")}<div class="win w-dq glpop m4pop" hidden></div></div><div class="glblack" hidden></div>
     <div class="glmbar">${glFileMenu()}${m4Menu(S.id)}${m4StoryMenu()}${f ? "" : `${acts.length ? `<button type="button" class="btn icon m4acts" aria-pressed="${m4ActsOn()}" title="${esc(t("gl.map4.acts"))}" aria-label="${esc(t("gl.map4.acts"))}">${glIcon(M4_ACT_ICON, 18)}</button>` : ""}<button type="button" class="btn icon m4who" title="${esc(t("gl.map4.who"))}" aria-label="${esc(t("gl.map4.who"))}">${glIcon(M4_WHO_ICON, 18)}</button>`}${glWalkButton()}${world ? "" : glRevealButton()}${fog ? glLensButton() : ""}</div>
     <div class="glmzoom"><div class="glzoom" title="${esc(t("gl.zoom"))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
         <input type="range" min="0" max="1" step="0.001" value="0" aria-label="${esc(t("gl.zoom"))}"><button type="button" class="glzv" title="${esc(t("gl.zoom.reset"))}">100 %</button>${world ? "" : `<button type="button" class="btn icon ghost m4turn" data-d="-1" title="${esc(t("gl.map4.turn"))}" aria-label="${esc(t("gl.map4.turn"))}">${glIcon("M4 4v6h6M4.5 10A8.5 8.5 0 1 1 4 15", 16)}</button><button type="button" class="btn icon ghost m4turn" data-d="1" title="${esc(t("gl.map4.turn"))}" aria-label="${esc(t("gl.map4.turn"))}">${glIcon("M20 4v6h-6M19.5 10A8.5 8.5 0 1 0 20 15", 16)}</button>`}</div></div>`;
@@ -1168,7 +1178,7 @@ function m4Draw(S, fresh, at) {
   const key = (x) => (x.p ? `${S.id}:npc:${m4Chapter()}.${x.p.k}` : `${S.id}:chest:${x.n}`);
   const tell = (x) => {
     if (!glRevealOn()) return;
-    const html = () => (x.p ? m4SvcCard(x.p.svc) : `<p>${esc(m4ThingText(x))}</p>`);
+    const html = () => (x.p ? x.p.svc.map(m4SvcCard).join("") : `<p>${esc(m4ThingText(x))}</p>`);
     if ((f && !x.p && m4Taken(S, x)) || glMapFree() || glRevealed(key(x))) { show(html(), x); return; }
     show(`<p>${esc(t("gl.reveal.ask", { n: GL.bonus.reveal, p: glPointsName() }))}</p><div class="glpbtns"><button type="button" class="btn small btn-a glpyes">${esc(t("gl.reveal"))}</button><button type="button" class="btn small glpno">${esc(t("cancel"))}</button></div>`, x);
     pop.querySelector(".glpno").onclick = close;

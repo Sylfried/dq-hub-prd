@@ -7,6 +7,8 @@ apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder o
       scale, opacity, lying: [its turn, its quarter, its height] or none, shadow]], objects: {object: {on, anim, pos, rot, alpha}}, event, links: [[exit or place of a world, kind
       (0, 4: none; 1, 3, 13, 14: a map; 2: a world), where, the map it is on, the one it leads to]], places: [those of a world shown]}
 
+Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes}).
+
 The log is only read, from a copy; nothing is ever saved. What it does, and when, goes to its error output."""
 import json
 import os
@@ -30,7 +32,7 @@ class Worker:
         from ports.dq456.debug import catalog as CAT
         self.ENGINE, self.CAT, self.apk = ENGINE, CAT, apk
         self.folder = folder
-        self.engine = self.loaded = None
+        self.engine = self.loaded = self.battle = None                                       # (battle: the monsters', an engine of its own)
 
     def start(self):
         self.engine = self.ENGINE.Engine(self.apk, self.folder, self.folder)
@@ -78,8 +80,14 @@ class Worker:
             if not todo and (e.state.part == WORLD if world else e.state.loaded_maps > before): break
         e.step_calls = None
 
+    def view(self, q):
+        from ports.dq456.core import battle_view
+        if self.engine is None or self.battle is None: self.start(); self.run(SETTLED); self.battle = battle_view.View(self.engine, self.CAT); self.battle.start()
+        return self.battle.answer(q['view'], q['sizes'], q.get('stances'), q.get('changes') or ())
+
     def answer(self, q):
-        if self.engine is None: self.start()
+        if 'view' in q: return self.view(q)
+        if self.engine is None or self.battle is not None: self.start(); self.battle = None
         e = self.engine; name = q['map']
         self.load(q['log'])
         if q.get('step') is not None:
@@ -132,7 +140,7 @@ def main():
     try: w.start(); note('engine ready')
     except Exception as ex: note('engine: %r' % ex); w.engine = None
     for line in sys.stdin:
-        q = json.loads(line); note('asked %s' % q['map'])
+        q = json.loads(line); note('asked %s' % q.get('map', q.get('view')))
         for _ in range(2):                                                                   # (an engine that stopped: another one, once)
             try: a = w.answer(q); break
             except Exception as ex: a = {'error': '%s: %s' % (type(ex).__name__, str(ex).splitlines()[0] if str(ex) else '')}; w.engine = None; note(ex)

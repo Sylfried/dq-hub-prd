@@ -264,6 +264,20 @@ def _kind(message):
     return "special"
 
 
+def _action(game, mine, en, messages, a):
+    """(The name an action has in the game, none; its kind: KINDS, "attack" the plain one, "special" no other)."""
+    if a == ATTACK[GAMES[game]]:
+        return "", "attack"
+    m, key = messages.get(a, 0), f"{SPELLS}#{a - 1}"
+    return name(mine.get(key)) if name(en.get(key)) else "", _kind(en.get("b%04d000#%d" % (m // 1000, m % 1000 - 2), "") if m else "")
+
+
+def action_names(game, code, numbers):
+    """{an action: its name in the game, else "k.<its kind>" (the hub's texts jb.sfx.k.*)}."""
+    messages, (mine, en) = contexts(game)[1], names(game, code)
+    return {a: called or f"k.{kind}" for a in numbers for called, kind in [_action(game, mine, en, messages, a)]}
+
+
 def titles(game, code, words):
     """{sound effect number: title} of the sounds whose title comes from the game's data, in a language (words: the
     hub's texts, jb.sfx.*). An action's name first, else its kind; a weapon; else the monsters that play it, for the
@@ -274,14 +288,9 @@ def titles(game, code, words):
     named = lambda f, i: name(mine.get(f"{f}#{i}")) if name(en.get(f"{f}#{i}")) else ""
     first = lambda xs, k=2: list(dict.fromkeys(x for x in xs if x))[:k]
 
-    def exec_message(a):
-        m = messages.get(a, 0)
-        return en.get("b%04d000#%d" % (m // 1000, m % 1000 - 2), "") if m else ""
-
     def action(a):
-        if a == ATTACK[n]:
-            return words.get("jb.sfx.k.attack", "")
-        return named(SPELLS, a - 1) or words.get("jb.sfx.k." + _kind(exec_message(a)), "")
+        called, kind = _action(game, mine, en, messages, a)
+        return called or words.get("jb.sfx.k." + kind, "")
 
     out = {}
     for se, cs in out_ctx.items():
@@ -290,7 +299,7 @@ def titles(game, code, words):
         monster = lambda m: named(MONSTERS, m - MONSTER_NAME[n])
         mons = [c for c in cs if c[0] == "monster" and monster(c[1])]
         title = ""
-        kinds = first(k for k in (_kind(exec_message(c[1])) for c in cs if c[0] == "action") if k != "special")
+        kinds = first(k for k in (_action(game, mine, en, messages, c[1])[1] for c in cs if c[0] == "action") if k != "special")
         if acts:
             title = " / ".join(acts)
         elif kinds:                                         # (an action without a name of its own: its kind)

@@ -1,7 +1,7 @@
-"""Dragon Quest IV's part of the gallery (hub/gallery.py): its monsters, their battles' scenery, its places, items, boss fights, pictures, read from
-the player's own files."""
+"""Dragon Quest IV, V and VI's part of the gallery (hub/gallery.py): their monsters, their battles' scenery, their places, items, boss fights,
+pictures, read from the player's own files (what DQ V and VI keep elsewhere than DQ IV: hub/gallery56.py)."""
 
-import re, struct
+import functools, json, re, struct
 
 from translation import sources
 
@@ -30,12 +30,13 @@ from translation import sources
 #   party's monsters: 6 bytes from + 2);
 # - its battle's scenery: the port's own map (its cache, made from the APK), drawn at the battle camera's rest (the port's
 #   camera.py: position, angle, field of view, the scenery's scale) on the DS's screen (DQ4_SCENE), the monster's feet at
-#   DQ4_FEET (the monsters stand 9.95 units from the camera, a pixel of theirs a pixel of the screen); one for each time of
-#   day (DQ4_TIMES: day, evening, night; the dawn has the night's). Without the port's cache: no scenery.
+#   FEET (the monsters stand 9.95 units from the camera, a pixel of theirs a pixel of the screen); one for each time of
+#   day (TIMES: day, evening, night; the dawn has the night's). Without the port's cache: no scenery.
 # Its name: the game's (b1002000, its number; hub/sound_contexts.py game_names); a boss: no indefinite article in its English
 # name (a name of its own). The graphics without a name (parts of the last boss's forms) and those without an animation:
 # not yet. shortcut: the effects of another texture (flag 0x40) are not drawn; their texture's choice still to read.
-DQ456_GALLERY = ("mobile/dq4",)
+DQ4 = "mobile/dq4"
+DQ456_GALLERY = (DQ4,)
 DQ4_GRAPHICS = (0xC94F8, 326)
 DQ4_TABLES = {"encount": (0xEA198, 256, 40, 168480), "monster_map": (0xED834, 201, 12, 636), "floor": (0xE297C, 544, 42, 256728),
               "special": (0xECB30, 128, 32, 73332), "sea": (0xFD019, 1, 256, 396)}
@@ -43,23 +44,29 @@ DQ4_FIGHT_OPS = (120, 136, 270, 356)
 DQ4_ANIM_FIRST = 0xC9CDC                                    # MonsterAnim::getDataIndex: a monster's first row (u16)
 DQ4_FPS = 30
 DQ4_NAMES = "b1002000"
-DQ4_SCENE, DQ4_FEET, DQ4_SCENE_K = (256, 192), (128, 114), 4      # (the DS's screen; a monster's feet; the sceneries' pictures: so many times larger)
+DQ4_SCENE, DQ4_SCENE_K = (256, 192), 4                       # (the DS's screen; the sceneries' pictures: so many times larger)
+PITCH = {DQ4: 0.703125}                                      # (the battle camera's: DQ V's and VI's level)
+FEET = {DQ4: (128, 114), "mobile/dq5": (128, 117), "mobile/dq6": (128, 117)}      # (where a monster's feet are on that screen)
 # the ground of a world's tile (FieldPlayerManager::getLandType: 1 grass, 2 flowers, 3 sand, 4 forest, 5 hills, 7 the coast, 8 and 9 the sea, 10 a
 # swamp) -> its battle scenery
 DQ4_LANDS = {1: "pl", 2: "pl", 3: "sd", 4: "wd", 5: "mt", 7: "pl", 8: "se", 9: "se", 10: "po"}
-DQ4_PHASE_AFTER = {205: 174}                                 # (Psaro the Manslayer's second form: after his first, far in the list)
-DQ4_CHANGES = {174, 304}                                     # the bosses whose later forms come by the game's own change of form (the port's engine.TRANSFORMS: Psaro's, Aamon's); the others' are stances of the same monster (Foo Yung's, Chow Mein's: an action of their own swaps them, the same stats and look, other moves)
+# the bosses whose later forms come by the game's own change of form (Psaro, Aamon, Kon the Knight, Nimzo, Murdaw, Mortamor): {the first: the numbers after it, one after the
+# other}; the others' are stances of the same monster (Foo Yung's, Chow Mein's: an action of their own swaps them, the same stats and look, other moves)
+CHANGES = {DQ4: {174: range(205, 211), 304: range(305, 310)}, "mobile/dq5": {17: (35,), 231: range(232, 235)}, "mobile/dq6": {210: (211,), 238: range(239, 244)}}
+LIVES = {"mobile/dq5": {233: 232, 234: 232}}                 # (the same form with its HP again: Nimzo's second falls three times, BattleActorManager::execEndOfTurn)
 # their order: the game's book's (param::BookData: a page 8 bytes, its monster the first u16; the monsters, then
 # the bosses), those it lacks after another (Attila the Two to Knight Samson after Master Kung...); the mimic's copies of the party:
 # its looks (one card); "Monsters" (the arena's group) not shown
 DQ4_BOOK = (0xE22E8, 210)
-DQ4_AFTER = {175: 35, 176: 175, 177: 176, 178: 177, 171: 170, 194: 181, 174: 188, 304: 302, 212: 28, 213: 137, 214: 113, 173: 167}
-DQ4_LOOKS, DQ4_HIDDEN = {n: 122 for n in range(215, 225)}, {310}
+AFTER = {DQ4: {175: 35, 176: 175, 177: 176, 178: 177, 171: 170, 194: 181, 174: 188, 304: 302, 212: 28, 213: 137, 214: 113, 173: 167},
+         "mobile/dq5": {106: 222}, "mobile/dq6": {132: 15, 169: 69, 244: 238, 245: 238}}      # (DQ V, VI: stronger ones out of the book, met as those of the book: not bosses; Mortamor's hands)
+DQ4_LOOKS, HIDDEN = {n: 122 for n in range(215, 225)}, {DQ4: {310}, "mobile/dq5": {224}, "mobile/dq6": set()}      # (DQ V's 224: a living statue met nowhere)
 # met as another one is: Aamon's forms, the king slime (slimes together), the doubles of the party (mimics')
-DQ4_AS = {306: 304, 307: 304, 308: 304, 309: 304, 107: 0, 214: 113, **dict.fromkeys(range(215, 225), 122)}
+MET_AS = {DQ4: {306: 304, 307: 304, 308: 304, 309: 304, 107: 0, 214: 113, **dict.fromkeys(range(215, 225), 122)}, "mobile/dq5": {}, "mobile/dq6": {244: 238, 245: 238}}
 # the fights whose scenery the engine chooses (BattleScriptManager::setEncountMap): Foo Yung and Chow Mein's, another each time they are beaten; the wells'
 DQ4_FIGHT_SCENES = {243: tuple("btldpou%d" % n for n in range(1, 10))}
-DQ4_TIMES = {1: "n", 2: "d", 3: "e", 4: "n"}                # a battle's scenery by the time of day (StageStatus::getBtlMapName): dawn, day, evening, night
+# a battle's scenery by the time of day (StageStatus::getBtlMapName, DQ V's and VI's StageAttribute): dawn, day, evening, night
+TIMES = {DQ4: {1: "n", 2: "d", 3: "e", 4: "n"}, "mobile/dq5": {1: "d", 2: "d", 3: "e", 4: "n"}, "mobile/dq6": {1: "d", 2: "d", 3: "d", 4: "n"}}
 DQ4_STATS = ("gold", "exp", "mp", "hp", "atk", "def", "agi")
 DQ4_DROP, DQ4_DROP_RATE, DQ4_RATES = 0x10, 0x1F, (1, 8, 16, 32, 64, 128, 256, 4096)       # (its row: the item it may drop, its chance, one in these, none above; MonsterStatus::getDropItem)
 # its Resources (all the game's pictures): its 2D textures by group (gl.<group>: the title screens and
@@ -73,7 +80,7 @@ DQ4_RESOURCES = (("titles", r"retro4_splash_1536x2048|taptostart|Retro4_copyrigh
 DQ4_PLACE_OF = {"ca": 31, "cb": 26, "cc": 16, "cd": 17, "ce": 23, "cf": 15, "cg": 22, "ch": 30, "ci": 33, "cj": 36, "ck": 39, "dp": 41, "fk": 39, "ha": 31, "hc": 16, "hh": 30,
                 "ma": 32, "mb": 49, "mc": 27, "md": 4, "me": 28, "mf": 7, "mh": 25, "mi": 11, "mj": 24, "mk": 37, "mm": 18, "mn": 19,
                 "mo": 21, "mq": 34, "mr": 35, "ms": 38, "sh": 20, "sm": 40, "ss": 50}
-_DQ4 = {}
+_STATE = {k: {} for k in FEET}                    # (what was read of each game)
 _DQ4_LOCK = __import__("threading").RLock()                 # (the models and the prices read at once: read once)
 _DQ4_TEXTURES = __import__("threading").RLock()             # (its textures: UnityPy reads one thing at a time)
 _DQ4_DRAWING = __import__("threading").Lock()
@@ -147,11 +154,25 @@ def _dq4_parts(frame, index, x0=0, y0=0):
     return [[index[c], fl, x - x0, y - y0, round(sx / 4096, 4), round(sy / 4096, 4), round(-rot / 4096, 4), round(a / 31, 3)] for c, fl, x, y, sx, sy, rot, a in frame]
 
 
-def _dq4_table(lib, name):
-    start, n, size, ident = DQ4_TABLES[name]
+def _table_at(lib, table):
+    """The rows of a table of libdq4core.so: where it starts, how many, their size, its ID just before."""
+    start, n, size, ident = table
     if struct.unpack_from("<I", lib, start - 4)[0] != ident:
-        raise ValueError(f"libdq4core.so: no {name} table where it should be (another version of the game?)")
+        raise ValueError(f"libdq4core.so: no table at {start:#x} (another version of the game?)")
     return [lib[start + size * i: start + size * (i + 1)] for i in range(n)]
+
+
+def _dq4_table(lib, name):
+    return _table_at(lib, DQ4_TABLES[name])
+
+
+def _text(b):
+    return b.split(b"\0")[0].decode("ascii", "replace")
+
+
+def _scenery_of(name):
+    """A battle scenery without its time of day; none for another map."""
+    return re.sub(r"_[den]$", "", name) if name.startswith("btl") else None
 
 
 def _dq4_field():
@@ -160,9 +181,9 @@ def _dq4_field():
     FieldPlayerManager::getLandType, StageStatus::setBtlMapNameOnField)."""
     import numpy as np
     from . import maps4
-    out, rows = {}, lambda name: maps4._asset(f"param/param_map_{name}.dat")[4:]
+    out, rows = {}, lambda name: maps4._asset(DQ4, f"param/param_map_{name}.dat")[4:]
     for n in range(3):
-        c = maps4._field(n)
+        c = maps4._field(DQ4, n)
         w, h, bw, bh = c["WSYN"][:4]
         kinds = np.frombuffer(c["WTEX"][:len(c["WTEX"]) // 6 * 6], np.uint8).reshape(-1, 6)[:, 0]
         cells = np.minimum((np.frombuffer(c["WMAP"], "<u2")[:w * bw * h * bh].astype(int) - 1) & 0x3FF, len(kinds) - 1)
@@ -182,18 +203,15 @@ def _dq4_field():
     return out
 
 
-def _dq4_places(lib, z, names, english):
+def _dq4_places(lib, z, names):
     """{monster: {battle scenery: {where: how many}}}: its rows' maps' sceneries, the worlds' (where: ""), and those of the fights the maps'
-    scripts start (cmd_encount: the scenery of the events, or the map's own; the two that BattleScriptManager::setEncountMap
-    changes). Another form of a boss (the same name, the next number): the first one's."""
+    scripts start (cmd_encount: the scenery of the events, or the map's own; the two that BattleScriptManager::setEncountMap changes)."""
     from .sound_contexts import _script_commands
-    text = lambda b: b.split(b"\0")[0].decode("ascii", "replace")          # noqa: E731
-    base = lambda n: re.sub(r"_[den]$", "", n) if n.startswith("btl") else None    # noqa: E731
     rows, special = _dq4_table(lib, "encount"), _dq4_table(lib, "special")
     maps, field = {}, _dq4_field()
     for r in _dq4_table(lib, "monster_map"):
-        maps.setdefault(struct.unpack_from("<H", r, 0)[0], set()).add(text(r[3:11]))
-    floor = {text(r[2:10]): (base(text(r[10:21])), base(text(r[21:32]))) for r in _dq4_table(lib, "floor")}
+        maps.setdefault(struct.unpack_from("<H", r, 0)[0], set()).add(_text(r[3:11]))
+    floor = {_text(r[2:10]): (_scenery_of(_text(r[10:21])), _scenery_of(_text(r[21:32]))) for r in _dq4_table(lib, "floor")}
     out = {}
 
     def met(row, scene, where, count=1):
@@ -205,7 +223,7 @@ def _dq4_places(lib, z, names, english):
             places = out.setdefault(m, {}).setdefault(scene, {})
             places[where] = places.get(where, 0) + count
     for n in range(len(rows)):
-        for name in maps.get(n, ()):
+        for name in maps.get(n, ()) if n else ():              # (a map of the row 0, the sea's first: none met there)
             met(n, floor.get(name, (None, None))[0], name)
         for scene, count in field.get(n, {}).items():
             met(n, scene, "", count)
@@ -219,22 +237,29 @@ def _dq4_places(lib, z, names, english):
             own, event = floor.get(name[14:-4], (None, None))
             for scene in DQ4_FIGHT_SCENES.get(row) or ((event or own) if kind else (own or event),):
                 met(row, scene, name[14:-4])
+    return out
+
+
+def _places(key, lib, z, names, english):
+    """_dq4_places, or DQ V's and VI's (hub/gallery56.py). Another form of a boss (the same name), those met with it: its own."""
+    from . import gallery56
+    out = _dq4_places(lib, z, names) if key == DQ4 else gallery56.places(key, z, lib)
     for m in sorted(english):
-        first = DQ4_AS[m] if m in DQ4_AS else next((k for k in sorted(out) if english.get(k) == english[m]), None)
+        first = MET_AS[key][m] if m in MET_AS[key] else next((k for k in sorted(out) if english.get(k) == english[m]), None)
         if m not in out and first in out:
             out[m] = out[first]
     return out
 
 
-def _dq4_cache_folders():
+def _dq4_cache_folders(key="mobile/dq4"):
     import os
-    return [os.environ.get("DQ_MAP_CACHE") or str(sources.DATA / "cache" / "ports" / "dq4")]
+    return [os.environ.get("DQ_MAP_CACHE") if key == "mobile/dq4" and os.environ.get("DQ_MAP_CACHE") else str(sources.DATA / "cache" / "ports" / key.split("/")[1])]
 
 
-def _dq4_map_cache(name, day_first=True):
+def _dq4_map_cache(key, name, day_first=True):
     """The port's own map `name` (its cache: the maps the port made from the APK; a battle scenery its day's first), None without it."""
     import os, pickle
-    folders = _dq4_cache_folders()
+    folders = _dq4_cache_folders(key)
     for base in (f"{name}_d", name, f"{name}_e", f"{name}_n") if day_first else (name, f"{name}_d", f"{name}_e", f"{name}_n"):
         for d in folders:
             f = os.path.join(d, f"map15_{base}.pkl")
@@ -244,11 +269,11 @@ def _dq4_map_cache(name, day_first=True):
     return None
 
 
-def _dq4_camera(aspect):
+def _dq4_camera(key, aspect):
     """The battle camera at rest (the port's camera.py _battle_camera, its constants): (its matrix, the scenery's)."""
     import math
     import numpy as np
-    ex, ey = 0.703125, -360.0                               # (the engine's angle (-0.703125, 180, 0): euler (-x, -(y + 180), z))
+    ex, ey = PITCH.get(key, 0.0), -360.0                    # (the engine's angle (-0.703125, 180, 0): euler (-x, -(y + 180), z))
     cx, sx, cy, sy = math.cos(math.radians(ex)), math.sin(math.radians(ex)), math.cos(math.radians(ey)), math.sin(math.radians(ey))
     R = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
     pos, fw, top = np.array([0.0, 4.75, -39.8125]), R @ np.array([0.0, 0.0, 1.0]), R @ np.array([0.0, 1.0, 0.0])
@@ -337,12 +362,12 @@ def _dq4_near(pos, uv, col, plane, near=0.25):
     return [np.concatenate(x) if x else a[:0] for x, a in zip(out, (pos, uv, col))]
 
 
-def _dq4_scene(c, k):
+def _dq4_scene(key, c, k):
     """A battle scenery drawn (_dq4_raster, at the battle camera; the sky its FETC colour) -> RGB picture of DQ4_SCENE, k times larger."""
     import numpy as np
     from PIL import Image
     W, H = (v * k for v in DQ4_SCENE)
-    _, MS = _dq4_camera(W / H)
+    _, MS = _dq4_camera(key, W / H)
     img = np.zeros((H, W, 3), np.float32); img[:] = c.get("background") or (0, 0, 0)
 
     def project(pos):
@@ -357,29 +382,33 @@ def _dq4_scene(c, k):
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
-DQ4_KEPT = {"monsters": 4, "resources": 1, "sold": 1, "found": 1, "games": 1}
+DQ4_KEPT = {"monsters": 5, "resources": 1, "sold": 2, "found": 1, "games": 1, "groups": 1}
 
 
-def _dq4_kept(name, files, make):
-    """What `make` reads of DQ IV's files (many seconds), kept on the disk until they, or its version (DQ4_KEPT), change; and in
+def _kept_folder(key):
+    return sources.DATA / "cache" / "gallery" / key.replace("/", "-")
+
+
+def _dq4_kept(key, name, files, make):
+    """What `make` reads of a game's files (many seconds), kept on the disk until they, or its version (DQ4_KEPT), change; and in
     memory once read (a monster's actions and the gallery's models were read from the disk again each time they were asked).
     Its value is shared: never changed by those who ask for it."""
     import pickle
-    f = sources.DATA / "cache" / "gallery" / "mobile-dq4" / f"{name}.pickle"
+    f, own = _kept_folder(key) / f"{name}.pickle", (key, name)
     stamp = [(str(x), x.stat().st_size, x.stat().st_mtime) for x in files] + [("version", DQ4_KEPT[name.split("-")[0]])]
-    with _DQ4_KEPT.setdefault(name, __import__("threading").RLock()):              # (asked twice at once: read once)
-        if name in _DQ4_KEPT_MEM and _DQ4_KEPT_MEM[name][0] == stamp:
-            return _DQ4_KEPT_MEM[name][1]
+    with _DQ4_KEPT.setdefault(own, __import__("threading").RLock()):              # (asked twice at once: read once)
+        if own in _DQ4_KEPT_MEM and _DQ4_KEPT_MEM[own][0] == stamp:
+            return _DQ4_KEPT_MEM[own][1]
         try:
             with f.open("rb") as h:
                 was, value = pickle.load(h)
             if was == stamp:
-                _DQ4_KEPT_MEM[name] = (stamp, value)
+                _DQ4_KEPT_MEM[own] = (stamp, value)
                 return value
         except (OSError, EOFError, ValueError, TypeError, pickle.UnpicklingError):
             pass
         value = make()
-        _DQ4_KEPT_MEM[name] = (stamp, value)
+        _DQ4_KEPT_MEM[own] = (stamp, value)
         try:
             f.parent.mkdir(parents=True, exist_ok=True)
             tmp = f.with_suffix(".tmp")
@@ -391,50 +420,75 @@ def _dq4_kept(name, files, make):
 
 
 def _dq4_read(key):
-    """(models without their names, {texture: PNG bytes}) of DQ IV, read once (again when its files change)."""
+    """(models without their names, {texture: PNG bytes}) of a game, read once (again when its files change)."""
     with _DQ4_LOCK:
         return _dq4_read_now(key)
 
 
 def _dq4_read_now(key):
-    apk, libs = _dq456_files(key)
+    (apk, libs), kept = _dq456_files(key), _STATE[key]
     stamp = tuple((str(f), f.stat().st_size, f.stat().st_mtime) for f in (apk, libs))
-    if _DQ4.get("stamp") == stamp:
-        return _DQ4["read"]
-    out, pictures, shops = _dq4_kept("monsters", (apk, libs), lambda: _dq4_monsters(key, apk, libs))
-    _DQ4.update(stamp=stamp, read=(out, pictures), scenes={}, shops=shops)
-    return _DQ4["read"]
+    if kept.get("stamp") != stamp:
+        out, pictures, shops = _dq4_kept(key, "monsters", (apk, libs), lambda: _dq4_monsters(key, apk, libs))
+        kept.update(stamp=stamp, read=(out, pictures), shops=shops)
+    return kept["read"]
+
+
+def _library(key, libs):
+    import zipfile
+    with zipfile.ZipFile(libs) as z:
+        return z.read(f"lib/arm64-v8a/lib{key.split('/')[1]}core.so")
+
+
+def _name(key, n):
+    """The message of a monster's name (DQ V, VI: its number less one)."""
+    from . import sound_contexts
+    return f"{DQ4_NAMES}#{n - sound_contexts.MONSTER_NAME[int(key[-1])]}"
+
+
+def _stats(key, params, n):
+    """(A monster's stats, the item it may drop or none, one time in how many)."""
+    if key != DQ4:
+        from . import gallery56
+        return gallery56.stats(key, n)
+    if 4 + 60 * (n + 1) > len(params):
+        return {}, None, None
+    rate = params[4 + 60 * n + DQ4_DROP_RATE]
+    drop = struct.unpack_from("<H", params, 4 + 60 * n + DQ4_DROP)[0] if rate < len(DQ4_RATES) else 0
+    return dict(zip(DQ4_STATS, struct.unpack_from("<7H", params, 4 + 60 * n + 2))), drop or None, DQ4_RATES[rate] if drop else None
 
 
 def _dq4_monsters(key, apk, libs):
-    """DQ IV's monsters: (models without their names, {texture: PNG bytes}, {an item sold: its price})."""
+    """A game's monsters: (models without their names, {texture: PNG bytes}, {an item sold: its price})."""
     import io, zipfile
-    from . import games as GAMES_, sound_contexts
+    from . import gallery56, games as GAMES_, sound_contexts
     GAMES_._sound_stand_in()
     import UnityPy
-    with zipfile.ZipFile(libs) as z:
-        lib = z.read("lib/arm64-v8a/libdq4core.so")
+    lib = _library(key, libs)
     at, rows = DQ4_GRAPHICS
-    graphics = [struct.unpack_from("<Hh", lib, at + 4 * n) for n in range(rows)]
     english = sound_contexts._apk_texts(key, "en", [DQ4_NAMES])
     pictures, out = {}, []
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
-        places = _dq4_places(lib, z, names, {n: english.get(f"{DQ4_NAMES}#{n}", "") for n, g in enumerate(graphics) if g != (0, 0)})
-        params = z.read("assets/param/param_monster_monster.dat")
+        graphics = [struct.unpack_from("<Hh", lib, at + 4 * n) for n in range(rows)] if key == DQ4 else gallery56.graphics(key, z, lib)
+        says = lambda n: english.get(_name(key, n), "")       # noqa: E731
+        places = _places(key, lib, z, names, {n: says(n) for n, g in enumerate(graphics) if g != (0, 0)})
+        book = set() if key == DQ4 else set(gallery56.book(key))
+        params = z.read("assets/param/param_monster_monster.dat") if key == DQ4 else None
         env = UnityPy.load(z.read("assets/bin/Data/datapack.unity3d"))
         textures = {o.peek_name(): o for o in env.objects if o.type.name == "Texture2D"}
-        fights = DQ4_BOSSES
         for n, (tex, anim) in enumerate(graphics):
-            raw = english.get(f"{DQ4_NAMES}#{n}", "")
+            raw = says(n)
             file = f"assets/monster/m{anim:03d}.dssa"
-            if (tex, anim) == (0, 0) and n or "@4" not in raw or "DUMMY" in raw or file not in names or f"m{tex:03d}" not in textures or n in DQ4_HIDDEN:
+            if (tex, anim) == (0, 0) and n or "@4" not in raw or "DUMMY" in raw or file not in names or f"m{tex:03d}" not in textures or n in HIDDEN[key]:
+                continue
+            if key != DQ4 and n not in book and n not in places:      # (met nowhere: the game's own tests)
                 continue
             data = z.read(file)
-            off, size = struct.unpack_from("<II", data, 0x20)
+            head, off, size = struct.unpack_from("<I", data, 0x14)[0], *struct.unpack_from("<II", data, 0x20)
             if not size:
                 continue
-            cells, frames, _ = _dssa(data, 0x90 + off)
+            cells, frames, _ = _dssa(data, head + off)
             frames = [_dq4_pieces(cells, f) for f in frames]
             x0, y0, x1, y1 = _dq4_box(cells, frames)
             reach = max(-x0, x1, 1)                             # (its middle in the middle)
@@ -445,40 +499,76 @@ def _dq4_monsters(key, apk, libs):
                 buf = io.BytesIO()
                 textures[f"m{tex:03d}"].read().image.convert("RGBA").save(buf, "PNG", compress_level=1)
                 pictures[f"m{tex:03d}"] = buf.getvalue()
-            stats = dict(zip(DQ4_STATS, struct.unpack_from("<7H", params, 4 + 60 * n + 2))) if 4 + 60 * (n + 1) <= len(params) else {}
-            rate = params[4 + 60 * n + DQ4_DROP_RATE] if stats else len(DQ4_RATES)
-            drop = struct.unpack_from("<H", params, 4 + 60 * n + DQ4_DROP)[0] if rate < len(DQ4_RATES) else 0
+            stats, drop, rate = _stats(key, params, n)
             where = sorted(places.get(n, {}).items(), key=lambda kv: -sum(kv[1].values())) or [("btl_pl", {"": 1})]      # (the most met first)
-            out.append({"id": f"m{n:03d}", "kind": "monsters", "n": n, "key": f"{DQ4_NAMES}#{n}", "boss": "@3" not in raw or n in fights, "stats": stats, "drop": drop or None, "rate": DQ4_RATES[rate] if drop else None,
+            out.append({"id": f"m{n:03d}", "kind": "monsters", "n": n, "key": _name(key, n), "boss": "@3" not in raw or n in DQ4_BOSSES if key == DQ4 else n not in book and AFTER[key].get(n) not in book, "stats": stats, "drop": drop, "rate": rate,
                         "scenes": [{"id": scene, "at": sorted(at, key=lambda k: -at[k])} for scene, at in where],
-                        "at": [DQ4_FEET[0] + x0, DQ4_FEET[1] + y0], "feet": list(DQ4_FEET), "atlas": f"/gallery/{key}/m{tex:03d}.png", "cells": [cells[c] for c in used],
+                        "at": [FEET[key][0] + x0, FEET[key][1] + y0], "feet": list(FEET[key]), "atlas": f"/gallery/{key}/m{tex:03d}.png", "cells": [cells[c] for c in used],
                         "frames": [{"w": x1 - x0, "h": y1 - y0, "parts": _dq4_parts(f, index, x0, y0)} for f in frames],
                         "shape": anim, "orients": ["down"], "front": "down", "poses": {"down": 0}, "idle": "idle",
                         "anims": [{"id": "idle", "steps": [{"orient": "down", "frames": list(range(len(frames))), "times": [1] * len(frames)}]}]})
-    return _dq4_order(out, lib), pictures, _dq4_shops(lib)
+    return _dq4_order(key, out, lib), pictures, _dq4_shops(key, lib)
 
 
-def _dq4_order(models, lib):
-    """`models` in the order of the game's book (DQ4_BOOK, DQ4_AFTER); the others (later forms, looks) at the end."""
+# --- what a monster does in its battle, as the game's own engine plays it (the port's core/battle_view.py, in the process of hub/maps4.py): its actions, a boss's changes of
+# form, each recorded once, kept (VIEWS: raised when what is recorded changes) ---
+VIEWS = 1
+
+
+def _actions(key):
+    """The numbers of every action a monster of a game has (param_monster_monster.dat: + 0x12, six of them)."""
+    from . import maps4
+    d = maps4._asset(key, "param/param_monster_monster.dat")
+    return sorted({a for at in range(4, len(d) - 59, 60) for a in struct.unpack_from("<6H", d, at + 0x12)})
+
+
+def dq4_view(key, n, to=None):
+    """A monster's actions, or its change into the form `to`, for the page (hub/web/fights.js), JSON bytes compressed: {cells, acts} or {cells, to, frames, sounds}; None without the engine."""
+    import zlib
+    from . import maps4
+    f = _kept_folder(key) / f"view{VIEWS}-{n}{f'-{to}' if to else ''}.z"
+    if f.is_file():
+        return f.read_bytes()
+    known = {m["n"]: m for m in _dq4_read(key)[0]}
+    if n not in known or to is not None and to not in known:
+        return None
+    with _DQ4_TEXTURES:
+        textures = _dq4_textures(key)
+        sizes = _STATE[key].setdefault("sizes", {}) or {int(name[1:]): [d.m_Width, d.m_Height] for name, o in textures.items() if re.fullmatch(r"m\d+", name) for d in [o.read()]}
+        _STATE[key]["sizes"] = sizes
+    got = maps4._Engine.ask({"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "sizes": sizes})
+    if got is None:
+        return None
+    out = zlib.compress(json.dumps({"cells": got["cells"], **(got["changes"][0] if to else {"acts": got["acts"]})}, separators=(",", ":")).encode(), 6)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(out)
+    return out
+
+
+def _dq4_order(key, models, lib):
+    """`models` in the order of the game's book, its bosses after (DQ IV: DQ4_BOOK; DQ V, VI: hub/gallery56.py), AFTER; the others (later forms, looks) at the end."""
+    from . import gallery56
     at, pages = DQ4_BOOK
     after, order = {}, []
-    for n, a in sorted(DQ4_AFTER.items()):
+    for n, a in sorted(AFTER[key].items()):
         after.setdefault(a, []).append(n)
 
     def put(n):
         order.append(n)
         for x in after.get(n, ()):
             put(x)
-    for p in range(pages):
-        put(struct.unpack_from("<H", lib, at + 8 * p)[0])
+    for n in (struct.unpack_from("<H", lib, at + 8 * p)[0] for p in range(pages)) if key == DQ4 else [*gallery56.book(key), *gallery56.bosses(key)]:
+        put(n)
     rank = {n: i for i, n in enumerate(order)}
     return sorted(models, key=lambda m: rank.get(m["n"], len(rank) + m["n"]))
 
 
-def _dq4_shops(lib):
-    """{item number: price} of what DQ IV's shops sell (param::ShopDataFirst, chapters 1 to 4, and ShopDataSecond: a row a town, 52
+def _dq4_shops(key, lib):
+    """{item number: price} of what a game's shops sell; DQ IV's (param::ShopDataFirst, chapters 1 to 4, and ShopDataSecond: a row a town, 52
     pairs of u16, an item and its price: hub/maps4.py; the casinos' prizes, the pairs 20 to 25 and 46 to 51, left out)."""
-    from . import sound_contexts
+    from . import gallery56, sound_contexts
+    if key != DQ4:
+        return gallery56.prices(key)
     out = {}
     for table in ("shop", "shop5"):
         for r in sound_contexts._dq4_table(lib, table):
@@ -489,52 +579,53 @@ def _dq4_shops(lib):
     return out
 
 
-def _dq4_scenes(names):
+def _dq4_scenes(key, names):
     """{a battle scenery of `names` the port's cache has: its maps by the time of day ({2: its map}: the same at any time, also when the game has
     a file for each time that holds the same scenery, indoors: no choice of the time shown)}."""
     import os
-    have = {f: os.path.join(d, f) for d in _dq4_cache_folders() if os.path.isdir(d) for f in os.listdir(d) if f.startswith("map15_btl")}
+    have = {f: os.path.join(d, f) for d in _dq4_cache_folders(key) if os.path.isdir(d) for f in os.listdir(d) if f.startswith("map15_btl")}
     has = lambda n: f"map15_{n}.pkl" in have                  # noqa: E731
     out = {}
     for name in names:
-        times = {t: f"{name}_{x}" for t, x in DQ4_TIMES.items() if has(f"{name}_{x}")}
-        if len(set(times.values())) > 1 and len({_same_file(have[f"map15_{x}.pkl"]) for x in times.values()}) == 1:
+        times = {t: f"{name}_{x}" for t, x in TIMES[key].items() if has(f"{name}_{x}")}
+        if len(set(times.values())) > 1 and _alike([have[f"map15_{x}.pkl"] for x in times.values()]):
             out[name] = {2: times.get(2) or next(iter(times.values()))}       # (the day's)
         elif times or has(name):
             out[name] = times if len(set(times.values())) > 1 else {2: name}
     return out
 
 
-_SAME = {}                                                  # (a file, its size, its date): its digest (read once a run)
+@functools.lru_cache(maxsize=256)
+def _alike_at(files):
+    import numpy as np
+    first, *rest = (np.fromfile(path, np.uint8) for path, _, _ in files)
+    return all((r != first).sum() < 8 for r in rest)
 
 
-def _same_file(path):
-    import hashlib, os
-    st = os.stat(path)
-    key = (path, st.st_size, st.st_mtime_ns)
-    if key not in _SAME:
-        with open(path, "rb") as f:
-            _SAME[key] = hashlib.md5(f.read()).digest()
-    return _SAME[key]
+def _alike(paths):
+    """Whether these files hold the same thing: to a byte or two (a colour one of 255 apart). Read once a run."""
+    import os
+    files = tuple((str(p), s.st_size, s.st_mtime_ns) for p, s in ((p, os.stat(p)) for p in paths))
+    return len({size for _, size, _ in files}) == 1 and _alike_at(files)
 
 
-def _dq4_picture_scene(name, small=False):
+def _dq4_picture_scene(key, name, small=False):
     """A battle scenery as JPEG bytes (drawn once, kept in data/cache/gallery; small: for the bestiary's choice of sceneries, a wide
     picture of DQ4_SCENE's width), None without the port's map."""
     import io
     from PIL import Image
     if not re.fullmatch(r"btl\w{1,12}", name):
         return None
-    folder = sources.DATA / "cache" / "gallery" / "mobile-dq4"
+    folder = _kept_folder(key)
     f = folder / f"scene{'5s' if small else '4'}-{name}.jpg"  # (scene4: as large as the game's own)
     if f.is_file():
         return f.read_bytes()
-    c = _dq4_map_cache(name, day_first=False)
+    c = _dq4_map_cache(key, name, day_first=False)
     if c is None:
         return None
     buf = io.BytesIO()
     with _DQ4_DRAWING:                                        # (one at a time: the page asks for many)
-        img = _dq4_scene(c, 2 if small else DQ4_SCENE_K)
+        img = _dq4_scene(key, c, 2 if small else DQ4_SCENE_K)
     if small:
         img = img.crop((0, 48, img.width, 48 + img.width * 9 // 16)).resize((DQ4_SCENE[0], DQ4_SCENE[0] * 9 // 16), Image.BOX)
     img.save(buf, "JPEG", quality=90)
@@ -543,11 +634,11 @@ def _dq4_picture_scene(name, small=False):
     return buf.getvalue()
 
 
-def dq4_map_names():
-    """The names of DQ IV's maps the port's cache has (not its battle sceneries; a map of several times of day once)."""
+def dq4_map_names(key):
+    """The names of a game's maps the port's cache has (not its battle sceneries; a map of several times of day once)."""
     import os, re
     out = set()
-    for d in _dq4_cache_folders():
+    for d in _dq4_cache_folders(key):
         for f in os.listdir(d) if os.path.isdir(d) else ():
             m = re.fullmatch(r"map15_(\w+?)(?:_[den])?\.pkl", f)
             if m and not m.group(1).startswith("btl"):
@@ -601,30 +692,38 @@ def dq4_map_label(name, names):
 
 
 
-def _dq4_phases(models):
-    """A boss's forms after the first (the same name in the game, numbers that follow: Psaro's, Aamon's...): their phase
+def _before(key, n):
+    """The number a boss's form comes after: CHANGES, else the one before."""
+    return next((s[s.index(n) - 1] for c, later in CHANGES[key].items() for s in [[c, *later]] if n in later), n - 1)
+
+
+def _dq4_phases(key, models):
+    """A boss's forms after the first (the same name in the game, _before: Psaro's, Aamon's...): their phase
     (gl.phase.<n>), as Dragon Warrior's. One card a monster: its later forms and the mimic's looks (DQ4_LOOKS)
     in its own, "forms" its numbers (the first its own), they of the kind "forms" ("of": its number). A number with the look and the
-    stats of the one before is no form of its own (Aamon's 307 and 309: other actions alone): left out."""
-    by, same = {m["n"]: m for m in models}, ("name", "stats", "cells", "frames")
+    stats of the one before is no form of its own (Aamon's 307 and 309: other actions alone): left out; nor is one of LIVES, its HP added."""
+    by, same, looks = {m["n"]: m for m in models}, ("name", "stats", "cells", "frames"), DQ4_LOOKS if key == DQ4 else {}
     for b in sorted(models, key=lambda m: m["n"]):
-        a = by.get(DQ4_PHASE_AFTER.get(b["n"], b["n"] - 1))
-        if a and b["boss"] and b["name"] and all(a.get(k) == b.get(k) for k in same):
+        a = by.get(_before(key, b["n"]))
+        life = by.get(LIVES.get(key, {}).get(b["n"]))
+        if life:
+            life["stats"] = {**life["stats"], "hp": life["stats"]["hp"] + b["stats"]["hp"]}
+        if life or a and b["boss"] and b["name"] and all(a.get(k) == b.get(k) for k in same):
             models.remove(b)
-            by[b["n"]] = a
+            by[b["n"]] = life or a
             continue
         if a and a["name"] and b["name"] == a["name"] and b["boss"]:
             b["phase"], b["of"] = a.get("phase", 1) + 1, a.get("of", a["n"])
-        b["of"] = DQ4_LOOKS.get(b["n"], b.get("of"))
+        b["of"] = looks.get(b["n"], b.get("of"))
         if b["of"] is None or b["of"] not in by:
             b.pop("of")
             continue
         b["kind"] = "forms"
         by[b["of"]].setdefault("forms", [b["of"]]).append(b["n"])
-        if b["n"] in DQ4_LOOKS:
+        if b["n"] in looks:
             by[b["of"]]["looks"] = True
     for m in models:                                        # (a monster of two stances: one sheet, no phase, the sceneries of both)
-        if m.get("forms") and not m.get("looks") and m["n"] not in DQ4_CHANGES:
+        if m.get("forms") and not m.get("looks") and m["n"] not in CHANGES[key]:
             m["stances"], seen = True, {}
             for n in m["forms"][1:]:
                 by[n].pop("phase", None)                    # (its name alone: not a phase)
@@ -640,54 +739,65 @@ def _dq4_phases(models):
 DQ4_BOSSES = (179, 35, 180, 192, 191, 190, 181, 194, 193, 188, 143, 147, 146, 144, 174, 300, 304)
 
 
+def dq4_groups(key):
+    """The groups of monsters met at random (hub/encounters.py), none of a game whose tables are not read."""
+    from . import encounters
+    return _dq4_kept(key, "groups", _dq456_files(key), lambda: encounters.listing(key))
+
+
 def _dq4_models(key, lang):
-    """models() of DQ IV: its monsters, each on its battles' sceneries (battle: {scenes: {name: {times: {a time of the day: its map}}}, w, h: the
-    battle's screen, feet: where the monsters stand on it, camera: its matrix, by columns: hub/web/maps4.js m4Battle})."""
-    from . import sound_contexts
+    """models() of DQ IV, V or VI: its monsters, each on its battles' sceneries (battle: {scenes: {name: {times: {a time of the day: its map}}}, w, h: the
+    battle's screen, feet: where the monsters stand on it, camera: its matrix, by columns: hub/web/maps4.js m4Battle}), its items, its shops, its games, its maps."""
+    from . import gallery56, maps4, minigames, sound_contexts, tips
     items, _ = _dq4_read(key)
     names = sound_contexts.game_names(key, lang, [m["key"] for m in items])
     up = lambda s: s[:1].upper() + s[1:] if s else None      # noqa: E731
-    scenes = _dq4_scenes({x["id"] for m in items for x in m["scenes"]})
-    shops = _DQ4.get("shops", {})
-    things = dq4_items()
+    scenes = _dq4_scenes(key, {x["id"] for m in items for x in m["scenes"]})
+    shops = _STATE[key].get("shops", {})
+    things = dq4_items(key)
     items_ = sound_contexts.game_names(key, lang, [f"b1000000#{n - 1}" for n in set(shops) | {i["n"] for i in things}])
     texts = sound_contexts.game_texts(key, lang, [k for i in things for k in (i["about"], *i["said"])] + [f"b1000000#{i['n'] - 1}" for i in things])
     spells = sound_contexts.game_names(key, lang, [f[1] for i in things for f in i["fx"] if f[0] == "ondeath"])
-    worn = sound_contexts.game_names(key, lang, [f"b1001000#{n - 1}" for _, n in DQ4_WEARERS])
-    stats = sound_contexts.game_names(key, lang, [f"b1006000#{n}" for n in DQ4_STAT_NAMES.values()])
-    from . import maps4, minigames
-    maps = maps4.listing(lang)
-    sold = _dq4_kept("sold", _dq456_files(key), maps4.sold) if maps else {}
-    found = _dq4_kept("found", _dq456_files(key), maps4.found) if maps else {}
+    wearers = [(c, None if n < 3 else f"b1001000#{n - 1}") for c, n in DQ4_WEARERS] if key == DQ4 else [(c, name) for c, _, name in gallery56.wearers(key)]
+    worn = sound_contexts.game_names(key, lang, [name for _, name in wearers if name])
+    file, numbers = ("b1006000", DQ4_STAT_NAMES) if key == DQ4 else gallery56.STATS_NAMES[gallery56.V_GAMES[key]]
+    stats = sound_contexts.game_names(key, lang, [f"{file}#{n}" for n in numbers.values()])
+    maps = maps4.listing(key, lang)
+    sold = _dq4_kept(key, "sold", _dq456_files(key), lambda: maps4.sold(key)) if maps else {}
+    found = _dq4_kept(key, "found", _dq456_files(key), lambda: maps4.found(key)) if maps else {}
 
     def item(i):                                             # (an important item: the hub's words too, by its name's gender)
         name = f"b1000000#{i['n'] - 1}"
         out = {k: v for k, v in i.items() if k not in ("about", "said")}
         out.update(name=up(items_.get(name)), price=[shops[i["n"]]] * 2 if i["n"] in shops else None, desc=_dq4_words(texts.get(i["about"])),
-                   said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], sold=sold.get(i["n"], []), found=found.get(i["n"], []),
+                   said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], found=found.get(i["n"], []),
                    fx=[[f[0], spells.get(f[1])] if f[0] == "ondeath" else f for f in i["fx"]])
         if i["kind"] == "key":
             out["use"] = "moment.f" if re.match("@0F", texts.get(name) or "") else "moment"
         return out
-    return {"fps": DQ4_FPS, "kinds": ["monsters", "tiles"] + (["maps"] if maps else []), "maps": None, "maps4": maps, "messages4": True, "games": minigames.listing(key, lang),
-            "shops": [{"name": up(items_[f"b1000000#{n - 1}"]), "price": v, "sold": sold.get(n, [])} for n, v in shops.items() if items_.get(f"b1000000#{n - 1}")],
-            "items": [item(i) for i in things], "icons": f"/gallery/{key}/res.MenuTexture.png",
-            "stats": {k: stats[f"b1006000#{n}"] for k, n in DQ4_STAT_NAMES.items() if stats.get(f"b1006000#{n}")},
-            "wearers": [{"icon": c, "name": None if n < 3 else worn.get(f"b1001000#{n - 1}")} for c, n in DQ4_WEARERS],
-            "battle": {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "feet": list(DQ4_FEET), "camera": _dq4_camera(DQ4_SCENE[0] / DQ4_SCENE[1])[1].T.ravel().tolist(), "exact": True, "texts": {}, "bosses": [m["n"] for m in items if m["boss"]],
-                       "scenes": {n: {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "times": times} for n, times in scenes.items()}},
-            "models": _dq4_phases([{**m, "name": up(names.get(m["key"])), "scenes": [x for x in m["scenes"] if x["id"] in scenes],
-                                    "battle": next((x["id"] for x in m["scenes"] if x["id"] in scenes), None)} for m in items])
-            + _dq4_kept("resources", (sources.DATA / "games" / key / "base.apk", _dq456_files(key)[0]), lambda: _dq4_resources(key))}
+    out = {"fps": DQ4_FPS, "kinds": ["monsters"] + (["tiles"] if key == DQ4 else []) + (["maps"] if maps else []), "maps": None, "maps4": maps, "messages4": key == DQ4, "games": minigames.listing(key, lang),
+           "tips": tips.listing(key, lambda keys: sound_contexts.game_names(key, lang, keys)), "groups": dq4_groups(key) if maps else None,
+           "shops": [{"name": up(items_[f"b1000000#{n - 1}"]), "price": v, "sold": sold.get(n, [])} for n, v in shops.items() if items_.get(f"b1000000#{n - 1}")],
+           "items": [item(i) for i in things], "icons": f"/gallery/{key}/res.MenuTexture.png",
+           "stats": {k: stats[f"{file}#{n}"] for k, n in numbers.items() if stats.get(f"{file}#{n}")},
+           "actions": sound_contexts.action_names(key, lang, _actions(key)),
+           "wearers": [{"icon": c, "name": worn.get(name)} for c, name in wearers],
+           "battle": {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "feet": list(FEET[key]), "camera": _dq4_camera(key, DQ4_SCENE[0] / DQ4_SCENE[1])[1].T.ravel().tolist(), "exact": True, "texts": {}, "bosses": [m["n"] for m in items if m["boss"]],
+                      "scenes": {n: {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "times": times} for n, times in scenes.items()}},
+           "models": _dq4_phases(key, [{**m, "name": up(names.get(m["key"])), "scenes": [x for x in m["scenes"] if x["id"] in scenes],
+                                        "battle": next((x["id"] for x in m["scenes"] if x["id"] in scenes), None)} for m in items])}
+    if key == DQ4:
+        out["models"] += _dq4_kept(key, "resources", (sources.DATA / "games" / key / "base.apk", _dq456_files(key)[0]), lambda: _dq4_resources(key))
+    return out
 
 
 def _dq4_textures(key):
-    """{name: Texture2D object} of DQ IV's 2D textures (its two Unity files), read once (again when its files change); read
+    """{name: Texture2D object} of a game's 2D textures (its two Unity files), read once (again when its files change); read
     under _DQ4_TEXTURES."""
-    import re, zipfile
-    files = (sources.DATA / "games" / key / "base.apk", _dq456_files(key)[0])
+    import zipfile
+    files, kept = (sources.DATA / "games" / key / "base.apk", _dq456_files(key)[0]), _STATE[key]
     stamp = tuple((str(f), f.stat().st_size, f.stat().st_mtime) for f in files)
-    if _DQ4.get("tex_stamp") != stamp:
+    if kept.get("tex_stamp") != stamp:
         from . import games as GAMES_
         GAMES_._sound_stand_in()
         import UnityPy
@@ -698,8 +808,8 @@ def _dq4_textures(key):
             for o in env.objects:
                 if o.type.name == "Texture2D" and not re.search(r"\.(tim|tm2|\d+)$", o.peek_name()):
                     out.setdefault(o.peek_name(), o)
-        _DQ4.update(tex_stamp=stamp, textures=out, res={})
-    return _DQ4["textures"]
+        kept.update(tex_stamp=stamp, textures=out)
+    return kept["textures"]
 
 
 def _dq4_resources(key):
@@ -724,9 +834,9 @@ def _dq4_resources(key):
 
 
 def _dq4_picture_res(key, name):
-    """A texture of DQ IV as PNG bytes (drawn once, kept in data/cache/gallery), None if the game has none of that name."""
+    """A texture of a game as PNG bytes (drawn once, kept in data/cache/gallery), None if the game has none of that name."""
     import io
-    file = lambda n: sources.DATA / "cache" / "gallery" / "mobile-dq4" / f"res-{n}.png"        # noqa: E731
+    file = lambda n: _kept_folder(key) / f"res-{n}.png"        # noqa: E731
     if file(name).is_file():
         return file(name).read_bytes()
     sheet = re.fullmatch(r"h\d+", name)
@@ -792,20 +902,19 @@ def _dq4_used(row, anywhere):
     return ["mp0" if alone else "mp1", mine, ours] if what == 5 else None
 
 
-def dq4_items():
-    """DQ IV's items the glossary lists: [{n, kind, icon, wear: who may (DQ4_WEARERS), atk, def...: its bonus, sell, tokens, medals, fx: [[an
+def dq4_items(key):
+    """A game's items the glossary lists: [{n, kind, icon, wear: who may (DQ4_WEARERS, hub/gallery56.py wearers), atk, def...: its bonus, sell, tokens, medals, fx: [[an
     effect, its numbers]], about: its description's key, said: the keys of what Torneko says of it}] ([] without the game's files), read once."""
-    import zipfile
-    from . import sound_contexts
-    key = "mobile/dq4"
+    from . import gallery56, sound_contexts
     try:
         if not _dq456_ready(key):
             return []
-        libs = _dq456_files(key)[1]
+        libs, kept = _dq456_files(key)[1 if key == DQ4 else 0], _STATE[key]
         stamp = (str(libs), libs.stat().st_size, libs.stat().st_mtime)
-        if _DQ4.get("items", (None,))[0] != stamp:
-            with zipfile.ZipFile(libs) as z:
-                lib = z.read("lib/arm64-v8a/libdq4core.so")
+        if kept.get("items", (None,))[0] != stamp and key != DQ4:
+            kept["items"] = (stamp, gallery56.items(key))
+        if kept.get("items", (None,))[0] != stamp:
+            lib = _library(key, libs)
             rows, actions, opinions = (sound_contexts._dq4_table(lib, x) for x in ("item", "action", "opinion"))
             opinions = [struct.unpack("<7I", r) for r in opinions]
             often = [m for r in opinions for m in r]
@@ -821,26 +930,24 @@ def dq4_items():
                                 "said": [f"b0806000#{m - 806002}" for m in opinions[n] if m and often.count(m) == 1],
                                 "fx": DQ4_FX.get(n, []) + ([use] if use else []) + ([["cursed"]] if r[0x1D] & 8 else []),
                                 **({raises: value} if raises and value else {})})
-            _DQ4["items"] = (stamp, out)
-        return _DQ4["items"][1]
+            kept["items"] = (stamp, out)
+        return kept["items"][1]
     except Exception:
         return []
 
 
-def dq4_monsters():
-    """DQ IV's monsters the gallery shows: [(number, boss)] ([] without the game's files); read from its tables and names
-    alone (its pictures not drawn: the prices at once)."""
+def dq4_monsters(key):
+    """A game's monsters the gallery shows: [(number, boss)] ([] without the game's files); DQ IV's read from its tables and names
+    alone when the gallery has not read them yet (its pictures not drawn: the prices at once)."""
     import zipfile
     from . import sound_contexts
-    key = "mobile/dq4"
     try:
         if not _dq456_ready(key):
             return []
-        if _DQ4.get("read"):
-            return [(m["n"], m["boss"]) for m in _DQ4["read"][0]]
+        if key != DQ4 or _STATE[key].get("read"):
+            return [(m["n"], m["boss"]) for m in _dq4_read(key)[0]]
         apk, libs = _dq456_files(key)
-        with zipfile.ZipFile(libs) as z:
-            lib = z.read("lib/arm64-v8a/libdq4core.so")
+        lib = _library(key, libs)
         english = sound_contexts._apk_texts(key, "en", [DQ4_NAMES])
         with zipfile.ZipFile(apk) as z:
             names = set(z.namelist())
@@ -849,7 +956,7 @@ def dq4_monsters():
         for n in range(rows):
             tex, anim = struct.unpack_from("<Hh", lib, at + 4 * n)
             raw = english.get(f"{DQ4_NAMES}#{n}", "")
-            if not ((tex, anim) == (0, 0) and n or "@4" not in raw or "DUMMY" in raw or f"assets/monster/m{anim:03d}.dssa" not in names or n in DQ4_HIDDEN):
+            if not ((tex, anim) == (0, 0) and n or "@4" not in raw or "DUMMY" in raw or f"assets/monster/m{anim:03d}.dssa" not in names or n in HIDDEN[key]):
                 out.append((n, "@3" not in raw or n in fights))
         return out
     except Exception:

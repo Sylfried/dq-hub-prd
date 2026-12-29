@@ -231,9 +231,10 @@ input[type=range] { accent-color: var(--accent); width: 220px; }
 .jkinds .stab { min-height: 42px; margin-bottom: -5px; font-size: calc(15px * var(--k, 1)); }
 .jkinds .stab[aria-selected=true] { border-bottom-color: var(--accent); }
 .stabs-row > .key { flex: none; }
-.gsub { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 28px 4px; }
+.gsub { container-type: inline-size; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 28px 4px; }
 .gsub .seg button { min-height: 34px; padding: 0 14px; }
-.gsub .seg .jcount { margin-left: 8px; }
+.gsub .seg { flex-wrap: wrap; } .gsub .seg .jcount { margin-left: 8px; }
+@container (max-width: 1240px) { .gsub .seg button:not([aria-selected=true]) .jcount { display: none; } }      /* (a narrow window: the count of the part shown only) */
 .gsubctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .ghead { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 28px 12px; border-bottom: var(--bw) solid var(--line); }
 .ghrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-width: 0; }
@@ -252,6 +253,7 @@ input[type=range] { accent-color: var(--accent); width: 220px; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-l); background: var(--surface2); }
 .seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font: 600 calc(13px * var(--k, 1)) var(--font); cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--text); }
+.seg button:disabled { opacity: .42; cursor: default; color: var(--muted); }
 .seg button:is([aria-checked=true], [aria-selected=true], [aria-pressed=true]) { background: var(--bg); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
 .ghead .btn { min-height: 38px; font-size: calc(14px * var(--k, 1)); }
 /* the sheet scrolls as one page: the game's hero (its box over its box art, blurred; its title, language, buttons and
@@ -764,7 +766,7 @@ del { color: var(--dim); }
 
 /* --- loading: a light sweeping across what is still coming (pickers, filters, lists, the parts of a game sheet) --- */
 @keyframes sweep { from { background-position: 130% 0; } to { background-position: -30% 0; } }
-.sk, .sk-empty:empty, .loading .sk-wait:empty {
+.sk, .sk-empty:empty, .loading .sk-wait:empty, .gsscene:empty, .gimonbox:empty {
   background: linear-gradient(100deg, transparent 38%, color-mix(in srgb, var(--text) 18%, transparent) 50%, transparent 62%) var(--surface2);
   background-size: 250% 100%; background-attachment: fixed;            /* (one sweep across the whole page) */
   animation: sweep 1.6s ease-in-out infinite; border-radius: var(--radius); }
@@ -797,12 +799,12 @@ del { color: var(--dim); }
 .jside { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .jcount { margin-left: 8px; font-size: calc(12px * var(--k, 1)); font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
 .stab[aria-selected=true] .jcount { color: var(--muted); }
-.jlist { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+.jlist { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); align-content: start; gap: 2px 14px; padding: 6px; }
 /* the jukebox's viewer: a record turning while the sound plays, the game's logo on its label */
-.jbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 480px); }
+.jbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 480px); grid-template-rows: minmax(0, 1fr); }
 .jbody > .jlist { min-height: 0; }
-.jvinyl { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px 24px; border-left: var(--bw) solid var(--line); text-align: center; min-width: 0; }
-.jdiscw { position: relative; width: min(100%, 52vh, 400px); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 12px 34px rgba(0, 0, 0, .45); }     /* (its shadow still while the record turns) */
+.jvinyl { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px 24px; border-left: var(--bw) solid var(--line); text-align: center; min-width: 0; }
+.jdiscw { position: relative; flex: none; width: min(100%, 100cqh - 90px, 400px); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 12px 34px rgba(0, 0, 0, .45); }     /* (its shadow still while the record turns) */
 .jdiscw::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, .13) 12%, transparent 18% 50%, rgba(255, 255, 255, .1) 58%, transparent 64%); }
 .jdisc { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px #000;
@@ -819,6 +821,7 @@ del { color: var(--dim); }
 @keyframes jspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .jdisc { animation: none; } }
 @media (max-width: 900px) { .jbody { grid-template-columns: minmax(0, 1fr); } .jvinyl { display: none; } }
+.jlist:has(.glmanual) .jrow { padding-right: 38px; }          /* (room for the eye of those revealed by hand, the lengths of all in line) */
 .jrow { flex: none; display: grid; grid-template-columns: 52px minmax(0, 1fr) 24px 56px; align-items: center; gap: 14px; min-height: 44px; padding: 6px 14px; border: 0; border-radius: var(--radius);
   background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
 .jrow:hover { background: var(--surface2); }
@@ -1129,7 +1132,7 @@ del { color: var(--dim); }
   border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; }
 h3.glirow { margin: 0 0 4px; font-size: calc(16px * var(--k, 1)); font-weight: 700; }
 .glirow:nth-child(even) { background: color-mix(in srgb, var(--surface2) 45%, transparent); }
-.giname { display: flex; align-items: center; gap: 10px; min-width: 0; line-height: 1.3; } .giicon + span > .small { display: block; }
+.giname { display: flex; align-items: center; gap: 10px; min-width: 0; line-height: 1.3; } .giname > span:not(.gsicon, .giicon, .small) { min-width: 0; padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }     /* (an italic's last letter whole) */ .giicon + span > .small { display: block; }
 .giicon { --z: 1; --s: calc(max(1, round(var(--z) * var(--dpr, 1), 1)) / var(--dpr, 1)); flex: none; width: calc(32px * var(--s)); height: calc(32px * var(--s)); image-rendering: pixelated;
   background: var(--icons) calc(var(--x) * -32px * var(--s)) calc(var(--y) * -32px * var(--s)) / calc(1024px * var(--s)) no-repeat; }     /* (--s: pixel perfect, a pixel of the game a whole number of the screen's) */
 button.glirow { cursor: pointer; }
@@ -1163,6 +1166,10 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gibg:hover, .gibg[aria-checked=true] { opacity: 1; }
 .gibg[aria-checked=true] { box-shadow: 0 0 0 3px var(--accent); }
 .gibg:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
+.ftacts { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; margin: 0 -20px; padding: 0 20px 10px; background: var(--surface2); }
+.ftacts[hidden] { display: none; }
+.ftact { display: inline-flex; align-items: center; gap: 6px; } .ftact svg { fill: currentColor; } .ftact.on { background: var(--accent); color: var(--on-accent, var(--bg)); }
+.gimonbox.ftclick { cursor: pointer; }
 .gibgtime { flex: none; margin-left: auto; background: var(--surface); }
 .gihead .ginum { color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(15px * var(--k, 1)); }
 .glbgs { margin-left: auto; }
@@ -1288,7 +1295,7 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
   -webkit-mask: var(--eye) center / contain no-repeat; mask: var(--eye) center / contain no-repeat;
   --eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
 button.glirow.glmanual::after, .jrow.jrow.glmanual::after { top: 50%; margin-top: -7.5px; }
-button.glirow.glmanual { padding-right: 30px; }
+button.glirow.glmanual { padding-right: 28px; }
 :is(.glach li, .gljour li, .glirow, .jrow).glmanual :is(b, span, p, h4) { font-style: italic; }
 .gisheet.glmanual .gihead h3 { font-style: italic; }
 
@@ -1368,13 +1375,15 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 /* the items and the bestiary: a list on two columns, read from left to right, then down, and the sheet of the one chosen on its right,
    both as high as the page (glShelf) */
 .glshelves { container-type: size; }
-.glgrid.glshelves { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; overflow: hidden; }
+.glgrid.glshelves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; overflow: hidden; }
+.glgrid.glshelves[data-shelf=items] { grid-template-columns: minmax(0, 3fr) minmax(270px, 1fr); }
 .glshelf { container-type: inline-size; min-width: 0; min-height: 0; display: flex; }
 @container (min-width: 460px) { .gisheet .gimon ~ section dl { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; column-gap: 28px; } }
 .glshelf .gisheet { position: relative; width: 100%; height: 100%; overflow: auto; }
 .glshelf .gisheet.unmet .gihead h3 { color: var(--dim); }
-.glshelfl { box-sizing: border-box; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 2px 8px; align-content: start; min-height: 0; overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
-.glshelfl .glirow { grid-template-columns: 2.6em minmax(0, 1fr); }
+.glshelfl { box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--cell, 240px)), 1fr)); grid-auto-rows: max-content; gap: 2px 6px; align-content: start; min-height: 0; overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
+.glshelfl .glirow { grid-template-columns: 2.4em minmax(0, 1fr); } .glshelfl button.glirow { padding: 4px 6px; } .glshelfl button.glirow.glmanual { padding-right: 28px; }
+.glshelfl.measured { justify-items: start; } .glshelfl.measured button.glirow { width: max-content; grid-template-columns: 2.4em max-content; }
 .glshelfl button.glirow:not(:hover, [aria-pressed=true]) { background: none; }
 .glshelfl h3.glirow { display: block; grid-column: 1 / -1; position: sticky; top: -10px; z-index: 1; padding-top: 8px; background: var(--surface); }
 .glshelfl h3.glirow:not(:first-child) { margin-top: 12px; }
@@ -1407,8 +1416,23 @@ button.gsgood:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gsgood .gstag { margin-top: auto; } .gsshelf.bare .gstag { margin-top: 0; }
 .gisheet .gsnote { margin-top: 12px; color: var(--muted); }
 
+/* (the groups of monsters: their scene, the world, each one's share) */
+.glgrid.glshelves[data-shelf=groups] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.gpscene .gimonbox { position: absolute; inset: 0; height: auto; margin: 0; cursor: pointer; } .gpscene .gimonbox > canvas { position: absolute; }
+.gplevel { margin-left: 8px; white-space: nowrap; }
+.gpdark { filter: brightness(0); }
+.gpworld { float: right; margin: 14px 0 0 18px; image-rendering: pixelated; border: 2px solid var(--line); border-radius: 6px; background: #000; }
+.gpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; } .gisheet .gpstep { margin: 0; color: var(--accent); font-weight: 600; }
+.gpwrap { container-type: inline-size; } .gpbody { display: grid; gap: 4px 34px; } @container (min-width: 760px) { .gpbody { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } }
+.gisheet .gprows { list-style: none; margin: 0; padding: 0; } .gisheet .gprows li { margin: 0; }
+.gprow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 22%) 4.2em; gap: 12px; align-items: center; width: 100%; box-sizing: border-box; padding: 5px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; font-size: calc(14px * var(--k, 1)); }
+button.gprow { cursor: pointer; } button.gprow:hover { background: var(--surface2); } button.gprow[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.gpwho { display: inline-block; margin-right: 14px; } .gpwho em { font-style: normal; color: var(--muted); margin-left: 5px; font-size: .92em; }
+.gpline { height: 7px; border-radius: 4px; background: var(--surface2); overflow: hidden; } .gpline b { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.gppc { text-align: right; font-variant-numeric: tabular-nums; }
+.gpmore { margin: 8px 0 0 8px; }
 /* (the minigames and the casino: tables, fights) */
-.glgrid.glshelves.mgs { grid-template-columns: minmax(230px, 320px) minmax(0, 1fr); } .mgs .glshelfl { grid-template-columns: minmax(0, 1fr); }
+.glgrid.glshelves.mgs { grid-template-columns: minmax(230px, 320px) minmax(0, 1fr); } .mgs .glshelfl { grid-template-columns: minmax(0, 1fr); } .mgs .glshelfl .giname > span { white-space: normal; }
 .mgbody { container-type: inline-size; } .mgbody > div > section:first-child { margin-top: 14px; }
 .mgs .gisheet { container-type: size; }
 @container (min-width: 820px) { .mgbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 0 36px; align-items: start; } }
@@ -1421,6 +1445,7 @@ button.gsgood:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .mgtable tr:last-child td { border-bottom: 0; }
 .mgtable.num th:not(:first-child), .mgtable.num td:not(:first-child) { text-align: right; padding-right: 0; padding-left: 14px; white-space: nowrap; }
 .mgtable.mghands { max-width: 340px; } .mgtable.mghands thead { display: none; }
+.mgtable.num.mgdoes td:last-child, .mgtable.num.mgdoes th:last-child { white-space: normal; text-align: left; padding-left: 22px; }
 .mgtable b.good { color: var(--accent); }
 .mgplate { display: block; max-width: 100%; image-rendering: pixelated; border-radius: 6px; } .mgplate + .mgplate { margin-top: 12px; }
 .mgfrom { margin: 12px 0 6px; } .mgfrom:first-of-type { margin-top: 0; }
@@ -1429,6 +1454,10 @@ button.gsgood:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gisheet .mgfights dt { min-width: 0; overflow-wrap: anywhere; } .gisheet .mgfights dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .mglink { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .mglink:hover span, .mglink:focus-visible span { color: var(--accent); text-decoration: underline; }
+.glgrid.glshelves.mgs.alone { grid-template-columns: minmax(0, 1fr); } .mgs.alone .glshelfl { display: none; }
+.mgtheme + .mgtheme { margin-top: 26px; } .gisheet .mgtheme h3 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: calc(17px * var(--k, 1)); }
+.gisheet .mgtips { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+.gisheet .mgtips li { margin: 0; padding: 14px 16px; border: var(--bw) solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); background: var(--surface2); line-height: 1.5; }
 .mgsets h5 { margin: 10px 0 4px; font-size: calc(14px * var(--k, 1)); color: var(--accent); } .mgsets ul { margin: 0; padding-left: 20px; columns: 2 260px; font-size: calc(13.5px * var(--k, 1)); }
 .glqcard { padding: 20px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
 .glqcard h3, .glqprompt { margin: 0; }

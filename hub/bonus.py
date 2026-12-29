@@ -528,10 +528,11 @@ def _dq456_prices(key):
             listed = jukebox.tracks(platform, game, "en-us")["tracks"]
             _tracks[key] = {("music." if t["id"].startswith("BGM") else "sound.") + str(t["n"]): ITEMS["music" if t["id"].startswith("BGM") else "sound"][1] for t in listed}
             if key in gallery4.DQ456_GALLERY:
-                _tracks[key].update({f"enemy.{n}": BOSS_PRICE if boss else ITEMS["enemy"][1] for n, boss in gallery4.dq4_monsters()})
-                _tracks[key].update({f"drop.{n}": ITEM_PRICE for n, _ in gallery4.dq4_monsters()})     # (what it drops)
-                _tracks[key].update({f"item.{i['n']}": ITEM_PRICE for i in gallery4.dq4_items()})
-                _tracks[key].update({f"shop.{s['id']}": ITEM_PRICE for s in maps4.shops()})
+                _tracks[key].update({f"enemy.{n}": BOSS_PRICE if boss else ITEMS["enemy"][1] for n, boss in gallery4.dq4_monsters(key)})
+                _tracks[key].update({f"drop.{n}": ITEM_PRICE for n, _ in gallery4.dq4_monsters(key)})     # (what it drops)
+                _tracks[key].update({f"item.{i['n']}": ITEM_PRICE for i in gallery4.dq4_items(key)})
+                _tracks[key].update({f"shop.{s['id']}": ITEM_PRICE for s in maps4.shops(key)})
+                _tracks[key].update({f"zone.{z['id']}": ITEM_PRICE for z in (gallery4.dq4_groups(key) or {"zones": ()})["zones"]})      # (where monsters come)
         except Exception:
             return {}
     return _tracks[key]

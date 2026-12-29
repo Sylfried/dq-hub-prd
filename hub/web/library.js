@@ -13,7 +13,7 @@ const speakerIcon = (on, n = 22) => lineIcon('<path d="M4 9h4l5-4v14l-5-4H4z"/>'
 // the parts' icons (the Play tab's tiles)
 const TILE_ICONS = { journal: '<path d="M6 3h9l4 4v14H6zM9 9h7M9 13h7M9 17h4"/>', maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>', achievements: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8"/>',
   items: '<path d="M9 4h6v4l3 3v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-7l3-3zM8 4h8M6 14h12"/>', shops: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5"/>',
-  minigames: '<path d="M7 7h10a5 5 0 0 1 5 5v2a4 4 0 0 1-7 2H9a4 4 0 0 1-7-2v-2a5 5 0 0 1 5-5zM7 10v4M5 12h4M16 11h.01M18 13h.01"/>', casino: '<path d="M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01"/>',
+  tips: '<path d="M9 18h6M10 21h4M12 3a6.5 6.5 0 0 0-4 11.6c.7.6 1 1.4 1 2.4h6c0-1 .3-1.8 1-2.4A6.5 6.5 0 0 0 12 3z"/>', groups: '<path d="M12 4c1.500 2 4.500 3.800 4.500 7a4.500 4.500 0 0 1-9 0c0-3.200 3-5 4.500-7zM5 14c-1.500.8-2.500 2.300-2.500 4a3 3 0 0 0 3 3h13a3 3 0 0 0 3-3c0-1.700-1-3.200-2.500-4"/>',
   monsters: '<path d="M5 4h14v16H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6"/>', jukebox: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>', quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>', tiles: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>' };
 
 function shortPlatform(p) {

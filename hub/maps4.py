@@ -1,7 +1,7 @@
-"""Dragon Quest IV's maps, for the hub's Maps tab (hub/web/maps4.js draws and walks them): its towns, castles and dungeons in
-3D (the port's own 3D maps, its cache: hub/gallery.py), their floors, walls, exits, chests, doors and characters, its three
-worlds, and what an adventure log says of its party. Everything is read from the player's files; coordinates are the port's
-(x east, y up, z north: the game's z the other way)."""
+"""Dragon Quest IV's, V's and VI's maps, for the hub's Maps tab (hub/web/maps4.js draws and walks them): their towns, castles and
+dungeons in 3D (the port's own 3D maps, its cache: hub/gallery4.py), their floors, walls, exits, chests, doors and characters, their
+worlds, and what an adventure log says of its party. Everything is read from the player's files (what DQ V and VI keep
+elsewhere: hub/maps56.py); coordinates are the port's (x east, y up, z north: the game's z the other way)."""
 import functools
 import importlib.util
 import json
@@ -15,10 +15,12 @@ import zlib
 from translation import sources
 from . import gallery4, progress
 
-KEY = "mobile/dq4"
-WORLDS = ("field", "field_gott", "field_yami")               # (the main world, the island of Zenithia's tower, Nadiria)
-WORLD_IDS, WORLD_SIZES = ("world0", "world1", "world2"), (256, 192, 192)
-TILE_BASE = ((1, 327, 936), (1, 327, 936), (1033, 1196, 1709))        # a world's first tile of each kind (0, 8, 0x18)
+DQ4 = "mobile/dq4"
+WORLDS = {DQ4: ("field", "field_gott", "field_yami"),         # (the main world, the island of Zenithia's tower, Nadiria)
+          "mobile/dq5": ("field", "fairy_a", "fairy_b", "evil"),           # (the human world, the fairies' in winter and in spring, the dark one)
+          "mobile/dq6": ("fieldu", "fieldd", "fields", "fieldm")}          # (the upper one, the lower one, the bottom of the sea, the one between)
+WORLD_SIZES = (256, 192, 192)                                # (DQ IV's: their side, in tiles)
+TILE_BASE = ((1, 327, 936), (1, 327, 936), (1033, 1196, 1709))        # DQ IV: a world's first tile of each kind (0, 8, 0x18)
 WELL, SLOT = 5, 9                                            # (a polygon's surface; a kind of furniture: the casinos' machines)
 EXITS, NOT_FLOOR = (1, WELL, 7), (1, WELL, 7, 11)             # a polygon's surface (its high four bits): a door or stairs, a well, the map's edge; a hole
 SHEET_COFFIN = 83
@@ -37,8 +39,18 @@ LOG_SWITCHES, LOG_TAKEN = 64, 128
 NIGHT = (1, 4)                                                # the time of day: 1 dawn, 2 day, 3 evening, 4 night (its people: the night's at dawn)
 
 
-def _apk():
-    return gallery4._dq456_files(KEY)[0]
+def _apk(key):
+    return gallery4._dq456_files(key)[0]
+
+
+def world_ids(key):
+    return tuple(f"world{n}" for n in range(len(WORLDS[key])))
+
+
+def _own(key):
+    """What reads what DQ V and VI keep elsewhere; none for DQ IV."""
+    from . import maps56
+    return None if key == DQ4 else maps56
 
 
 @functools.lru_cache(maxsize=2)
@@ -59,13 +71,13 @@ def _asset_at(path, mtime, name):
     return zlib.decompress(data, -15) if entry.compress_type == zipfile.ZIP_DEFLATED else data
 
 
-def _asset(name):
-    f = _apk()
+def _asset(key, name):
+    f = _apk(key)
     return _asset_at(str(f), f.stat().st_mtime, "assets/" + name)
 
 
-def _there(name):
-    f = _apk()
+def _there(key, name):
+    f = _apk(key)
     return "assets/" + name in _entries(str(f), f.stat().st_mtime)
 
 
@@ -74,7 +86,7 @@ def _blocks(data):
     return struct.unpack_from("<3I", data, 4)                # (its furniture, its objects, its collision)
 
 
-def polygons(data):
+def polygons(key, data):
     """The collision's polygons: [(its 3 or 4 points, its normal, kind (0 floor, 1 wall, 2 an object's wall), surface, its object)]."""
     at = _blocks(data)[2] + 0x10
     count, off = struct.unpack_from("<H", data, at)[0], struct.unpack_from("<I", data, at + 0x24)[0]
@@ -83,13 +95,23 @@ def polygons(data):
         p = at + off + 0x60 * i
         v = [x / 4096 for x in struct.unpack_from("<15i", data, p)]
         flags, surface, _, obj = struct.unpack_from("<4H", data, p + 0x3C)
+        if key != DQ4:                                        # (its object, a number, its surface: a kind and a number, 16 bits each)
+            obj, _, number, kind = struct.unpack_from("<4H", data, p + 0x40)
+            surface = 0xFFFF if number == 0xFFFF else exit_id(kind << 16 | number)
         points = [(v[3 * k], v[3 * k + 1], -v[3 * k + 2]) for k in range(3 + (flags & 1))]
         out.append((points, (v[12], v[13], -v[14]), flags >> 8, surface, obj))
     return out
 
 
-def furniture(data):
+def exit_id(surface):
+    """A surface of DQ V or VI (its kind << 16 | its number) as DQ IV writes its own (kind << 12 | number)."""
+    return surface >> 16 << 12 | surface & 0xFFF
+
+
+def furniture(key, data):
     """{uid: its row} of the doors and containers: [.., item, gold, formation, monster, message, door, taken flag, kind]."""
+    if _own(key):
+        return _own(key).furniture(data)
     at = _blocks(data)[0] + 4
     if data[at - 4:at - 2] != b"\x32\xbc":
         return {}
@@ -97,17 +119,21 @@ def furniture(data):
     return {r[2]: {"item": r[3], "gold": r[4], "monster": r[6], "flag": r[9], "kind": r[10], **({"type": r[13] >> 1} if r[10] == SLOT else {})} for r in rows if r[2]}
 
 
-@functools.lru_cache(maxsize=1)
-def furniture_sounds():
+@functools.lru_cache(maxsize=3)
+def furniture_sounds(key):
     """{a kind of furniture: the sound it makes, opened or broken} (assets/param/param_map_common_param.dat: rows of 24 bytes)."""
-    d = _asset("param/param_map_common_param.dat")
+    if _own(key):
+        return _own(key).furniture_sounds(key)
+    d = _asset(key, "param/param_map_common_param.dat")
     return {i: se for i, se in enumerate(struct.unpack_from("<H", d, at + 0x14)[0] for at in range(4, len(d) - 23, 24)) if se}
 
 
-@functools.lru_cache(maxsize=1)
-def links():
+@functools.lru_cache(maxsize=3)
+def links(key):
     """{a map: {an exit: (where it arrives, its map)}} (assets/map/map_link.bin)."""
-    d, at, p = _asset("map/map_link.bin"), {}, 0             # (chunks: a tag, its size, its data)
+    if _own(key):
+        return _own(key).links(key)
+    d, at, p = _asset(key, "map/map_link.bin"), {}, 0             # (chunks: a tag, its size, its data)
     while p + 8 <= len(d) and d[p:p + 4].strip(b"\0"):
         at[d[p:p + 4].decode()] = p
         p += 8 + struct.unpack_from("<I", d, p + 4)[0]
@@ -122,30 +148,31 @@ def links():
     return out
 
 
-def wells():
+def wells(key):
     """{a map: [those with a well that leads to it]}."""
     out = {}
-    for name, to in links().items():
+    for name, to in links(key).items():
         for a, (_, there) in to.items():
             if a >> 12 == WELL:
                 out.setdefault(there, []).append(name)
     return out
 
 
-def outside():
+def outside(key):
     """{a map: [its world, its place there]}: the place it leads out to or is entered from, else that of the nearest map that has one."""
-    on = {p["id"]: n for n in range(3) for p in symbols(n)}
+    worlds = range(len(WORLDS[key]))
+    on = {p["id"]: n for n in worlds for p in symbols(key, n)}
     out = {}
-    for name, to in links().items():
+    for name, to in links(key).items():
         at = next((b & 0xFFF for b, there in to.values() if there == "world" and b & 0xFFF in on), None)
         if at is not None and name != "world":
             out[name] = [on[at], at]
-    for n in range(3):
-        for p in symbols(n):
+    for n in worlds:
+        for p in symbols(key, n):
             if p["map"]:
                 out.setdefault(p["map"], [n, p["id"]])
     near = {}
-    for name, to in links().items():
+    for name, to in links(key).items():
         for _, there in to.values():
             if "world" not in (name, there):
                 near.setdefault(name, []).append(there)
@@ -156,25 +183,38 @@ def outside():
             if x not in out:
                 out[x] = out[name]
                 todo.append(x)
-    town = {name[:2]: at for name, at in out.items()}         # (Pioneer Town's first stages: the game changes where its place leads)
-    return {**{name: town[name[:2]] for name in links() if name[:2] in town}, **out}
+    town = {place_code(key, name): at for name, at in out.items()}      # (Pioneer Town's first stages: the game changes where its place leads)
+    return {**{name: town[place_code(key, name)] for name in links(key) if place_code(key, name) in town}, **out}
 
 
-@functools.lru_cache(maxsize=1)
-def floors():
+def place_code(key, name):
+    """The letters of a map's name that say its place (DQ VI: a kind, its number, its world)."""
+    return name[:4 if key == "mobile/dq6" else 2]
+
+
+@functools.lru_cache(maxsize=3)
+def floors(key):
     """{a map: {music: [by day, by night], wagon: it may enter}} (assets/param/param_map_floor.dat: rows of 42 bytes)."""
-    d = _asset("param/param_map_floor.dat")
+    if _own(key):
+        return _own(key).floors(key)
+    d = _asset(key, "param/param_map_floor.dat")
     rows = [d[4 + 42 * i:46 + 42 * i] for i in range((len(d) - 4) // 42)]
     return {r[2:10].split(b"\0")[0].decode("latin1"): {"music": [r[0], r[1]], "wagon": bool(r[37] & 15)} for r in rows}
 
 
 # --- its characters (assets/script/<map>.bin: a group of objects a chapter, the first the root whose first commands show the
 # others, each under its conditions) ---
-OP_SHOW, OP_SWITCH, OP_TIME, OP_DRAW, OP_VISIBLE, OP_STROLL, OP_SHOP = 7, 24, 25, 29, 30, 91, 152
-OP_OTHER_SHOP, OP_FAMILY = 60, 140                            # (chapter 3: 0 the foxes' shop, 1 who buys only; Torneko's own, kept by his wife)
+# the commands read, by the game (the engine's CommandFunction): shows a character; asks a switch, the time of day; draws an object, makes it a wall; strolls;
+# opens a shop
+OPS = {DQ4: {"show": 7, "switch": 24, "time": 25, "objects": (29, 30), "stroll": 91, "shop": 152},
+       "mobile/dq5": {"show": 5, "switch": 3, "time": 86, "objects": (163, 166), "stroll": 21, "shop": 176},
+       "mobile/dq6": {"show": 5, "switch": 3, "time": 93, "objects": (180, 183), "stroll": 28, "shop": 16}}
+OP_OTHER_SHOP, OP_FAMILY = 60, 140                            # (DQ IV, chapter 3: 0 the foxes' shop, 1 who buys only; Torneko's own, kept by his wife)
 # the minigame a character opens: its command, its first number (hub/minigames.py)
-GAMES = {(17, 0): "poker", (17, 2): "arena", (OP_SHOP, 28): "job", **{(61, n): "tourney" for n in range(1, 6)}}
-# what a character offers (OP_SHOP's first number: MaterielMenu_WINDOW_MANAGER::openMaterielWindow), and the rows of its town's prices
+GAMES = {DQ4: {(17, 0): "poker", (17, 2): "arena", (152, 28): "job", **{(61, n): "tourney" for n in range(1, 6)}},
+         "mobile/dq5": {(54, 0): "poker", (54, 2): "race", (54, 3): "arena", (54, 5): "tnt", (176, 24): "tombola"},
+         "mobile/dq6": {(66, 0): "poker", (66, 2): "slimopolis", (339, 10): "contest"}}
+# what a character of DQ IV offers (its shop's first number: MaterielMenu_WINDOW_MANAGER::openMaterielWindow), and the rows of its town's prices
 # (libdq4core.so's param::ShopDataFirst, chapters 1 to 4, and ShopDataSecond, from chapter 5: u16, + 1 a night at the inn, pairs of an
 # item and its price: the weapons, the armours, the items, the casino's prizes, then another shop's of each), by the map's first letters
 # (their getIndex; the first row: the others')
@@ -189,23 +229,26 @@ SHOP_ROWS = (dict(zip("ma mb mc md me sb hc cc tb mf mg cd mh mi ce mj mk en".sp
 
 @functools.lru_cache(maxsize=1)
 def _shops():
+    """DQ IV's rows of prices (V's and VI's: hub/maps56.py)."""
     from . import sound_contexts
-    with zipfile.ZipFile(gallery4._dq456_files(KEY)[1]) as z:
+    with zipfile.ZipFile(gallery4._dq456_files(DQ4)[1]) as z:
         lib = z.read("lib/arm64-v8a/libdq4core.so")
     return [[struct.unpack("<104H", r) for r in sound_contexts._dq4_table(lib, x)] for x in ("shop", "shop5")]
 
 
 @functools.lru_cache(maxsize=1)
 def medals():
-    """[[an item, how many mini medals it takes]] (MaterielMenu_MEDAL_KING: its counts, then its items, 11 of each, the last ones -1)."""
-    with zipfile.ZipFile(gallery4._dq456_files(KEY)[1]) as z:
+    """[[an item of DQ IV, how many mini medals it takes]] (MaterielMenu_MEDAL_KING: its counts, then its items, 11 of each, the last ones -1)."""
+    with zipfile.ZipFile(gallery4._dq456_files(DQ4)[1]) as z:
         lib = z.read("lib/arm64-v8a/libdq4core.so")
     at = lib.find(struct.pack("<11i", 15, 20, 25, 30, 34, 38, 43, 47, 52, 60, -1))
     return [] if at < 0 else [[n, c] for c, n in zip(*(struct.unpack_from("<11i", lib, at + 44 * k) for k in (0, 1))) if n > 0]
 
 
-def service(name, chapter, kind):
+def service(key, name, chapter, kind):
     """What a character of a map offers: {kind, price (a night at the inn, a person; a casino's coin) or items: [[an item, its price]]}, or none."""
+    if _own(key):
+        return _own(key).service(key, name, chapter, kind)
     what = SERVICES.get(kind)
     if what in (None, "save", "bank"):
         return what and {"kind": what}
@@ -224,18 +267,15 @@ def service(name, chapter, kind):
     return {"kind": what, "items": items} if items else None
 
 
-@functools.lru_cache(maxsize=1)
-def shops():
+@functools.lru_cache(maxsize=3)
+def shops(key):
     """Every shop of the game, the special ones too: [{id, map, kind, h: its keeper's sheet, x, y, z, lists: [{ch: [the chapters], items or
     price (service)}]}]."""
     out = {}
-    for name in links():
-        script = _asset(f"script/{name}.bin") if _there(f"script/{name}.bin") and not name.startswith(("ev", "za")) else None      # (the story's scenes, the game's own test map)
-        for chapter, objects in enumerate(people(script, name) if script else ()):
-            for p in objects if chapter else ():             # (0: no chapter, the game's own tests)
-                s = p["svc"]
-                if not s:
-                    continue
+    for name in links(key):
+        script = _asset(key, f"script/{name}.bin") if _there(key, f"script/{name}.bin") and not name.startswith(("ev", "za")) else None      # (the story's scenes, the game's own test map)
+        for chapter, objects in enumerate(people(key, script, name) if script else ()):
+            for p, s in ((p, s) for p in objects for s in p["svc"]) if chapter else ():      # (0: no chapter, the game's own tests)
                 have, every = {k: s[k] for k in ("items", "price") if k in s}, out.setdefault((name, s["kind"]), [])
                 same = next((x for shop in every for x in shop["lists"] if {k: v for k, v in x.items() if k != "ch"} == have), None)
                 if same is not None:                         # (the same one, at another chapter or time of day)
@@ -248,21 +288,21 @@ def shops():
     return [shop for every in out.values() for shop in every]
 
 
-def sold():
+def sold(key):
     """{an item: [the maps where a shop sells it]}."""
     out = {}
-    for s in shops():
-        for n, _ in (x for y in s["lists"] if s["kind"] in ("arms", "armour", "tools") for x in y["items"]):
+    for s in shops(key):
+        for n, _ in (x for y in s["lists"] if s["kind"] in ("arms", "armour", "tools", "general") for x in y["items"]):
             out.setdefault(n, {})[s["map"]] = True
     return {n: list(maps) for n, maps in out.items()}
 
 
-def found():
+def found(key):
     """{an item: [the maps where a chest, a jar or a drawer holds it]}."""
     out = {}
-    for name in links():
-        d = _asset(f"map/{name}.stg") if _there(f"map/{name}.stg") else None
-        for row in (furniture(d) if d else {}).values():
+    for name in links(key):
+        d = _asset(key, f"map/{name}.stg") if _there(key, f"map/{name}.stg") else None
+        for row in (furniture(key, d) if d else {}).values():
             if row["item"]:
                 out.setdefault(row["item"], {})[name] = True
     return {n: list(maps) for n, maps in out.items()}
@@ -287,10 +327,10 @@ def _parts(d, at):
     return [(at + head + o, s) for o, s in (struct.unpack_from("<2I", d, at + 0x20 + 8 * i) for i in range(n))]
 
 
-def people(d, name):
+def people(key, d, name):
     """A map's characters (its script): [a chapter's: [{h: its sheet, d: its way (0 south, 1 east, 2 north, 3 west), x, y, z,
-    when: [its conditions: [[a switch, its value] or ["time", t]], one list enough], stroll, k: its number, svc: service}]]."""
-    chapters = []
+    when: [its conditions: [[a switch, its value] or ["time", t]], one list enough], stroll, k: its number, svc: its services}]]."""
+    chapters, ops, games = [], OPS[key], GAMES[key]
     for chapter, (g, _) in enumerate(_parts(d, 0)):
         objects = []
         for o, _ in _parts(d, g):
@@ -299,15 +339,15 @@ def people(d, name):
             objects.append((d[secs[0][0]:sum(secs[0])], *lines))
         shown, stack, acted = {}, [], False
         for op, *a in objects[0][1] if objects else ():
-            if op in (OP_SWITCH, OP_TIME):
-                key = (op, a[1]) if op == OP_SWITCH else (op,)
+            if op in (ops["switch"], ops["time"]):
+                what = (op, a[1]) if op == ops["switch"] else (op,)
                 if acted:                                        # (a condition after what another one did: that one over)
-                    i = next((i for i, (k, _) in enumerate(stack) if k == key), 0)
+                    i = next((i for i, (k, _) in enumerate(stack) if k == what), 0)
                     stack, acted = stack[:i], False
-                stack.append((key, [a[1], a[2]] if op == OP_SWITCH else ["time", a[0]]))
+                stack.append((what, [a[1], a[2]] if op == ops["switch"] else ["time", a[0]]))
             else:
                 acted = True
-                if op == OP_SHOW:
+                if op == ops["show"]:
                     shown.setdefault(a[0] + 1, []).append([c for _, c in stack])
         out = []
         for k, when in sorted(shown.items()):
@@ -315,26 +355,29 @@ def people(d, name):
                 continue
             head = struct.unpack_from("<6i", objects[k][0])
             if 0 <= head[1] < 0x400 and 0 <= head[2] < 4:
-                game = next((GAMES[c[:2]] for part in objects[k][1:] for c in part if c[:2] in GAMES), None)
+                game, svc = next((games[c[:2]] for part in objects[k][1:] for c in part if c[:2] in games), None), {}
+                for c in (c for part in objects[k][1:] for c in part if c[0] == ops["shop"] or key == DQ4 and c[0] in (OP_OTHER_SHOP, OP_FAMILY)):
+                    s = service(key, name, chapter, c[1]) if c[0] == ops["shop"] else {"kind": "family"} if c[0] == OP_FAMILY else {"kind": "buyer"} if c[1] else {**service(key, name, chapter, 4), "kind": "foxes"}
+                    if s:
+                        svc.setdefault(s["kind"], s)
                 out.append({**({"game": game} if game else {}), "h": head[1], "d": head[2], "x": head[3] / 4096, "y": head[4] / 4096, "z": -head[5] / 4096,
-                            "when": [] if [] in when else when, "stroll": any(c[0] == OP_STROLL for c in objects[k][1]), "k": k,
-                            "svc": next(filter(None, (service(name, chapter, c[1]) if c[0] == OP_SHOP else {"kind": "family"} if c[0] == OP_FAMILY else {"kind": "buyer"} if c[1] else {**service(name, chapter, 4), "kind": "foxes"}
-                                                      for part in objects[k][1:] for c in part if c[0] in (OP_SHOP, OP_OTHER_SHOP, OP_FAMILY))), None)})
+                            "when": [] if [] in when else when, "stroll": any(c[0] == ops["stroll"] for c in objects[k][1]), "k": k,
+                            "svc": list(svc.values())})
         chapters.append(out)
     return chapters
 
 
-def stage(name):
+def stage(key, name):
     """What a map has beside its picture (JSON): {floors: [[x, y, z, ...] a polygon], walls: [[x, z, x, z, lowest, highest,
     its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat}],
     things: [{i: its objects, kind: door, chest or other, x, y, z, item, gold, monster, flag}], sounds: {an object (uid): the one it
     makes, opened}, people, shown: [the objects (uid) its script shows or hides], music, wagon}."""
-    d, r3 = _asset(f"map/{name}.stg"), lambda v: round(v, 3)
+    d, r3 = _asset(key, f"map/{name}.stg"), lambda v: round(v, 3)
     if d is None:
         raise LookupError(name)
-    out = {"name": name, "floors": [], "walls": [], "exits": [], "things": [], "people": [], **floors().get(name, {"music": [0, 0], "wagon": False})}
-    to = links().get(name, {})
-    for points, normal, kind, surface, obj in polygons(d):
+    out = {"name": name, "floors": [], "walls": [], "exits": [], "things": [], "people": [], **floors(key).get(name, {"music": [0, 0], "wagon": False})}
+    to = links(key).get(name, {})
+    for points, normal, kind, surface, obj in polygons(key, d):
         what = surface >> 12 if surface != 0xFFFF else 0
         flat = abs(normal[1]) > 0.3
         if what in EXITS:
@@ -346,9 +389,9 @@ def stage(name):
             (ax, _, az), (bx, _, bz) = max(((p, q) for p in points for q in points), key=lambda s: (s[0][0] - s[1][0]) ** 2 + (s[0][2] - s[1][2]) ** 2)
             ys = [p[1] for p in points]
             out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
-    c = gallery4._dq4_map_cache(name, day_first=False)
-    rows = furniture(d)
-    out["sounds"] = {uid: furniture_sounds()[r["kind"]] for uid, r in rows.items() if r["kind"] in furniture_sounds()}
+    c = gallery4._dq4_map_cache(key, name, day_first=False)
+    rows = furniture(key, d)
+    out["sounds"] = {uid: furniture_sounds(key)[r["kind"]] for uid, r in rows.items() if r["kind"] in furniture_sounds(key)}
     things = {}
     for o in (c or {}).get("objects", ()):
         row = rows.get(o["uid"]) if o["uid"] else None
@@ -359,23 +402,24 @@ def stage(name):
         t = things.setdefault((kind, o["uid"] or -1 - o["i"]), {**(row or {}), "i": [], "kind": kind, "x": r3(o["pos"][0]), "y": r3(o["pos"][1]), "z": r3(o["pos"][2])})
         t["i"].append(o["i"])
     out["things"] = [dict(t, n=n) for (_, n), t in things.items() if t["kind"] == "door" or t.get("item") or t.get("gold") or t.get("monster") or t["kind"] == "chest"]
-    script = _asset(f"script/{name}.bin")
-    out["people"] = people(script, name) if script else []
+    script = _asset(key, f"script/{name}.bin")
+    out["people"] = people(key, script, name) if script else []
     uids = {o["uid"] for o in (c or {}).get("objects", ()) if o["uid"]}
-    out["shown"] = sorted(uids & set(_hidden(script))) if script else []
+    out["shown"] = sorted(uids & set(_hidden(key, script))) if script else []
     return out
 
 
-def _hidden(d):
+def _hidden(key, d):
     """The objects (uid) a map's script shows or hides."""
     for g, _ in _parts(d, 0):
         for o, _ in _parts(d, g):
             for at, _ in _parts(d, o)[1:]:
-                yield from (a[0] for op, *a in _commands(d, at) if op in (OP_DRAW, OP_VISIBLE) and a)
+                yield from (a[0] for op, *a in _commands(d, at) if op in OPS[key]["objects"] and a)
 
 
 # --- its picture, for the page's graphics card: a header (JSON), its vertices (VERTEX), its textures, its meshes' images ---
 VERTEX = [("pos", "<f4", 3), ("uv", "<f4", 2), ("col", "u1", 4), ("pivot", "<f4", 3), ("turn", "<f4")]        # (turn: 0 fixed, 1 faces the camera upright, 2 faces it)
+FAR = 1e6
 PANEL_UP, PANEL = 4, 32                                       # an object's flags: it faces the camera (the port's world/map_objects.py)
 
 
@@ -386,9 +430,9 @@ def _turn(x, y, z):
     return np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
 
 
-def _untinted():
+def _untinted(key):
     """The textures the time of day does not tint (the port's world/map_tint.py)."""
-    for d in gallery4._dq4_cache_folders():
+    for d in gallery4._dq4_cache_folders(key):
         try:
             with open(f"{d}/tz_cles.json", encoding="utf-8") as f:
                 return set(json.load(f)["ids"])
@@ -397,19 +441,50 @@ def _untinted():
     return set()
 
 
-def geometry(name):
+def _cuts(pos, uv):
+    """Where each triangle's piece of the texture stops (a vertex: the least u and v, the most, far when it goes on): on a side where the triangle beside it takes
+    another piece, or the same one mirrored, or none is there. Smoothed, a piece takes nothing of the ones beside it in the texture (thin lines on the ground of the battles)."""
+    import numpy as np
+    n = len(pos) // 3
+    P, T = np.round(pos[:3 * n], 3).reshape(n, 3, 3), np.round(uv[:3 * n], 5).reshape(n, 3, 2)
+    sides = {}
+    for t in range(n):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            ends = sorted((tuple(P[t, k]), tuple(T[t, k])) for k in (a, b))
+            sides.setdefault(tuple(ends), []).append(t)
+    out = np.tile(np.array([-FAR, -FAR, FAR, FAR], np.float32), (n, 1))
+    for ends, of in sides.items():
+        (u0, v0), (u1, v1) = ends[0][1], ends[1][1]
+        beside = [(u1 - u0) * (T[t, :, 1].mean() - v0) - (v1 - v0) * (T[t, :, 0].mean() - u0) > 0 for t in of]
+        for i in (0, 1) if len(set(beside)) == 1 else ():     # (nothing on the other side of it in the texture: a stop, along u or v)
+            at = ends[0][1][i]
+            for t in of if abs(at - ends[1][1][i]) < 1e-4 else ():
+                out[t, i + (0 if at <= T[t, :, i].mean() else 2)] = at
+    for of in (x for x in sides.values() if len(x) == 2):     # (the other half of a square: the same stops, where it reaches them)
+        for t, o in (of, of[::-1]):
+            for i in (0, 1):
+                if abs(out[o, i]) < FAR and abs(T[t, :, i].min() - out[o, i]) < 1e-4:
+                    out[t, i] = out[o, i]
+                if abs(out[o, i + 2]) < FAR and abs(T[t, :, i].max() - out[o, i + 2]) < 1e-4:
+                    out[t, i + 2] = out[o, i + 2]
+    cuts = np.tile(np.array([-FAR, -FAR, FAR, FAR], np.float32), (len(pos), 1))
+    cuts[:3 * n] = np.repeat(out, 3, 0)
+    return cuts
+
+
+def geometry(key, name):
     """A 3D map: 4 bytes (the header's length), the header, the vertices, the textures and meshes' images. The header:
     groups: [{t: its texture, or pam: [an animated palette's number, its event, its textures], blend, late (drawn after the
     characters), z (hides what is behind), lit (never tinted), parts: [[an object, first vertex, count, its model or -1 the
     object's own]]}], textures: [[w, h, where]], vertices, box, objects: [{p, r, s: its place, turn, size; flag, model, tab,
     seq, pmv, uid}], base: how many of them are there at first, tabs, motions, sequences, entries, events, palettes: the port's
     world/map_objects.py, whose rules the page follows, images: [[an object, its model or -1, first vertex, count, frames, where its
-    places are, its uv or -1, its colours or -1]], colours: [{event, delay, loop_delay, repeat, end, keys, parts: [[first vertex, count, its alpha]]}]."""
+    places are, its uv or -1, its colours or -1]], cuts: a battle's scenery's, where its vertices' are (_cuts), colours: [{event, delay, loop_delay, repeat, end, keys, parts: [[first vertex, count, its alpha]]}]."""
     import numpy as np
-    c = gallery4._dq4_map_cache(name, day_first=False)
+    c = gallery4._dq4_map_cache(key, name, day_first=False)
     if c is None:
         raise LookupError(name)
-    objects, untinted = c["objects"], _untinted()
+    objects, untinted = c["objects"], _untinted(key)
     of = {}                                                  # (a group's vertices: those of its objects, then of their other models)
     for i, spans in c["spans"].items():
         for k, (key, first, count) in enumerate(spans):
@@ -431,7 +506,7 @@ def geometry(name):
 
     turn = lambda i: 0 if i < 0 else 2 if objects[i]["flag"] & PANEL else 1 if objects[i]["flag"] & PANEL_UP else 0        # noqa: E731
     seethrough = lambda k: isinstance(k, tuple) and k[0] == "tr"        # noqa: E731
-    groups, chunks, textures, blob, at, seen, images, first_of = [], [], [], [], 0, {}, [], {}
+    groups, chunks, textures, blob, at, seen, images, first_of, cuts = [], [], [], [], 0, {}, [], {}, []
     here = lambda: sum(map(len, blob))          # noqa: E731
 
     def texture(tex):
@@ -450,7 +525,7 @@ def geometry(name):
         v = np.zeros(len(pos), dtype=VERTEX)
         v["pos"], v["uv"][:, 0], v["uv"][:, 1] = pos, uv[:, 0], 1 - uv[:, 1]
         v["col"] = np.clip(col * 255 + 0.5, 0, 255).astype(np.uint8)
-        rest, parts = 0, []
+        rest, parts, slides = 0, [], []
         for first, count, i, m, img in sorted(of.get(key, ()), key=lambda x: x[0]):
             if first > rest:
                 parts.append([-1, at + rest, first - rest, -1])
@@ -464,6 +539,7 @@ def geometry(name):
                 row = [i, m, at + first, count, len(places), here()]; blob.append(places.astype("<f4").tobytes())
                 row.append(here() if img["uv"] is not None else -1)
                 if img["uv"] is not None:
+                    slides.append((first, rest))
                     blob.append(np.stack([img["uv"][..., 0], 1 - img["uv"][..., 1]], -1).astype("<f4").tobytes())
                 row.append(here() if img["col"] is not None else -1)
                 if img["col"] is not None:
@@ -479,12 +555,18 @@ def geometry(name):
             g["t"] = g["pam"][2][0]
         first_of[key] = at
         chunks.append(v); at += len(v)
+        if name.startswith("btl"):
+            cuts.append(_cuts(v["pos"], v["uv"]))
+            for a, b in slides:                              # (what slides over its texture: water, never stopped)
+                cuts[-1][a:b] = (-FAR, -FAR, FAR, FAR)
         groups.append(g)
     every = np.concatenate(chunks) if chunks else np.zeros(0, dtype=VERTEX)
     shown = [every["pos"][a:a + n] for g in groups for i, a, n, m in g["parts"] if m < 0 and i < c["nobj"]] or [np.zeros((1, 3))]
     colours = [{**{k: s[k] for k in ("event", "delay", "loop_delay", "repeat", "end", "keys")}, "parts": [[first_of[k] + d, n, a] for k, d, n, a in spans if k in first_of]}
                for s, spans in zip(c["sra"], c["sra_plages"])]
-    head = {"groups": groups, "textures": textures, "vertices": len(every), "box": [np.min([p.min(0) for p in shown], 0).tolist(), np.max([p.max(0) for p in shown], 0).tolist()],
+    stops = here()
+    blob.extend(x.tobytes() for x in cuts)
+    head = {"groups": groups, "cuts": stops if cuts else -1, "textures": textures, "vertices": len(every), "box": [np.min([p.min(0) for p in shown], 0).tolist(), np.max([p.max(0) for p in shown], 0).tolist()],
             "background": c.get("background"), "base": c["nobj"], "tabs": c["tabs"], "motions": c["motions"], "sequences": c["sequences"], "entries": c["sequence_entries"],
             "events": c["ean"], "palettes": [p["durations"] for p in c["pam"]], "images": images, "colours": colours,
             "objects": [{"p": o["pos"], "r": o["rot"], "s": o["scl"], "flag": o["flag"], "model": o["model"], "tab": o["canim"], "seq": o["sequence_object"], "pmv": o["pmv"], "uid": o["uid"],
@@ -494,9 +576,9 @@ def geometry(name):
     return struct.pack("<I", len(head)) + head + every.tobytes() + b"".join(blob)
 
 
-# --- the three worlds (assets/field/*.bin: chunks; WSYN its size, WMAP its tiles, WTEX what each is, SDAT its places) ---
-def _field(n):
-    d, p, c = _asset(f"field/{WORLDS[n]}.bin"), 16, {}
+# --- the worlds (assets/field/*.bin: chunks; WSYN its size, WMAP its tiles, WTEX what each is, SDAT its places) ---
+def _field(key, n):
+    d, p, c = _asset(key, f"field/{WORLDS[key][n]}.bin"), 16, {}
     while p + 8 <= len(d) and d[p:p + 4].strip(b"\0"):
         size = struct.unpack_from("<I", d, p + 4)[0]
         c[d[p:p + 4].decode()] = d[p + 8:p + 8 + size]
@@ -504,11 +586,11 @@ def _field(n):
     return c
 
 
-@functools.lru_cache(maxsize=3)
-def field(n):
+@functools.lru_cache(maxsize=11)
+def field(key, n):
     """A world: {w, h (tiles), tiles: each one's number in the texture (u16), kinds: each one's bits: 1 walked on, 2 sailed on, 4 the sea, 8 a coast}."""
     import numpy as np
-    c = _field(n)
+    c = _field(key, n)
     w, h, bw, bh = c["WSYN"][:4]
     w, h = w * bw, h * bh
     rows = np.frombuffer(c["WTEX"][:len(c["WTEX"]) // 6 * 6], np.uint8).reshape(-1, 6)
@@ -523,9 +605,9 @@ def field(n):
     return {"w": w, "h": h, "tiles": tile[cells].astype("<u2"), "kinds": bits[cells].astype(np.uint8)}
 
 
-def symbols(n):
+def symbols(key, n):
     """A world's places: [{id, icon, x, y (pixels, their middle), w, h, map: the one one enters, at: where}]."""
-    d, to, out = _field(n)["SDAT"], links().get("world", {}), []
+    d, to, out = _field(key, n)["SDAT"], links(key).get("world", {}), []
     for i in range(len(d) // 10):
         _, icon, ident, x, y, w, h = struct.unpack_from("<BBHhhBB", d, 10 * i)
         at, name = to.get(0x7000 | ident, (None, None))
@@ -533,25 +615,35 @@ def symbols(n):
     return out
 
 
-def world(n):
-    """A world for the page (JSON): its size, its tiles and kinds (base64), its places."""
+@functools.lru_cache(maxsize=3)
+def tints(key):
+    """The mean colour of each tile of the worlds' texture (RGB, 64 tiles a row, the first at its bottom): a world seen from afar."""
+    import numpy as np
+    with gallery4._DQ4_TEXTURES:
+        px = np.asarray(gallery4._dq4_textures(key)["field"].read().image.convert("RGBA"))[::-1, :, :3]
+    h, w = px.shape[0] // 16, px.shape[1] // 16
+    return px[:16 * h, :16 * w].reshape(h, 16, w, 16, 3).mean((1, 3)).round().astype(np.uint8).reshape(-1, 3)
+
+
+def world(key, n):
+    """A world for the page (JSON): its size, its tiles, their colours and kinds (base64), its places."""
     import base64
-    f = field(n)
+    f = field(key, n)
     b64 = lambda a: base64.b64encode(a.tobytes()).decode()     # noqa: E731
-    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "kinds": b64(f["kinds"]), "places": symbols(n), **floors().get(WORLDS[n], {"music": [0, 0]})}
+    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "tints": b64(tints(key)), "kinds": b64(f["kinds"]), "places": symbols(key, n), **floors(key).get(WORLDS[key][n], {"music": [0, 0]})}
 
 
 # --- the list of its maps, for their menu ---
-def listing(lang):
+def listing(key, lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
     label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops};
     none without the port's maps."""
     from . import sound_contexts
-    all_ = gallery4.dq4_map_names()
-    names = [n for n in all_ if n in links() and not n.startswith("ev") and _there(f"map/{n}.stg")]      # (ev: the story's scenes)
+    all_ = gallery4.dq4_map_names(key)
+    names = [n for n in all_ if n in links(key) and not n.startswith("ev") and _there(key, f"map/{n}.stg")]      # (ev: the story's scenes)
     if not names:
         return None
-    named = lambda keys: {**sound_contexts.game_names(KEY, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(KEY, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
+    named = lambda keys: {**sound_contexts.game_names(key, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(key, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
     places = named([f"b1007000#{n}" for n in gallery4.DQ4_PLACE_OF.values()])
     groups = {}
     for name in names:
@@ -566,9 +658,9 @@ def listing(lang):
         g["maps"].sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
     members = named([f"b1001000#{n - 1}" for n in MEMBERS if n > 2])
     threading.Thread(target=_Engine.warm, daemon=True).start()
-    return {"worlds": list(WORLD_IDS), "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
+    return {"worlds": list(world_ids(key)), "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
             "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names),
-            "wells": wells(), "outside": outside(), "shops": shops()}
+            "wells": wells(key), "outside": outside(key), "shops": shops(key)}
 
 
 # --- the story: what each chapter holds (assets/param/param_player_event1-4.dat: the game's own steps, rows of 156 bytes: + 0 its
@@ -576,7 +668,7 @@ def listing(lang):
 # switches a step leaves on (3), those on at that step only (2)) ---
 def _steps():
     for n in range(1, 5):
-        d = _asset(f"param/param_player_event{n}.dat")
+        d = _asset(DQ4, f"param/param_player_event{n}.dat")
         for at in range(4, len(d) - 155, 156):
             step, r = struct.unpack_from("<H", d, at)[0], d[at:at + 156]
             if step != 0xFFFF and 1 <= r[0x9B] <= 6:
@@ -587,7 +679,7 @@ def chapters(names):
     """{a chapter (6: after the end): {maps: the first two letters of those it goes to (none: every one), start: the map it starts on, choice: its
     characters, steps: [[a step of the game, what was just done: a step of the hub's journal (hub/bonus.py), or none: its start]]}}."""
     from . import bonus
-    d, on, at = _asset("param/param_player_flag.dat"), set(), []
+    d, on, at = _asset(DQ4, "param/param_player_flag.dat"), set(), []
     for i in range((len(d) - 4) // 16):
         r = struct.unpack_from("<5H", d, 4 + 16 * i)
         on = on | set(r[:3]) - {0xFFFF}
@@ -659,7 +751,7 @@ class _Engine:
 
     @staticmethod
     def start():
-        apk = _apk().parent
+        apk = _apk(DQ4).parent
         if not importlib.util.find_spec("unicorn") or not (apk / "split_config.arm64_v8a.apk").is_file():
             return None
         folder = sources.DATA / "cache" / "gallery" / "mobile-dq4" / "engine"
@@ -675,14 +767,14 @@ def state(map, adventure=None, at=None, step=None, time=None):
     bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
     exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown]}; none without
     the engine."""
-    logs = [(progress._dq456_id(mode, n), f, log(str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(KEY.split("/")[1])]
+    logs = [(progress._dq456_id(mode, n), f, log(str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs("dq4")]
     logs = [x for x in logs if x[2] and (adventure is None or x[0] == adventure)]
-    if map not in WORLD_IDS and not (map in links() and _there(f"map/{map}.stg")):
+    if map not in world_ids(DQ4) and not (map in links(DQ4) and _there(DQ4, f"map/{map}.stg")):
         return None
     logs.sort(key=lambda x: (-x[2]["chapter"], -x[1].stat().st_mtime))      # (Libre: the furthest one, any would do)
-    world = WORLD_IDS.index(map) if map in WORLD_IDS else -1
+    world = world_ids(DQ4).index(map) if map in world_ids(DQ4) else -1
     if world >= 0 and at is None:
-        at = next(0x7000 | p["id"] for p in symbols(world) if p["map"])
+        at = next(0x7000 | p["id"] for p in symbols(DQ4, world) if p["map"])
     for _, f, have in logs:
         go = step is not None or have["map"] != map
         a = _Engine.ask({"log": str(f), "map": map, "at": at, "go": go, "step": step, "time": time})
@@ -719,7 +811,7 @@ def log(path, mtime):
         bits = d[LOG + 0xDC:LOG + 0xDC + LOG_SWITCHES]
         taken = d[LOG + 0x1BC:LOG + 0x1BC + LOG_TAKEN]
         outside, way = name == "field", struct.unpack_from("<H", d, LOG + 0x22)[0]
-        return {"map": WORLD_IDS[d[LOG + 0x4B0] % 3] if outside else name, "x": x, "y": y, "z": z if outside else -z,
+        return {"map": world_ids(DQ4)[d[LOG + 0x4B0] % 3] if outside else name, "x": x, "y": y, "z": z if outside else -z,
                 "a": (4 - way) % 8 / 8 if outside else way / 65536, "chapter": d[LOG + 0x20], "night": d[LOG + 0x256] in NIGHT, "wagon": bool(d[LOG + 0x21]),
                 "party": [{"n": n, "h": SHEET_COFFIN if hp.get(n) == 0 else MEMBERS[n], "dead": hp.get(n) == 0} for n in dict.fromkeys(line)],
                 "switches": [8 * i + k for i, b in enumerate(bits) for k in range(8) if b & 0x80 >> k],
@@ -757,9 +849,9 @@ def explored(record, state):
             "won": bool(set(FINAL) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
 
 
-def file(name):
+def file(key, name):
     """(bytes, type) of a file of the Maps tab: stage.<map>.json, map.<map>.bin, world.<n>.json."""
     kind, what = name.split(".")[:2]
     if kind == "map":
-        return geometry(what), "application/octet-stream"
-    return json.dumps(stage(what) if kind == "stage" else world(int(what))).encode(), "application/json"
+        return geometry(key, what), "application/octet-stream"
+    return json.dumps(stage(key, what) if kind == "stage" else world(key, int(what))).encode(), "application/json"
