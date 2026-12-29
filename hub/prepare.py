@@ -43,6 +43,16 @@ def menus():
         print("   " + (t("prep.ok") if r.returncode == 0 else t("prep.skip", why=f"code {r.returncode}")), flush=True)
 
 
+def rooms(n):
+    """The room of DQ n's menu texts in the windows of the game (the translator's sizes), read again when an older version of the hub read it: the game's own start does it too."""
+    from ports.dq456.layout import text_rooms
+    from . import games, install, library
+    cache = library.data() / "cache" / "ports" / f"dq{n}"
+    if (cache / "ui_layout.json").is_file() and not text_rooms.current(cache) and games.status(f"mobile/dq{n}")["play"]:
+        subprocess.run([install.python(), "-m", "ports.dq456", "--game", f"dq{n}", "--prepare"], cwd=str(install.ROOT), env=dict(os.environ, PYTHONUTF8="1"),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 def patches():
     """Each DQ IV-VI game's files patched in the languages the patch makes (made again only when the pack, the patch or the files change)."""
     from . import games

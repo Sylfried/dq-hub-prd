@@ -190,19 +190,35 @@ def groups(key, lang, names):
 
 # the story's steps (the table "event_list"): where a row says its step, the map it is at, its chapter (Status::setEventParty: DQ V's childhood, youth, the rest; 5: the end)
 STEPS = {"mobile/dq5": (0, 0x10, 152), "mobile/dq6": (4, 0x16, 0xA2)}
+# the switches of each step (the table "event_flag", a row a step; Status::setEventFlag): how many it leaves on, then with those on at that step only
+SWITCHES = {"mobile/dq5": (12, 18), "mobile/dq6": (16, 22)}
 
 
-def chapters(key, names):
-    """{a chapter: {start: the first of these maps its story goes to, steps: [[its first step, none], [its last one, none]], maps: none (every one), choice: []}} (hub/maps4.py chapters)."""
+def steps(key):
+    """(a step, its chapter, its map or "") of the story, in its order."""
     at, name, chapter = STEPS[key]
-    out = {}
     for r in sorted(gallery56.rows(key, "event_list"), key=lambda r: struct.unpack_from("<H", r, at)[0]):
         step, n = struct.unpack_from("<H", r, at)[0], r[chapter] & 15
         if step and r[name] and 0 < n < 5:
-            where = re.findall(rb"[A-Z][A-Z0-9_]{2,}", r[r.find(b"\0", name):])
-            c = out.setdefault(n, {"start": None, "steps": [[step, None], None], "maps": None, "choice": []})
-            c["start"] = c["start"] or (where and next(iter({where[0].decode("ascii").lower()} & names), None)) or None
-            c["steps"][1] = [step, None]
+            yield step, n, next((m.decode("ascii").lower() for m in re.findall(rb"[A-Z][A-Z0-9_]{2,}", r[r.find(b"\0", name):])), "")
+
+
+def chapters(key, names):
+    """{a chapter: {start: the first of these maps its story goes to, steps: [[a step, what was just done: a step of the hub's journal, or none: its first one, its
+    last one]], maps: none (every one), choice: []}} (hub/maps4.py chapters)."""
+    out, on, at, (kept, every) = {}, set(), [], SWITCHES[key]
+    for step, n, where in steps(key):
+        c = out.setdefault(n, {"start": None, "steps": [[step, None]], "maps": None, "choice": []})
+        c["start"], c["last"] = c["start"] or (where if where in names else None), step
+    for r in gallery56.rows(key, "event_flag"):
+        numbers = struct.unpack_from(f"<{every}H", r)
+        on = on | set(numbers[:kept]) - {0}
+        at.append(on | set(numbers[kept:]) - {0})
+    ends = {n: c["last"] for n, c in out.items()}
+    maps4.journal_steps(key, at, out)
+    for n, c in out.items():
+        if ends[n] > c["steps"][-1][0]:
+            c["steps"].append([ends[n], None])
     return out
 
 

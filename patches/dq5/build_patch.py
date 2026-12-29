@@ -245,15 +245,14 @@ def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
         return head + nl.join(split_msg(x)[1] for x in subs) + foot
     if narrow or flow:
         cap = min(max(en_max * 1.12 + 6, 180), 205) if narrow else wide_cap
-        extra = [205] if narrow else [378, 385]
+        extra = [205, 290, 365, 378, 385] if flow else [205]      # (290: the item's description in battle)
         para = re.sub(r"\s*\r?\n\s*", " ", fbody).strip()
         best = None
         for c in [cap] + [x for x in extra if x > cap]:
             cand = greedy_wrap(para, adv, c)
-            if best is None:
+            if best is None or len(cand) < len(best):
                 best = cand
             if len(cand) <= len(lines):
-                best = cand
                 break
         return head + nl.join(best) + foot
     cap = wide_cap

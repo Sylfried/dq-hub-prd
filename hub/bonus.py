@@ -94,7 +94,8 @@ DQ456 = sources.PORTS / "dq456"
 # notes them, core/progress.py; each one read in the game's scripts: what sets it), a step passed once the next chapter began or its `until` came (an optional one);
 # its texts gl.journal.dq4.<step>, the game's names in them ({bXXXXXXX#N}: journal_names). (Its tracks' prices: the jukebox's list, _dq456_prices.)
 _on = lambda n: ("switches", n)                             # noqa: E731
-DQ4_JOURNAL = tuple((step, done, _any(("chapter", chapter + 1), *until)) for chapter, steps in enumerate((
+_story = lambda *chapters: tuple((step, done, _any(("chapter", chapter + 1), *until)) for chapter, steps in enumerate(chapters, 1) for step, done, *until in steps)      # noqa: E731
+DQ4_JOURNAL = _story(
     (("prologue", _any(("joined", 3), _on(51))), ("angus", _on(54), _on(57)), ("agnes", _on(56), _on(57)), ("healie", _any(("joined", 12), _on(58)), _on(60)), ("talaria", _on(57), _on(60)),
      ("pawn", _on(60)), ("children", ("chapter", 2))),
     (("escape", _on(84)), ("kung", _on(87)), ("vrenor", _on(90)), ("armlet", _on(92)), ("anya", _on(94)), ("bazaar", _on(95)), ("elder", _on(97)), ("poet", _on(98)),
@@ -109,12 +110,40 @@ DQ4_JOURNAL = tuple((step, done, _any(("chapter", chapter + 1), *until)) for cha
      ("ultimate_key", _on(351)), ("shield", _on(352)), ("armour", _on(358)), ("rosehill", _on(355), _on(362)), ("mod_rod", _on(359)), ("colossus", _on(360), _on(362)),
      ("council", _on(362)), ("estark", _on(365)), ("gas", _on(366)), ("balloon", _on(370)), ("orifiela", _on(371)), ("sword", _on(372)),
      ("bugle", ("owned", 155), _on(374)), ("zenithia", _on(374)), ("dragon", _on(377)), ("haven", _on(378)), ("barriers", _on(384)), ("manslayer", _on(386))),
-    (("fungeon", _on(424)), ("flower", _on(426)), ("rose", _on(427)), ("psaro", _on(431)), ("aamon", _on(448)))), 1) for step, done, *until in steps)
-JOURNALS["mobile/dq4"], JOURNAL_TEXTS = DQ4_JOURNAL, {"mobile/dq4": "gl.journal.dq4"}
-PRICES["mobile/dq4"] = {**TABS, "journal": JOURNAL_PRICE, **{f"journal.{s}": JOURNAL_STEP_PRICE for s, _, _ in DQ4_JOURNAL}}
-# Dragon Quest V and VI (the rules the same for the three games at once, their bonuses added one by one): the same prices; their jukebox for now
-# (_dq456_prices), free once heard in the enhanced game; a tab shows once the game has it (CLAUDE.md, the rules every game follows)
-PRICES["mobile/dq5"], PRICES["mobile/dq6"] = dict(TABS), dict(TABS)
+    (("fungeon", _on(424)), ("flower", _on(426)), ("rose", _on(427)), ("psaro", _on(431)), ("aamon", _on(448))))
+# Dragon Quest V's: its chapters are the hero's three ages (the port's core/progress_v2.py); what comes after the end is in the last one
+DQ5_JOURNAL = _story(
+    (("harbour", _on(51)), ("home", _on(56)), ("rock", _on(61)), ("roundbeck", _on(64)), ("cat", _on(65)), ("count", _on(76)), ("ghosts", _on(80)), ("sabrecub", _on(83)),
+     ("faerie", _on(89)), ("locks", _on(92)), ("queen", _on(96)), ("spring", _on(101)), ("coburg", _on(105)), ("kidnapped", _on(107)), ("ruins", ("chapter", 2))),
+    (("escape", _on(131)), ("abbey", _on(133)), ("wagon", _on(137)), ("monty", _on(138), _on(143)), ("sword", _on(143)), ("checkpoint", _on(153)), ("cell", _on(160), _on(164)),
+     ("ckey", _on(164)), ("maria", _on(169)), ("mirror", _on(172)), ("dowager", _on(174)), ("lodestar", _on(180)), ("beast", _any(_on(191), _on(472)), _on(212)),
+     ("zoom", _on(200), _on(212)), ("harry", _on(203), _on(212)), ("suitors", _on(212)), ("fire", _on(215)), ("bianca", _on(218)), ("water", _on(227)), ("proposal", _on(230)),
+     ("veil", _on(231)), ("wedding", _on(300)), ("ship", _on(242)), ("helmunaptra", _on(249)), ("batten", _on(268)), ("gotha", _on(275)), ("insignia", _on(283)),
+     ("coronation", _on(335)), ("shoes", ("owned", 192)), ("nightmare", _any(_on(296), ("chapter", 3)))),
+    (("albert", _on(353)), ("helm", _on(359), _on(376)), ("lofty", _on(370)), ("carpet", ("owned", 190)), ("staff", _on(373)), ("mine", _on(376)), ("sunken", _on(382)),
+     ("glade", _on(396)), ("horn", _on(399)), ("palace", _on(402)), ("past", _on(406)), ("flight", _on(410)), ("hook", ("owned", 199)), ("urn", _on(419), _on(422)),
+     ("bjorn", _on(422)), ("talon", _on(438)), ("dragon", _on(440)), ("armour", _on(442), _on(450)), ("ferz", _on(445)), ("korol", _on(450)), ("wife", _on(451)),
+     ("portal", _on(481)), ("precaria", _on(18)), ("ladja", _on(488)), ("nimzo", _any(_on(496), _on(550))), ("estark", _on(551))))
+# Dragon Quest VI's: its chapters end with Murdaw's defeat, the harp received, the way to the dread realm and Mortamor's defeat; the fifth is what comes after the end
+DQ6_JOURNAL = _story(
+    (("mayor", _on(54)), ("haggleton", _on(2)), ("rift", _on(68)), ("dog", _on(69)), ("crown", _on(71)), ("festival", _on(75)), ("somnia", _on(3)), ("trial", _on(86)),
+     ("tower", _any(("owned", 204), _on(104))), ("soldier", _on(104)), ("horse", _on(107)), ("king", _on(108)), ("woodcutter", _on(114)), ("chasm", _on(255)), ("haven", _on(16)),
+     ("poison", _on(122)), ("luca", _on(125)), ("dew", _on(128)), ("visible", _on(129)), ("crossing", _on(19)), ("prince", _on(148)), ("kidnap", _on(155), _on(165)),
+     ("desmodia", _on(165)), ("cave", _on(173)), ("mirrorkey", _on(176)), ("mirror", _on(193)), ("zoom", _on(195), _on(199)), ("apnea", _on(199)), ("illusion", _on(209)),
+     ("missive", _on(216)), ("ship", _on(219)), ("murdaw", ("chapter", 2))),
+    (("queen", _on(301)), ("abbey", _on(5)), ("seeds", _on(322), _on(335)), ("amos", _on(323), _on(335)), ("brutus", _on(335)), ("pass", _on(348)), ("aridea", _on(361)),
+     ("jamirus", _on(365)), ("howell", _on(371)), ("howard", _on(379)), ("baptism", _on(386)), ("magickey", _on(389)), ("courage", _on(397)), ("bed", _on(400)),
+     ("princess", _on(413)), ("spiegel", _on(414)), ("floodkey", _on(416)), ("unda", _on(429)), ("harp", ("chapter", 3))),
+    (("ukey", ("owned", 253), _on(512)), ("gracos", _on(512)), ("burst", _on(520)), ("rug", _any(("owned", 248), _on(529))), ("carpet", _on(529)), ("ceremony", _on(530)),
+     ("armour", _on(531)), ("shield", _on(541)), ("self", _on(547)), ("demon", _on(562)), ("helm", _on(570)), ("frozen", _on(578)), ("rusted", _on(586)), ("pendant", _on(587)),
+     ("mo", _on(600)), ("welda", _on(604)), ("sword", _on(607)), ("legend", _on(609)), ("dhuran", _on(616)), ("zenith", _on(618)), ("pegasus", _on(622)), ("dread", ("chapter", 4))),
+    (("pipe", _on(704)), ("tools", _on(706)), ("hope", _on(711)), ("greed", _on(718)), ("chest", _on(721)), ("giant", _on(724)), ("uniform", _on(726)), ("revolt", _on(734)),
+     ("blackmar", _on(738)), ("orb", _on(740)), ("isaac", _on(742)), ("benjamin", _on(743)), ("portal", _on(747)), ("mortamor", _any(_on(750), ("chapter", 5)))),
+    (("fungeon", _on(802)), ("nokturnus", _on(825))))
+JOURNAL_TEXTS = {f"mobile/dq{n}": f"gl.journal.dq{n}" for n in (4, 5, 6)}
+JOURNALS.update({"mobile/dq4": DQ4_JOURNAL, "mobile/dq5": DQ5_JOURNAL, "mobile/dq6": DQ6_JOURNAL})
+# the three games the same prices (their jukebox: _dq456_prices), free once met in the enhanced game; a tab shows once the game has it (CLAUDE.md, the rules every game follows)
+PRICES.update({k: {**TABS, "journal": JOURNAL_PRICE, **{f"journal.{s}": JOURNAL_STEP_PRICE for s, _, _ in JOURNALS[k]}} for k in JOURNAL_TEXTS})
 MODULES = {"nes/dq1": PORT / "achievements.py", "famicom/dq1": PORT / "achievements.py",
            **{f"mobile/dq{n}": DQ456 / "persistence" / f"achievements{'' if n == 4 else f'_dq{n}'}.py" for n in (4, 5, 6)}}
 FINISHED = "dragonlord"                                    # (the game finished once: the achievements' contents shown)
@@ -245,7 +274,7 @@ def _dq456_free(data, facts):
 
 
 def journal_names(key, lang):
-    """{bXXXXXXX#N: the game's name in `lang`} of the names a game's journal uses (its hub texts in that language and in English)."""
+    """{bXXXXXXX#N: the game's name in `lang`} of the names a game's journal uses (its hub texts in that language and in English), a map's (b1007000, b1008000) its place's: cut at its colon."""
     import re
     from translation.pack import Pack, fields, pack_path
     from . import sound_contexts
@@ -256,7 +285,8 @@ def journal_names(key, lang):
         for k, v in texts.items():
             if k.startswith(JOURNAL_TEXTS[key] + "."):
                 refs.update(re.findall(r"\{(b\d{7}#\d+)\}", fields(v).get("text") or ""))
-    return sound_contexts.game_names(key, lang, refs) if refs else {}
+    names = sound_contexts.game_names(key, lang, refs) if refs else {}
+    return {k: re.split(r"\s*[:：]", v)[0] if k.startswith(("b1007", "b1008")) else v for k, v in names.items()}
 
 
 def _free(platform, game, obtained, facts):
@@ -266,6 +296,16 @@ def _free(platform, game, obtained, facts):
              "sound": [n - SOUND_BASE for n in seen.get("sounds", ())], "item": seen.get("items", ())}
     items = [f"{kind}.{n}" for kind, numbers in given.items() for n in sorted(numbers) if n in ITEMS[kind][0]]
     return items + _designer_free(platform, game, seen, set(facts.get("owned", ())), FINISHED in obtained)
+
+
+def _adventure_log(platform, game, adventure):
+    """What the adventure log that holds an adventure says (hub/maps4.py log; DQ IV, V, VI), or {}: what it did where the port noted nothing (before it did, on the phone)."""
+    key = f"{platform}/{game}"
+    if key not in JOURNAL_TEXTS:
+        return {}
+    from . import maps4
+    file = next((f for mode, n, f in progress._dq456_logs(game) if progress._dq456_id(mode, n) == adventure), None)
+    return file and maps4.log(key, str(file), file.stat().st_mtime) or {}
 
 
 def journal(platform, game, adventure=None):
@@ -284,8 +324,9 @@ def journal(platform, game, adventure=None):
     explored = record.get("explored") if isinstance(record.get("explored"), dict) else {}
     times = record.get("times") if isinstance(record.get("times"), dict) else {}
     flags = facts.get("flags") if isinstance(facts.get("flags"), dict) else {}
-    held = {**{k: set(facts.get(k) or ()) for k in ("owned", "joined", "switches")}, "map": set(explored.get("maps") or ()),
-            "chapter": range(facts["chapter"] + 1 if isinstance(facts.get("chapter"), int) else 0)}
+    log = _adventure_log(platform, game, ident)
+    held = {**{k: set(facts.get(k) or ()) for k in ("owned", "joined")}, "switches": {*(facts.get("switches") or ()), *log.get("switches", ())}, "map": set(explored.get("maps") or ()),
+            "chapter": range(max(facts["chapter"] if isinstance(facts.get("chapter"), int) else 0, log.get("chapter", 0)) + 1)}
 
     def met(c):
         if c[0] == "any":

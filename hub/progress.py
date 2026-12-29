@@ -373,13 +373,15 @@ def _normal(platform, game, adventure):
 
 
 def last_adventure(platform, game):
-    """(id, its record: what it did, the port's game_rules.py "achievements") of the adventure played last (its rules' file
-    written last), or (None, {}); the dq456 port's: the id of the log that holds it, if any (saves)."""
-    key, logs = f"{platform}/{game}", {}
+    """(id, its record: what it did, the port's game_rules.py "achievements") of the adventure played last (its rules'
+    file written last, one that did nothing left out), or (None, {}); the dq456 port's: the id of the log that holds it,
+    if any (saves), and with nothing noted of any, the log written last."""
+    key, logs, newest = f"{platform}/{game}", {}, None
     if key in DQ456_PROGRESS:
-        folders, logs = [_dq456_saves(game, mode) / "rules" for mode in BONUS_MODES], {f: i for i, f in _dq456_rules(game).items()}
-        shown = {_dq456_id(mode, x): _dq456_id(mode, k) for mode, n, k, _ in _dq456_shown(game) for x in (n, k)}
+        folders, logs, kept = [_dq456_saves(game, mode) / "rules" for mode in BONUS_MODES], {f: i for i, f in _dq456_rules(game).items()}, _dq456_shown(game)
+        shown = {_dq456_id(mode, x): _dq456_id(mode, k) for mode, n, k, _ in kept for x in (n, k)}
         logs = {f: shown.get(i, i) for f, i in logs.items()}      # (the log as the menus show it)
+        newest = max(((f.stat().st_mtime, _dq456_id(mode, k)) for mode, _, k, f in kept), default=(0, None))[1]
     else:
         name = _rom_name(key) if key in GAMES else None
         folders = [SAVES / key / "savestates" / name / "rules"] if name else []
@@ -390,9 +392,9 @@ def last_adventure(platform, game):
     for f in files:
         doc = _json(f)
         record = doc.get("achievements") if isinstance(doc, dict) else None
-        if isinstance(record, dict) and doc.get("mode") != "normal":
+        if isinstance(record, dict) and doc.get("mode") != "normal" and isinstance(record.get("facts"), dict) and any(record["facts"].values()):
             return logs.get(f, f.stem), record
-    return None, {}
+    return newest, {}
 
 
 def speedruns(platform, game):

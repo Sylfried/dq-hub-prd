@@ -39,7 +39,7 @@ DQ4_TABLES = {"anim": (0xff55c, 1123, 0x18, 0x100a4), "effect": (0x244e4c, 201, 
               "item": (0xd0f3c, 174, 0x20, 1187934), "opinion": (0xef2f1, 174, 0x1c, 4284), "shop": (0xfa361, 19, 208, 26), "shop5": (0xfb2d5, 36, 208, 26)}
 ITEM_KIND = {4: 26, 5: 32, 6: 33}                       # where an item's kind is in its row (1: a weapon); its name: b1000000, the item less one
 MSG_FOLDERS = {"en-us": "en", "ja-jp": "ja", "ko-kr": "ko", "zh-cn": "sl", "zh-tw": "tl"}
-MONSTERS, SPELLS, ITEMS = "b1002000", "b1003000", "b1000000"
+MONSTERS, SPELLS, ITEMS, MAPS = "b1002000", "b1003000", "b1000000", "b1007000"
 # The kind of a monster's action without a name, from the game's English message for it (the first that matches).
 KINDS = (("backup", r"calls for backup|shouts for|calls for \w+ servants"),
          ("defend", r"\bdefends\b"), ("curse", r"\bcurse\b"), ("dance", r"\bdanc"),
@@ -173,9 +173,15 @@ def _apk_texts(game, folder, files):
     return out
 
 
+def _ds_key(game, key):
+    """The DS ROM's key of a name: the same number, but DQ VI's items and maps, one further."""
+    file, n = key.split("#")
+    return f"{file}#{int(n) + 1}" if game == "mobile/dq6" and file in (ITEMS, MAPS) else key
+
+
 def _official_texts(game, code, keys):
     """{key: text} in a language of the European DS ROM, as the language pack takes it (its own texts, the official text
-    of the key it names, with its corrections); {} without the translation's cache (the hub's "Read my files")."""
+    of the key it names, with its corrections; a name it leaves out: the DS ROM's); {} without the translation's cache (the hub's "Read my files")."""
     try:
         cache = sources.load(game)
     except (OSError, ValueError):
@@ -190,7 +196,7 @@ def _official_texts(game, code, keys):
         if f.get("text"):
             out[k] = f["text"]
             continue
-        ref = official_key(e, k) if e is not None else None
+        ref = official_key(e, k) if e is not None else _ds_key(game, k)
         text = official.get(ref) if ref else None
         if text and f.get("edits"):
             text = apply_edits(text, f["edits"]) or text
@@ -218,11 +224,12 @@ def names(game, code):
 
 def name(text, capital=True):
     """A name as a title shows it: the singular of a noun (its @4 part, else a label's @1), without the codes and the
-    marks of a line break (;); `capital`: its first letter a capital (a title's; not a sentence's words)."""
+    marks of a line break (;, in Korean in place of a space); `capital`: its first letter a capital (a title's; not a sentence's words)."""
     if not text:
         return ""
     m = re.search(r"@4([^@]*)", text) or re.search(r"@1([^@]*)", text)
     s = m.group(1) if m else re.sub(r"@[0-9a-z]", "", text)
+    s = re.sub(r"(?<=[가-힣]);(?=[가-힣])", " ", s)
     s = re.sub(r"%[a-z]", "", s).replace("@", "").replace("$", "").replace(";", "").replace("\n", " ")
     s = re.sub(r"\s+", " ", s).strip()
     return s[:1].upper() + s[1:] if capital and s and s[0].isalpha() and s[0].islower() else s
@@ -242,10 +249,7 @@ def game_texts(game, code, keys):
         if code in MSG_FOLDERS and code != "en-us":
             mine.update(_apk_texts(game, MSG_FOLDERS[code], files))
         elif code not in MSG_FOLDERS:
-            got, same = _official_texts(game, code, keys), {}
-            if len(got) < len(keys) and sources.ready(game):     # (not read yet, or no DS ROM to read them in: the English)
-                same = sources.load(game).get("official", {}).get("texts", {}).get(code, {})
-            mine.update({**{k: same[k] for k in keys if same.get(k)}, **got})   # (a name the pack leaves out: the DS ROM's, the same number)
+            mine.update(_official_texts(game, code, keys))       # (not read yet, or no DS ROM to read them in: the English)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return {}
     _CACHE[stamp] = out = {k: mine[k] for k in keys if mine.get(k)}

@@ -8,8 +8,8 @@ the port then follows instead of writing back what it had.
 Nothing is noted while a battle is replayed (`paused`), nor in the normal game (`off`: only its run's end told, `on_final`, and, timed, what it did itself, `mine`: its speedrun's moments). An adventure where a cheat was used (`cheated`) notes what it does for itself only: an
 achievement it reaches that was not unlocked is unlocked without points (`unearned`, its card dashed; unlocked later in an adventure without cheats, it
 gives them). Each adventure keeps what it did itself too (`mine`, the same facts, and `done`: the achievements its facts reached; kept in its rules'
-file, game_rules "achievements"; `times`: when the facts of the hub's journal first came; `explored`, the maps it entered, and `worlds`, the tiles of the world maps its party came
-near: the hub's maps): an achievement already unlocked that the adventure reaches again calls
+file, game_rules "achievements"; `times`: when the facts of the hub's journal first came; `explored`, the maps it entered, `opened`, what it opened there, empty containers too, and `worlds`, the tiles of
+the world maps its party came near: the hub's maps): an achievement already unlocked that the adventure reaches again calls
 `on_again` (its card again, dashed, no points).
 
 No achievement is retroactive: it is unlocked when the adventure reaches it, as it happens; what a save or a savestate held when it was loaded (`priming`) unlocks
@@ -63,6 +63,7 @@ SETS = ("beaten", "owned", "joined", "events", "switches", "dropped")      # the
 DATED = ("owned", "joined", "chapter", "switches")             # the facts whose time is kept (the journal's)
 WORLD_SIZES = {'dq4': (256, 192, 192), 'dq5': (256, 192, 192, 192), 'dq6': (256, 256, 256, 192)}      # the world maps' sizes (tiles)
 SIGHT, FIELD_TYPE = 6, 4                                       # how far around the party they are explored; g_Global + 4: the one shown
+OPENS = 2                                                      # an object's animation as it is opened or broken (TownFurnitureObject::openObject; one opened before is loaded with 3)
 WORLDS_EVERY = 300                                             # the steps between two writes of the tiles explored
 DOUBLE_OVER, DOUBLE_TWELFTH, DOUBLE_WON = 824035, 824039, 824049        # poker's double or nothing: over 10000 tokens; its twelfth round; a round won
 
@@ -91,7 +92,8 @@ class Progress:
         self.mine, self.done, self.priming, self.mine_changed = None, set(), None, False      # (priming: until the first check, 'new' game, 'held' by what was loaded, 'untold')
         self.happened = self._no_facts()                          # what happened since the last check, whether the adventure had done it before or not
         self.explored, self.worlds, self._tile, self._worlds_changed = set(), {}, None, False      # the adventure's: its maps; world -> its tiles explored (a bit each)
-        self.times, self.dated = {}, False                        # the adventure's: fact -> when it first came (seconds since 1970); whether they are noted yet
+        self.opened = {}                                          # the adventure's: map -> its objects opened or broken (their numbers), a container with nothing in it too (the game keeps the others alone)
+        self.times = {}                                           # the adventure's: fact -> when it first came (seconds since 1970); none for what was loaded with it (`priming`)
         self.changed = False
         self.steps = 0
         self._arena = False                                       # (the battle played is a monster arena fight)
@@ -127,14 +129,16 @@ class Progress:
         done, without a date); `new`: a new game (nothing done)."""
         self.mine, self.done, self.mine_changed = self._no_facts(), set(), True; self._cursed = frozenset()
         self.priming = 'new' if new else 'held' if isinstance(record, dict) else 'untold'
-        self.times, self.dated = {}, new
+        self.times = {}
         record_ = record if isinstance(record, dict) and not new else {}
         self.explored = set() if new else {m for m in record_["maps"] if isinstance(m, str)} if isinstance(record_.get("maps"), list) else set(self.maps)      # (kept before: all those seen)
         self.worlds, self._tile, self._worlds_changed = self._worlds_of(record_.get("worlds")), None, False
+        opened = record_.get("opened") if isinstance(record_.get("opened"), dict) else {}
+        self.opened = {m: {i for i in v if isinstance(i, int)} for m, v in opened.items() if isinstance(v, list)}
         if new: return
         if isinstance(record, dict):
-            times = record.get("times"); self.dated = isinstance(times, dict)
-            if self.dated: self.times = {k: v for k, v in times.items() if isinstance(v, (int, float))}
+            times = record.get("times")
+            if isinstance(times, dict): self.times = {k: v for k, v in times.items() if isinstance(v, (int, float))}
             self.mine = self._facts_of(record.get("facts")); self.done = {n for n in record.get("done", ()) if n in self.points}; self.mine_changed = False
 
     def loaded(self):
@@ -151,7 +155,7 @@ class Progress:
         if self.mine is None or not self.mine_changed: return None
         self.mine_changed = False
         record = {"facts": self._kept(self.mine), "done": sorted(self.done), "times": dict(self.times)}
-        record.update(maps=sorted(self.explored), worlds={str(n): base64.b64encode(zlib.compress(bytes(b))).decode() for n, b in self.worlds.items()})
+        record.update(maps=sorted(self.explored), opened={m: sorted(v) for m, v in self.opened.items()}, worlds={str(n): base64.b64encode(zlib.compress(bytes(b))).decode() for n, b in self.worlds.items()})
         self._worlds_changed = False
         return record
 
@@ -165,8 +169,14 @@ class Progress:
         return out
 
     def _explore(self, engine, st, game_map):
-        """What the adventure explores: the map it is on; on a world map, the tiles around its party (written every WORLDS_EVERY steps)."""
-        if isinstance(game_map, str) and game_map and game_map not in self.explored: self.explored.add(game_map); self.mine_changed = True
+        """What the adventure explores: the map it is on, what it opens there; on a world map, the tiles around its party (written every WORLDS_EVERY steps)."""
+        if isinstance(game_map, str) and game_map:
+            if game_map not in self.explored: self.explored.add(game_map); self.mine_changed = True
+            opens = set()
+            for kind, *v in getattr(st, 'object_cmds', ()):
+                if kind == 'map': opens = set()                   # (what comes before: the map left's)
+                elif kind == 'anim' and v[1] == OPENS: opens.add(v[0])
+            if opens - self.opened.get(game_map, set()): self.opened.setdefault(game_map, set()).update(opens); self.mine_changed = True
         if self._worlds_changed and self.steps % WORLDS_EVERY == 0: self.mine_changed = True
         cam = (getattr(st, 'field', None) or {}).get('cam') if st.part == _part_field() else None
         tile = (int(cam[0]) >> 4, int(cam[1]) >> 4) if cam else None
@@ -216,7 +226,7 @@ class Progress:
             else: facts[name] = value
             if mine:
                 self.mine_changed = True
-                if self.dated and name in DATED: self.times.setdefault("%s.%s" % (name, value), round(time.time()))
+                if self.priming not in ('held', 'untold') and name in DATED: self.times.setdefault("%s.%s" % (name, value), round(time.time()))
             else: self.changed = True
 
     def _event(self, name):
@@ -339,7 +349,7 @@ class Progress:
         try: self._state(engine)
         except Exception: return
         self._check()
-        if self.settled(): self.priming = None; self.dated = True          # (a log loaded: its party is whole only once the priest's words are over)
+        if self.settled(): self.priming = None          # (a log loaded: its party is whole only once the priest's words are over)
 
     def _arena_fight(self, engine):
         """The battle under way is a monster arena fight (not the party's)."""

@@ -88,6 +88,8 @@ class ProgressV2(PR.Progress):
                   "owned": len(self.facts["owned"] & set(A.ITEMS))}
         levels = self.facts["levels"]; counts["level99"] = sum(any(levels.get(str(n), 0) >= 99 for n in who) for who in A.LEVEL_99)
         bits = bytes(c.mem(X(GLOBAL_FLAGS), 0x80)); flag = lambda n: bits[n >> 3] >> (n & 7) & 1
+        for n in range(8 * len(bits)):
+            if flag(n): self._fact("switches", n)
         if all(flag(n) for n in ZOOM[self.game]): self._event("zoom_all")
         counts.update(self._own(engine, members, flag))
         for k, v in counts.items(): self._fact("counts", (k, v))

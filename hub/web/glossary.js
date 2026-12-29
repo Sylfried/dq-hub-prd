@@ -37,35 +37,39 @@ function glItemUnknown() {
 // A list on the left, numbered, on two columns read from left to right, then down (the items by kind), the sheet of the
 // one chosen on the right; a click in the list brings its sheet. One not known: "???" in the list, its sheet a question mark and
 // "???", a click on it unlocks it; one unlocked by hand: a click on its sheet hides it again (their tooltips say which).
-// rows: [{b: its bonus key, num, name: its name or null, icon: html, more: html after its name, known, hand, head: a heading before it}]; o: {tab, sheet(r), at, pick(r, card), most: the widest a column needs}
+// rows: [{b: its bonus key, num, name: its name or null, icon: html, more: html after its name, known, hand, head: a heading before it}]; o: {tab, sheet(r), at, pick(r, card, again: its sheet drawn again), most: the widest a column needs;
+// a row that holds several things: on(r), the one its sheet shows ({b, known, hand, name, num}; the sheet also says what is not known of it), all: every key}
 function glShelf(box, rows, o) {
+  const on = o.on || ((r) => r);
   const tip = (r) => (!r.known ? ` title="${esc(glBuyLabel(r.b))}"` : r.hand ? ` title="${esc(t("bonus.hide"))}"` : "");
-  const card = (r) => `<article class="gisheet panel${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${r.known && !r.hand ? "" : " glclick"}${
-    glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}"${tip(r)}></article>`;
-  const fill = (r, el) => { if (!el.dataset.ready) { el.dataset.ready = 1; el.innerHTML = (r.known && !r.hand ? "" : glPress((r.known ? t("bonus.hide") : glBuyLabel(r.b)) + " : " + (r.known ? r.name : r.num))) + (r.known ? o.sheet(r) : glItemUnknownOf(r)); } };
+  const card = (r) => ((r = on(r)), `<article class="gisheet panel${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${r.known && !r.hand ? "" : " glclick"}${
+    glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}"${tip(r)}></article>`);
+  const fill = (r, el) => { if (!el.dataset.ready) { const x = on(r); el.dataset.ready = 1; el.innerHTML = (x.known && !x.hand ? "" : glPress((x.known ? t("bonus.hide") : glBuyLabel(x.b)) + " : " + (x.known ? x.name : x.num))) + (x.known || o.on ? o.sheet(r) : glItemUnknownOf(r)); } };
   const aside = `<aside class="glshelfl panel">${rows.map((r) => `${r.head || ""}<button type="button" class="glirow${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}">
       <span class="ginum muted small">${r.num}</span><span class="giname">${r.icon || ""}${r.known ? `<span>${esc(r.name || GL_UNKNOWN)}</span>${r.more || ""}` : `<span class="mystery">${GL_UNKNOWN}</span>`}</span></button>`).join("")}</aside>`;
   box.classList.add("glshelves"); box.dataset.shelf = o.tab;
   let at = -1;
   const click = (ev, k) => {                                  // (the sheet shown: a click unlocks it, or hides it again)
-    const r = rows[k];
+    const r = on(rows[k]);
     if (k !== at || ev.target.closest("button:not(.glpress), .ftclick") || (r.known && !r.hand)) return;
-    if (!r.known) glBuy(r.b); else glHide(r.b, rows.map((x) => x.b));
+    if (!r.known) glBuy(r.b); else glHide(r.b, o.all || rows.map((x) => x.b));
   };
   box.innerHTML = aside + `<div class="glshelf"></div>`;
   const list = [...box.querySelectorAll(".glshelfl button.glirow")], place = box.querySelector(".glshelf"), side = box.firstElementChild;
-  side.classList.add("measured");                             // (as many columns as there is room for: as wide as the names, but the few longest, written smaller to fit there)
-  const wide = list.map((x) => x.getBoundingClientRect().width), cell = Math.min(o.most || 1e4, Math.ceil(wide.slice().sort((a, b) => b - a)[Math.floor(wide.length * .04)] || 0) + 1);
-  const small = list.flatMap((x, k) => { const n = wide[k] > cell && x.querySelector(".giname > span:not(.gsicon, .giicon, .small)"), w = n && n.getBoundingClientRect().width; return n ? [[n, Math.max(.8, 1 - (wide[k] - cell) / w)]] : []; });
-  small.forEach(([n, k]) => (n.style.fontSize = Math.floor(k * 1000) / 10 + "%"));
+  side.classList.add("measured");                             // (as many columns as there is room for: as wide as the names known, but the few longest, written smaller where they do not fit)
+  const wide = list.map((x) => x.getBoundingClientRect().width), named = wide.filter((w, k) => rows[k].known).sort((a, b) => b - a), cell = Math.min(o.most || 1e4, Math.ceil(named[Math.floor(named.length * .04)] || Math.max(0, ...wide)) + 1);
+  const small = list.flatMap((x, k) => { const n = wide[k] > cell && x.querySelector(".giname > span:not(.gsicon, .giicon, .gssigns, .small)"); return n ? [[n, wide[k], n.getBoundingClientRect().width]] : []; });
   side.style.setProperty("--cell", cell + "px");
   side.classList.remove("measured");
+  const room = small.length ? list[0].getBoundingClientRect().width : 0;
+  small.forEach(([n, all, w]) => (n.style.fontSize = Math.min(100, Math.floor(Math.max(.8, 1 - (all - room) / w) * 1000) / 10) + "%"));
   const go = (k, first) => {
     at = k; list.forEach((x, j) => x.setAttribute("aria-pressed", j === k)); list[k].scrollIntoView({ block: "nearest" });
     place.innerHTML = card(rows[k]); const el = place.firstElementChild;
-    fill(rows[k], el); o.pick(rows[k], el);
+    fill(rows[k], el); o.pick(rows[k], el, () => go(k));
     if (!first) { el.classList.remove("glreveal"); void el.offsetWidth; el.classList.add("glreveal"); }
     el.onclick = (ev) => click(ev, k);
+    return el;
   };
   list.forEach((x, k) => (x.onclick = () => go(k)));
   if (rows.length) go(Math.max(0, o.at), true);

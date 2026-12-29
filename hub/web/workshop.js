@@ -68,8 +68,9 @@ function diff(a, b) {          // word by word: the words added underlined, thos
   const flush = () => {
     if (!run) return;
     const text = esc(words.join(" "));
-    out += (start ? "" : " ") + (run === "=" ? text : run === "+" ? `<ins>${text}</ins>` : `<del>${text}</del>`);
-    start = false; run = null; words = [];
+    if (run === "-") out += start ? `<del>${text} </del>` : `<del> ${text}</del>`;        // (with its space: where the words removed are left out, nothing stays of them)
+    else { out += (start ? "" : " ") + (run === "=" ? text : `<ins>${text}</ins>`); start = false; }
+    run = null; words = [];
   };
   for (const [k, w] of parts) {
     if (w === "\n") { flush(); out += "<br>"; start = true; continue; }
@@ -314,7 +315,7 @@ function gameText(raw, r, lang) {            // lang: the language of its window
     s = s.replace(/\{([a-z_]+)\}/g, (m, w) => w === "s" ? (one ? "" : "s") : DW_SHOWN[w] != null ? DW_SHOWN[w] : val(w) != null ? keyMark(val(w)) : w === "hero" ? keyMark(t("chip.hero")) : /^[0-9a-f]{2}$/.test(w) ? "" : keyMark(w));
     return { who: "", pages: [s] };
   }
-  s = s.replace(/^@a(.*?)@b/, (m, n) => { who = n; return ""; }).replace(/\r?\n@c\d+@$/, "");
+  s = s.replace(/^@a(.*?)@b/, (m, n) => { who = n; return ""; }).replace(/\r?\n@c\d+@$/, "").replace(/^[\ufffd\xfe]+/, "");
   if (/^(?:@0[A-Z])?@[0-9]/.test(s)) {                      // a label, the fields of a name: what a list shows
     const f = {};
     for (const m of s.matchAll(/@(\d)([^@]*)/g)) f[m[1]] = m[2];
@@ -336,15 +337,15 @@ function winHtml(r, raw, base, mine, lang) {      // base: the text it is compar
   if (!cls) return base != null ? diff(plain(base, r.names), plain(raw, r.names)) : fmt(raw, false, r.names);
   const z = r.zone || {}, g = gameText(raw, r, lang);
   const menu = cls === "w-dq" && !r.file.startsWith("b0") ? " w-menu" : "";
-  const fixed = ["list", "label", "button", "cell"].includes(z.kind) || (cls === "w-nes" && z.kind !== "dialog");
-  const look = cls !== "w-dq" || r.file.startsWith("b0") ? "" : { button: " w-plate w-btn", list: " w-plate", cell: "", label: " w-bare" }[z.kind] ?? "";   // (the menus: a button or a name of a list on its plate, a cell in its window, a label whose place is unknown with no frame)
-  const btn = z.kind === "button";
+  const fixed = ["label", "button", "cell"].includes(z.kind) || (cls === "w-nes" && z.kind !== "dialog");
+  const look = cls !== "w-dq" || r.file.startsWith("b0") ? "" : { button: " w-plate w-in", cell: " w-in", label: " w-bare" }[z.kind] ?? "";   // (the menus: a button on its plate, a cell in its window, a label whose place is unknown with no frame)
+  const btn = z.kind === "button", side = menu ? z.align : null;      // (where its text starts in the room: from the left, in the middle, up to the right)
   const m = r.measure || {};
   const over = mine && (m.over || r.checks.some((c) => c.code === "too_long"));
-  const size = (z.width ? `width:calc(${z.width} * var(--u) + 2 * var(--pad));` : "") + (z.lines ? `height:calc(${z.lines} * var(--lh) + 2 * var(--pad));` : "")
-    + (z.height ? `height:calc(${z.height} * var(--u));` : "");
+  const size = (z.width ? `width:calc(${z.width} * var(--u) + ${side === 1 ? 0 : menu ? 1 : 2} * var(--pad));` : "") + (z.lines ? `height:calc(${z.lines} * var(--lh) + 2 * var(--pad));` : "")
+    + (z.height ? `height:calc(${z.height} * var(--u));` : "") + (side != null ? `align-items:${["flex-start", "center", "flex-end"][side]};padding-${["right", "inline", "left"][side]}:0;` : "");
   if (!g.pages.some((p) => p.trim())) return "";                     // (an empty text: no window)
-  const box = (html, plate) => `<div class="win ${cls}${menu}${look}${fixed ? " fixed" : ""}${over ? " over" : ""}" style="${size}">${plate && g.who ? `<div class="plate">${esc(g.who)}</div>` : ""}${btn ? `<span>${html}</span>` : html}</div>`;
+  const box = (html, plate) => `<div class="win ${cls}${menu}${look}${fixed ? " fixed" : ""}${z.lines ? " full" : ""}${over ? " over" : ""}" style="${size}">${plate && g.who ? `<div class="plate">${esc(g.who)}</div>` : ""}${side != null ? `<span>${html}</span>` : html}</div>`;
   const text = (x) => keysHtml(esc(x).replace(/\r?\n/g, "<br>"));
   if (base != null) return box(keysHtml(diff(gameText(base, r, lang).pages.join("\n"), g.pages.join("\n"))), true);
   return `<div class="pages">${g.pages.map((p, i) => box(text(p), i === 0)).join("")}</div>`;
@@ -1180,20 +1181,23 @@ function renderDetail() {
   counter();
 }
 
-// Beside "Your translation": the letters typed / the room of the place (Dragon Warrior), or the width in the game's
-// font / the room of the place where the text shows, the width alone when that room is unknown (DQ IV-VI).
+// Beside "Your translation": what is typed / the room of its place in the game, then whether it fits there (Dragon Warrior: letters; DQ IV-VI: the width in the game's font, the lines
+// when there are too many; a message the game breaks itself always does; a place not known: measured against the English beside it, and said).
 function counter() {
   const el = $("count-chars"), d = S.detail;
   if (!el || !d) return;
-  const info = d.info || {};
-  if (info.limit) {
+  const limit = (d.info || {}).limit, m = d.measure || {}, said = [];
+  let over = !!m.over;
+  if (limit) {
     const n = readForm().text != null ? unEmpty(readForm().text).length : 0;
-    el.textContent = t("count.chars", { n, max: info.limit });
-    el.classList.toggle("over", n > info.limit);
-  } else if (d.measure && d.measure.width != null) {
-    el.textContent = d.measure.max ? t("count.width", { n: d.measure.width, max: d.measure.max }) : t("count.px", { n: d.measure.width });
-    el.classList.toggle("over", !!d.measure.over || (!!d.measure.max && d.measure.width > d.measure.max));
-  } else el.textContent = "";
+    over = n > limit;
+    said.push(t("count.chars", { n, max: limit }));
+  } else if (m.width != null) said.push(m.over === "room_lines" ? t("count.lines", { n: m.lines, max: m.max_lines }) : t("count.width", { n: m.width, max: Math.floor(m.max) }));
+  if (m.auto) said.push(t("fit.auto"));
+  else if (said.length) said.push(t(over ? "fit.no" : "fit.yes"));
+  if (m.exact === false) said.push(t("fit.guess"));
+  el.textContent = said.join(" · ");
+  el.classList.toggle("over", over);
 }
 
 // A change saved in the pack: its row again, how far the language is (the list of languages too); then the same text,

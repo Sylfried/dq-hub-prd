@@ -402,7 +402,7 @@ def stage(key, name):
         kind = "door" if "door" in label else "chest" if "tbox" in label else "other"
         t = things.setdefault((kind, o["uid"] or -1 - o["i"]), {**(row or {}), "i": [], "kind": kind, "x": r3(o["pos"][0]), "y": r3(o["pos"][1]), "z": r3(o["pos"][2])})
         t["i"].append(o["i"])
-    out["things"] = [dict(t, n=n) for (_, n), t in things.items() if t["kind"] == "door" or t.get("item") or t.get("gold") or t.get("monster") or t["kind"] == "chest"]
+    out["things"] = [dict(t, n=n) for (_, n), t in things.items() if t["kind"] in ("door", "chest") or n in out["sounds"] or t.get("item") or t.get("gold") or t.get("monster")]      # (the empty containers too)
     script = _asset(key, f"script/{name}.bin")
     out["people"] = people(key, script, name) if script else []
     uids = {o["uid"] for o in (c or {}).get("objects", ()) if o["uid"]}
@@ -644,7 +644,7 @@ def world(key, n):
 # --- the list of its maps, for their menu ---
 def listing(key, lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
-    label (hub/gallery4.py dq4_map_label)}]}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops,
+    label (hub/gallery4.py dq4_map_label)}], story: when it is reached (_story)}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops,
     sheets: the characters' it has, none as long as they were not drawn}; none without the port's maps."""
     from . import sound_contexts
     all_ = gallery4.dq4_map_names(key)
@@ -656,6 +656,7 @@ def listing(key, lang):
     common = {"worlds": list(world_ids(key)), "wells": wells(key), "outside": outside(key), "shops": shops(key), "sheets": gallery4.sheets(key)}
     if _own(key):
         groups, worlds = _own(key).groups(key, lang, names)
+        _story(key, groups, _own(key).steps(key))
         return {**common, "names": worlds, "groups": groups, "members": {}, "chapters": _own(key).chapters(key, {m["id"] for g in groups for m in g["maps"]})}
     places = named([f"b1007000#{n}" for n in gallery4.DQ4_PLACE_OF.values()])
     groups = {}
@@ -669,9 +670,28 @@ def listing(key, lang):
         g["maps"].append({"id": name, "label": label})
     for g in groups.values():                                # (a place's outside first)
         g["maps"].sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
+    _story(key, list(groups.values()), ((step, n, name) for step, n, name in sorted(_steps()) if step))      # (0: the prologue)
     members = named([f"b1001000#{n - 1}" for n in MEMBERS if n > 2])
     return {**common, "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
             "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names)}
+
+
+def _story(key, groups, steps):
+    """Each place's "story": {a chapter: the first of the story's steps there}; one it does not go to: just after the nearest place of its world."""
+    of = {place_code(key, m["id"]): g for g in groups for m in g["maps"]}
+    for g in groups:
+        g["story"] = {}
+    for step, chapter, name in steps:
+        if place_code(key, name) in of:
+            of[place_code(key, name)]["story"].setdefault(chapter, step)
+    on, spots = outside(key), {(n, p["id"]): (p["x"], p["y"]) for n in range(len(WORLDS[key])) for p in symbols(key, n)}
+    at = lambda g: next(((on[m["id"]][0], *spots[tuple(on[m["id"]])]) for m in g["maps"] if m["id"] in on and tuple(on[m["id"]]) in spots), None)      # noqa: E731
+    known = [(at(g), g["story"]) for g in groups if g["story"] and at(g)]
+    for g in groups:
+        here = None if g["story"] else at(g)
+        near = min(((x - here[1]) ** 2 + (y - here[2]) ** 2, i) for i, ((n, x, y), _) in enumerate(known) if n == here[0]) if here and any(p[0] == here[0] for p, _ in known) else None
+        if near:
+            g["story"] = {chapter: step + 0.5 for chapter, step in known[near[1]][1].items()}
 
 
 # --- the story: what each chapter holds (assets/param/param_player_event1-4.dat: the game's own steps, rows of 156 bytes: + 0 its
@@ -689,7 +709,6 @@ def _steps():
 def chapters(names):
     """{a chapter (6: after the end): {maps: the first two letters of those it goes to (none: every one), start: the map it starts on, choice: its
     characters, steps: [[a step of the game, what was just done: a step of the hub's journal (hub/bonus.py), or none: its start]]}}."""
-    from . import bonus
     d, on, at = _asset(DQ4, "param/param_player_flag.dat"), set(), []
     for i in range((len(d) - 4) // 16):
         r = struct.unpack_from("<5H", d, 4 + 16 * i)
@@ -702,24 +721,32 @@ def chapters(names):
         c = out.setdefault(n, {"start": name if name in names else names[0], "choice": list(CHOICE[n]), "steps": [[step, None]], "last": step})
         c["last"] = step
         codes.setdefault(n, set()).add(name[:2])
-    first = {n: c["steps"][0][0] for n, c in out.items()}
-    switch = lambda done: done[1] if done[0] == "switches" else next(filter(None, map(switch, done[1:])), None) if done[0] == "any" else None      # noqa: E731
-    for name, done, _ in bonus.DQ4_JOURNAL:
-        n = switch(done)
-        step = next((i for i, flags in enumerate(at) if n in flags), None) if n is not None else None
-        c = next((c for k, c in out.items() if step is not None and first[k] <= step <= c["last"]), None)
-        if c is None or step < c["steps"][-1][0]:
-            continue
-        if step == c["steps"][-1][0]:                        # (two things done at once: the last one)
-            c["steps"].pop()
-        c["steps"].append([step, name])
+    journal_steps(DQ4, at, out)
     later = codes[6] - set().union(*(v for k, v in codes.items() if k < 6))
     for n, c in out.items():
         c["maps"] = sorted(codes[n]) if n < 5 else sorted({x[:2] for x in names} - later) if n == 5 else None
         if n >= 5 and "hcout" in names:
             c["start"] = "hcout"
-        del c["last"]
     return out
+
+
+def journal_steps(key, at, chapters):
+    """Adds to each chapter's steps ([its first one], up to its "last", taken out) those of the hub's journal, each at the first of the game's
+    steps whose switches (`at`: a set a step) hold its own."""
+    from . import bonus
+    first = {n: c["steps"][0][0] for n, c in chapters.items()}
+    switch = lambda done: done[1] if done[0] == "switches" else next(filter(None, map(switch, done[1:])), None) if done[0] == "any" else None      # noqa: E731
+    for name, done, _ in bonus.JOURNALS.get(key, ()):
+        n = switch(done)
+        step = next((i for i, flags in enumerate(at) if n in flags), None) if n is not None else None
+        c = next((c for k, c in chapters.items() if step is not None and first[k] <= step <= c["last"]), None)
+        if c is None or step < c["steps"][-1][0] or step == c["steps"][0][0]:
+            continue
+        if step == c["steps"][-1][0]:                        # (two things done at once: the last one)
+            c["steps"].pop()
+        c["steps"].append([step, name])
+    for c in chapters.values():
+        del c["last"]
 
 
 # --- a map as the game has it at a moment of the story: asked to the game's own engine, the port's (its core/map_state.py), a
@@ -839,8 +866,9 @@ FINAL = {DQ4: (174, *range(205, 211)), "mobile/dq5": range(231, 235), "mobile/dq
 
 
 def explored(key, record, state):
-    """What an adventure explored: {maps: the port's notes (its rules' file), none: kept before them, worlds: [the tiles of each
-    world it saw, a bit each, base64, with the game's own veil], won: its last boss defeated}."""
+    """What an adventure explored: {maps: the port's notes (its rules' file), none: kept before them, opened: {a map: [its objects
+    opened, an empty container too]}, worlds: [the tiles of each world it saw, a bit each, base64, with the game's own veil], won: its
+    last boss defeated}."""
     import base64
     import zlib
     import numpy as np
@@ -858,8 +886,8 @@ def explored(key, record, state):
             veil = np.array([[row >> x & 1 for x in range(16)] for row in state["veil"][n]], np.uint8)
             seen = seen | np.repeat(np.repeat(1 - veil, 16, 0), 16, 1)
         worlds.append(base64.b64encode(np.packbits(seen).tobytes()).decode())
-    maps = record.get("maps")
-    return {"maps": [m for m in maps if isinstance(m, str)] if isinstance(maps, list) else None, "worlds": worlds,
+    maps, opened = record.get("maps"), record.get("opened")
+    return {"maps": [m for m in maps if isinstance(m, str)] if isinstance(maps, list) else None, "opened": opened if isinstance(opened, dict) else {}, "worlds": worlds,
             "won": bool(set(FINAL[key]) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
 
 

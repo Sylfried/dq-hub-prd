@@ -951,7 +951,7 @@ del { color: var(--dim); }
 /* the magnifier (maps.js glLens): a round glass over the pointer, the lands not explored seen through it */
 .gllens { position: absolute; left: 0; top: 0; width: 180px; height: 180px; border-radius: 50%; pointer-events: none; z-index: 3;
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(0, 0, 0, .35), 0 6px 22px rgba(0, 0, 0, .45); }
-.gllenscv { pointer-events: none; }
+.gllenscv, .glhot.peek { pointer-events: none; }
 .revealing .glchest[data-rv=known] .glrv { color: var(--accent); border-color: var(--accent); }
 .win.glpop { --fs: 15px; --lh: 1.35; --pad: .7em .9em .6em; position: absolute; left: 0; top: 0; z-index: 3; width: auto; max-width: min(380px, calc(100% - 16px));
   pointer-events: auto; cursor: auto; user-select: text; }
@@ -1042,12 +1042,13 @@ del { color: var(--dim); }
 .win { box-sizing: border-box; width: 100%; max-width: 100%; position: relative; color: #FFF; background: #000; overflow-wrap: anywhere; }
 .win.w-dq { font: var(--fs)/var(--lh) "gf-message", var(--font); padding: var(--pad); border-radius: 7px;
   box-shadow: inset 0 0 0 1px #8A8A8A, inset 0 0 0 2px #CDCDCD, inset 0 0 0 3px #FFF, inset 0 0 0 4px #848484, inset 0 0 0 5px #292929; }
-.win.w-dq.w-menu { font-family: "gf-menu", var(--font); line-height: calc(19 * var(--u)); }      /* (SE-GARRIR's line step in the menus: 23.5 x 0.8) */
-/* The menus as the game draws them (its sheets, ui_Button / ui_MenuTexture): a button or a name of a list on its plate (a grey gradient in a light
-   edge), a cell in its window (the frame above), a label whose place is not known with no frame. */
+.win.w-dq.w-menu { font-family: "gf-menu", var(--font); line-height: calc(19 * var(--u)); padding-right: 0; }      /* (SE-GARRIR's line step in the menus: 23.5 x 0.8; the room ends at the frame) */
+/* The menus as the game draws them (its sheets, ui_Button / ui_MenuTexture): a button on its plate (a grey gradient in a light edge), a cell in its window (the frame above),
+   a label whose place is not known with no frame. Where the room counts (a menu, a description's two lines), only what the game shows: the words removed left out. */
+.win:is(.fixed, .full) del { display: none; }
 .win.w-dq.w-plate { border-radius: 3px; background: linear-gradient(#585858, #464646 25%, #2B2B2B 62%, #212121 80%, #2E2E2E 94%, #151515);
   box-shadow: inset 0 0 0 1px #A9A9A9, inset 0 1px 0 1px #B4B3B3; }
-.win.w-dq.w-btn { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 0 var(--pad); }   /* (a button: the text in its middle) */
+.win.w-dq.w-in { display: flex; flex-direction: column; justify-content: center; }
 .win.w-dq.w-bare { box-shadow: none; background: transparent; border-radius: 0; }
 .win.w-nes { --px: calc(var(--fs) / 8); font: var(--fs)/var(--lh) "gf-nes", 'IBM Plex Mono', monospace; padding: var(--pad); border-radius: calc(3 * var(--px));
   box-shadow: inset 0 0 0 var(--px) #000, inset 0 0 0 calc(3 * var(--px)) #FCFCFC; }     /* (the game's frame: a line of 2 pixels a pixel inside, at the letters' scale) */
@@ -1090,7 +1091,7 @@ del { color: var(--dim); }
   border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; }
 h3.glirow { margin: 0 0 4px; font-size: calc(16px * var(--k, 1)); font-weight: 700; }
 .glirow:nth-child(even) { background: color-mix(in srgb, var(--surface2) 45%, transparent); }
-.giname { display: flex; align-items: center; gap: 10px; min-width: 0; line-height: 1.3; } .giname > span:not(.gsicon, .giicon, .small) { min-width: 0; padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }     /* (an italic's last letter whole) */ .giicon + span > .small { display: block; }
+.giname { display: flex; align-items: center; gap: 10px; min-width: 0; line-height: 1.3; } .giname > span:not(.gsicon, .giicon, .gssigns, .small) { min-width: 0; padding-right: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }     /* (an italic's last letter whole) */ .giicon + span > .small { display: block; }
 .giicon { --z: 1; --s: calc(max(1, round(var(--z) * var(--dpr, 1), 1)) / var(--dpr, 1)); flex: none; width: calc(32px * var(--s)); height: calc(32px * var(--s)); image-rendering: pixelated;
   background: var(--icons) calc(var(--x) * -32px * var(--s)) calc(var(--y) * -32px * var(--s)) / calc(1024px * var(--s)) no-repeat; }     /* (--s: pixel perfect, a pixel of the game a whole number of the screen's) */
 button.glirow { cursor: pointer; }
@@ -1186,8 +1187,8 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 #app .bgwait { background-image: none !important; }
 /* the hero on the maps: walked, or where the latest save left him */
 .glnpc.glme { pointer-events: none; z-index: 1; }
-.glmbar .glwalkbtn, .glmbar .glrevealbtn { background: var(--surface); }
-.glmbar .glwalkbtn[aria-pressed="true"], .glmbar .glrevealbtn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.glmbar :is(.glwalkbtn, .glrevealbtn, .gllensbtn) { background: var(--surface); }
+.glmbar :is(.glwalkbtn, .glrevealbtn, .gllensbtn)[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 /* Dragon Quest IV's maps (maps4.js): the picture, what answers over it, the party chosen */
 .m4cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .m4way { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid rgba(255, 255, 255, .85); border-radius: 50%;
@@ -1346,6 +1347,8 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .glshelfl h3.glirow:not(:first-child) { margin-top: 12px; }
 .ginum { text-align: right; font-variant-numeric: tabular-nums; }
 /* a shop (shops.js): its place in the game, its sign hung under it, its goods on their shelf, a price tag each */
+.gssigns { flex: none; display: flex; gap: 6px; margin-left: auto; color: var(--dim); }
+.gisheet .gsplace { flex: none; } .opts.gspick { flex: none; margin-top: 12px; } .gspick .opt { min-height: 34px; padding: 4px 12px; gap: 7px; font-size: calc(13.5px * var(--k, 1)); } .gspick + .gsone, .gsplace + .gsone { margin-top: 14px; } .gsone > .gsscene { margin-top: 0; }
 .gsicon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .glirow.unmet .gsicon { background: var(--surface2); color: var(--dim); }
 .gsscene { position: relative; flex: none; height: clamp(170px, 40cqh, 440px); margin: -18px -20px 0; overflow: hidden; background: #0b0d12; image-rendering: pixelated; border-bottom: 3px solid color-mix(in srgb, var(--accent) 55%, #000); }
@@ -1356,7 +1359,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .gshead > .gsicon { width: 64px; height: 64px; border-radius: 14px; background: var(--accent); color: var(--on-accent, #fff); border: 3px solid var(--surface); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
 .gshead > .gsicon svg { width: 34px; height: 34px; }
 .gshead > div { min-width: 0; padding-top: 40px; }
-.gshead h3 { line-height: 1.2; } .gisheet .gshead p { margin: 2px 0 0; }
+.gshead :is(h3, h4) { margin: 0; font-size: calc(20px * var(--k, 1)); color: inherit; line-height: 1.2; } .gisheet .gshead p { margin: 2px 0 0; }
 .gisheet p.gswhen { margin-top: 10px; } .opts.gswhen { margin-top: 12px; }
 .gsshelf { --plank: color-mix(in srgb, var(--accent) 38%, var(--surface2)); display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); row-gap: 18px; }
 .gsgood { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px 0; border: 0; background: none; color: inherit; font: inherit; font-size: calc(13.5px * var(--k, 1)); line-height: 1.25; text-align: center; }

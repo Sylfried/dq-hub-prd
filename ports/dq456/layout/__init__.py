@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from ports.dq456 import paths as CH
+from ports.dq456.layout import text_rooms
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN = 4                                # (a layout made by an older version is made again)
@@ -35,4 +36,4 @@ def prepare():
             print('Reading the original window layout (once, a few minutes)...', flush=True)
             if not _run('ui_il2cpp', 'generate_ui.py'): print('Not read (details in %s): plain menus this time.' % os.path.join(cache, 'ui_generation.log'), flush=True)
         else: print('The structure of the game code could not be read (no internet?): plain menus this time.', flush=True)
-    if os.path.exists(layout) and not os.path.exists(os.path.join(cache, 'ui_text_rooms.json')): _run('text_rooms.py')
+    if os.path.exists(layout) and not text_rooms.current(cache): _run('text_rooms.py')

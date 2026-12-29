@@ -97,7 +97,7 @@ void main() {
 const M4_SFRAG = `#version 300 es
 precision mediump float; uniform vec3 top, bottom; uniform float high; out vec4 o;
 void main() { o = vec4(mix(bottom, top, gl_FragCoord.y / high), 1.); }`;
-// a world: its tiles from the game's texture, the moving ones (the sea...) as the game moves them, what is not explored grey
+// a world: its tiles from the game's texture, the moving ones (the sea...) as the game moves them, what is not explored grey; nothing under the magnifier (lens: drawn before, whole)
 const M4_WVERT = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
 const M4_WFRAG = `#version 300 es
@@ -124,10 +124,11 @@ vec3 at(vec2 p) {
   int told = int(texelFetch(tiles, c, 0).r), n = moving(told & 4095), k = int(texelFetch(kinds, c, 0).r), row = textureSize(atlas, 0).x / 16;
   q = turned(q, told >> 12);
   vec3 v = texelFetch(atlas, ivec2(n % row * 16 + q.x, n / row * 16 + q.y), 0).rgb;
-  if (veiled == 1 && distance(gl_FragCoord.xy, lens.xy) > lens.z && (k & 128) == 0 && (k & 4) == 0 && !((k & 8) != 0 && v.b > v.r + .15 && v.b > v.g)) return vec3(.38);
+  if (veiled == 1 && (k & 128) == 0 && (k & 4) == 0 && !((k & 8) != 0 && v.b > v.r + .15 && v.b > v.g)) return vec3(.38);
   return v * tint;
 }
 void main() {
+  if (distance(gl_FragCoord.xy, lens.xy) < lens.z) discard;
   vec2 p = mid + (vec2(gl_FragCoord.x, view.y - gl_FragCoord.y) - view / 2.) / scale;
   if (scale >= 1.) { o = vec4(at(p), 1.); return; }
   float s = .25 / scale;
@@ -751,8 +752,11 @@ function m4Stroll(S, p, dt, me) {
   } else if ((p.wait -= dt) < 0) { p.wait = 1 + Math.random() * 3; p.go = 0.5 + Math.random() * 0.6; p.a = Math.floor(Math.random() * 4) / 4; }
 }
 
-// --- what is taken: Libre's containers opened, a journal's those its adventure took ---
-const m4Taken = (S, x) => { const f = glFile(); return f ? (!!x.flag && ((f.save.state || {}).taken || []).includes(x.flag)) : x.i.some((i) => S.used.has(i)); };
+// --- what is taken: Libre's containers opened, a journal's those its adventure took, or searched (nothing in them: noted by the port) ---
+const m4Taken = (S, x) => {
+  const f = glFile(), open = f ? ((f.adventure.explored || {}).opened || {})[S.id] || [] : [];
+  return !f ? x.i.some((i) => S.used.has(i)) : x.flag ? ((f.save.state || {}).taken || []).includes(x.flag) : x.i.some((i) => open.includes(i));
+};
 function m4ThingText(x) {
   if (x.monster) { const m = GL.data.models.find((o) => (o.kind === "monsters" || o.kind === "forms") && o.n === x.monster); return m ? glName(m) : "???"; }
   if (x.item) { const i = (GL.data.items || []).find((o) => o.n === x.item); return i ? i.name : "???"; }
@@ -996,24 +1000,28 @@ function m4Painter(S, V, ease, size, o) {
     gl.viewport(0, 0, cw, chh);
     const step = [0, 1, 2, 1][Math.floor(now / 180) % 4], u = M4.prog.u, tint = (S.moment && S.moment.tint) || [1, 1, 1];
     if (world) {
-      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-      const q = M4.wprog.u;
-      gl.useProgram(M4.wprog.p); gl.bindVertexArray(M4.empty);
-      [[S.tiles, q.tiles], [S.kinds, q.kinds], [M4.atlas[S.w.atlas], q.atlas]].forEach(([tex, at_], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(at_, i); });
-      gl.activeTexture(gl.TEXTURE0);
-      gl.uniform2f(q.view, cw, chh); gl.uniform2f(q.mid, V.at.x, V.at.y); gl.uniform2f(q.size, S.w.w, S.w.h); gl.uniform1f(q.scale, cam.k * dpr);
-      gl.uniform1i(q.beat, Math.floor(now / 1000 * 30 / 17)); gl.uniform1i(q.veiled, o.fog ? 1 : 0); gl.uniform1i(q.still, m4Four() ? 0 : 1); gl.uniform3fv(q.tint, tint);
-      gl.uniform3fv(q.lens, M4.lens ? [M4.lens[0] * dpr, chh - M4.lens[1] * dpr, GL_LENS * dpr] : [0, 0, 0]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.useProgram(M4.prog.p); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE);
-      gl.uniformMatrix4fv(u.vp, false, [2 / w, 0, 0, 0, 0, -2 / h, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1]); gl.uniformMatrix4fv(u.obj, false, M4_ID); gl.uniform1f(u.cut, 0.05); gl.uniform1i(u.tex, 0); gl.uniform3fv(u.tint, tint);
-      for (const p of [...S.places].sort((a, b) => a.y - b.y)) {
-        const r = S.w.icons[p.icon], tex = M4.atlas[S.w.symbols], side = tex.size;
-        if (!r || !o.lit(p)) continue;
-        const [sx, sy] = onWorld(p.x - (p.w >> 1) - 1, p.y - p.h), y0 = side - r[1], x1 = sx + r[2] * cam.k, y1 = sy + r[3] * cam.k;
-        quad(tex, [[sx, sy, 0], [x1, sy, 0], [x1, y1, 0], [sx, y1, 0]], [r[0] / side, y0 / side, (r[0] + r[2]) / side, (y0 + r[3]) / side], 0);
-      }
-      flush();
+      const q = M4.wprog.u, places = [...S.places].sort((a, b) => a.y - b.y);
+      const land = (fog, lens, lit) => {                      // (its tiles, then its places)
+        gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+        gl.useProgram(M4.wprog.p); gl.bindVertexArray(M4.empty);
+        [[S.tiles, q.tiles], [S.kinds, q.kinds], [M4.atlas[S.w.atlas], q.atlas]].forEach(([tex, at_], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(at_, i); });
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform2f(q.view, cw, chh); gl.uniform2f(q.mid, V.at.x, V.at.y); gl.uniform2f(q.size, S.w.w, S.w.h); gl.uniform1f(q.scale, cam.k * dpr);
+        gl.uniform1i(q.beat, Math.floor(now / 1000 * 30 / 17)); gl.uniform1i(q.veiled, fog ? 1 : 0); gl.uniform1i(q.still, m4Four() ? 0 : 1); gl.uniform3fv(q.tint, tint);
+        gl.uniform3fv(q.lens, lens ? [lens[0] * dpr, chh - lens[1] * dpr, GL_LENS * dpr] : [0, 0, 0]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.useProgram(M4.prog.p); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE);
+        gl.uniformMatrix4fv(u.vp, false, [2 / w, 0, 0, 0, 0, -2 / h, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1]); gl.uniformMatrix4fv(u.obj, false, M4_ID); gl.uniform1f(u.cut, 0.05); gl.uniform1i(u.tex, 0); gl.uniform3fv(u.tint, tint);
+        for (const p of places) {
+          const r = S.w.icons[p.icon], tex = M4.atlas[S.w.symbols], side = tex.size;
+          if (!r || !lit(p)) continue;
+          const [sx, sy] = onWorld(p.x - (p.w >> 1) - 1, p.y - p.h), y0 = side - r[1], x1 = sx + r[2] * cam.k, y1 = sy + r[3] * cam.k;
+          quad(tex, [[sx, sy, 0], [x1, sy, 0], [x1, y1, 0], [sx, y1, 0]], [r[0] / side, y0 / side, (r[0] + r[2]) / side, (y0 + r[3]) / side], 0);
+        }
+        flush();
+      };
+      if (M4.lens) land(false, null, () => true);             // (the magnifier: the whole of it first, then what is explored around the glass)
+      land(o.fog, M4.lens, o.lit);
       gl.uniform3f(u.tint, 1, 1, 1); gl.uniform1f(u.cut, 0);
       const l = o.line(), left = S.moment ? S.moment.people.filter((p) => !l.some(([h_]) => h_ === p.h) && (!o.fog || o.fog[(p.y >> 4) * S.w.w + (p.x >> 4)])).map((p) => [p.h, p]) : [], all = [...l, ...left].sort((a, b) => a[1].y - b[1].y);      // (its ship, its balloon, where they were left)
       for (const [hh, p] of all) if (hh !== m4Own().ship) shade(p);
@@ -1128,9 +1136,10 @@ function m4Draw(S, fresh, at) {
   }
   const lit = (p) => !fog || fog[((p.y - 4) >> 4) * S.w.w + (p.x >> 4)];
   const hots = world ? m4Places(S).filter((p) => p.map && m4Has(p.map) && m4Explored(p.map) && lit(p)) : S.ways.filter((w) => m4Has(m4To(w)) && m4Explored(m4To(w)));
+  const peeks = fog ? m4Places(S).filter((p) => p.map && m4Has(p.map) && !hots.includes(p)) : [];      // (the places not known yet: under the magnifier alone)
   const things = world ? [] : [...S.stage.things.filter((x) => x.kind !== "door"), ...people.filter((p) => p.svc.length).map((p) => ({ kind: "svc", p }))];
   const twice = (h, i) => hots.some((o, j) => j < i && Math.abs(o.x - h.x) < 160 && Math.abs(o.y - h.y) < 16 && m4Place(o.map) === m4Place(h.map));      // (both ends of a passage: its name once)
-  box.innerHTML = `<div class="glmlabels m4labels">${hots.map((h, i) => {
+  box.innerHTML = `<div class="glmlabels m4labels">${peeks.map((p) => `<span class="glhot m4place peek" hidden><span class="m4tag">${esc(m4PlaceOn(p.map, S.world))}</span></span>`).join("")}${hots.map((h, i) => {
       const name = world ? m4PlaceOn(h.map, S.world) : m4Name(m4To(h));
       return world ? `<button type="button" class="glhot m4place${m4Named(h.map) && !twice(h, i) ? "" : " dim"}" data-i="${i}" aria-label="${esc(name)}"><span class="m4tag">${esc(name)}</span></button>` : `<button type="button" class="m4way" data-i="${i}" title="${esc(name)}" aria-label="${esc(name)}">${glIcon("M12 4v13M6.5 11.5 12 17l5.5-5.5", 14)}</button>`;
     }).join("")}${things.map((x, i) => `<button type="button" class="glchest m4thing" data-i="${i}" aria-label="${esc(x.p ? x.p.svc.map(glSvcTitle).join(", ") : t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${acts.map((x, i) => `<button type="button" class="m4way m4act" data-i="${i}" title="${esc(t("gl.map4.act"))}" aria-label="${esc(t("gl.map4.act"))}" hidden>${glIcon(M4_ACT_ICON, 12)}</button>`).join("")}<div class="win w-dq glpop m4pop" hidden></div></div><div class="glblack" hidden></div>
@@ -1143,7 +1152,7 @@ function m4Draw(S, fresh, at) {
   m4Music(S);
   [...Object.values(M4_SOUND), ...(world ? [] : Object.values(S.stage.sounds).map(m4Noise))].forEach(glFetchSound);
   if (!world) m4Ahead(hots.map(m4To)); else if (at != null || here) m4Ahead(hots.map((p) => [Math.hypot(p.x - start.x, p.y - start.y), p.map]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => x[1]));
-  const spots = [...box.querySelectorAll(world ? ".m4place" : ".m4way:not(.m4act)")], chestEls = [...box.querySelectorAll(".m4thing")], actEls = [...box.querySelectorAll(".m4act")], pop = box.querySelector(".glpop");
+  const spots = [...box.querySelectorAll(world ? ".m4place:not(.peek)" : ".m4way:not(.m4act)")], peekEls = [...box.querySelectorAll(".peek")], chestEls = [...box.querySelectorAll(".m4thing")], actEls = [...box.querySelectorAll(".m4act")], pop = box.querySelector(".glpop");
   const bar = box.querySelector(".glzoom input"), zv = box.querySelector(".glzv");
   let wide = [box.clientWidth, box.clientHeight];
   const size = () => wide;                                    // (read once a picture: each reading has the page laid out again)
@@ -1239,7 +1248,7 @@ function m4Draw(S, fresh, at) {
     chestEls.forEach((b, i) => {
       const x = things[i], was = !x.p && m4Taken(S, x) ? "taken" : glRevealed(key(x)) ? "known" : "unknown", now = !f || on || was === "taken" ? was : "left";
       b.hidden = !on && (f ? !!x.p : x.kind !== "chest");     // (a journal: whether it took each container, always)
-      b.title = f ? t("gl.rv." + now) : "";
+      b.title = f ? t("gl.rv." + (now === "taken" && !x.flag ? "searched" : now)) : "";
       if (b.dataset.rv !== now) { b.dataset.rv = now; b.firstChild.innerHTML = RV[now] ? glIcon(RV[now], 10) : now === "left" ? "" : "?"; }
     });
     actEls.forEach((b, i) => { b.hidden = !m4ActsOn(); b.setAttribute("aria-pressed", m4Opened(S, acts[i])); });
@@ -1358,10 +1367,13 @@ function m4Draw(S, fresh, at) {
     sight = [V.at.x, V.at.y, V.at.z, ease.yaw, V.tilt, ease.zoom, w, h].map((v) => (v ? v.toFixed(3) : "")).join();
     still = was === sight;
     if (world) {
+      const on = (b, p) => { const [x, y, pw, ph] = m4Shown(p), [sx, sy] = onWorld(x, y); around(b, [sx, sy, sx + pw * cam.k, sy + ph * cam.k], 16 * cam.k); };
+      const glass = [sight, M4.lens].join();
+      if (glass !== labels.glass) { labels.glass = glass; peekEls.forEach((b, i) => { const p = peeks[i]; b.hidden = !M4.lens || Math.hypot(...onWorld(p.x, p.y - p.h / 2).map((v, j) => v - M4.lens[j])) > GL_LENS; if (!b.hidden) on(b, p); }); }
       if (still && labels.done === was) return;
       labels.done = still ? was : "";
       box.querySelector(".m4labels").style.setProperty("--tagfs", Math.max(10, Math.min(15, 7 + 3 * cam.k)) + "px");
-      spots.forEach((b, i) => { const p = hots[i], [x, y, pw, ph] = m4Shown(p), [sx, sy] = onWorld(x, y); around(b, [sx, sy, sx + pw * cam.k, sy + ph * cam.k], 16 * cam.k); });
+      spots.forEach((b, i) => on(b, hots[i]));
       return;
     }
     const round = (b, x, y, z, side) => { const [sx, sy, front] = screen(x, y, z); if (front) place(b, sx - side / 2, sy - side / 2, side, side); else place(b, 0, 0, -1, -1); };

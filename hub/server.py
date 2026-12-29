@@ -162,6 +162,8 @@ class Api:
             for n in family:
                 self.idle()
                 quietly(gallery.slime, game, n)
+        for n in (4, 5, 6):
+            quietly(prepare.rooms, n)
         with self.work:
             todo = [(p["game"], l["code"]) for p in quietly(self.workshop.projects) or [] if p["ready"] for l in p["languages"]]
         mine = library.settings().get("language") or ""
