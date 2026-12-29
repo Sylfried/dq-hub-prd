@@ -114,10 +114,10 @@ function glKinds() {
 }
 // how much of each part is done, seen or heard: {part: [that, of how many]}
 function glCounts() {
-  const tracks = JB.key === GL.key && JB.tracks.length ? JB.tracks : GL.tracks && GL.tracks.key === GL.key ? GL.tracks.list : null, counts = {};
+  const tracks = glTracks(), counts = {};
   if (GL.bonus) {
     counts.achievements = [GL.bonus.achievements.filter((a) => a.done).length, GL.bonus.achievements.length];
-    const J = GL.jour && GL.jour.key === GL.key ? GL.jour.data : GL.bonus.journal;     // (the adventure chosen's: glJournal)
+    const J = glJourOf();
     if (J) counts.journal = [J.steps.filter((s) => s.done).length, J.steps.length];
   }
   const items = glHasItems() ? GL.data.items : [], beasts = GL.data.models.filter((m) => m.kind === "monsters");
@@ -125,9 +125,13 @@ function glCounts() {
   if (glHasShops()) { const all = glShops(); counts.shops = [all.filter(glShopKnown).length, all.length]; }
   if (beasts.length) counts.monsters = [beasts.filter(glMet).length, beasts.length];
   if (gpZones().length) counts.groups = [gpZones().filter(gpKnown).length, gpZones().length];
-  if (tracks) counts.jukebox = [tracks.filter((x) => !GL.seen || unlocked(GL.key, "jukebox") || (x.id.startsWith("BGM") ? GL.seen.musics.includes(x.n) : GL.seen.sounds.includes(x.n + seenSoundBase(GL.seen))) || glOwned(jbBonus(x))).length, tracks.length];
+  if (tracks.length) counts.jukebox = [tracks.filter(glHeard).length, tracks.length];
   return counts;
 }
+// the game's musics and sounds, once read; one of them heard in the game, or open in the jukebox
+const glTracks = () => (JB.key === GL.key && JB.tracks.length ? JB.tracks : GL.tracks && GL.tracks.key === GL.key ? GL.tracks.list : []);
+const glPlayed = (x) => !!GL.seen && (x.id.startsWith("BGM") ? GL.seen.musics.includes(x.n) : GL.seen.sounds.includes(x.n + seenSoundBase(GL.seen)));
+const glHeard = (x) => !GL.seen || glPlayed(x) || glOwned(jbBonus(x));
 function glTabs() {
   const groups = $("gl-groups"), box = $("gl-kinds"), have = glKinds(), counts = glCounts(), news = glNews();
   if (!groups) return;
@@ -147,11 +151,12 @@ function glTabs() {
   glControls();
   glPoints();
 }
-// What the part shown lets choose, at the right of its tabs: what is shown of it (what the hub opens at once: a choice of the game's settings, SHEET.reveal)
+// What the part shown lets choose, at the right of its tabs: what is shown of it, all of it shown, hidden again or unlocked for good (bonus.js glEvery)
 function glControls() {
   const box = $("gl-ctl"), kind = GL.kind, open = !glLocked(kind);
   const filter = open && GL.seen && GL_FILTERED.includes(kind), news = open ? glFresh()[kind] || {} : {}, fresh = Object.values(news).some((x) => x.length);
-  box.innerHTML = (fresh ? `<button type="button" class="btn small ghost" id="gl-allseen">${esc(t("bonus.seen.all"))}</button>` : "") + (filter ? `<button type="button" class="btn small dd" id="gl-filter" aria-haspopup="listbox"><span class="muted">${esc(t("gl.filter"))}</span><span class="strong">${esc(t("gl.filter." + glFilter()))}</span><span class="caret">▾</span></button>` : "");
+  box.innerHTML = (fresh ? `<button type="button" class="btn small ghost" id="gl-allseen">${esc(t("bonus.seen.all"))}</button>` : "") + (filter ? `<button type="button" class="btn small dd" id="gl-filter" aria-haspopup="listbox"><span class="muted">${esc(t("gl.filter"))}</span><span class="strong">${esc(t("gl.filter." + glFilter()))}</span><span class="caret">▾</span></button>` : "") + glVeilButtons(glVeils(kind));
+  box.querySelectorAll("[data-veil]").forEach((b) => (b.onclick = () => glEvery(kind, b.dataset.veil)));
   if (filter) $("gl-filter").onclick = () => dropdown($("gl-filter"), ["all", "on", "off"].map((v) => ({ value: v, label: t("gl.filter." + v) })), glFilter(), (v) => {
     store("hub.gallery.filter", v); glTabs(); glCards(false); if (GL.kind === "jukebox") jbRows(true);
   });
@@ -198,7 +203,7 @@ const glShows = (on) => glFilter() === "all" || (glFilter() === "on") === !!on;
 // the enemies met; all of them when its tab is unlocked (unlocked()), or when nothing is known of the game. The maps work as
 // before, whatever was played (his request, the same night): only what a save changes on them follows it. The tiles'
 // editor: to buy (hub/bonus.py TABS). ---
-const glAll = () => unlocked(GL.key, "monsters") || !GL.seen;
+const glAll = () => glOpenTab("monsters") || !GL.seen;
 // (a card of several forms, DQ IV's: met as one of them is)
 const glSeenAs = (m, k) => (m.forms || [m.n]).some((n) => GL[k].enemies.includes(n));
 const glMet = (m) => glAll() || m.kind !== "monsters" || glSeenAs(m, "seen") || glOwned("enemy." + m.n);   // (or bought)
@@ -245,7 +250,7 @@ const glShow = () => hold($("gl-grid"), () => glCards(true));
 // a tab drawn; an error meanwhile (the Play tab's sheet left in the Resources tab): the tab emptied and
 // the error told, nothing of the tab before left in it
 function glCards(fresh) {
-  const k = GL.key, kind = GL.kind, grid = $("gl-grid"), held = grid && grid.contains(document.activeElement) && document.activeElement.closest("[data-v]");
+  const k = GL.key, kind = GL.kind, grid = $("gl-grid"), held = grid && grid.contains(document.activeElement) && document.activeElement.closest("[data-v]"), pressed = held && document.activeElement.matches(".glpress");
   clearTimeout(GL.skTimer);                                 // (its parts' places, once drawn: its loading next time, app.js skKeep)
   if (kind !== "play") GL.skTimer = setTimeout(() => { if (GL.key === k && GL.kind === kind) skKeep($("gl-grid"), k + "|" + kind, kind); }, 1500);
   let drawn;
@@ -256,7 +261,7 @@ function glCards(fresh) {
   }
   setTimeout(jbMini);                                       // (the maps: always there; elsewhere: as the sound is)
   if (held) Promise.resolve(drawn).then(() => {             // (what was chosen with the keyboard keeps its focus, or the next one to reveal takes it)
-    const again = grid.querySelector(`[data-v="${held.dataset.v}"] .glpress, button[data-v="${held.dataset.v}"]`) || grid.querySelector(".glpress");
+    const v = `[data-v="${held.dataset.v}"]`, again = (pressed && grid.querySelector(v + " .glpress")) || grid.querySelector(`${v} .glpress, button${v}`) || grid.querySelector(".glpress");
     if (again && !grid.contains(document.activeElement)) again.focus({ preventScroll: true });
   });
   return drawn;

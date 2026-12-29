@@ -1136,10 +1136,9 @@ function m4Draw(S, fresh, at) {
   }
   const lit = (p) => !fog || fog[((p.y - 4) >> 4) * S.w.w + (p.x >> 4)];
   const hots = world ? m4Places(S).filter((p) => p.map && m4Has(p.map) && m4Explored(p.map) && lit(p)) : S.ways.filter((w) => m4Has(m4To(w)) && m4Explored(m4To(w)));
-  const peeks = fog ? m4Places(S).filter((p) => p.map && m4Has(p.map) && !hots.includes(p)) : [];      // (the places not known yet: under the magnifier alone)
   const things = world ? [] : [...S.stage.things.filter((x) => x.kind !== "door"), ...people.filter((p) => p.svc.length).map((p) => ({ kind: "svc", p }))];
   const twice = (h, i) => hots.some((o, j) => j < i && Math.abs(o.x - h.x) < 160 && Math.abs(o.y - h.y) < 16 && m4Place(o.map) === m4Place(h.map));      // (both ends of a passage: its name once)
-  box.innerHTML = `<div class="glmlabels m4labels">${peeks.map((p) => `<span class="glhot m4place peek" hidden><span class="m4tag">${esc(m4PlaceOn(p.map, S.world))}</span></span>`).join("")}${hots.map((h, i) => {
+  box.innerHTML = `<div class="glmlabels m4labels">${hots.map((h, i) => {
       const name = world ? m4PlaceOn(h.map, S.world) : m4Name(m4To(h));
       return world ? `<button type="button" class="glhot m4place${m4Named(h.map) && !twice(h, i) ? "" : " dim"}" data-i="${i}" aria-label="${esc(name)}"><span class="m4tag">${esc(name)}</span></button>` : `<button type="button" class="m4way" data-i="${i}" title="${esc(name)}" aria-label="${esc(name)}">${glIcon("M12 4v13M6.5 11.5 12 17l5.5-5.5", 14)}</button>`;
     }).join("")}${things.map((x, i) => `<button type="button" class="glchest m4thing" data-i="${i}" aria-label="${esc(x.p ? x.p.svc.map(glSvcTitle).join(", ") : t("gl.block.chest"))}"><span class="glrv" aria-hidden="true"></span></button>`).join("")}${acts.map((x, i) => `<button type="button" class="m4way m4act" data-i="${i}" title="${esc(t("gl.map4.act"))}" aria-label="${esc(t("gl.map4.act"))}" hidden>${glIcon(M4_ACT_ICON, 12)}</button>`).join("")}<div class="win w-dq glpop m4pop" hidden></div></div><div class="glblack" hidden></div>
@@ -1152,7 +1151,7 @@ function m4Draw(S, fresh, at) {
   m4Music(S);
   [...Object.values(M4_SOUND), ...(world ? [] : Object.values(S.stage.sounds).map(m4Noise))].forEach(glFetchSound);
   if (!world) m4Ahead(hots.map(m4To)); else if (at != null || here) m4Ahead(hots.map((p) => [Math.hypot(p.x - start.x, p.y - start.y), p.map]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => x[1]));
-  const spots = [...box.querySelectorAll(world ? ".m4place:not(.peek)" : ".m4way:not(.m4act)")], peekEls = [...box.querySelectorAll(".peek")], chestEls = [...box.querySelectorAll(".m4thing")], actEls = [...box.querySelectorAll(".m4act")], pop = box.querySelector(".glpop");
+  const spots = [...box.querySelectorAll(world ? ".m4place" : ".m4way:not(.m4act)")], chestEls = [...box.querySelectorAll(".m4thing")], actEls = [...box.querySelectorAll(".m4act")], pop = box.querySelector(".glpop");
   const bar = box.querySelector(".glzoom input"), zv = box.querySelector(".glzv");
   let wide = [box.clientWidth, box.clientHeight];
   const size = () => wide;                                    // (read once a picture: each reading has the page laid out again)
@@ -1367,13 +1366,10 @@ function m4Draw(S, fresh, at) {
     sight = [V.at.x, V.at.y, V.at.z, ease.yaw, V.tilt, ease.zoom, w, h].map((v) => (v ? v.toFixed(3) : "")).join();
     still = was === sight;
     if (world) {
-      const on = (b, p) => { const [x, y, pw, ph] = m4Shown(p), [sx, sy] = onWorld(x, y); around(b, [sx, sy, sx + pw * cam.k, sy + ph * cam.k], 16 * cam.k); };
-      const glass = [sight, M4.lens].join();
-      if (glass !== labels.glass) { labels.glass = glass; peekEls.forEach((b, i) => { const p = peeks[i]; b.hidden = !M4.lens || Math.hypot(...onWorld(p.x, p.y - p.h / 2).map((v, j) => v - M4.lens[j])) > GL_LENS; if (!b.hidden) on(b, p); }); }
       if (still && labels.done === was) return;
       labels.done = still ? was : "";
       box.querySelector(".m4labels").style.setProperty("--tagfs", Math.max(10, Math.min(15, 7 + 3 * cam.k)) + "px");
-      spots.forEach((b, i) => on(b, hots[i]));
+      spots.forEach((b, i) => { const [x, y, pw, ph] = m4Shown(hots[i]), [sx, sy] = onWorld(x, y); around(b, [sx, sy, sx + pw * cam.k, sy + ph * cam.k], 16 * cam.k); });
       return;
     }
     const round = (b, x, y, z, side) => { const [sx, sy, front] = screen(x, y, z); if (front) place(b, sx - side / 2, sy - side / 2, side, side); else place(b, 0, 0, -1, -1); };

@@ -8,13 +8,13 @@ const GP_ICON = "M12 4c1.500 2 4.500 3.800 4.500 7a4.500 4.500 0 0 1-9 0c0-3.200
 const gpZones = () => ((GL.data && GL.data.groups) || { zones: [] }).zones;
 const gpPlaces = (z) => z.maps || z.near;
 const gpOne = () => !GL.data.maps4;                          // (Dragon Warrior, Dragon Quest)
-const gpAt = (id) => (gpOne() ? glAllMaps() || glMapOwned(glMapOf(id)) : glPlaceSeen(id));
+const gpAt = (id) => (gpOne() ? glAllMaps() || glOfficial("maps") || glMapOwned(glMapOf(id)) : glPlaceSeen(id));
 const gpSeen = (z) => !GL.seen || (gpPlaces(z).length ? gpPlaces(z).some(gpAt) : m4Explored("world" + z.world));
 const gpKnown = (z) => gpSeen(z) || glOwned("zone." + z.id);
 // a zone's name: the place it is, or the two it is around (the first alone where a list has no room for both), named once explored (or the zone unlocked by hand)
 function gpName(z, list) {
   if (gpOne()) return gpNameOne(z);
-  const all = [...new Set(gpPlaces(z).map((id) => (glPlaceSeen(id) || !gpSeen(z) ? (z.maps ? m4Place(id) : m4PlaceOn(id, z.world)) : GL_UNKNOWN)))].sort((a, b) => (a === GL_UNKNOWN) - (b === GL_UNKNOWN));
+  const all = [...new Set(gpPlaces(z).map((id) => (glAll() || glPlaceSeen(id) || !gpSeen(z) ? (z.maps ? m4Place(id) : m4PlaceOn(id, z.world)) : GL_UNKNOWN)))].sort((a, b) => (a === GL_UNKNOWN) - (b === GL_UNKNOWN));
   if (!all.length) return m4Name("world" + z.world);
   if (!z.maps) return all.slice(0, list && all.slice(0, 2).join().length > 28 ? 1 : 2).join(", ");
   const same = gpZones().filter((o) => o.maps && m4Group(o.maps[0]) === m4Group(z.maps[0]) && o.ch[0] === z.ch[0]);      // (a dungeon of several zones: numbered)
@@ -22,7 +22,7 @@ function gpName(z, list) {
 }
 // (Dragon Warrior's: a place's floors; around the same place, numbered)
 function gpNameOne(z) {
-  const maps = gpPlaces(z).map(glMapOf), near = (o) => glHidden(o.near.map((id) => (gpAt(id) || !gpSeen(o) ? glPlaceName(glMapOf(id)) : GL_UNKNOWN))).join(", ");
+  const maps = gpPlaces(z).map(glMapOf), near = (o) => glHidden(o.near.map((id) => (glAll() || gpAt(id) || !gpSeen(o) ? glPlaceName(glMapOf(id)) : GL_UNKNOWN))).join(", ");
   if (z.maps) return glMapName({ ...maps[0], n: [...new Set([maps[0].n, maps[maps.length - 1].n])].join("-") });
   const same = gpZones().filter((o) => o.near && near(o) === near(z));
   return near(z) + (same.length > 1 ? ` (${same.indexOf(z) + 1})` : "");

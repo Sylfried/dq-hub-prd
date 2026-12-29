@@ -197,10 +197,27 @@ def _port(key):
     return progress._json(progress.port_file(key)) or {}
 
 
+# (An achievement's text with a name of the game, as long as the port has not written its own: the message file of what it
+# speaks of; the engine's number n is there at n - 1, DQ V's characters at n)
+CALLED = {"joined": "b1001000", "beaten": "b1002000", "owned": "b1000000", "job": "b1006000"}
+SAME_TEXT = {"treasure_c": "treasure", "treasure_b": "treasure", "treasure_a": "treasure", "mortamor": "nimzo"}     # (the dq456 port's DESCRIPTIONS: one text for several)
+
+
+def _called(key, kind):
+    """(Of what an achievement asks for: its kind in CALLED, the keys of its names in the game's messages), None without a name."""
+    how, what = ("job", int(kind[1][4:])) if kind[0] == "event" and str(kind[1]).startswith("job.") else kind[:2]
+    of = how.split("_")[0]
+    if key not in DQ456_GAMES or of not in CALLED:
+        return None
+    what = what if isinstance(what, tuple) else (what,)
+    first = (key, of) != ("mobile/dq5", "joined")
+    return of, [f"{CALLED[of]}#{n - first}" for n in (what if how.endswith("_all") else what[:1])]
+
+
 def state(platform, game, lang="en-us"):
     """{achievements: [{id, points, name, desc, done (when) or None, progress [done, total] or None, section}], earned (the
     achievements' and the quizzes'), spent, left, total (the achievements'), prices, bought: {bonus: when},
-    quiz (its points), finished, free} or None for a game without points."""
+    quiz (its points), finished, free, official: {a part unlocked for good by its button: when}} or None for a game without points."""
     key = f"{platform}/{game}"
     if key not in PRICES:
         return None
@@ -209,14 +226,22 @@ def state(platform, game, lang="en-us"):
     unlocked = data.get("achievements") if isinstance(data.get("achievements"), dict) else {}
     unearned = data.get("unearned") if isinstance(data.get("unearned"), dict) else {}
     facts = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+    hub = progress._hub(platform, game)
+    official = _part(hub, "official")
     names = _names(lang, key)
     texts = data.get("texts") if isinstance(data.get("texts"), dict) else {}
     texts = next((t for t in (texts.get(lang), texts.get("en-us"), *texts.values()) if isinstance(t, dict)), {})   # (the port's, with the game's names)
     refs = japanese_names() if key == "famicom/dq1" else {}
     named = lambda text: NAMED.sub(lambda m: refs.get(m[1]) or m[2], text)     # noqa: E731  (the game's things: its names)
 
+    called = {n: c for n, _, kind in a.LIST if not texts.get(n) for c in [_called(key, kind)] if c}
+    words = _game_names(key, lang, {k for _, keys in called.values() for k in keys})
+
     def desc(n, kind):
-        own = names.get(f"achievements.{n}.desc")                             # (its own words first: the port's copy may be older)
+        own = names.get(f"achievements.{SAME_TEXT.get(n, n)}.desc")           # (its own words first: the port's copy may be older)
+        said = ", ".join(dict.fromkeys(words[k] for k in called[n][1] if words.get(k))) if not own and n in called else ""
+        if said and f"achievements.desc_{called[n][0]}" in names:
+            own = names[f"achievements.desc_{called[n][0]}"] % said
         if not own and kind[0] in ("chapter", "level") and f"achievements.desc_{kind[0]}" in names:
             own = names[f"achievements.desc_{kind[0]}"] % (kind[1] - (kind[0] == "chapter"))
         text = named(own or texts.get(n) or "")
@@ -225,12 +250,11 @@ def state(platform, game, lang="en-us"):
     section = None
     sections = {n: (section := a.SECTIONS.get(n, section)) for n, _, _ in a.LIST}       # (the one each is in: the ports' SECTIONS)
     items = [{"id": n, "section": sections[n], "points": p, "name": named(names.get(f"achievements.{n}", n)), "desc": desc(n, kind),
-              "done": unlocked.get(n), "unearned": None if n in unlocked else unearned.get(n), "progress": a.progress_of(kind, facts)}
+              "done": unlocked.get(n) or official.get("achievements"), "unearned": None if n in unlocked or "achievements" in official else unearned.get(n), "progress": a.progress_of(kind, facts)}
              for n, p, kind in a.LIST]
     done = FINISHED_OF.get(key, FINISHED)
     finished = done in unlocked or done in unearned
     price, full = prices(key, finished), prices(key)
-    hub = progress._hub(platform, game)
     every = hub.get("bought") or {}
     bought = {} if edition.PRD else {b: t for b, t in every.items() if b in price}     # (the published edition: nothing bought)
     paid = hub.get("paid") if isinstance(hub.get("paid"), dict) else {}
@@ -253,7 +277,7 @@ def state(platform, game, lang="en-us"):
             "prices": price, "bought": bought, "quiz": quiz, "finished": finished, "free": free,
             "reveal": 0 if edition.PRD else _sale(REVEAL, finished), "revealed": _revealed(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game),
             "journal_texts": JOURNAL_TEXTS.get(key, "gl.journal"), "names": journal_names(key, lang) if key in JOURNAL_TEXTS else refs,
-            "quiz_scores": _quiz_scores(hub)}
+            "quiz_scores": _quiz_scores(hub), "official": official}
 
 
 def sp():
@@ -273,11 +297,15 @@ def _dq456_free(data, facts):
         [f"item.{n}" for n in facts.get("owned", ()) if isinstance(n, int) and not isinstance(n, bool)]
 
 
+def _game_names(key, lang, refs):
+    from . import sound_contexts
+    return sound_contexts.game_names(key, lang, refs) if refs else {}
+
+
 def journal_names(key, lang):
     """{bXXXXXXX#N: the game's name in `lang`} of the names a game's journal uses (its hub texts in that language and in English), a map's (b1007000, b1008000) its place's: cut at its colon."""
     import re
     from translation.pack import Pack, fields, pack_path
-    from . import sound_contexts
     refs = set()
     for code in dict.fromkeys((lang, "en-us")):
         path = pack_path("hub/ui", code)
@@ -285,7 +313,7 @@ def journal_names(key, lang):
         for k, v in texts.items():
             if k.startswith(JOURNAL_TEXTS[key] + "."):
                 refs.update(re.findall(r"\{(b\d{7}#\d+)\}", fields(v).get("text") or ""))
-    names = sound_contexts.game_names(key, lang, refs) if refs else {}
+    names = _game_names(key, lang, refs)
     return {k: re.split(r"\s*[:：]", v)[0] if k.startswith(("b1007", "b1008")) else v for k, v in names.items()}
 
 
@@ -601,6 +629,20 @@ def buy(platform, game, bonus):
         data["bought"] = {**(data.get("bought") or {}), bonus: round(time.time(), 3)}
         data["paid"] = {**(data.get("paid") if isinstance(data.get("paid"), dict) else {}), bonus: s["prices"][bonus]}
         progress._hub_write(platform, game, data)
+    return state(platform, game)
+
+
+UNLOCKS = ("achievements", "journal", "maps", "jukebox", "items", "shops", "monsters")     # (the parts a button unlocks for good, the groups with the monsters)
+
+
+def unlock(platform, game, tab=None):
+    """A part of a game (none: all of them) unlocked for good by its button, as if the game had given it: noted in the hub's own file (the port's keeps
+    what was played alone), until the reset. -> state()."""
+    if f"{platform}/{game}" not in PRICES or tab not in (None, *UNLOCKS):
+        raise LookupError(tab or game)
+    data = progress._hub(platform, game)
+    data["official"] = {**dict.fromkeys(UNLOCKS if tab is None else (tab,), round(time.time())), **_part(data, "official")}
+    progress._hub_write(platform, game, data)
     return state(platform, game)
 
 

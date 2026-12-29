@@ -56,7 +56,6 @@ function glShape(m) {                                       // (its first frame'
   }
   return m._shape;
 }
-const glHeard = (x) => !GL.seen || unlocked(GL.key, "jukebox") || (x.id.startsWith("BGM") ? GL.seen.musics.includes(x.n) : GL.seen.sounds.includes(x.n + seenSoundBase(GL.seen))) || glOwned(jbBonus(x));
 function glQuizPool(type) {                                 // (each with its name, one of each name; the tab unlocked: all of them)
   const names = new Set(), out = [], all = unlocked(GL.key, "quiz");
   const add = (x, name) => { if (name && !names.has(name)) { names.add(name); out.push({ x, name }); } };

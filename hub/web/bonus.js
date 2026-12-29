@@ -12,20 +12,70 @@ const GL_TAB_OF = { designer: "tiles", glossary: "monsters", jukebox: "jukebox",
   map: "maps", enemy: "monsters", item: "items", shop: "shops", zone: "monsters", drop: "monsters", music: "jukebox", sound: "jukebox", quiz: "quiz", ach: "achievements" };
 // what is not open yet says it is to buy: its tooltip, then its price; an achievement and a
 // journal's step "revealed"
-const glBuyLabel = (b) => (PRD ? t(/^(enemy|item|shop|zone)\./.test(b) ? "bonus.unlock" : "bonus.unveil") : t(/^(ach|journal)\./.test(b) ? "bonus.reveal" : "bonus.buy", { price: GL.bonus.prices[b], p: glPointsName() }));
+const glBuyLabel = (b) => (PRD ? t("bonus.unveil") : t(/^(ach|journal)\./.test(b) ? "bonus.reveal" : "bonus.buy", { price: GL.bonus.prices[b], p: glPointsName() }));
 // its tag (what is to buy told apart at a glance from what is open): a lock and its price where what is
 // open shows its own facts; greyed while the points left do not pay it
 const glTag = (b) => (GL.bonus && GL.bonus.prices[b] ? `<span class="gltag${GL.bonus.left < GL.bonus.prices[b] ? " short" : ""}">${glIcon(GL_LOCK_ICON, 12)}${esc(GL.bonus.prices[b] + " " + glPointsName())}</span>` : "");
 const glBuyHint = (b, what) => (GL.bonus && GL.bonus.prices[b] ? what + "\n" + glBuyLabel(b) : what);
-// The one choice for what is still hidden in a game (its settings): as it is played, or all of it shown. Back to the
-// first one, what was revealed by hand is hidden again, and the maps show a save again, not the free one.
+// What is still hidden in a game: as it is played, or all of it shown (its settings, for the whole game; each part's own buttons, glEvery). Back to
+// the first one, what was revealed by hand is hidden again, and the maps show a save again, not the free one. A part unlocked for good by
+// its button (hub/bonus.py unlock) is as if the game had given it: nothing by hand in it, nothing to hide.
 const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "items", "shops", "monsters", ...(PRD ? [] : ["tiles", "quiz"])];
-const glRevealedAll = () => GL_REVEAL.every((x) => unlocked(GL.key, x));
+const GL_FOR_GOOD = GL_REVEAL.slice(0, 7);
+const glOfficial = (tab) => !!(GL.bonus && (GL.bonus.official || {})[tab]);
+const glOpenTab = (tab) => unlocked(GL.key, tab) || glOfficial(tab);
+const glRevealedAll = () => GL_REVEAL.every(glOpenTab);
 async function glRevealAll(on) {
   await saveSettings({ unlocked: { ...((APP.settings && APP.settings.unlocked) || {}), [GL.key]: on ? GL_REVEAL : [] } });
-  const first = glLogs()[0];
-  if (!on) { GL.source = first ? first.id : null; GL.walkKey = null; GL.opened = null; GL.mapId = null; GL.mapView = null; M4.key = null; }
+  if (!on) glFirstSave();
   glTabs();
+}
+function glFirstSave() { if (GL.source !== "free") return; const first = glLogs()[0]; GL.source = first ? first.id : null; GL.walkKey = null; GL.opened = null; GL.mapId = null; GL.mapView = null; M4.key = null; }
+// What each part holds: [its bonus key, whether the game gave it] (the groups with the monsters: unlocked with them)
+const glTabOf = (kind) => (kind === "groups" ? "monsters" : kind);
+const GL_THINGS = {
+  achievements: () => GL.bonus.achievements.map((a) => ["ach." + a.id, !!(a.done || a.unearned)]),
+  journal: () => glJourOf().steps.filter((s) => !s.done && !s.passed).map((s) => ["journal." + s.id, false]),
+  maps: () => [["maps", glEndedIn()]],
+  jukebox: () => glTracks().map((x) => [jbBonus(x), glPlayed(x)]),
+  items: () => GL.data.items.map((i) => ["item." + i.n, glItemMine(i)]),
+  shops: () => glShops().map((s) => ["shop." + s.id, s.seen]),
+  monsters: () => GL.data.models.filter((m) => m.kind === "monsters").flatMap((m) => [["enemy." + m.n, glSeenAs(m, "seen")], ...(m.drop && GL.seen.drops ? [["drop." + m.n, GL.seen.drops.includes(m.n)]] : [])])
+    .concat(gpZones().map((z) => ["zone." + z.id, gpSeen(z)])),
+};
+// of a part: {hidden: what of it is not shown yet (its keys), hand: some of it is shown by its buttons alone, left: some of it is not the game's own yet}
+function glVeils(kind) {
+  const tab = glTabOf(kind), things = GL.seen && GL.bonus && GL_THINGS[tab] && !glOfficial(tab) ? GL_THINGS[tab]() : [];
+  const hidden = things.filter(([b, mine]) => !mine && !(b === "maps" ? unlocked(GL.key, b) : glOwned(b))).map(([b]) => b), hand = things.some(([b, mine]) => (b === "maps" ? !mine && unlocked(GL.key, b) : glByHand(tab, mine, b)));
+  return { hidden: new Set(hidden), hand, left: hidden.length > 0 || hand || (tab === "achievements" && things.some(([, mine]) => !mine)) };
+}
+const glVeilButtons = (v) => (v.hidden.size ? `<button type="button" class="btn small" data-veil="show">${glIcon(GL_EYE_ICON, 15)}${esc(t("bonus.show.all"))}</button>` : "")
+  + (v.hand ? `<button type="button" class="btn small" data-veil="hide">${glIcon(GL_NOEYE_ICON, 15)}${esc(t("bonus.hide.all"))}</button>` : "")
+  + (v.left ? `<button type="button" class="btn small" data-veil="unlock">${glIcon(GL_OPEN_ICON, 15)}${esc(t("unlock.all"))}</button>` : "");
+// A part's own buttons (how): all of it shown, hidden again (what was shown by hand alone), or unlocked for good. What changes goes out, then comes in as it is now.
+async function glEvery(kind, how) {
+  const tab = glTabOf(kind), root = $("gl-grid"), key = GL.key, hidden = glVeils(kind).hidden;
+  if (how === "unlock" && !(await glForGood(tab))) return;
+  await glOut(root.querySelectorAll(how === "hide" ? ".glmanual[data-v]" : ":is(.hid, .unmet, .unheard)[data-v]"));
+  if (GL.key !== key) return;
+  if (how !== "unlock") {
+    const all = (APP.settings && APP.settings.unlocked) || {}, rest = (all[key] || []).filter((x) => x !== tab && GL_TAB_OF[x.split(".")[0]] !== tab);
+    await saveSettings({ unlocked: { ...all, [key]: how === "show" ? [...rest, tab] : rest } });
+  }
+  if (how !== "hide") GL.came = hidden;
+  const back = tab === "maps" && how === "hide";
+  if (back) glFirstSave();
+  glTabs(); glCards(back); GL.came = null;
+}
+// A part unlocked for good (none: the whole game), asked first -> whether it was. What was shown of it by hand is the game's own now.
+async function glForGood(tab) {
+  const [platform, game] = GL.key.split("/"), names = GL.kind === "settings" || !tab ? [$("gl-title").textContent] : glKinds().filter((k) => glTabOf(k) === tab).map(glTabName);
+  if (!(await glSure(`<h2 class="t h2">${esc(t("unlock.all"))}</h2><p>${esc(t("unlock.ask", { what: names.join(", ") }))}</p><p class="muted small">${esc(t("unlock.ask.reset", { reset: t("gl.ach.reset") }))}</p>`, t("unlock.all")))) return false;
+  try { GL.bonus = await api("bonus_unlock", { platform, game, tab, lang: LANG }); } catch (e) { toast(e.message, true); return false; }
+  const all = (APP.settings && APP.settings.unlocked) || {}, of = (x) => (GL_REVEAL.includes(x) ? x : GL_TAB_OF[x.split(".")[0]]);
+  await saveSettings({ unlocked: { ...all, [GL.key]: (all[GL.key] || []).filter((x) => !glOfficial(of(x))) } });
+  if (glOfficial("achievements")) await markViewed(GL.key, "achievements", GL.bonus.achievements.map((a) => a.id), GL.viewed);      // (none of them new)
+  return true;
 }
 // What is revealed by hand comes in (.glreveal), and goes out the same way backwards before it is hidden again (.glveil;
 // ). GL.came, while a tab is drawn again: a key's beginning (what was revealed), "*" (everything revealed by hand) or the keys
@@ -49,7 +99,7 @@ async function glHide(b, rest) {
   await saveSettings({ unlocked: all });
   GL.came = new Set([b]); glTabs(); glCards(false); GL.came = null;
 }
-const glOwned = (b) => GL.peek === b || unlocked(GL.key, GL_TAB_OF[b.split(".")[0]]) || (PRD && unlocked(GL.key, b)) || !GL.bonus || !(b in GL.bonus.prices) || !!GL.bonus.bought[b] || (GL.bonus.free || []).includes(b);   // (no price: not for sale, open: DQ IV's tabs)
+const glOwned = (b) => GL.peek === b || glOpenTab(GL_TAB_OF[b.split(".")[0]]) || unlocked(GL.key, b) || !GL.bonus || !(b in GL.bonus.prices) || !!GL.bonus.bought[b] || (GL.bonus.free || []).includes(b);   // (no price: not for sale, open: DQ IV's tabs)
 // (a map not explored, an achievement hidden: not named; once bought, named as it is shown)
 function glBonusName(b, named) {
   const [kind, n] = b.split("."), D = GL.data || {};
@@ -64,7 +114,8 @@ function glBonusName(b, named) {
   const item = GL.data && (kind === "item" ? glItemOf(+n) : of && of.drop && glItemOf(of.drop));
   return model ? glName(model) : map ? glMapName(map) : track ? jbName(track, GL.key) : ach ? ach.name : item && item.name ? item.name : glBonusName(b, false);
 }
-const GL_LOCK_ICON = "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z";
+const GL_LOCK_ICON = "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z", GL_OPEN_ICON = "M7 10V7a5 5 0 0 1 9.6-2M5 10h14v11H5z";
+const GL_NOEYE_ICON = "M10.6 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-3.2 4M6.5 6.6A17.5 17.5 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.3-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18";
 // the points' icon (the game's own): its first monster, the slime, as the game draws it (DQ IV: the first
 // frame); a star until the game is read
 function glPointsIcon() {
@@ -141,13 +192,16 @@ function glReset() {
 const GL_FREE = new Set(["map", "enemy", "item", "shop", "zone", "drop", "music", "sound", "tile", "char", "ach"]);
 function glAsk(b) {
   const B = GL.bonus, price = B.prices[b], p = glPointsName();
-  return new Promise((done) => {
-    const box = modal(`<h2 class="t h2">${esc(glBonusName(b))}</h2>
+  return glSure(`<h2 class="t h2">${esc(glBonusName(b))}</h2>
       <p>${esc(t("bonus.ask.points", { n: B.left, p }))}<br>${esc(t("bonus.ask.price", { price, p }))}<br><b>${esc(t("bonus.ask.left", { n: B.left - price, p }))}</b></p>
-      ${GL_FREE.has(b.split(".")[0]) ? `<p class="muted small">${esc(t("bonus.ask.free"))}</p>` : ""}`, "ask");
-    const close = box.querySelector("[data-close]"), ok = document.createElement("button");
-    const answer = (yes) => { box.remove(); done(yes); };
-    ok.type = "button"; ok.className = "btn btn-a"; ok.innerHTML = key("A") + esc(glBuyLabel(b));
+      ${GL_FREE.has(b.split(".")[0]) ? `<p class="muted small">${esc(t("bonus.ask.free"))}</p>` : ""}`, glBuyLabel(b));
+}
+// a question in a small window -> whether its answer is yes (the button named `yes`)
+function glSure(html, yes) {
+  return new Promise((done) => {
+    const box = modal(html, "ask"), close = box.querySelector("[data-close]"), ok = document.createElement("button");
+    const answer = (x) => { box.remove(); done(x); };
+    ok.type = "button"; ok.className = "btn btn-a"; ok.innerHTML = key("A") + esc(yes);
     close.innerHTML = key("B") + esc(t("cancel"));
     close.after(ok); ok.focus();
     ok.onclick = () => answer(true); close.onclick = () => answer(false);
@@ -203,7 +257,7 @@ function glAchievements(fresh) {
       const look = a.done ? "done" : a.unearned ? "free" : hidden ? "hid" : "todo";
       const byHand = PRD && look === "todo" && !(B.free || []).includes(b);     // (revealed in the hub: hidden again by its button)
       const click = PRD && (look === "hid" || byHand) ? ` data-click="${look === "hid" ? "show" : "hide"}" title="${esc(t(look === "hid" ? "bonus.unveil" : "bonus.hide"))}"` : "";     // (a click reveals it or hides it again)
-      return `<li class="${look === "hid" ? "todo hid" : look}${fresh_ ? " fresh" : ""}${glCame(b, byHand) ? " glreveal" : ""}${byHand ? " glmanual" : ""}" data-v="${esc(b)}"${click}>${click ? glPress(t(look === "hid" ? "bonus.unveil" : "bonus.hide") + " : " + a.name) : ""}<span class="glachicon">${look === "hid" ? glIcon("M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z", 18) : GL_TROPHY}</span>
+      return `<li class="${look === "hid" ? "todo hid" : look}${fresh_ ? " fresh" : ""}${glCame(b, byHand) ? " glreveal" : ""}${byHand ? " glmanual" : ""}" data-v="${esc(b)}"${click}>${click ? glPress(look === "hid", t(look === "hid" ? "bonus.unveil" : "bonus.hide"), a.name, true) : ""}<span class="glachicon">${look === "hid" ? glIcon("M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z", 18) : GL_TROPHY}</span>
         <span class="glachtext">${hidden ? `<b${PRD ? "" : ` class="mystery"`}>${esc(PRD ? a.name : "???")}</b>${PRD ? `<span class="muted small mystery">???</span>` : `<span class="glachrow"><button type="button" class="btn small glbuy" data-b="${esc("ach." + a.id)}">${esc(glBuyLabel("ach." + a.id))}</button></span>`}` : `<b>${esc(a.name)}</b><span class="muted small">${esc(a.desc)}</span>`}${bar}</span>
         <span class="glachpts">${PRD ? "" : `<span class="n">${glPointsIcon()}${a.points} ${esc(p)}</span>`}${a.done ? `<span class="muted small">${esc(date(a.done))}</span>` : a.unearned ? `<span class="muted small">${esc(tx("gl.ach.unearned"))}</span>` : ""}</span>${fresh_ ? newBadge() : ""}</li>`;
     };
@@ -225,8 +279,9 @@ function glAchievements(fresh) {
   if (fresh) animateIn(box, 0);
 }
 
-// What a click on a card does, for the keyboard, the gamepad and the screen readers: a button over the whole card.
-const glPress = (label) => `<button type="button" class="glpress" aria-label="${esc(label)}"></button>`;
+// What a click on a card does (show it or hide it again), told in its corner by an eye and, where there is room, its word: a button over the
+// whole card, for the keyboard, the gamepad and the screen readers too.
+const glPress = (show, word, name, small) => `<button type="button" class="glpress" aria-label="${esc(word + " : " + name)}"><span class="glshow${small ? " alone" : ""}" aria-hidden="true">${glIcon(show ? GL_EYE_ICON : GL_NOEYE_ICON, 15)}${small ? "" : esc(word)}</span></button>`;
 
 // a speedrun's time (the Play tab's best times: library.js): h:mm:ss.d
 function glClock(sec) {
@@ -242,8 +297,8 @@ function glClock(sec) {
 // read, the game's files missing: "…"; DQ IV's items in lower case: a text begins with a capital).
 // (the published journal: the steps still to do from the next one on, in order; those revealed by hand one after
 // another (shown), and the one to reveal after them (next: its key))
-function glJourChain(J) {
-  J = J || (GL.jour && GL.jour.key === GL.key && GL.jour.data) || (GL.bonus && GL.bonus.journal);
+const glJourOf = () => (GL.jour && GL.jour.key === GL.key && GL.jour.data) || (GL.bonus && GL.bonus.journal);      // (the adventure chosen's: glJournal)
+function glJourChain(J = glJourOf()) {
   if (!J || !J.next) return { shown: [], next: null };
   const todo = J.steps.slice(J.steps.findIndex((s) => s.id === J.next)).filter((s) => !s.done && !s.passed), n = todo.findIndex((s) => !glOwned("journal." + s.id));
   return { shown: n < 0 ? todo : todo.slice(0, n), next: n < 0 ? null : "journal." + todo[n].id };
@@ -280,11 +335,11 @@ async function glJournal(fresh) {
     : `<p class="muted">${esc(t("gl.journal.empty"))}</p>`;
   // (the published edition: one list, the newest at the top: the step to reveal after those revealed by hand (one
   // after another; the last one hidden again by its button), them, then the steps done, as the adventure goes)
-  const C = glJourChain(J), last = C.shown[C.shown.length - 1], hid = C.next && J.steps.find((s) => "journal." + s.id === C.next);
+  const C = glJourChain(J), hand = !glOfficial("journal"), last = hand && C.shown[C.shown.length - 1], hid = C.next && J.steps.find((s) => "journal." + s.id === C.next);
   // (a click on the step to reveal reveals it, on the last one revealed hides it again: their tooltips say so)
-  const steps = (hid ? [`<li class="glnext hid${glCame(C.next) || GL.came ? " glreveal" : ""}" data-v="${esc(C.next)}" data-click="show" title="${esc(t("bonus.unveil"))}">${glPress(t("bonus.unveil") + " : " + label(hid))}<span class="muted small">${esc(label(hid))}</span><span class="mystery">${GL_UNKNOWN}</span></li>`] : [])
-    .concat(C.shown.slice().reverse().map((s) => { const b = "journal." + s.id; return `<li class="glnext glmanual${glCame(b, true) ? " glreveal" : ""}" data-v="${esc(b)}"${
-      s === last ? ` data-click="hide" title="${esc(t("bonus.hide"))}"` : ""}>${s === last ? glPress(t("bonus.hide") + " : " + label(s)) : ""}<span class="muted small">${esc(label(s))}</span><span>${esc(glJourText(s.id + ".do"))}</span></li>`; }))
+  const steps = (hid ? [`<li class="glnext hid${glCame(C.next) || GL.came ? " glreveal" : ""}" data-v="${esc(C.next)}" data-click="show" title="${esc(t("bonus.unveil"))}">${glPress(true, t("bonus.unveil"), label(hid))}<span class="muted small">${esc(label(hid))}</span><span class="mystery">${GL_UNKNOWN}</span></li>`] : [])
+    .concat(C.shown.slice().reverse().map((s) => { const b = "journal." + s.id; return `<li class="glnext${hand ? " glmanual" : ""}${glCame(b, true) ? " glreveal" : ""}" data-v="${esc(b)}"${
+      s === last ? ` data-click="hide" title="${esc(t("bonus.hide"))}"` : ""}>${s === last ? glPress(false, t("bonus.hide"), label(s)) : ""}<span class="muted small">${esc(label(s))}</span><span>${esc(glJourText(s.id + ".do"))}</span></li>`; }))
     .concat(done.map((s) => `<li><span class="muted small">${esc(label(s))}</span><span>${esc(glJourText(s.id))}</span></li>`));
   $("gl-adv").innerHTML = menu || (who ? `<span class="muted small">${esc(who)}</span>` : "");
   box.innerHTML = PRD

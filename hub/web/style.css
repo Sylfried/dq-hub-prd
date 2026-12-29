@@ -801,10 +801,14 @@ del { color: var(--dim); }
 .stab[aria-selected=true] .jcount { color: var(--muted); }
 .jlist { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); align-content: start; gap: 2px 14px; padding: 6px; }
 /* the jukebox's viewer: a record turning while the sound plays, the game's logo on its label */
-.jbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 480px); grid-template-rows: minmax(0, 1fr); }
+.jbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 560px); grid-template-rows: minmax(0, 1fr); }
 .jbody > .jlist { min-height: 0; }
 .jvinyl { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px 24px; border-left: var(--bw) solid var(--line); text-align: center; min-width: 0; }
-.jdiscw { position: relative; flex: none; width: min(100%, 100cqh - 90px, 400px); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 12px 34px rgba(0, 0, 0, .45); }     /* (its shadow still while the record turns) */
+.jdeck { position: relative; flex: none; width: min(100%, (100cqh - 90px) * 1.22, 512px); aspect-ratio: 1.22; border-radius: var(--radius-l); background: var(--surface); box-shadow: inset 0 0 0 var(--bw) var(--line); }     /* (the turntable: its record, its tonearm: jukebox.js jbArm) */
+.jarm { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .4)); }
+.jarm .b { fill: #3a3e45; } .jarm .m { fill: #aab1bb; } .jarm .t { fill: none; stroke: #c9ced6; stroke-width: 5; stroke-linecap: round; } .jarm .h { fill: #23262b; stroke: #8d949e; stroke-width: 1; }
+.jarmg { transform-origin: 237.7px 37.7px; transform: rotate(2deg); }
+.jdiscw { position: absolute; left: 4.1%; top: 5%; width: 73.77%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 12px 34px rgba(0, 0, 0, .45); }     /* (its shadow still while the record turns) */
 .jdiscw::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, .13) 12%, transparent 18% 50%, rgba(255, 255, 255, .1) 58%, transparent 64%); }
 .jdisc { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px #000;
@@ -821,7 +825,9 @@ del { color: var(--dim); }
 @keyframes jspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .jdisc { animation: none; } }
 @media (max-width: 900px) { .jbody { grid-template-columns: minmax(0, 1fr); } .jvinyl { display: none; } }
-.jlist:has(.glmanual) .jrow { padding-right: 38px; }          /* (room for the eye of those revealed by hand, the lengths of all in line) */
+.jlist:has(.glmanual, .jeye) .jrow { padding-right: 42px; }          /* (room for the eye of those hidden or shown by hand, the lengths of all in line) */
+.jcell { position: relative; display: grid; min-width: 0; } .jrow.unheard { position: relative; } .jrow .jeye { position: absolute; right: 14px; top: 50%; display: grid; transform: translateY(-50%); color: var(--dim); } .jrow:is(:hover, :focus-visible) .jeye { color: var(--accent); }
+.jhide { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); color: var(--accent); } .jcell .jrow.glmanual::after { display: none; }
 .jrow { flex: none; display: grid; grid-template-columns: 52px minmax(0, 1fr) 24px 56px; align-items: center; gap: 14px; min-height: 44px; padding: 6px 14px; border: 0; border-radius: var(--radius);
   background: transparent; color: var(--text); text-align: left; cursor: pointer; font-family: var(--font); }
 .jrow:hover { background: var(--surface2); }
@@ -951,7 +957,7 @@ del { color: var(--dim); }
 /* the magnifier (maps.js glLens): a round glass over the pointer, the lands not explored seen through it */
 .gllens { position: absolute; left: 0; top: 0; width: 180px; height: 180px; border-radius: 50%; pointer-events: none; z-index: 3;
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(0, 0, 0, .35), 0 6px 22px rgba(0, 0, 0, .45); }
-.gllenscv, .glhot.peek { pointer-events: none; }
+.gllenscv { pointer-events: none; }
 .revealing .glchest[data-rv=known] .glrv { color: var(--accent); border-color: var(--accent); }
 .win.glpop { --fs: 15px; --lh: 1.35; --pad: .7em .9em .6em; position: absolute; left: 0; top: 0; z-index: 3; width: auto; max-width: min(380px, calc(100% - 16px));
   pointer-events: auto; cursor: auto; user-select: text; }
@@ -1249,12 +1255,12 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .mystery { color: var(--dim); }                             /* (written as any text, nothing drawn over it) */
 /* revealed by hand in the published edition, against given by the game: an eye in its corner, its words in italics */
 :is(.glach li, .gljour li, .gisheet, .glirow, .jrow).glmanual { position: relative; }
-:is(.glach li, .gljour li, .gisheet, .glirow, .jrow).glmanual::after { content: ""; position: absolute; top: 9px; right: 9px; width: 15px; height: 15px; background: var(--accent); opacity: .85; pointer-events: none;
+:is(.gljour li:not(:has(.glpress)), .glirow, .jrow).glmanual::after { content: ""; position: absolute; top: 9px; right: 9px; width: 15px; height: 15px; background: var(--accent); opacity: .85; pointer-events: none;
   -webkit-mask: var(--eye) center / contain no-repeat; mask: var(--eye) center / contain no-repeat;
   --eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
 button.glirow.glmanual::after, .jrow.jrow.glmanual::after { top: 50%; margin-top: -7.5px; }
 button.glirow.glmanual { padding-right: 28px; }
-:is(.glach li, .gljour li, .glirow, .jrow).glmanual :is(b, span, p, h4) { font-style: italic; }
+:is(.glach li, .gljour li, .glirow, .jrow).glmanual :is(b, span:not(.glshow), p, h4) { font-style: italic; }
 .gisheet.glmanual .gihead h3 { font-style: italic; }
 
 /* --- Bonus's messages: the text and its options on the left, the game's window on the right --- */
@@ -1466,7 +1472,11 @@ button.gprow { cursor: pointer; } button.gprow:hover { background: var(--surface
 .glach { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); grid-auto-rows: minmax(var(--achh, 116px), 1fr); gap: 10px; }   /* (each card the same size, revealed or not) */
 .glach li { transition: transform .18s, box-shadow .18s; position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface2); }
 /* an achievement's four looks: hidden, known not obtained, obtained without points, obtained */
-.glpress { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; }
+.glpress { position: absolute; z-index: 1; inset: 0; padding: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; }
+/* (what it does, told in its corner: bonus.js glPress) */
+.glshow { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 7px; min-height: 28px; box-sizing: border-box; padding: 3px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); font: 600 calc(13px * var(--k, 1)) var(--font); }
+.glshow.alone { padding: 3px 7px; } .gljour .glshow { top: 50%; transform: translateY(-50%); } .gisheet:has(> .glpress) > .gihead { padding-right: 104px; } .gisheet:has(> .glpress) > .gihead:has(.giicon, .giq) { padding: 26px 0 0; }
+.glpress:is(:hover, :focus-visible) .glshow { border-color: var(--accent); color: var(--accent); }
 :is(.glach li, .gljour li, .gisheet) button:not(.glpress) { position: relative; z-index: 1; }
 .glach li .glachicon .cup { fill: none; }
 .glachrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1474,7 +1484,7 @@ button.gprow { cursor: pointer; } button.gprow:hover { background: var(--surface
 .glach li.hid { background: repeating-linear-gradient(135deg, var(--surface2) 0 10px, var(--surface) 10px 20px); }
 .glach li.hid .glachicon { color: var(--dim); }
 .glach li.hid b { color: var(--muted); }                              /* (a hidden one's name dimmed, a revealed one's in full) */
-.glach li.todo:not(.hid) .glachicon, .glach li.todo:not(.hid) .glachpts, .glach li.todo:not(.hid) .muted { opacity: .72; }
+.glach li.todo:not(.hid) .glachicon, .glach li.todo:not(.hid) .glachpts { opacity: .72; }
 .glach li.todo:not(.hid) .glachicon { color: var(--muted); }
 .glach li.free { border-style: dashed; border-color: var(--accent); background: var(--surface2); }
 .glach li.free .glachicon { color: var(--accent); }

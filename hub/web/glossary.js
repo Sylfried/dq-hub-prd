@@ -8,7 +8,7 @@ const GL_ITEM_STATS = ["atk", "def", "str", "agi", "wis", "luck"];
 const glHasItems = () => !!(GL.data && GL.data.items && GL.data.items.length);
 const glItemKnown = (i) => !GL.seen || glItemMine(i) || glOwned("item." + i.n);     // (the items: a button of their own to unlock them)
 // (shown only because it, or its tab, was unlocked by hand: not got in the game, nor bought, nor given)
-const glByHand = (tab, mine, b) => (unlocked(GL.key, tab) || unlocked(GL.key, b)) && !mine && !(GL.bonus && (GL.bonus.bought[b] || (GL.bonus.free || []).includes(b)));
+const glByHand = (tab, mine, b) => !glOfficial(tab) && (unlocked(GL.key, tab) || unlocked(GL.key, b)) && !mine && !(GL.bonus && (GL.bonus.bought[b] || (GL.bonus.free || []).includes(b)));
 const glItemMine = (i) => !!GL.seen && (GL.seen.items || []).includes(i.n);
 const glItemOf = (n) => (GL.data.items || []).find((i) => i.n === n);
 const glItemStat = (k) => (GL.data.stats && GL.data.stats[k]) || glStatLabel(k);
@@ -16,16 +16,16 @@ const glItemStat = (k) => (GL.data.stats && GL.data.stats[k]) || glStatLabel(k);
 const glItemIcon = (cell, more = "") => (GL.data.icons ? `<span class="giicon" style="--x:${cell % 32};--y:${cell >> 5}" ${more}></span>` : "");
 // a place a shop is in, shown by its name once explored (DQ IV: any of its maps)
 const glAllMaps = () => !PRD && unlocked(GL.key, "maps");       // (the published edition's button: Libre alone, nothing of a journal)
-const glPlaceSeen = (id) => !GL.seen || glAllMaps() || m4Group(id).maps.some((m) => GL.seen.maps.includes(m.id));
+const glPlaceSeen = (id) => !GL.seen || glAllMaps() || glOfficial("maps") || m4Group(id).maps.some((m) => GL.seen.maps.includes(m.id));
 const glHidden = (names) => [...new Set(names)].sort((a, b) => (a === GL_UNKNOWN) - (b === GL_UNKNOWN));      // (what is not known yet: last, once)
 function glSoldAt(i) {                                      // (a place named once explored, or its shop unlocked)
   const nes = !!GL.data.maps, sells = (s) => !["prizes", "medals", "trade", "curse"].includes(s.kind) && s.lists.some((l) => (l.items || []).some((x) => (nes ? x.name === i.name : x.n === i.n)));
-  return glHidden(glShops().filter(sells).map((s) => (glShopKnown(s) || (!nes && glPlaceSeen(s.map)) ? s.place : GL_UNKNOWN)));
+  return glHidden(glShops().filter(sells).map((s) => (glOpenTab("items") || glShopKnown(s) || (!nes && glPlaceSeen(s.map)) ? s.place : GL_UNKNOWN)));
 }
 // where a chest (DQ IV: a chest, a jar, a drawer) holds it, its place named once seen
 function glFoundAt(i) {
-  if (GL.data.maps4) return glHidden((i.found || []).filter(m4Group).map((id) => (glPlaceSeen(id) ? m4Place(id) : GL_UNKNOWN)));
-  const seen = (m) => !GL.seen || glAllMaps() || GL.seen.maps.includes(m.number);
+  if (GL.data.maps4) return glHidden((i.found || []).filter(m4Group).map((id) => (glOpenTab("items") || glPlaceSeen(id) ? m4Place(id) : GL_UNKNOWN)));
+  const seen = (m) => !GL.seen || glOpenTab("items") || glAllMaps() || glOfficial("maps") || GL.seen.maps.includes(m.number);
   return GL.data.maps ? glHidden(GL.data.maps.groups.flatMap((g) => g.maps).filter((m) => (m.chests || []).some((c) => c.name === i.name)).map((m) => (seen(m) ? glMapName(m) : GL_UNKNOWN))) : [];
 }
 // (a question mark in the game's own letters, made big: the sheet of one not known yet)
@@ -44,7 +44,7 @@ function glShelf(box, rows, o) {
   const tip = (r) => (!r.known ? ` title="${esc(glBuyLabel(r.b))}"` : r.hand ? ` title="${esc(t("bonus.hide"))}"` : "");
   const card = (r) => ((r = on(r)), `<article class="gisheet panel${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${r.known && !r.hand ? "" : " glclick"}${
     glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}"${tip(r)}></article>`);
-  const fill = (r, el) => { if (!el.dataset.ready) { const x = on(r); el.dataset.ready = 1; el.innerHTML = (x.known && !x.hand ? "" : glPress((x.known ? t("bonus.hide") : glBuyLabel(x.b)) + " : " + (x.known ? x.name : x.num))) + (x.known || o.on ? o.sheet(r) : glItemUnknownOf(r)); } };
+  const fill = (r, el) => { if (!el.dataset.ready) { const x = on(r); el.dataset.ready = 1; el.innerHTML = (x.known && !x.hand ? "" : glPress(!x.known, x.known ? t("bonus.hide") : glBuyLabel(x.b), x.known ? x.name : x.num)) + (x.known || o.on ? o.sheet(r) : glItemUnknownOf(r)); } };
   const aside = `<aside class="glshelfl panel">${rows.map((r) => `${r.head || ""}<button type="button" class="glirow${r.known ? "" : " unmet"}${r.hand ? " glmanual" : ""}${glCame(r.b, r.hand) ? " glreveal" : ""}" data-v="${esc(r.b)}">
       <span class="ginum muted small">${r.num}</span><span class="giname">${r.icon || ""}${r.known ? `<span>${esc(r.name || GL_UNKNOWN)}</span>${r.more || ""}` : `<span class="mystery">${GL_UNKNOWN}</span>`}</span></button>`).join("")}</aside>`;
   box.classList.add("glshelves"); box.dataset.shelf = o.tab;
@@ -83,7 +83,7 @@ function glItemSheet(i) {
   const wear = (i.wear || []).map((k) => [GL.data.wearers[k], k]).map(([w, k]) => glItemIcon(w.icon, `role="img" title="${esc(w.name || t(k ? "gl.map4.heroine" : "gl.map4.hero"))}" aria-label="${esc(w.name || t(k ? "gl.map4.heroine" : "gl.map4.hero"))}"`)).join("");
   const n = (v) => v.toLocaleString(LANG), costs = [...(i.kind === "key" ? [] : [["buy", i.price ? i.price.filter((v, k, all) => all.indexOf(v) === k).map(n).join("-") : "--"], ["sell", i.sell ? n(i.sell) : "--"]]),
     ...(i.tokens ? [["casino", t("gl.item.tokens", { n: n(i.tokens) })]] : []), ...(i.medals ? [["medals", n(i.medals)]] : [])];
-  const drops = glHidden(GL.data.models.filter((m) => m.kind === "monsters" && m.drop === i.n).map((m) => (glMet(m) && glDropKnown(m) ? glName(m) + (m.rate > 1 ? ` (1/${n(m.rate)})` : "") : GL_UNKNOWN)));
+  const drops = glHidden(GL.data.models.filter((m) => m.kind === "monsters" && m.drop === i.n).map((m) => (glOpenTab("items") || (glMet(m) && glDropKnown(m)) ? glName(m) + (m.rate > 1 ? ` (1/${n(m.rate)})` : "") : GL_UNKNOWN)));
   return `<div class="gihead">${glItemIcon(i.icon)}<h3>${esc(i.name || GL_UNKNOWN)}</h3></div>${i.desc ? `<p>${esc(i.desc)}</p>` : ""}${
     part("fx", list(does))}${part("wear", wear && `<div class="giwear">${wear}</div>`)}${
     part("price", costs.length ? `<dl>${costs.map(([k, v]) => `<dt>${esc(t("gl.item." + k))}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "")}${
@@ -234,7 +234,7 @@ async function glFight(place, f, map, forms) {
 // where it is met: a small picture a place, the times of the day beside them (those at which the scenery shown looks the same: greyed)
 function glSceneBar(m, id, time) {
   const all = (m.scenes || []).filter((x) => glTimesOf(x.id).length), has = new Set(glTimesOf(id).map(([n]) => n)), map = (x) => (glTimesOf(x.id).find(([n]) => n === time) || glTimesOf(x.id)[0])[1];
-  const names = (x) => glHidden(x.at.map((a) => (!a ? t("gl.map4.world") : !m4Group(a) ? "" : glPlaceSeen(a) ? m4Place(a) : GL_UNKNOWN)).filter(Boolean)).join(", ");
+  const names = (x) => glHidden(x.at.map((a) => (!a ? t("gl.map4.world") : !m4Group(a) ? "" : glAll() || glPlaceSeen(a) ? m4Place(a) : GL_UNKNOWN)).filter(Boolean)).join(", ");
   return (all.length < 2 ? "" : `<div class="gibgrow slide" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}">${all.map((x) =>
     `<button type="button" role="radio" class="gibg" aria-checked="${x.id === id}" aria-pressed="${x.id === id}" data-bg="${x.id}" title="${esc(names(x))}" aria-label="${esc(names(x))}"><img src="${glSceneUrl(map(x), true)}" alt="" draggable="false"></button>`).join("")}</div>`)
     + `<div class="seg gibgtime" role="radiogroup" aria-label="${esc(t("gl.map4.time"))}">${[2, 3, 4].map((n) =>

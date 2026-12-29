@@ -406,7 +406,7 @@ class Api:
         if name == "progress_view":
             with self.lock:
                 return progress.view(**args)
-        if name in ("bonus_buy", "bonus_reset", "reveal", "quiz_start", "quiz_end"):
+        if name in ("bonus_buy", "bonus_unlock", "bonus_reset", "reveal", "quiz_start", "quiz_end"):
             lang = args.pop("lang", "en-us")
             with self.lock:
                 got = getattr(bonus, name.removeprefix("bonus_"))(**args)

@@ -55,7 +55,8 @@ function glMapCanvas(m, inside, clear) {
 // trigger; a door or a chest opened by a click until one leaves the map). Libre: every map, the game's contents as its code has them, the events reached once (any
 // adventure, deleted or not) made by hand, everything as at first again on another map; the hero walked there (free), in the
 // look chosen. The hero always as the game puts him on a passage taken. ---
-const glEnded = () => !GL.bonus || !GL.seen || GL.bonus.finished || unlocked(GL.key, "maps") || (GL.seen.story || []).includes("dragonlord");
+const glEndedIn = () => !GL.bonus || !GL.seen || GL.bonus.finished || glOfficial("maps") || (GL.seen.story || []).includes("dragonlord");
+const glEnded = () => glEndedIn() || unlocked(GL.key, "maps");
 const glMapByNumber = (n) => GL.data.maps.groups.flatMap((g) => g.maps).find((x) => x.number === n);
 const glReached = () => new Set((GL.seen && GL.seen.story) || []);
 // the file shown: an adventure's id, or "free" (its menu; by default the latest save's adventure, Libre without one)
@@ -210,8 +211,8 @@ document.addEventListener("pointerover", (ev) => {
 // played too); off, nothing told. Free without points.
 const GL_EYE_ICON = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z";
 const glRevealOn = () => store("hub.gallery.reveal") === "1";
-// The magnifier: on, a round glass over the pointer shows a journal's lands not explored yet, their places too; move(x, y): where
-// it is in the box's pixels, or null (gone: the pointer out, the glass off)
+// The magnifier: on, a round glass over the pointer shows a journal's lands not explored yet, their places as the game draws them (no
+// frame, no name: those already discovered alone); move(x, y): where it is in the box's pixels, or null (gone: the pointer out, the glass off)
 const GL_LENS = 90, GL_LENS_ICON = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8";
 const glLensOn = () => store("hub.gallery.lens") === "1";
 const glLensButton = () => `<button type="button" class="btn icon gllensbtn" aria-pressed="${glLensOn()}" title="${esc(t("gl.lens"))}" aria-label="${esc(t("gl.lens"))}">${glIcon(GL_LENS_ICON, 18)}</button>`;
@@ -557,18 +558,17 @@ function glMaps(fresh, at, from) {
     box.style.backgroundImage = cv.dataset.beyond ? `url(${cv.dataset.beyond})` : "";
     const seen = (x, y) => !cover || under(x, y) === GL.mapInside;
     const lit = (h) => !fog || h.ring || [...Array(h.w * h.h).keys()].some((k) => fog.seen(h.x + k % h.w, h.y + Math.floor(k / h.w)));
-    spots.forEach((s, i) => { s.classList.toggle("peek", !glExplored(glMapOf(hots[i].to[0])) || !lit(hots[i])); s.hidden = (!hots[i].ring && !seen(hots[i].x, hots[i].y)) || s.classList.contains("peek"); });
+    spots.forEach((s, i) => (s.hidden = (!hots[i].ring && !seen(hots[i].x, hots[i].y)) || !glExplored(glMapOf(hots[i].to[0])) || !lit(hots[i])));
     [[chestEls, chests], [doorEls, doors], [trigEls, trigs]].forEach(([els, list]) => els.forEach((s, i) => (s.hidden = !seen(list[i].x, list[i].y) ||
       (list !== trigs && isOpen(list[i].x, list[i].y) && !(list === chests && file && taken(list[i]))))));     // (a journal: the chests the game opened too, always)
     npcs.forEach((n) => (n.el.hidden = !seen(n.x, n.y)));
   };
   paint();
   if (fog) glLens(box, (x, y) => {
-    const v = GL.mapView, on = x != null;
-    if (!on && lens) { lens.remove(); lens = null; }
-    if (on && !lens) { lens = document.createElement("canvas"); lens.className = "glmapcv gllenscv"; paint(); }
-    if (on) lens.style.clipPath = `circle(${GL_LENS / v.z}px at ${(x - v.x) / v.z + 16}px ${(y - v.y) / v.z + 16}px)`;
-    spots.forEach((s, i) => { const h = hots[i]; if (s.classList.contains("peek") && !h.ring) s.hidden = !on || Math.hypot(v.x + v.z * 16 * (h.x + h.w / 2) - x, v.y + v.z * 16 * (h.y + h.h / 2) - y) > GL_LENS; });      // (the places under it)
+    if (x == null) { if (lens) { lens.remove(); lens = null; } return; }
+    if (!lens) { lens = document.createElement("canvas"); lens.className = "glmapcv gllenscv"; paint(); }
+    const v = GL.mapView;
+    lens.style.clipPath = `circle(${GL_LENS / v.z}px at ${(x - v.x) / v.z + 16}px ${(y - v.y) / v.z + 16}px)`;
   });
   const size = () => [box.clientWidth, box.clientHeight];
   // the view: a point of the map at x + z * its place; the zoom from the whole map in sight (or 50 %) to 400 %

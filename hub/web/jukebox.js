@@ -217,7 +217,7 @@ function jbTick() {
 const jbList = () => JB.tracks.filter((x) => x.kind === JB.kind && jbHeard(x));
 // What was heard playing (the music unlocked as it is played; hub/progress.py, Dragon Warrior for now):
 // the others, a row without a name and without a sound; all of them when Bonus's jukebox tab is unlocked (unlocked()).
-const jbAll = () => unlocked(JB.key, "jukebox") || !JB.seen;
+const jbAll = () => !JB.seen || unlocked(JB.key, "jukebox") || (GL.key === JB.key && glOfficial("jukebox"));
 const jbSeenId = (x) => (x.id.startsWith("BGM") ? ["musics", x.n] : ["sounds", x.n + seenSoundBase(JB.seen)]);
 // (heard in the game, not played in the hub yet: new)
 const jbNew = (x) => { const [k, n] = jbSeenId(x); return !!(JB.seen && JB.viewed && JB.seen[k].includes(n) && !JB.viewed[k].includes(n)); };
@@ -227,7 +227,7 @@ const jbBought = (x) => typeof glOwned === "function" && GL.key === JB.key && !!
 const jbPlayed = (x) => !!JB.seen && (x.id.startsWith("BGM") ? JB.seen.musics.includes(x.n) : JB.seen.sounds.includes(x.n + seenSoundBase(JB.seen)));
 const jbHeard = (x) => jbAll() || jbPlayed(x) || jbBought(x);
 // (there only because the tab was unlocked by hand: it comes in, and goes out when hidden again; bonus.js glCame)
-const jbByHand = (x) => !!JB.seen && !jbPlayed(x) && (PRD ? unlocked(JB.key, "jukebox") || unlocked(JB.key, jbBonus(x)) : unlocked(JB.key, "jukebox") && !jbBought(x));
+const jbByHand = (x) => !!JB.seen && GL.key === JB.key && glByHand("jukebox", jbPlayed(x), jbBonus(x));
 const jbCame = (x) => (typeof glCame === "function" && GL.key === JB.key && glCame(jbBonus(x), jbByHand(x)) ? " glreveal" : "");
 
 // The buttons of a player (the page's: "jb"; the mini player's: "jbm"): previous, play or pause, next, where the sound
@@ -270,7 +270,7 @@ function jbMount(box, k) {
   const c = jbControls("jb");
   box.innerHTML = `<div class="stabs-row jkinds jsub"><div class="stabs-in" id="jb-kinds" role="tablist" aria-label="${esc(t("nav.jukebox"))}"><span class="marker"></span></div></div>
     <div class="jbody"><div class="jlist" id="jb-list"></div>
-    <div class="jvinyl" id="jb-vinyl" aria-hidden="true"><div class="jdiscw" title="${esc(t("jb.scratch"))}"><div class="jdisc"><div class="jlabel"></div></div></div><div class="jvtitle strong"></div><div class="jvsub muted small"></div></div></div>
+    <div class="jvinyl" id="jb-vinyl" aria-hidden="true"><div class="jdeck"><div class="jdiscw" title="${esc(t("jb.scratch"))}"><div class="jdisc"><div class="jlabel"></div></div></div>${JB_ARM_SVG}</div><div class="jvtitle strong"></div><div class="jvsub muted small"></div></div></div>
     <div class="jplayer" id="jb-player">
       <div class="jctl">${c.buttons}</div>
       <div class="jnow"><div class="jnames"><span class="strong" id="jb-title"></span></div>${c.seek}</div>
@@ -330,6 +330,25 @@ function jbScratch(wrap) {
   };
 }
 
+// The tonearm: at rest beside the record, on its edge as the sound begins, towards its label as it goes on, brought back where the
+// sound is when it loops or is moved. (In the record's radius: from its pivot to the record's middle, its length, its needle's circles.)
+const JB_ARM = { from: 1.464, long: 1.4, edge: .97, label: .5, down: 59.95, rest: 2, move: 450 };
+const JB_ARM_SVG = `<svg class="jarm" viewBox="0 0 271 222"><circle cx="237.7" cy="37.7" r="19" class="b"/><circle cx="237.7" cy="37.7" r="13" class="m"/>
+  <g class="jarmg"><rect x="230.7" y="8" width="14" height="17" rx="3" class="b"/><path d="M237.7 20V152" class="t"/><path d="M233 150h9.4l1.2 24q0 5-5.9 5t-5.9-5z" class="h"/><circle cx="237.7" cy="37.7" r="6" class="b"/></g></svg>`;
+const jbArmTurn = (at) => {                                  // (at: 0 on the edge, 1 by the label; degrees from straight down)
+  const { from, long, edge, label, down } = JB_ARM, r = edge - (edge - label) * at;
+  return down - Math.acos((from * from + long * long - r * r) / (2 * from * long)) * 180 / Math.PI;
+};
+function jbArm() {
+  const arm = document.querySelector("#jb-vinyl .jarmg");
+  if (!arm || (JB.playing && performance.now() < JB.armed)) return;      // (on its way back: exactly there once arrived)
+  const len = jbLength(), at = JB.playing || JB.base > 0 ? jbWrap(jbU()) / len : null, turn = (x) => (x == null || !len ? JB_ARM.rest : jbArmTurn(Math.min(1, x)));
+  const far = Math.abs(turn(at) - (JB.arm ?? JB_ARM.rest)) > 2, to = far && JB.playing ? at + JB_ARM.move / 1000 * JB.rate / len : at;     // (to where the sound will be then)
+  JB.arm = turn(to); JB.armed = far ? performance.now() + JB_ARM.move : 0;
+  arm.style.transition = far ? `transform ${JB_ARM.move}ms ease-in-out` : "none";
+  arm.style.transform = `rotate(${JB.arm.toFixed(3)}deg)`;
+}
+
 function jbTabs() {
   const box = $("jb-kinds"), counts = {};
   const heard = {};
@@ -355,15 +374,15 @@ function jbRows(fresh) {
     const shop = !PRD && typeof glBuy === "function" && GL.key === JB.key && !!GL.bonus;     // (the published edition: heard in the game only, or the last hidden boss beaten)
     const hint = (x) => (shop ? glBuyHint(jbBonus(x), t("jb.unheard")) : PRD ? t("bonus.unveil") : t("jb.unheard"));     // (the published edition: a click reveals it)
     box.innerHTML = JB.tracks.filter((x) => x.kind === JB.kind && (typeof glShows !== "function" || GL.key !== JB.key || glShows(jbHeard(x)))).map((x) => !jbHeard(x) ? `<button type="button" class="jrow unheard${jbCame(x)}" data-b="${jbBonus(x)}" data-v="${jbBonus(x)}" title="${esc(hint(x))}">
-      <span class="jn"><span class="num">${x.n}</span></span><span class="jt"><span class="jname"><span class="mystery">???</span></span></span>${shop ? glTag(jbBonus(x)) : ""}</button>`
-      : `<button type="button" class="jrow${jbNew(x) ? " fresh" : ""}${jbByHand(x) ? " glmanual" : ""}${jbCame(x)}" data-i="${list.indexOf(x)}" data-id="${x.id}" data-v="${jbBonus(x)}"${PRD && jbByHand(x) ? ` title="${esc(t("jb.hide"))}"` : ""}>
+      <span class="jn"><span class="num">${x.n}</span></span><span class="jt"><span class="jname"><span class="mystery">???</span></span></span>${shop ? glTag(jbBonus(x)) : PRD ? `<span class="jeye">${glIcon(GL_EYE_ICON, 15)}</span>` : ""}</button>`
+      : `${jbByHand(x) ? `<div class="jcell" data-v="${jbBonus(x)}">` : ""}<button type="button" class="jrow${jbNew(x) ? " fresh" : ""}${jbByHand(x) ? " glmanual" : ""}${jbCame(x)}" data-i="${list.indexOf(x)}" data-id="${x.id}" data-v="${jbBonus(x)}"${jbByHand(x) ? ` title="${esc(t("jb.hide"))}"` : ""}>
       <span class="jn"><span class="num">${x.n}</span><span class="jpi jpi-play">${JB_ICON.play}</span><span class="jpi jpi-pause">${JB_ICON.pause}</span>${EQ}${JB_SPIN}</span><span class="jt"><span class="jname">${esc(jbName(x, JB.key))}${jbNew(x) ? newBadge() : ""}</span></span>
-      <span class="jl">${x.loop ? `<span title="${esc(t("jb.loop"))}">${JB_ICON.loop}</span>` : ""}</span><span class="jd muted small">${clock(x.loop ? x.loop[1] : x.seconds)}</span></button>`).join("");
+      <span class="jl">${x.loop ? `<span title="${esc(t("jb.loop"))}">${JB_ICON.loop}</span>` : ""}</span><span class="jd muted small">${clock(x.loop ? x.loop[1] : x.seconds)}</span></button>${jbByHand(x) ? `<button type="button" class="btn icon ghost small jhide" data-b="${jbBonus(x)}" title="${esc(t("bonus.hide"))}" aria-label="${esc(t("bonus.hide") + " : " + jbName(x, JB.key))}">${glIcon(GL_NOEYE_ICON, 15)}</button></div>` : ""}`).join("");
     box.querySelectorAll("button.jrow:not(.unheard)").forEach((b) => (b.onclick = () => (JB.cur && JB.curKey === JB.key && b.dataset.id === JB.cur.id && JB.buf ? jbToggle() : jbPlay(+b.dataset.i))));
     box.querySelectorAll("button.jrow.unheard").forEach((b) => (b.onclick = () => { if (typeof glBuy === "function" && GL.key === JB.key && GL.bonus) glBuy(b.dataset.b); }));
-    if (PRD && typeof glHide === "function" && GL.key === JB.key) box.querySelectorAll("button.jrow.glmanual").forEach((b) => (b.oncontextmenu = (ev) => {     // (one unlocked by hand: a right click hides it again)
-      ev.preventDefault(); glHide(b.dataset.v, JB.tracks.map(jbBonus));
-    }));
+    const hide = (b) => glHide(b, JB.tracks.map(jbBonus));       // (one shown by hand: its button, or a right click, hides it again)
+    box.querySelectorAll("button.jrow.glmanual").forEach((b) => (b.oncontextmenu = (ev) => { ev.preventDefault(); hide(b.dataset.v); }));
+    box.querySelectorAll(".jhide").forEach((b) => (b.onclick = () => hide(b.dataset.b)));
     box.scrollTop = 0; box.dataset.on = "";
     arrowList(box, "button.jrow", null, "grid");
     if (fresh) animateIn(box, 0);
@@ -449,6 +468,7 @@ function jbProgress() {
     $(id + "-at").textContent = clock(p);
     if ($(id + "-bandtext").textContent !== name) $(id + "-bandtext").textContent = name;
   }
+  jbArm();
 }
 
 // The mini player, wherever the jukebox is not shown while a sound is chosen: a tab at the bottom right, which opens.
