@@ -216,18 +216,20 @@ function m4Sheet(h) {
 }
 
 // --- a map read: its picture, its floors, walls, exits and characters; a world: its tiles and places ---
+const m4Mine = (key) => { if (GL.key !== key) throw new Error(key); };      // (another game opened while they came: what is of the one left is not kept, their names are the same)
 async function m4Worlds() {
-  if (!M4.worlds) {
-    M4.worlds = await Promise.all(GL.data.maps4.worlds.map((_, n) => fetch(`/gallery/${GL.key}/m4.world.${n}.json`).then((r) => r.json())));
-    for (const w of M4.worlds) { w.kinds = Uint8Array.from(atob(w.kinds), (c) => c.charCodeAt(0)); w.tiles = new Uint16Array(Uint8Array.from(atob(w.tiles), (c) => c.charCodeAt(0)).buffer); }
-  }
-  return M4.worlds;
+  if (M4.worlds) return M4.worlds;
+  const key = GL.key, all = await Promise.all(GL.data.maps4.worlds.map((_, n) => fetch(`/gallery/${key}/m4.world.${n}.json`).then((r) => r.json())));
+  for (const w of all) { w.kinds = Uint8Array.from(atob(w.kinds), (c) => c.charCodeAt(0)); w.tiles = new Uint16Array(Uint8Array.from(atob(w.tiles), (c) => c.charCodeAt(0)).buffer); }
+  m4Mine(key);
+  return (M4.worlds = all);
 }
 async function m4Load(id) {
-  const gl = m4Gl(), n = m4World(id);
+  const gl = m4Gl(), n = m4World(id), key = GL.key;
   if (!m4Bare(id)) await m4Worlds();
   if (M4.maps.has(id)) { const S = M4.maps.get(id); M4.maps.delete(id); M4.maps.set(id, S); return S; }
   const S = n >= 0 ? await m4LoadWorld(gl, id, n) : await m4LoadMap(gl, id);
+  m4Mine(key);
   M4.maps.set(id, S);
   for (const [old, o] of M4.maps) if (M4.maps.size > M4_KEEP && old !== id) { if (o.free) o.free(); M4.maps.delete(old); }
   return S;
@@ -253,9 +255,11 @@ async function m4Ahead(ids) {
   }
 }
 async function m4LoadWorld(gl, id, n) {
-  const w = M4.worlds[n];
+  const w = M4.worlds[n], key = GL.key;
   for (const name of new Set([w.atlas, w.symbols])) if (!M4.atlas[name]) {
-    const img = await m4Image(`/gallery/${GL.key}/res.${name}.png`), tex = m4Texture(gl, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
+    const img = await m4Image(`/gallery/${key}/res.${name}.png`);
+    m4Mine(key);
+    const tex = m4Texture(gl, () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); });
     if (name === w.symbols) m4Bounds(img, w.icons);
     M4.atlas[name] = Object.assign(tex, { size: img.height });
   }

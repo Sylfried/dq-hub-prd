@@ -187,8 +187,8 @@ function gpMiddle(squares, count) {
   return [sx / n + 0.5, sy / n + 0.5];
 }
 async function gpWorld(stage, world, table, choose) {
-  const far = await gpFar(world), side = GL.data.groups.side || 16, d = devicePixelRatio || 1, zones = gpZones().filter((z) => !z.maps && z.world === world), css = getComputedStyle(stage);
-  if (!stage.isConnected) return;
+  const side = GL.data.groups.side || 16, d = devicePixelRatio || 1, zones = gpZones().filter((z) => !z.maps && z.world === world), css = getComputedStyle(stage), far = await gpFar(world).catch(() => null);
+  if (!far || !stage.isConnected) return;
   const whole = zones.find((z) => !Object.keys(z.squares).length), here = zones.filter((z) => z === whole || z.squares[table]), known = new Map(here.map((z) => [z, gpKnown(z)])), every = here.every((z) => known.get(z));
   const land = new Map(), sea = new Map(), sq = (x, y) => Math.floor(x / side) + 100 * Math.floor(y / side);
   for (const z of here) for (const [x, y] of z.squares[table] || []) (gpSea(z) ? sea : land).set(x + 100 * y, z);
