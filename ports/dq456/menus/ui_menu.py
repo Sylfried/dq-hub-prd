@@ -214,6 +214,12 @@ class PageLayout:
 # Windows that are only a picture, created by their code function (MenuParts.CreateFromTexture(name, bFitWidth = true, 0.75): 450 wide, 337.5 high, built at the center of the screen): the names by value.
 # DQ V Make_Sugoroku_Shop (the shops of the T'n'T boards): value 0 = the inn, any other = the shop. DQ VI Make_ShopPicture: the value is the index (shop, inn, church); its code 1 is the opacity, value / 31.
 PICTURE_WINDOWS = {'Make_Sugoroku_Shop(': ('yado_pic', 'yorozu_pic'), 'Make_ShopPicture(': ('yorozu_pic', 'yado_pic', 'kyokai_pic')}
+# Windows the game hangs on the edges of the message window (eIndent.CalcPosition: the bounds of its mesh, which the exporter does not have: it leaves them at that window's origin). Under the
+# middle of its bottom edge: Yes / No, the arena's "Quit"; from its top left corner: a member's state (DQ IV's chapter 2, DQ V and VI), the portrait of a monster at its keeper's (DQ V, VI).
+UNDER_MESSAGE = ('Make_YesNo', 'Make_FightStadiumAbort')
+ON_MESSAGE = ('Make_Chapter2Status', 'Make_MessageStatus', 'Make_MonsG_MessageUpChar')
+# Codes that change nothing but the window's frame (the exporter records no mesh): {window: (code, value -> the frame, from the window's first one)}. The arena's monsters; DQ V's Slime race's odds.
+FRAME_CODES = {'Make_Casino_FightStadiumSelect': (4, lambda c: 1 if c else 0), 'Make_SlimeRace_Bet': (20, lambda c: 0 if c else 3)}
 # MenuPortItemTable.<Sub_BattleTactics>b__0(code), the tactics rows: what the code does besides moving the name (the layout exporter records only that). By code, the icon
 # each IBase of the row shows (1 the portrait, 2 and 3 the two icons AddIcon puts in it); the row's button gets state 4 with code 4, 0 with the others; code 0 hides the row.
 # DQ IV: code 1 a member (portrait sent by the engine, the two icons empty cells), code 2 the "Équipe" row (an empty portrait cell 18, the wagon 22), code 3 (icon 40 of the
@@ -315,6 +321,8 @@ class Window:
             for node in self._marks(): node['marque'] = True
         self.begin = name_str.startswith('Make_StartMenuSelect')                       # start menu: frame chosen by code 3
         if name_str.startswith('Make_YesNo') and not PHONE: self._push_yes_no()                  # Yes / No: the two plates stacked on top of each other
+        self.on_message = name_str.startswith(ON_MESSAGE); self.frame_code = next((v for k, v in FRAME_CODES.items() if name_str.startswith(k)), None)
+        if self.on_message or PHONE and name_str.startswith(UNDER_MESSAGE): self._hang()
         self.vals_code = {}; self.auto_grayed = False                              # last value of each received code; "Sauvegarde automatique" plate grayed by the viewer (see auto_plate)
         for pt in self.parts:
             node = self.N.get(pt['node'])
@@ -534,6 +542,7 @@ class Window:
         elif self.begin and i == 3: self._start(c)
         elif getattr(self, 'is_name_list', False) and i == 6: self._name_entries(c); return      # (getattr: the tests build fake Window objects without this attribute)
         elif getattr(self, 'pictures', None) and i in (0, 1): self._picture(i, c); return
+        elif getattr(self, 'frame_code', None) and i == self.frame_code[0]: ib = self.parts[0]['ib'][0]; self._border(ib, ib['init'] + self.frame_code[1](c)); return
         for e in self.codes.get(i, []):
             if e['kind'] == 'active':
                 pt = self.parts[e['parts']]
@@ -999,6 +1008,13 @@ class Window:
             if node and node['text'] is not None: node['pos'][2] += 3.0; node['text']['lineSpacing'] *= 2.65 / 3.07
         for no, base in ((0, 1), (1, 2), (3, 0)): self.params[(6, no)] = dict(id=6, no=no, parts=j_new, base=base)
         self.t = dict(self.t, codes=list(self.t['codes']) + [dict(id=6, kind='active', parts=j_new)])
+
+    def _hang(self):
+        """From the origin of the field's message window to its edge (UNDER_MESSAGE, ON_MESSAGE)."""
+        types = (self.ml.message or {}).get('types')
+        if not types: return
+        xs, zs = zip(*types[0]['frame_mesh']['vtx']); dx, dz = (min(xs), max(zs)) if self.on_message else ((min(xs) + max(xs)) / 2, min(zs))
+        for n in self.N.values(): n['pos'][0] += dx; n['pos'][2] += dz
 
     def _push_yes_no(self):
         """Yes / No (Make_YesNo, type 1): on mobile the two plates of the frame are side by side ("Yes" on the left, "No" on the right, 134 x 48 units each, one unit between them); here they are stacked,

@@ -766,10 +766,10 @@ class MenusMixin:
             msg = bool(self.ui_msg and (eng.msg_visible or (replay and self.replay_between_turns())) and 'msg' in self.ui_render.tex and not should_hide)          # (replay between two turns: the message window stays)
             memory = self._layout_memory()
             dz = memory.message_offset(msg, self._dz_message([p for _, p in entries]) if msg else 0.0)          # (lowered to the bottom of the screen; once it had to stay up, it stays up until it closes)
-            self.ui_dz = dz; self.ui_followers = {p for _, p in entries if self.ui_g.f[p].typ == 1} if msg else set()      # the Yes/No (type 1) follows the message window (always, in its original place or lowered)
+            self.ui_dz = dz; self.ui_followers = {p for _, p in entries if self.ui_g.f[p].typ == 1 or self.ui_g.f[p].on_message} if msg else set()      # the Yes/No (type 1) and what hangs on the message window follow it (always, in its original place or lowered)
             self.ui_dzp = {}; ui_edges = {}                   # vertical offset of each window that follows the message: the same as the message's, plus what it takes to place the Yes/No stack on the top edge of the message; right edges to be aligned
             for p in self.ui_followers:
-                pose = self._yesno_on_message(self.ui_msg, self.ui_g.f[p]) if msg else None
+                pose = self._yesno_on_message(self.ui_msg, self.ui_g.f[p]) if self.ui_g.f[p].typ == 1 else None
                 self.ui_dzp[p] = dz + (pose[0] if pose else 0.0); ui_edges[p] = pose[1] if pose else None
             ivs = {}
             for _, p in entries:
