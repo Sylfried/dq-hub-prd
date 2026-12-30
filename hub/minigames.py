@@ -233,7 +233,10 @@ def _where(key, name, game):
     if who:
         return {"ch": sorted({c for c, _ in who}), **{k: who[0][1][k] for k in ("h", "x", "y", "z")}}
     machines = {uid for uid, r in maps4.furniture(key, maps4._asset(key, f"map/{name}.stg")).items() if V_FURNITURE[int(key[-1])].get(r["kind"]) == game}
-    x, y, z = next((o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in machines), (0, 0, 0))
+    at = next((o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in machines), None)
+    if at is None and game not in SCENES:
+        return None                                          # (a character the map never shows)
+    x, y, z = at or (0, 0, 0)
     return {"ch": [c for c, there in enumerate(chapters) if c and there] or [1], "x": x, "y": y, "z": z, **SCENES.get(game, {})}
 
 
@@ -241,7 +244,8 @@ def _placed(key, lang, games, at):
     """`games` with where each is played ("at": [{map, name, _where()}]), the maps' numbers of `at` and of their tables by their maps' names."""
     maps, names = _maps(key), _names(key, lang, V_PLACES, {m for places in at.values() for m in places})
     for g in games:
-        g["at"] = [{"map": maps[m], "name": names[m], **_where(key, maps[m], g["id"]), **({"double": sorted(p["double"])} if "double" in p else {})} for m, p in sorted(at.get(g["id"], {}).items()) if m in maps]
+        g["at"] = [{"map": maps[m], "name": names[m], **where, **({"double": sorted(p["double"])} if "double" in p else {})}
+                   for m, p in sorted(at.get(g["id"], {}).items()) if m in maps for where in [_where(key, maps[m], g["id"])] if where]
         for row in g.get("machines", []) + g.get("boards", []):
             row["map"] = maps[row["map"]]
     return games

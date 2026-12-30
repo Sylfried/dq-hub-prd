@@ -14,6 +14,7 @@ const speakerIcon = (on, n = 22) => lineIcon('<path d="M4 9h4l5-4v14l-5-4H4z"/>'
 const TILE_ICONS = { journal: '<path d="M6 3h9l4 4v14H6zM9 9h7M9 13h7M9 17h4"/>', maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>', achievements: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8"/>',
   items: '<path d="M9 4h6v4l3 3v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-7l3-3zM8 4h8M6 14h12"/>', shops: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5"/>',
   tips: '<path d="M9 18h6M10 21h4M12 3a6.5 6.5 0 0 0-4 11.6c.7.6 1 1.4 1 2.4h6c0-1 .3-1.8 1-2.4A6.5 6.5 0 0 0 12 3z"/>', groups: '<path d="M12 4c1.500 2 4.500 3.800 4.500 7a4.500 4.500 0 0 1-9 0c0-3.200 3-5 4.500-7zM5 14c-1.500.8-2.500 2.300-2.500 4a3 3 0 0 0 3 3h13a3 3 0 0 0 3-3c0-1.700-1-3.200-2.500-4"/>',
+  allies: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500M16 4.600a3.300 3.300 0 0 1 0 6M18.500 14.900c1.600.8 2.600 2.400 3 5.100"/>', skills: '<path d="M4 20 14 10M12.500 8.500l3 3M17 3l.9 2.100L20 6l-2.100.9L17 9l-.9-2.100L14 6l2.100-.9zM8 3l.6 1.400L10 5l-1.400.6L8 7l-.6-1.400L6 5l1.400-.6zM19 13l.6 1.400L21 15l-1.400.6L19 17l-.6-1.400L17 15l1.400-.6z"/>',
   monsters: '<path d="M5 4h14v16H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6"/>', jukebox: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>', quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>', tiles: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>' };
 
 function shortPlatform(p) {
@@ -82,13 +83,13 @@ function zoomMove(el, change) {
   const a = el.getBoundingClientRect();
   change();
   const b = el.getBoundingClientRect();
-  if ($("app").dataset.motion === "reduced" || !a.width || !b.width) return;
+  if (noMotion() || !a.width || !b.width) return;
   const k = Math.min(a.width / b.width, a.height / b.height);
   const dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
   el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${k})` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.22, .8, .24, 1)" });
 }
 function fadeOut(el) {
-  if ($("app").dataset.motion === "reduced") { el.remove(); return; }
+  if (noMotion()) { el.remove(); return; }
   el.style.pointerEvents = "none";
   el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: "ease-out" }).onfinish = () => el.remove();
 }
@@ -354,7 +355,7 @@ const SHEET = {
     return { p, fi, g: { ...p.games[fi], platform_id: p.id } };
   },
   // The sheet: its frame at once (always the same places), then the game's own state.
-  sheet(animate, dir) {
+  sheet() {
     const { g } = this.selected();
     if (LIB.big) this.closeUp(false);
     stopVideo();
@@ -368,7 +369,6 @@ const SHEET = {
       </div>
       <nav class="gtiles" id="gtiles" aria-label="${esc(t("key.section"))}" hidden></nav>
       <section class="carousel" id="carousel" aria-label="${esc(t("media.carousel"))}"><div class="media sk-wait${store("hub.media." + g.key) === "1" ? "" : " none"}" id="media"></div><div class="cthumbs" id="cthumbs"></div></section>`;
-    if (animate) animateIn($("sheet"), dir || 0);
     $("sheet").classList.add("loading");                     // (until the game's own state is there)
     LIB.shownKey = null;
     this.head(g, LIB.info[g.key] || null);

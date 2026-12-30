@@ -26,8 +26,7 @@ function glImage(m, fi, dark) {
   return m._img[at];
 }
 // (DQ IV's monsters: a frame made of pieces of the monster's texture, each placed, turned, scaled, mirrored and faded as the game
-// draws it: hub/gallery4.py _dssa; pixel perfect: all on the frame's own pixels, a piece turned too, none of its own size or
-// askew; on its battle's screen at m.at; the pictures loaded first, glAtlases)
+// draws it: hub/gallery4.py _dssa; pixel perfect, glPiece; on its battle's screen at m.at; the pictures loaded first, glAtlases)
 const GL_TEXELS = new WeakMap();
 function glTexels(pic) {
   if (!GL_TEXELS.has(pic)) {
@@ -40,24 +39,49 @@ function glTexels(pic) {
 function glParts(m, f, dark) {
   const bd = glBackdrop(m), [W, H] = bd ? [bd.w, bd.h] : [f.w, f.h], [ox, oy] = bd ? m.at : [0, 0], img = new ImageData(W, H), out = img.data;
   if (!m._atlas) return img;
-  const { width: tw, data: tex } = glTexels(m._atlas);
+  const tex = glTexels(m._atlas);
   for (const [ci, fl, x, y, sx, sy, rot, a] of f.parts) {
-    const [u, v, w, h, mx, my] = m.cells[ci], c = Math.cos(rot), s = Math.sin(rot), kx = sx * (fl & 0x10 ? -1 : 1), ky = sy * (fl & 0x20 ? -1 : 1);
-    if (!kx || !ky) continue;
-    const far = [[-mx, -my], [w - mx, -my], [-mx, h - my], [w - mx, h - my]].map(([p, q]) => [ox + x + p * kx * c - q * ky * s, oy + y + p * kx * s + q * ky * c]), end = (k, f_) => f_(...far.map((p) => p[k]));
-    const x1 = Math.min(W, Math.ceil(end(0, Math.max))), y1 = Math.min(H, Math.ceil(end(1, Math.max)));
-    for (let Y = Math.max(0, Math.floor(end(1, Math.min))); Y < y1; Y++) for (let X = Math.max(0, Math.floor(end(0, Math.min))); X < x1; X++) {
-      const dx = X + 0.5 - ox - x, dy = Y + 0.5 - oy - y, tx = Math.floor((dx * c + dy * s) / kx + mx), ty = Math.floor((dy * c - dx * s) / ky + my);
-      if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
-      const i = 4 * ((v + ty) * tw + u + tx), o = 4 * (Y * W + X), al = tex[i + 3] / 255 * a, was = out[o + 3] / 255;
-      if (!al) continue;
-      const glow = fl & 0x40, under = glow ? was : was * (1 - al), all = Math.min(1, al + under);      // (0x40: a glow, added)
-      for (let j = 0; j < 3; j++) out[o + j] = (tex[i + j] * al + out[o + j] * under) / all;
-      out[o + 3] = 255 * all;
-    }
+    const [, , , , mx, my] = m.cells[ci], c = Math.cos(rot), s = Math.sin(rot), kx = sx * (fl & 0x10 ? -1 : 1), ky = sy * (fl & 0x20 ? -1 : 1);
+    glPiece(img, tex, m.cells[ci], kx * c, kx * s, -ky * s, ky * c, ox + x - mx * kx * c + my * ky * s, oy + y - mx * kx * s - my * ky * c, a, fl & 0x40);
   }
   if (dark) for (let o = 0; o < out.length; o += 4) for (let j = 0; j < 3; j++) out[o + j] = GL_SHAPE[j];
   return img;
+}
+// A piece of a texture (its cell: x, y, w, h) drawn into a picture, on its own pixels: each shows the one pixel of the piece under its middle, nothing between two (a, b, c, d, e, f: from the cell's
+// pixels to the picture's; glow: added)
+function glPiece({ width: W, height: H, data: out }, { width: tw, data: tex }, [u, v, w, h], a, b, c, d, e, f, alpha = 1, glow = 0) {
+  const area = a * d - b * c;
+  if (Math.abs(area) < 1e-9 || !alpha) return;
+  const xs = [e, e + a * w, e + c * h, e + a * w + c * h], ys = [f, f + b * w, f + d * h, f + b * w + d * h];
+  const x0 = Math.max(0, Math.floor(Math.min(...xs))), x1 = Math.min(W, Math.ceil(Math.max(...xs))), y1 = Math.min(H, Math.ceil(Math.max(...ys)));
+  for (let Y = Math.max(0, Math.floor(Math.min(...ys))); Y < y1; Y++) for (let X = x0; X < x1; X++) {
+    const dx = X + 0.5 - e, dy = Y + 0.5 - f, tx = Math.floor((dx * d - dy * c) / area), ty = Math.floor((dy * a - dx * b) / area);
+    if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
+    const i = 4 * ((v + ty) * tw + u + tx), al = tex[i + 3] / 255 * alpha;
+    if (!al) continue;
+    const o = 4 * (Y * W + X), was = out[o + 3] / 255, under = glow ? was : was * (1 - al), all = Math.min(1, al + under);
+    for (let j = 0; j < 3; j++) out[o + j] = (tex[i + j] * al + out[o + j] * under) / all;
+    out[o + 3] = 255 * all;
+  }
+}
+// A 3D model's triangles drawn into a picture, one over another, their texture repeated ({w, h, data: RGBA rows from the top, uv, tri}; its color, 0 to 1; its texture's scale and offset; its corners in the picture)
+function glSolid({ width: W, height: H, data: out }, { w, h, data: tex, uv, tri }, [r, g, b, alpha], [su, sv, ou, ov], xy, ox = 0, oy = 0) {
+  const tint = [r, g, b], turn = (v) => v - Math.floor(v);
+  for (let t = 0; t < tri.length; t += 3) {
+    const [p, q, s] = [tri[t] * 2, tri[t + 1] * 2, tri[t + 2] * 2], x = xy[p] + ox, y = xy[p + 1] + oy, x1 = xy[q] + ox - x, y1 = xy[q + 1] + oy - y, x2 = xy[s] + ox - x, y2 = xy[s + 1] + oy - y, area = x1 * y2 - x2 * y1;
+    if (Math.abs(area) < 1e-6) continue;
+    const left = Math.max(0, Math.ceil(x + Math.min(0, x1, x2) - .5)), right = Math.min(W, Math.floor(x + Math.max(0, x1, x2) + .5)), low = Math.min(H, Math.floor(y + Math.max(0, y1, y2) + .5));
+    for (let Y = Math.max(0, Math.ceil(y + Math.min(0, y1, y2) - .5)); Y < low; Y++) for (let X = left; X < right; X++) {
+      const dx = X + .5 - x, dy = Y + .5 - y, m = (dx * y2 - x2 * dy) / area, n = (x1 * dy - dx * y1) / area;
+      if (m < 0 || n < 0 || m + n >= 1) continue;
+      const u = turn((uv[p] + m * (uv[q] - uv[p]) + n * (uv[s] - uv[p])) * su + ou), v = turn(1 - (uv[p + 1] + m * (uv[q + 1] - uv[p + 1]) + n * (uv[s + 1] - uv[p + 1])) * sv - ov);
+      const i = 4 * (Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))), al = tex[i + 3] / 255 * alpha;
+      if (!al) continue;
+      const o = 4 * (Y * W + X), under = out[o + 3] / 255 * (1 - al), all = al + under;
+      for (let j = 0; j < 3; j++) out[o + j] = (tex[i + j] * tint[j] * al + out[o + j] * under) / all;
+      out[o + 3] = 255 * all;
+    }
+  }
 }
 // the pictures of a game's models (DQ IV's monsters: their textures), loaded before they are drawn
 async function glAtlases(data) {
@@ -76,6 +100,9 @@ function glDraw(cv, m, fi, dark) {
 const glSnap = (k) => { const d = devicePixelRatio || 1; return k * d >= 1 ? Math.floor(k * d + 1e-6) / d : k; };      // (k made a whole number of the screen's pixels)
 // (a zoom z made the nearest one at which a pixel of the game is a whole number of the screen's; one: how many of the page it takes at a zoom of 1)
 const glWhole = (z, one = 1) => { const k = z * one * (devicePixelRatio || 1); return k < 1 ? z : z * Math.round(k) / k; };
+// (the zoom the wheel asks, k times z: a notch: the next of those sizes; a pinch: freely, then, once left alone, the nearest one, never back to the one it began at)
+const glNotch = (k) => Math.abs(Math.log(k)) > 0.1, glWheeled = (z, k, one = 1) => (glNotch(k) ? glZoomStep(z, k - 1, one) : z * k);
+const glSettled = (z, from, one = 1) => { const w = glWhole(z, one); return Math.abs(w / from - 1) < 1e-3 && Math.abs(z / from - 1) > 0.03 ? glZoomStep(from, z - from, one) : w; };
 function glDrawAt(cv, m, fi, dark, k, kept = {}) {
   const f = m.frames[fi], dpr = devicePixelRatio || 1, s = glSnap(k) * dpr, g = cv.getContext("2d");
   const W = Math.max(1, Math.round(f.w * s)), H = Math.max(1, Math.round(f.h * s));

@@ -31,7 +31,7 @@ from translation import workshop as workshop_module
 from translation.pack import fields
 from translation.workshop import Workshop
 
-from . import bonus, edition, gallery, gallery4, games, install, jobs, jukebox, library, maps4, media, migrate, phone, ports, prepare, progress, studio, titles
+from . import bonus, edition, gallery, gallery4, games, install, jobs, jukebox, library, maps4, medals, media, migrate, phone, ports, prepare, progress, studio, titles
 from . import SLIMES, console_area as _console_area, on_console_screen as _on_console_screen, pick_slime, system_language
 
 TASKS = {                                   # long tasks (hub/jobs.py): name -> function(job, **args)
@@ -158,6 +158,9 @@ class Api:
                 quietly(prepare.maps, key)
                 self.idle()
                 quietly(gallery.models, platform, game, library.settings().get("language") or "en-us")
+        for key in bonus.MODULES:                               # (the achievements' pictures)
+            self.idle()
+            quietly(medals.sheet, key)
         for game, family in SLIMES.items():                     # (the loading screens' slimes, the next time)
             for n in family:
                 self.idle()

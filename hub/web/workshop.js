@@ -225,7 +225,7 @@ function filtersDraw() {
   list.querySelectorAll("[data-file]").forEach((b) => (b.onclick = () => pick(b.dataset.file)));
   const on = list.querySelector(".on");                   // (the tab chosen in sight)
   if (on) { const a = on.offsetLeft, z = a + on.offsetWidth, to = a < list.scrollLeft ? a - 40 : z > list.scrollLeft + list.clientWidth ? z - list.clientWidth + 40 : null;
-    if (to != null) list.scrollTo({ left: to, behavior: $("app").dataset.motion === "reduced" ? "auto" : "smooth" }); }
+    if (to != null) list.scrollTo({ left: to, behavior: noMotion() ? "auto" : "smooth" }); }
   $("file-prev").disabled = at <= 0; $("file-next").disabled = at < 0 || at >= files.length - 1;
   $("file-prev").onclick = () => pick((files[at - 1] || {}).id);
   $("file-next").onclick = () => pick((files[at + 1] || {}).id);
@@ -551,7 +551,7 @@ const cardsShown = () => [...(($("lane") || {}).children || [])].filter((c) => c
 const MORPH_CARD = ".ctop, .ctx, .cg, .vals, .cellsbox, .cell, .win";      // (not the part that scrolls: it would lose its place)
 function morph(roots, update, sel) {
   roots = (Array.isArray(roots) ? roots : [roots]).filter((x) => x && x.isConnected);
-  if (!roots.length || $("app").dataset.motion === "reduced") { update(); return; }
+  if (!roots.length || noMotion()) { update(); return; }
   const parts = (root) => {                 // root and the parts that count, keyed by their kind and place (".win" 3: the third window)
     const n = {}, out = new Map([["", root]]);
     if (sel) root.querySelectorAll(sel).forEach((el) => { const c = el.classList[0]; n[c] = (n[c] || 0) + 1; out.set(c + n[c], el); });
@@ -629,7 +629,7 @@ function slideTo(i) {
   const g = geometry(), strip = g.strip, end = Math.max(0, Math.min(g.at(i), strip.scrollWidth - strip.clientWidth));
   const start = strip.scrollLeft, far = Math.abs(end - start), dir = Math.sign(end - start);
   cancelAnimationFrame(S.slide || 0);
-  if ($("app").dataset.motion === "reduced" || far < 1) { strip.scrollLeft = end; renderDeck(); settled(); return; }
+  if (noMotion() || far < 1) { strip.scrollLeft = end; renderDeck(); settled(); return; }
   const speed = MARK_SPEED * g.pitch / 1000, way = Math.min(far, speed * MARK_TIME), time = way / speed, begin = performance.now();
   const ease = (u) => (u < .5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
   S.target = i;
@@ -673,7 +673,7 @@ function lookSel(el, sel) {
   el.removeAttribute("id");
   const c = el.querySelector("#cells"), b = el.querySelector(".cbody");
   if (c) c.removeAttribute("id");
-  if (b && b.scrollTop) b.scrollTo({ top: 0, behavior: $("app").dataset.motion === "reduced" ? "auto" : "smooth" });
+  if (b && b.scrollTop) b.scrollTo({ top: 0, behavior: noMotion() ? "auto" : "smooth" });
 }
 function settled() {                        // the card chosen in the middle: what waited for it
   if (!$("strip") || !inMiddle()) return;
@@ -737,7 +737,7 @@ function renderDeck(how) {                 // how: "content" (the cards drawn ag
       let el = have.get(i);
       if (!el) {
         el = document.createElement("article"); el.dataset.i = i; el._row = r; lane.appendChild(el);
-        if (S.entering && $("app").dataset.motion !== "reduced") el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" });
+        if (S.entering && !noMotion()) el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" });
       }
       const css = `left:${g.left(i)}px; top:${GROUP_TOP}px; width:${g.w}px`;
       if (el._css !== css) { el.style.cssText = css; el._css = css; }
@@ -779,7 +779,7 @@ function centerOn(i, smooth) {             // the card i in the middle (sliding 
   const g = geometry(), x = Math.max(0, Math.min(g.at(i), g.strip.scrollWidth - g.strip.clientWidth));
   if (Math.abs(g.strip.scrollLeft - x) < 1) { S.target = null; return; }
   S.target = i;
-  const slide = smooth && $("app").dataset.motion !== "reduced" && Math.abs(g.strip.scrollLeft - x) <= 4 * g.pitch;
+  const slide = smooth && !noMotion() && Math.abs(g.strip.scrollLeft - x) <= 4 * g.pitch;
   g.strip.scrollTo({ left: x, behavior: slide ? "smooth" : "auto" });
 }
 // Sideways (a trackpad's two fingers, the wheel with Shift): the strip follows the fingers; as soon as they leave the

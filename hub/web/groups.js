@@ -1,7 +1,7 @@
 // The Groups tab (hub/encounters.py): every place where monsters come at random, the worlds' zones and the dungeons, in two views (gpViews). The map: each world seen from
 // afar, its zones in the colour of their level (the dungeons in a list), beside the one chosen: where it is, its level, how many steps from a battle to the next, how often
 // each monster comes, each group and its chance, shown on the scenery of its battles as the game lines it up. The zones: a card each, its monsters on the scenery of its
-// battles, how often each comes. In Dragon Warrior and Dragon Quest a battle is one monster: the zone's side by side, no group, no level, no time of the day.
+// battles, how often each comes. After them, the fights of the story (z.line: its monsters, from left to right): the bosses', then the others. In Dragon Warrior and Dragon Quest a battle is one monster: the zone's side by side, no group, no level, no time of the day.
 "use strict";
 
 const GP_LANDS = ["pl", "wd", "sd", "po", "mt", "se"], GP_LATE = 1;    // (the grounds, in this order; the groups under so many percent: shown on demand)
@@ -12,15 +12,21 @@ const gpZones = () => ((GL.data && GL.data.groups) || { zones: [] }).zones;
 const gpPlaces = (z) => z.maps || z.near;
 const gpOne = () => !GL.data.maps4;                          // (Dragon Warrior, Dragon Quest)
 const gpAt = (id) => (gpOne() ? glMapSeen(glMapOf(id)) : glPlaceSeen(id));
-const gpSeen = (z) => !GL.seen || (gpPlaces(z).length ? gpPlaces(z).some(gpAt) : m4Explored("world" + z.world));
+const gpFoes_ = (z) => z._foes ||= [...new Set(z.line)].map((n) => GL.data.models.find((m) => m.n === gpCard(n) && m.kind === "monsters")).filter(Boolean);      // (a fight's monsters, each by its sheet)
+const gpBoss = (z) => { const all = gpFoes_(z), bosses = all.filter((m) => m.boss || (GL.data.battle.bosses || []).includes(m.n)); return bosses.length ? bosses : null; };
+const gpSeen = (z) => !GL.seen || (z.line ? (gpBoss(z) || gpFoes_(z)).every((m) => glSeenAs(m, "seen")) && (!!gpBoss(z) || !z.maps.length || z.maps.some(gpAt)) : gpPlaces(z).length ? gpPlaces(z).some(gpAt) : m4Explored("world" + z.world));
 const gpKnown = (z) => gpSeen(z) || glOwned("zone." + z.id);
 // a zone's name: the place it is, or the two it is around (the first alone where a list has no room for both), named once explored (or the zone unlocked by hand)
 function gpName(z, list) {
+  if (z.line) {
+    const name = (o) => (gpBoss(o) || gpFoes_(o)).map(glName).join(", "), same = gpZones().filter((o) => o.line && name(o) === name(z));
+    return name(z) + (same.length > 1 ? ` (${same.indexOf(z) + 1})` : "");
+  }
   if (gpOne()) return gpNameOne(z);
   const all = [...new Set(gpPlaces(z).map((id) => (glAll() || glPlaceSeen(id) || !gpSeen(z) ? (z.maps ? m4Place(id) : m4PlaceOn(id, z.world)) : GL_UNKNOWN)))].sort((a, b) => (a === GL_UNKNOWN) - (b === GL_UNKNOWN));
   if (!all.length) return m4Name("world" + z.world);
   if (!z.maps) return all.slice(0, list && all.slice(0, 2).join().length > 28 ? 1 : 2).join(", ");
-  const same = gpZones().filter((o) => o.maps && m4Group(o.maps[0]) === m4Group(z.maps[0]) && o.ch[0] === z.ch[0]);      // (a dungeon of several zones: numbered)
+  const same = gpZones().filter((o) => o.maps && !o.line && m4Group(o.maps[0]) === m4Group(z.maps[0]) && o.ch[0] === z.ch[0]);      // (a dungeon of several zones: numbered)
   return all[0] + (same.length > 1 ? ` (${same.indexOf(z) + 1})` : "");
 }
 // (Dragon Warrior's: a place's floors; around the same place, numbered)
@@ -30,13 +36,15 @@ function gpNameOne(z) {
   const same = gpZones().filter((o) => o.near && near(o) === near(z));
   return near(z) + (same.length > 1 ? ` (${same.indexOf(z) + 1})` : "");
 }
-const gpChapters = (ch) => m4ChapterNames(ch.filter((n) => n < 6));
+const gpChapters = (ch) => m4ChapterNames(ch);
 const gpSea = (z) => !z.maps && Object.keys(z.walk).join() === "se";
 // (the moment of the story a zone is first met in: DQ IV's fifth chapter or those before, DQ V's age)
-const gpEra = (z) => (z.world || !z.ch.length ? "" : gpChapters(!m4Four() ? z.ch.slice(0, 1) : z.ch[0] < 5 ? [1, 2, 3, 4] : [5]));
-const gpHead = (z) => [z.maps ? t("gl.grp.places") : gpSea(z) ? t("gl.grp.land.se") : gpOne() ? glMapName(glMapOf("world")) : m4Name("world" + z.world), gpEra(z)].filter(Boolean).join(" · ");
+const gpEra = (z) => (z.world || !z.ch.length ? "" : gpChapters(!m4Four() ? z.ch.slice(0, 1) : z.ch[0] < 5 ? [1, 2, 3, 4] : z.ch[0] < 6 ? [5, 6] : [6]));
+const gpHead = (z) => (z.line ? [t(gpBoss(z) ? "gl.grp.bosses" : "gl.grp.story"), gpChapters(z.ch)] : [z.maps ? t("gl.grp.places") : gpSea(z) ? t("gl.grp.land.se") : gpOne() ? glMapName(glMapOf("world")) : m4Name("world" + z.world), gpEra(z)]).filter(Boolean).join(" · ");
+// (where a fight of the story is, once explored)
+const gpWhere = (z) => (gpOne() ? z.maps.map((id) => (glAll() || gpAt(id) ? glPlaceName(glMapOf(id)) : GL_UNKNOWN)) : z.maps.length ? [...new Set(z.maps.map((id) => (glAll() || glPlaceSeen(id) ? m4Place(id) : GL_UNKNOWN)))] : [m4Name("world0")]).join(", ");
 const gpMonster = (n) => GL.data.models.find((m) => m.n === n && (m.kind === "monsters" || m.kind === "forms"));
-const gpCard = (n) => (GL.data.models.find((m) => m.kind === "monsters" && (m.n === n || (m.forms || []).includes(n))) || { n }).n;      // (the one whose sheet it is on)
+const gpCard = (n) => { const D = GL.data; D._cards ||= new Map(D.models.filter((m) => m.kind === "monsters").reverse().flatMap((m) => [...(m.forms || []), m.n].map((x) => [x, m.n]))); return D._cards.get(n) ?? n; };      // (the one whose sheet it is on)
 const gpWho = (n) => { const m = gpMonster(n); return m && glMet(m) ? glName(m) : GL_UNKNOWN; };
 const gpPercent = (p) => { const v = p * 100; return `${(v >= 10 ? Math.round(v) : v >= 0.1 ? Math.round(v * 10) / 10 : "< 0.1").toLocaleString(LANG)} %`; };
 const gpBy = (z, time) => z.by.a || z.by[time === 4 || (time === 3 && !m4Four()) ? "n" : "d"];      // (DQ V: from dusk on)
@@ -44,9 +52,10 @@ const gpBy = (z, time) => z.by.a || z.by[time === 4 || (time === 3 && !m4Four())
 // where a monster comes at random (its numbers), the most often first: [[a zone, its share of the battles there, the time of the day it is for, 0 at any]]
 function gpMet(numbers) {
   const share = (groups) => (groups || []).reduce((s, [p, group]) => s + (group.some((x) => numbers.includes(x[0])) ? p : 0), 0);
-  return gpZones().map((z) => { const d = share(gpBy(z, 2)), n = share(gpBy(z, 4)); return [z, Math.max(d, n), Math.abs(d - n) < 0.05 ? 0 : d > n ? 2 : 4]; }).filter((x) => x[1] > 0.001).sort((a, b) => b[1] - a[1]);
+  return gpZones().filter((z) => !z.line).map((z) => { const d = share(gpBy(z, 2)), n = share(gpBy(z, 4)); return [z, Math.max(d, n), Math.abs(d - n) < 0.05 ? 0 : d > n ? 2 : 4]; }).filter((x) => x[1] > 0.001).sort((a, b) => b[1] - a[1]);
 }
-const gpMetHtml = (numbers) => { const all = gpMet(numbers).slice(0, 6); return all.length ? `<section class="panel gpmet"><h3 aria-level="2">${esc(t("gl.grp.met"))}</h3><ul class="gprows">${all.map(([z, p, time]) =>
+const gpMetHtml = (numbers) => { const all = gpMet(numbers).slice(0, 6), told = gpZones().filter((z) => z.line && z.line.some((n) => numbers.includes(n))); return all.length + told.length ? `<section class="panel gpmet"><h3 aria-level="2">${esc(t("gl.grp.met"))}</h3><ul class="gprows">${told.map((z) =>
+  `<li><button type="button" class="gprow gptold" data-z="${esc(z.id)}"><span>${esc(gpWhere(z))} <em class="muted small">${esc([t("gl.grp.told"), gpChapters(z.ch)].filter(Boolean).join(" · "))}</em></span></button></li>`).join("")}${all.map(([z, p, time]) =>
   `<li>${gpRow(esc(gpKnown(z) ? gpName(z) : GL_UNKNOWN) + (time ? ` <em class="muted small">${esc(t("gl.map4.time." + time))}</em>` : ""), p, all[0][1], `data-z="${esc(z.id)}"`)}</li>`).join("")}</ul></section>` : ""; };
 // how often each monster of a zone comes: [[its number, its share of the battles]], the most often first
 function gpShare(z, time) {
@@ -59,21 +68,17 @@ const gpDot = () => { const d = devicePixelRatio || 1; return Math.max(1, Math.r
 const gpSceneAt = (z, land, time) => { const id = z.scenes[land] || Object.values(z.scenes)[0], times = id ? glTimesOf(id) : []; return (times.find(([n]) => n === time) || times[0] || [])[1]; };
 // A group on the scenery of its battles as the game lines it up (BattleMonsterDraw2::setup: side by side, each in the middle of its own room), as many of each as the game
 // may draw; one never met: its shadow
-async function gpTroop(place, group, map) {
+async function gpTroop(place, group, map, line) {
   const W = place.clientWidth, H = place.clientHeight, d = devicePixelRatio || 1, whole = (v) => Math.round(v * d) / d;
   if (!W) return;
   const want = (place.want = {}), B = GL.data.battle, k = glSnap(Math.min(W / (B.w + 4), H / 150)), at = [whole(W / 2), whole(H * 0.84)], widths = GL.data.groups.widths;
-  const all = group.flatMap(([n, a, b]) => Array(a + Math.floor(Math.random() * (b - a + 1))).fill(gpMonster(n))).filter(Boolean), room = (list) => list.reduce((s, m) => s + widths[m.n], 0);
-  while (all.length > group.length && room(all) > 255) all.splice(all.findIndex((m, i) => all.indexOf(m) !== i), 1);
+  const all = (line ? line.map(gpMonster) : group.flatMap(([n, a, b]) => Array(a + Math.floor(Math.random() * (b - a + 1))).fill(gpMonster(n)))).filter(Boolean), room = (list) => list.reduce((s, m) => s + widths[m.n], 0);
+  while (!line && all.length > group.length && room(all) > 255) all.splice(all.findIndex((m, i) => all.indexOf(m) !== i), 1);
   const [scene] = await Promise.all([map ? m4Battle(place, map, k, at) : null, glAtlases({ models: [...new Set(all)] })]);
   if (place.want !== want || !place.isConnected) return;
   if (scene) scene.show(); else place.querySelectorAll(".m4cv").forEach((x) => x.remove());
   place.querySelectorAll("canvas:not(.m4cv)").forEach((x) => x.remove());
-  let x = -room(all) / 2;
-  for (const m of all) {
-    glRest(gpStand(place, m, k, at[0] + Math.round(x + widths[m.n] / 2) * k, at[1]));
-    x += widths[m.n];
-  }
+  for (const [m, x, y] of glLineUp(all)) glRest(gpStand(place, m, k, at[0] + x * k, at[1] + y * k));
 }
 // a monster on a scenery, its feet at x, y, k pixels of the page a pixel of the game -> its player
 function gpStand(place, m, k, x, y) {
@@ -100,12 +105,12 @@ function gpFoes(place, z, k, more = () => "") {
 }
 // The sheet of a zone: its battles, then how often each monster and each group come
 function gpSheet(z) {
-  const lands = GP_LANDS.filter((l) => l in z.walk), one = gpOne(), said = [one ? "" : t("gl.grp.level", { n: z.level }), gpChapters(z.ch)].filter(Boolean).join(" · ");
+  const lands = GP_LANDS.filter((l) => l in z.walk), one = gpOne() || !!z.line, said = [z.line ? gpWhere(z) : one ? "" : t("gl.grp.level", { n: z.level }), gpChapters(z.ch)].filter(Boolean).join(" · ");
   return `<div class="gpscene"><div class="gimonbox"${one ? "" : ` title="${esc(t("gl.grp.again"))}"`}></div></div>
-    <div class="gpin"><div class="gptop"><div><h3 aria-level="2">${esc(gpName(z))}</h3><p class="muted">${said ? `${esc(said)} · ` : ""}<span class="gpstep"></span></p></div>
-    <div class="gpbar">${one ? "" : gpTimes()}${lands.length ? `<div class="seg gplands" role="radiogroup" aria-label="${esc(t("gl.grp.ground"))}">${lands.map((l) =>
+    <div class="gpin"><div class="gptop"><div><h3 aria-level="2">${esc(gpName(z))}</h3><p class="muted">${esc(said)}${z.line ? "" : `${said ? " · " : ""}<span class="gpstep"></span>`}</p></div>
+    <div class="gpbar">${gpOne() ? "" : gpTimes()}${lands.length ? `<div class="seg gplands" role="radiogroup" aria-label="${esc(t("gl.grp.ground"))}">${lands.map((l) =>
       `<button type="button" role="radio" data-land="${l}">${esc(t("gl.grp.land." + l))}</button>`).join("")}</div>` : ""}</div></div>
-    <div class="gpwrap"><div class="gpbody${one ? " one" : ""}"><section><h4 aria-level="3">${esc(t("gl.grp.who"))}</h4><ul class="gprows gpshare"></ul></section>${one ? "" : `<section><h4 aria-level="3">${esc(t("gl.groups"))}<span class="jcount"></span></h4><ul class="gprows gplist"></ul></section>`}</div></div></div>`;
+    <div class="gpwrap"><div class="gpbody${one ? " one" : ""}"><section>${z.line ? "" : `<h4 aria-level="3">${esc(t("gl.grp.who"))}</h4>`}<ul class="gprows gpshare"></ul></section>${one ? "" : `<section><h4 aria-level="3">${esc(t("gl.groups"))}<span class="jcount"></span></h4><ul class="gprows gplist"></ul></section>`}</div></div></div>`;
 }
 const gpTimes = () => `<div class="seg" role="radiogroup" aria-label="${esc(t("gl.map4.time"))}">${[2, 3, 4].map((n) => `<button type="button" role="radio" data-time="${n}">${esc(t("gl.map4.time." + n))}</button>`).join("")}</div>`;
 const gpRow = (what, p, most, more = "") => `<${more ? "button type=\"button\"" : "span"} class="gprow" ${more}><span>${what}</span><i class="gpline"><b style="width:${Math.max(1.5, 100 * p / most)}%"></b></i><span class="gppc">${gpPercent(p)}</span></${more ? "button" : "span"}>`;
@@ -113,10 +118,11 @@ function gpBind(z, card) {
   const place = card.querySelector(".gimonbox"), list = card.querySelector(".gplist"), S = GL.zone, lands = GP_LANDS.filter((l) => l in z.walk);
   let at = 0, every = false;
   const groups = () => gpBy(z, S.time);
-  const troop = () => (gpOne() ? gpFoes(place, z, glSnap(Math.min((place.clientWidth - 20) / gpBy(z).length - 10, place.clientHeight - 20) / GP_FOE)) : gpTroop(place, groups()[at][1], gpSceneAt(z, S.land, S.time)));
+  const troop = () => (gpOne() ? gpFoes(place, z, glSnap(Math.min((place.clientWidth - 20) / gpBy(z).length - 10, place.clientHeight - 20) / GP_FOE)) : gpTroop(place, groups()[at][1], gpSceneAt(z, S.land, S.time), z.line));
   const rows = () => {
     const all = groups(), kept = all.filter(([p], i) => every || i < 3 || p * 100 >= GP_LATE), met = gpShare(z, S.time);
-    card.querySelector(".gpshare").innerHTML = met.map(([n, p]) => `<li>${gpRow(esc(gpWho(n)), p, met[0][1], gpWho(n) === GL_UNKNOWN ? "" : `data-n="${n}" title="${esc(t("gl.grp.beast"))}"`)}</li>`).join("");
+    if (z.line) card.querySelector(".gpshare").innerHTML = groups()[0][1].map(([n, many]) => `<li><button type="button" class="gprow gptold" data-n="${n}" title="${esc(t("gl.grp.beast"))}"><span>${esc(glName(gpMonster(n)))}</span>${many > 1 ? `<span class="gppc">×${many}</span>` : ""}</button></li>`).join("");
+    else card.querySelector(".gpshare").innerHTML = met.map(([n, p]) => `<li>${gpRow(esc(gpWho(n)), p, met[0][1], gpWho(n) === GL_UNKNOWN ? "" : `data-n="${n}" title="${esc(t("gl.grp.beast"))}"`)}</li>`).join("");
     card.querySelectorAll(".gpshare [data-n]").forEach((b) => (b.onclick = () => { GL.beast = { key: GL.key, n: gpCard(+b.dataset.n) }; glGo("monsters"); }));
     if (!list) return;
     list.innerHTML = kept.map(([p, group], i) => `<li>${gpRow(group.map(([n, a, b]) => `<span class="gpwho">${esc(gpWho(n))}<em>×${a === b ? a : `${a}-${b}`}</em></span>`).join(""), p, all[0][0], `data-g="${i}" aria-pressed="${i === at}"`)}</li>`).join("")
@@ -131,7 +137,7 @@ function gpBind(z, card) {
     if (!can(S.time)) S.time = 2;
     card.querySelectorAll("[data-time]").forEach((b) => { const n = +b.dataset.time; b.setAttribute("aria-checked", n === S.time); b.disabled = !can(n); b.title = can(n) ? "" : t("gl.view.time.none"); });
     card.querySelectorAll("[data-land]").forEach((b) => b.setAttribute("aria-checked", b.dataset.land === S.land));
-    card.querySelector(".gpstep").textContent = t("gl.grp.steps", { n: z.walk[z.maps ? "" : S.land] });
+    if (!z.line) card.querySelector(".gpstep").textContent = t("gl.grp.steps", { n: z.walk[z.maps ? "" : S.land] });
   };
   if (!lands.includes(S.land)) S.land = lands[0];
   const redo = () => { bar(); at = Math.min(at, groups().length - 1); rows(); troop(); };
@@ -139,7 +145,7 @@ function gpBind(z, card) {
   card.querySelectorAll("[data-land]").forEach((b) => (b.onclick = () => { S.land = b.dataset.land; redo(); }));
   if (!gpOne()) arrowList(card.querySelector(".gpbar .seg"), "button:not(:disabled)", (x) => x.click(), true);
   if (lands.length) arrowList(card.querySelector(".gplands"), "button", (x) => x.click(), true);
-  if (!gpOne()) place.onclick = troop;                        // (the same group, drawn again)
+  if (!gpOne() && !z.line) place.onclick = troop;             // (the same group, drawn again)
   redo();
   let was = "";
   new ResizeObserver(([e], me) => { const now = e.contentRect.width + "x" + e.contentRect.height; if (!card.isConnected) me.disconnect(); else if (was && was !== now) troop(); was = now; }).observe(place);
@@ -163,7 +169,6 @@ function gpShow(fresh) {
   if (!gpZones().some((z) => z.id === GL.zone.id)) GL.zone.id = gpFirst();
   box.classList.toggle("gpcards", gpView() === "cards");
   if (gpView() === "cards") gpCards(box, fresh); else gpMap(box);
-  if (fresh) animateIn(box, 0);
 }
 
 // --- the map: a world, its zones (a chapter's), or the dungeons, at the left; the one chosen at the right ---
@@ -245,38 +250,37 @@ async function gpWorld(stage, world, table, choose) {
 }
 function gpMap(box) {
   const S = GL.zone, zones = gpZones(), of = (id) => zones.find((z) => z.id === id), worlds = [...new Set(zones.filter((z) => !z.maps).map((z) => z.world))], met = (n) => !n || zones.some((z) => z.world === n && gpKnown(z));
-  const z0 = of(S.id), on = (z) => (z.maps ? "maps" : z.world), tables = (w) => [...new Set(zones.filter((z) => !z.maps && z.world === w).flatMap((z) => Object.keys(z.squares)))].sort();
+  const z0 = of(S.id), on = (z) => (z.line ? "told" : z.maps ? "maps" : z.world), listed = (w) => w === "maps" || w === "told", tables = (w) => [...new Set(zones.filter((z) => !z.maps && z.world === w).flatMap((z) => Object.keys(z.squares)))].sort();
   S.world = on(z0);
   if (!z0.maps && !(S.table in z0.squares)) S.table = Object.keys(z0.squares)[0];
-  box.innerHTML = `<div class="gpm"><div class="panel gpleft"><div class="gphead"><div class="seg gpworlds" role="radiogroup" aria-label="${esc(t("mg.col.place"))}">${[...worlds, "maps"].map((w) =>
-      `<button type="button" role="radio" data-w="${w}">${esc(w === "maps" ? t("gl.grp.dungeons") : !met(w) ? GL_UNKNOWN : gpOne() ? glMapName(glMapOf("world")) : m4Name("world" + w))}</button>`).join("")}</div>
+  box.innerHTML = `<div class="gpm"><div class="panel gpleft"><div class="gphead"><div class="seg gpworlds" role="radiogroup" aria-label="${esc(t("mg.col.place"))}">${[...worlds, "maps", ...(zones.some((z) => z.line) ? ["told"] : [])].map((w) =>
+      `<button type="button" role="radio" data-w="${w}">${esc(w === "maps" ? t("gl.grp.dungeons") : w === "told" ? t("gl.grp.bosses") : !met(w) ? GL_UNKNOWN : gpOne() ? glMapName(glMapOf("world")) : m4Name("world" + w))}</button>`).join("")}</div>
     <button type="button" class="btn small dd gptable" aria-haspopup="listbox" title="${esc(t("gl.map4.chapters"))}"></button>${gpLegend()}</div><div class="gpstage"></div></div><div class="gpright"></div></div>`;
   const stage = box.querySelector(".gpstage"), right = box.querySelector(".gpright"), table = box.querySelector(".gptable"), chapter = (n) => gpChapters(GL.data.groups.tables[n]);
   let pick = () => {};
   const sheet = (first) => {
-    const z = of(S.id), b = gpKey(z), known = gpKnown(z), hand = gpHand(z), came = glCame(b, hand) || !first ? " glreveal" : "";
-    right.innerHTML = `<article class="panel gps${known ? "" : " unmet"}${hand ? " glmanual" : ""}${came}" data-v="${esc(b)}">${known && !hand ? "" : glPress(!known, t(known ? "bonus.hide" : "bonus.unveil"), known ? gpName(z) : GL_UNKNOWN, known)}${
+    const z = of(S.id), b = gpKey(z), known = gpKnown(z), hand = gpHand(z), came = glCame(b, hand) ? " glreveal" : "", html = `<article class="panel gps${known ? "" : " unmet"}${hand ? " glmanual" : ""}${came}" data-v="${esc(b)}">${known && !hand ? "" : glPress(!known, t(known ? "bonus.hide" : "bonus.unveil"), known ? gpName(z) : GL_UNKNOWN, known)}${
       known ? gpSheet(z) : `<div class="gpscene">${glItemQ()}</div><div class="gpin"><h3 aria-level="2" class="mystery">${GL_UNKNOWN}</h3></div>`}</article>`;
-    const card = right.firstElementChild, press = card.querySelector(".glpress");
+    const card = first ? ((right.innerHTML = html), right.firstElementChild) : swap(right, html, Math.sign(zones.indexOf(z) - zones.indexOf(S.was))), press = card.querySelector(".glpress");
     if (press) press.onclick = () => (known ? glHide(b) : glUnveil(b));
     if (known) gpBind(z, card);
   };
-  const choose = (z, first) => { S.id = z.id; pick(z.id); sheet(first); };
+  const choose = (z, first) => { S.was = of(S.id); S.id = z.id; pick(z.id); sheet(first); };
   const draw = async () => {
     const w = S.world, w0 = (S.drawn = {});
     box.querySelectorAll("[data-w]").forEach((b) => b.setAttribute("aria-checked", b.dataset.w === String(w)));
-    table.hidden = w === "maps" || tables(w).length < 2;
+    table.hidden = listed(w) || tables(w).length < 2;
     if (!table.hidden) table.innerHTML = `<span class="strong">${esc(chapter(S.table))}</span><span class="caret">▾</span>`;
-    stage.classList.toggle("gplaces", w === "maps");
-    if (w !== "maps") {
+    stage.classList.toggle("gplaces", listed(w));
+    if (!listed(w)) {
       const p = await waitFor(gpWorld(stage, w, S.table, choose));
       if (S.drawn === w0 && p) { pick = p; pick(S.id); }
       return;
     }
     stage.style.background = "";
-    const heads = Map.groupBy(zones.filter((z) => z.maps), (z) => (z.ch.length ? gpChapters([Math.min(5, z.ch[0])]) : ""));
-    stage.innerHTML = [...heads].map(([h, all]) => `<section>${h ? `<h3 aria-level="2">${esc(h)}<span class="jcount">${all.filter(gpKnown).length}/${all.length}</span></h3>` : ""}<div class="gpds">${all.map((z) =>
-      `<button type="button" class="gpd${gpKnown(z) ? "" : " unmet"}${gpHand(z) ? " glmanual" : ""}" data-z="${esc(z.id)}"><span>${gpKnown(z) ? esc(gpName(z)) : `<span class="mystery">${GL_UNKNOWN}</span>`}</span>${gpKnown(z) && !gpOne() ? gpPill(z) : ""}</button>`).join("")}</div></section>`).join("");
+    const heads = Map.groupBy(zones.filter((z) => on(z) === w).sort((a, b) => (w === "told" ? !gpBoss(a) - !gpBoss(b) : 0)), (z) => (w === "told" ? gpHead(z) : z.ch.length ? gpChapters([z.ch[0]]) : ""));
+    stage.innerHTML = [...heads].map(([h, all]) => `<section>${h ? `<h3 aria-level="2">${esc(h)}<span class="jcount">${all.filter(gpKnown).length}/${all.length}</span></h3>` : ""}<div class="gpds${all[0].line ? " told" : ""}">${all.map((z) =>
+      `<button type="button" class="gpd${gpKnown(z) ? "" : " unmet"}${gpHand(z) ? " glmanual" : ""}" data-z="${esc(z.id)}"><span>${gpKnown(z) ? esc(gpName(z)) : `<span class="mystery">${GL_UNKNOWN}</span>`}</span>${gpKnown(z) && !gpOne() && !z.line ? gpPill(z) : ""}</button>`).join("")}</div></section>`).join("");
     pick = (id) => stage.querySelectorAll(".gpd").forEach((b) => b.setAttribute("aria-pressed", b.dataset.z === id));
     pick(S.id);
     stage.querySelectorAll(".gpd").forEach((b) => (b.onclick = () => choose(of(b.dataset.z))));
@@ -286,16 +290,16 @@ function gpMap(box) {
   };
   // (another world, another chapter: its first zone known, but the one chosen where it is there too)
   const turn = () => {
-    const here = zones.filter((z) => on(z) === S.world && (z.maps || !Object.keys(z.squares).length || z.squares[S.table]));
+    const here = zones.filter((z) => on(z) === S.world && (listed(S.world) || !Object.keys(z.squares).length || z.squares[S.table]));
     if (!here.some((z) => z.id === S.id)) { S.id = (here.find(gpKnown) || here[0]).id; sheet(); }
     draw();
   };
-  box.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { S.world = b.dataset.w === "maps" ? "maps" : +b.dataset.w; if (S.world !== "maps" && !tables(S.world).includes(S.table)) S.table = tables(S.world).pop(); turn(); }));
+  box.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { S.world = listed(b.dataset.w) ? b.dataset.w : +b.dataset.w; if (!listed(S.world) && !tables(S.world).includes(S.table)) S.table = tables(S.world).pop(); turn(); }));
   arrowList(box.querySelector(".gpworlds"), "button", (b) => b.click(), true);
   table.onclick = () => dropdown(table, tables(S.world).map((n) => ({ value: n, label: chapter(n) })), S.table, (n) => { S.table = n; turn(); });
   sheet(true);
   let was = "";
-  new ResizeObserver(([e], me) => { const now = e.contentRect.width + "x" + Math.round(e.contentRect.height); if (!stage.isConnected) me.disconnect(); else if (was && was !== now && S.world !== "maps") draw(); was = now; }).observe(box.querySelector(".gpleft"));
+  new ResizeObserver(([e], me) => { const now = e.contentRect.width + "x" + Math.round(e.contentRect.height); if (!stage.isConnected) me.disconnect(); else if (was && was !== now && !listed(S.world)) draw(); was = now; }).observe(box.querySelector(".gpleft"));
   return draw();
 }
 
@@ -305,19 +309,19 @@ async function gpLine(place, z, time) {
   if (gpOne()) { gpFoes(place, z, k, pc); return; }
   const map = gpSceneAt(z, GP_LANDS.find((l) => l in z.walk), time), W = place.clientWidth, H = place.clientHeight, widths = GL.data.groups.widths, shown = [];
   let used = 0;
-  for (const [n, p] of share) {
+  for (const [n, p] of z.line ? z.line.map((x) => [x, 0]) : share) {
     const wide = Math.max(widths[n] * k, 42) + 4;
     if (used + wide > W - 8) break;
     shown.push([gpMonster(n), p, wide]); used += wide;
   }
   await Promise.all([glAtlases({ models: shown.map((x) => x[0]) }), map && picture(glSceneUrl(map, true))]);
   if (!place.isConnected) return;
-  place.innerHTML = (map ? `<img src="${glSceneUrl(map, true)}" alt="" draggable="false">` : "") + (shown.length < share.length ? `<b class="gpp gpplus">+${share.length - shown.length}</b>` : "");
+  place.innerHTML = (map ? `<img src="${glSceneUrl(map, true)}" alt="" draggable="false">` : "") + (!z.line && shown.length < share.length ? `<b class="gpp gpplus">+${share.length - shown.length}</b>` : "");
   let x = Math.round((W - used) / 2);
   for (const [m, p, wide] of shown) {
     const mid = Math.round((x + wide / 2) / k) * k;
     gpStand(place, m, k, mid, H - 26 * k);
-    place.insertAdjacentHTML("beforeend", pc(p)); place.lastElementChild.style.left = mid + "px";
+    if (!z.line) { place.insertAdjacentHTML("beforeend", pc(p)); place.lastElementChild.style.left = mid + "px"; }
     x += wide;
   }
 }
@@ -325,11 +329,11 @@ function gpCards(box, fresh) {
   const S = GL.zone, zones = gpZones(), by = new Map(zones.map((z) => [gpKey(z), z])), level = !gpOne() && store("hub.gallery.grpsort") === "level";
   const card = (z) => {
     const b = gpKey(z), known = gpKnown(z), hand = gpHand(z), came = glCame(b, hand) ? " glreveal" : "", share = known ? gpShare(z, S.time) : [];
-    return known ? `<article class="panel gpc${hand ? " glmanual" : ""}${came}" data-v="${esc(b)}">${hand ? glPress(false, t("bonus.hide"), gpName(z), true) : ""}<button type="button" class="gpcb"><span class="gppic"></span>${gpOne() ? "" : gpPill(z)}<span class="gpct"><b>${esc(gpName(z, true))}</b><span class="muted small">${
-      esc(glHidden(share.map(([n]) => gpWho(n))).join(", "))}</span></span></button></article>`
+    return known ? `<article class="panel gpc${hand ? " glmanual" : ""}${came}" data-v="${esc(b)}">${hand ? glPress(false, t("bonus.hide"), gpName(z), true) : ""}<button type="button" class="gpcb"><span class="gppic"></span>${gpOne() || z.line ? "" : gpPill(z)}<span class="gpct"><b>${esc(gpName(z, true))}</b><span class="muted small">${
+      esc(z.line ? gpWhere(z) : glHidden(share.map(([n]) => gpWho(n))).join(", "))}</span></span></button></article>`
       : `<article class="panel gpc unmet${came}" data-v="${esc(b)}">${glPress(true, t("bonus.unveil"), GL_UNKNOWN)}<span class="gppic">${glItemQ()}</span><span class="gpct"><b class="mystery">${GL_UNKNOWN}</b></span></article>`;
   };
-  const heads = level ? new Map([["", [...zones].sort((a, b) => gpKnown(b) - gpKnown(a) || (gpKnown(a) ? a.level - b.level : 0))]]) : Map.groupBy(gpOne() ? zones : [...zones].sort((a, b) => !!a.maps - !!b.maps || (a.maps ? 0 : a.world - b.world || gpSea(a) - gpSea(b) || a.level - b.level)), gpHead);
+  const heads = level ? new Map([["", [...zones].sort((a, b) => gpKnown(b) - gpKnown(a) || !!a.line - !!b.line || (gpKnown(a) && !a.line ? a.level - b.level : 0))]]) : Map.groupBy(gpOne() ? zones : [...zones].sort((a, b) => !!a.line - !!b.line || (a.line ? !gpBoss(a) - !gpBoss(b) : 0) || !!a.maps - !!b.maps || (a.maps ? 0 : a.world - b.world || gpSea(a) - gpSea(b) || a.level - b.level)), gpHead);
   box.innerHTML = (gpOne() ? "" : `<div class="gpcbar">${gpTimes()}<button type="button" class="btn small dd" aria-haspopup="listbox"><span class="muted">${esc(t("gl.grp.sort"))}</span><span class="strong">${esc(t("gl.grp.sort." + (level ? "level" : "place")))}</span><span class="caret">▾</span></button>${gpLegend()}</div>`)
     + [...heads].map(([h, all]) => `<section>${h ? `<h3 aria-level="2">${esc(h)}<span class="jcount">${all.filter(gpKnown).length}/${all.length}</span></h3>` : ""}<div class="gpcs">${all.map(card).join("")}</div></section>`).join("");
   const redo = (sel) => { const y = box.scrollTop; gpCards(box); box.scrollTop = y; box.querySelector(sel).focus(); };

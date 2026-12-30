@@ -29,6 +29,7 @@ from ports.dq456.randomizer import items as RI
 from ports.dq456.randomizer import encounters as RN
 from ports.dq456.randomizer import shops as RS
 from ports.dq456.randomizer import spells as RSP
+from ports.dq456.randomizer import musics as RM
 from ports.dq456.menus import ui_menu as UI
 from ports.dq456.menus import sheets as SH
 from ports.dq456.world import data as DO
@@ -238,6 +239,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self.engine.encounters_plan = lambda uid: RN.plan_for_code(self.game_rules.seed_of(uid), self.engine.core)        # randomizer, encounters: same
         self.engine.shops_plan = lambda uid: RS.plan_for_code(self.game_rules.seed_of(uid), self.engine.core.fs)          # randomizer, shops: same (the game's own lists without it)
         self.engine.spells_plan = lambda uid: RSP.plan_for_code(self.game_rules.seed_of(uid), self.engine.spell_tables)          # randomizer, spells: same
+        self.engine.musics_plan = lambda uid: RM.plan_for_code(self.game_rules.seed_of(uid), GM.profile().key)          # randomizer, musics: same
         self.engine.quick_journal = self.reg['quick_save_journal']; self.engine.on_quick_save = lambda j: self.reg.__setitem__('quick_save_journal', j)        # (the quick save's adventure log, given back by its "Resume")
         try:                                                                                                  # savestates from before the savestates of each game: into their game's folder (once)
             n = SS.sort_by_game(os.path.join(args.saves_write, 'savestates'), self.engine.core, log=lambda *a: print(*a, flush=True), prints=self.engine.lib_prints())

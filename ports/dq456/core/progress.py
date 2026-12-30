@@ -435,10 +435,10 @@ class Progress:
         self._cursed = frozenset(cursed)
 
     def _spells(self, engine, member, info):
-        """The spells a member knows ("spell.<n>": n its battle form, or its field one if it has no other), and all it learned ("knows.<member>.<n>")."""
+        """The spells a member knows ("spell.<n>": n its battle form, or its field one if it has no other), its other abilities ("skill.<n>"), and all it learned ("knows.<member>.<n>")."""
         at, slots = ACTIONS[self.game]; v = struct.unpack('<%dH' % (3 * slots), engine.core.mem(info + at, 6 * slots))
         known = {a or b for a, b in zip(v[::3], v[1::3])} - {0}
-        for n in known & engine.challenges.spells: self._event("spell.%d" % n)
+        for n in known: self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
         who = 1 if member in self.A.HEROES else member
         if who in getattr(self.A, 'KNOWN', ()):
             for n in known: self._event("knows.%d.%d" % (who, n))

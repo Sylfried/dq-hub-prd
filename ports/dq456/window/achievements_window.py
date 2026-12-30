@@ -236,7 +236,7 @@ class AchievementsMixin:
 
     def _achievement_card(self, name, points):
         core = getattr(getattr(self, 'engine', None), 'core', None)
-        self.cards.push(tr('achievements.toast'), title(name), description(name, core), points)
+        self.cards.push(tr('achievements.toast'), title(name), description(name, core), points, [a for a, _, _ in self.progress.list].index(name))
 
     def _end_conditions(self, eng):
         gr = self.game_rules

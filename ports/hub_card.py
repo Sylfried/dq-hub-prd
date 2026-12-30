@@ -26,11 +26,13 @@ from pyglet import shapes
 from translation import sources
 
 FONTS = Path(__file__).with_name("fonts")
+PICTURES = sources.DATA / "cache" / "gallery"              # (each game's achievements' pictures, one sheet: hub/medals.py)
+PICTURE, PICTURES_A_ROW = 96, 16
 ROOT = Path(__file__).resolve().parents[1]
 HUB_SETTINGS = sources.DATA / "settings" / "hub.json"
 THEME_CSS = ROOT / "hub" / "web" / "theme.css"
 SECONDS, FADE = 5.0, 0.25
-WIDTH, HEIGHT, PAD, ICON = 360, 78, 14, 44                 # (at 720 lines of window; larger windows, in proportion)
+WIDTH, HEIGHT, PAD, ICON = 360, 78, 14, 48                 # (at 720 lines of window; larger windows, in proportion)
 LETTERS = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,;:!?'’\"()+-–—…/%&«»"
            "ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŒàâäçéèêëîïôöùûüœÿßÑñÁÍÓÚáíóú")   # (made when the port starts: the card shows without a halt)
 SEGMENTS = (1, 12, 1, 1)                                   # (the rounded corner's triangles; the square ones: one)
@@ -93,14 +95,6 @@ def theme():
         except (KeyError, ValueError, IndexError):
             pass                                            # (a value it cannot read: the hub's default)
     return out
-
-
-def scored():
-    """The points shown on the cards: not in the hub's published edition, which has none (edition.json at its root, hub/edition.py)."""
-    try:
-        return json.loads((ROOT / "edition.json").read_text("utf-8")).get("edition") != "prd"
-    except (OSError, ValueError, AttributeError):
-        return True
 
 
 def shown():
@@ -216,12 +210,15 @@ class Cards:
         """`game`: the hub's key of the game played (nes/dq1, mobile/dq4...); `points_name`: DW1N, DQ4M...; `on_show(full)`: a
         card shows (full: with points)."""
         self.window, self.game, self.points_name, self.on_show = window, game, points_name, on_show
-        self.queue, self.shown, self.ready, self.ready_size = [], None, [], None
+        self.queue, self.shown, self.ready, self.ready_size, self.sheet = [], None, [], None, None
         pyglet.clock.schedule_once(lambda dt: self.prepare(), 0.5)
 
     def prepare(self):
-        """Its fonts loaded and their letters made at the window's scale (kept: not made again when a card shows)."""
+        """Its fonts loaded, their letters made at the window's scale and the achievements' pictures read (kept: not made again when a card shows)."""
         try:
+            sheets = sorted((PICTURES / self.game.replace("/", "-")).glob("medals-*.png"))
+            if sheets and self.sheet is None:
+                self.sheet = pyglet.image.load(str(sheets[0]))
             fonts, u = _load_fonts(), max(1.0, self.window.height / 720)
             batch = pyglet.graphics.Batch()
             self.ready = [pyglet.text.Label(LETTERS + LETTERS.upper(), font_name=f[0], weight=f[1], font_size=size * u, batch=batch)
@@ -230,13 +227,18 @@ class Cards:
         except Exception:
             traceback.print_exc()
 
-    def push(self, label, title, text, points):
-        """`points`: None for an achievement done again (a dashed frame, no points). None at all when the hub's settings turn
-        them off."""
+    def push(self, label, title, text, points, number):
+        """`points`: None for an achievement done again (a dashed frame, no points); `number`: its place in the game's list (its picture's). None at all when the hub's
+        settings turn them off."""
         if shown():
-            self.queue.append((label, title, text, points))
+            self.queue.append((label, title, text, points, number))
 
-    def _build(self, label, title, text, points):
+    def picture(self, number):
+        """An achievement's picture; None before the hub made them."""
+        x, y = number % PICTURES_A_ROW * PICTURE, (number // PICTURES_A_ROW + 1) * PICTURE
+        return self.sheet.get_region(x, self.sheet.height - y, PICTURE, PICTURE) if self.sheet and y <= self.sheet.height else None
+
+    def _build(self, label, title, text, points, number):
         fonts = _load_fonts()
         c, u = theme(), max(1.0, self.window.height / 720)
         w, h, pad, icon = WIDTH * u, HEIGHT * u, PAD * u, ICON * u
@@ -252,11 +254,17 @@ class Cards:
         else:
             items = [(shapes.RoundedRectangle(x, y, w, h, corner(r), SEGMENTS, color=c["line"], batch=batch, group=back), 255),
                      (shapes.RoundedRectangle(x + u, y, w - u, h - u, corner(max(1, r - u)), SEGMENTS, color=c["surface"], batch=batch, group=back), 255)]
-        items += [(shapes.RoundedRectangle(ix, iy, icon, icon, min(r, icon / 4), color=c["accent"], batch=batch, group=front), 40),
-                 (shapes.Star(ix + icon / 2, iy + icon / 2, icon * 0.32, icon * 0.14, 5, rotation=-90, color=c["accent"], batch=batch, group=front), 255)]
+        picture = self.picture(number)
+        if picture:
+            sprite = pyglet.sprite.Sprite(picture, ix, iy, batch=batch, group=front)
+            sprite.scale = icon / PICTURE
+            items.append((sprite, 255))
+        else:
+            items += [(shapes.RoundedRectangle(ix, iy, icon, icon, min(r, icon / 4), color=c["accent"], batch=batch, group=front), 40),
+                      (shapes.Star(ix + icon / 2, iy + icon / 2, icon * 0.32, icon * 0.14, 5, rotation=-90, color=c["accent"], batch=batch, group=front), 255)]
         tx, right = ix + icon + 12 * u, x + w - pad
         bold, plain = fonts["semibold"], fonts["normal"]
-        score = pyglet.text.Label(f"+{points} {self.points_name}" if points is not None and scored() else "", font_name=bold[0], weight=bold[1],
+        score = pyglet.text.Label(f"+{points} {self.points_name}" if points is not None else "", font_name=bold[0], weight=bold[1],
                                   font_size=11 * u, x=right, y=y + h - pad, anchor_x="right", anchor_y="top", color=(*c["accent"], 255),
                                   batch=batch, group=front)
         room = right - tx
@@ -271,7 +279,7 @@ class Cards:
                   line(title, bold, 13 * u, y + h - pad - 17 * u, c["text"], room),
                   line(text, plain, 10.5 * u, y + h - pad - 39 * u, c["muted"], room)]
         return {"batch": batch, "items": items, "labels": labels, "rect": (x, y, w, h), "start": time.monotonic(), "size": self.window.get_size(),
-                "what": (label, title, text, points), "k": None}
+                "what": (label, title, text, points, number), "k": None}
 
     def _make(self, what):
         """A card ready to draw; none when it cannot be drawn (the game goes on, the error in the console)."""

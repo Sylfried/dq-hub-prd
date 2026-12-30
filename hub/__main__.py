@@ -107,12 +107,17 @@ def _ask(text):
 
 # --- the screen of its window while the hub starts or reloads: the loading screens' slime (kept by hub/gallery.py slime,
 # drawn at random; without it, the hub's logo, a bar going by), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look) ---
-LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="lf" x="2" y="2" width="60" height="60" rx="13"/>'
-        '<rect fill="#0E1118" x="6" y="6" width="52" height="52" rx="9.5"/><path fill="#F3F4F6" fill-rule="evenodd" d="M11.5 19h5a11 11 0 0 1 0 '
-        '22h-5zM16.5 24v12a6 6 0 0 0 0-12zM41 19a11 11 0 1 1 0 22a11 11 0 1 1 0-22zM41 24a6 6 0 1 0 0 12a6 6 0 1 0 0-12z"/>'
-        '<path stroke="#F3F4F6" stroke-width="5" fill="none" d="M44.5 35.5l7.5 7.5"/><rect class="lf" x="17" y="47.5" width="30" height="3" rx="1"/></svg>')
 BAR = '<div class="bar"><i></i></div>'
 LOOK = {"bg": "#EAEFF8", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light)
+
+
+def logo():
+    """The hub's logo (hub/web/logo.svg)."""
+    try:
+        with open(os.path.join(ROOT, "hub", "web", "logo.svg"), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def settings():
@@ -202,8 +207,8 @@ def screen(words, look=LOOK):
     dots = '<span class="dots"></span>' if words else ""
     return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title><script>document.documentElement.style.setProperty("--dpr",devicePixelRatio)</script>' + fonts(look["font"]) + '<style>'
             f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's)
-            'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:112px;height:112px}'
-            f'.lf{{fill:{look["accent"]}}}.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
+            'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:176px;height:150px}'
+            f'.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
             '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}'
             'img{image-rendering:pixelated;zoom:calc(round(2*var(--dpr,1),1)/(2*var(--dpr,1)))}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
@@ -214,7 +219,7 @@ def screen(words, look=LOOK):
             '.band.b i{animation-direction:reverse}@keyframes run{to{background-position-x:calc(-19vh * var(--r))}}'
             '@media (prefers-reduced-motion:reduce){.band i{animation:none}}'
             f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div></div>' if picture else
-                                                                  f'{LOGO}<div>{escape(words)}{dots}</div>{BAR}') + '</body></html>')
+                                                                  f'{logo()}<div>{escape(words)}{dots}</div>{BAR}') + '</body></html>')
 
 
 def language(saved):

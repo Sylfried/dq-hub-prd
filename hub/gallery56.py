@@ -9,6 +9,8 @@ import zipfile
 
 from translation import sources
 
+from . import odds
+
 V_GAMES = {"mobile/dq5": 5, "mobile/dq6": 6}
 # a monster's row (table "monster"): HP, MP, attack, defence, gold, experience, agility (its format: status::HaveStatus::setupMonster), the item it may
 # drop, how often (its low 4 bits, one in RATES: MonsterStatus::getDropItem)
@@ -110,15 +112,12 @@ def _party(key, row):
 
 def bosses(key):
     """Its bosses: out of the book, fought in the story (the maps' scripts start their fight), in the story's order (their fights' rows)."""
-    from .sound_contexts import _script_commands
+    from . import encounters
     had, first = set(book(key)), {}
     with zipfile.ZipFile(_apk(key)) as z:
-        for name in z.namelist():
-            for op, raw in _script_commands(z.read(name), 12) if name.startswith("assets/script/") else ():
-                row = struct.unpack_from("<i", raw, 8)[0]
-                if op in FIGHTS[V_GAMES[key]] and 0 < row < len(rows(key, "encount_data")):
-                    for m in _party(key, row) - had:
-                        first[m] = min(row, first.get(m, row))
+        for row, *_ in encounters.told(key, z, len(rows(key, "encount_data"))):
+            for m in _party(key, row) - had:
+                first[m] = min(row, first.get(m, row))
     return sorted(first, key=lambda m: (first[m], m))
 
 
@@ -168,8 +167,7 @@ def _field(key, z, lib):
 def places(key, z, lib):
     """{monster: {battle scenery: {where: how many}}}: its maps' (their encounters' row: encount_layout), the worlds' (where: ""), the fights the maps' scripts
     start, a mimic's in its chest, the T'n'T boards'."""
-    from . import maps4
-    from .sound_contexts import _script_commands
+    from . import encounters, maps4
     v, names = V_GAMES[key], floors(key)
     data, own = rows(key, "encount_data"), floor_sceneries(key)
     out = {}
@@ -186,13 +184,10 @@ def places(key, z, lib):
     for zone, scenes in _field(key, z, lib).items():
         for scene, count in scenes.items():
             met(zone, scene, "", count)
+    for row, _, name, sceneries in encounters.told(key, z, len(data), own):
+        met(row, sceneries[0], name)
     for n in z.namelist():
-        if n.startswith("assets/script/"):
-            for op, raw in _script_commands(z.read(n), 12):
-                kind, row = struct.unpack_from("<2i", raw, 4)
-                if op in FIGHTS[v] and 0 < row < len(data):
-                    met(row, event(n[14:-4]) if kind else (own.get(n[14:-4], (None,))[0] or event(n[14:-4])), n[14:-4])
-        elif n.startswith("assets/map/") and n.endswith(".stg"):
+        if n.startswith("assets/map/") and n.endswith(".stg"):
             for f in maps4.furniture(key, z.read(n)).values():
                 if 0 < f["monster"] < len(data):
                     met(f["monster"], own.get(n[11:-4], (None,))[0], n[11:-4])
@@ -210,8 +205,28 @@ ITEM = {5: {"casino": 0, "about": 4, "price": 0x10, "sell": 0x12, "value": 0x16,
 TYPES = {1: "weapon", 2: "armor", 3: "helmet", 4: "shield", 5: "accessory", 6: "tool", 7: "key", 8: "key", 9: "key", 10: "key"}      # (11: unused)
 RAISES = {5: {1: "atk", 2: "def", 3: "str", 4: "agi", 5: "wis", 6: "luck"}, 6: {1: "atk", 2: "def", 3: "agi"}}
 TWICE = 10000                                                 # (the meteorite bracer: agility doubled)
-WORN = {5: {147: [["walkmp", 4]], 160: [["walkhp1"]], 271: [["walkexp"]], 273: [["joins"]]},      # (cmn::WalkEffect, MonsterStatus::isAddParty)
-        6: {175: [["walkmp", 8]], 256: [["alone"]], 264: [["walkhp", 8]], 266: [["walkexp"]]}}
+# what they do more (the hub's texts gl.ifx.<effect>, its numbers after it: hub/gallery4.py DQ4_FX), as the engines' code does it: DQ V's status::ActionCheckActor, ActionCheckTarget,
+# ActionExecItem, ActionEffectValue (setEffectValueWithDoubleAttack, ...EquipmentAttack, ...EquipmentDefence, ...EquipmentActionDefence), HaveStatusInfo, cmn::WalkEffect,
+# MonsterStatus::isAddParty, btl::BattleTaskLifeRing; DQ VI's ActionExecAdd::isAddActionType* too, its damage taken off by its items' rows (LESS6). A list: families of spells (hub/odds.py)
+_SPELLS, _BREATHS, _WARDS = (0, 1, 3, 4), (16, 17), ["ward.all", 1, 2]
+WORN = {5: {16: [["sleep", 4]], 17: [["twice"], ["part", 75]], 18: [["dizzy", 4]], 19: [["add.ice", 50]], 20: [["undead"]], 21: [["use.like", 43]], 22: [["dragons"]], 23: [["bare"], ["all"], ["fades"]], 24: [["recoil"]], 25: [["leech"]],
+            26: [["add.ice", 50]], 27: [["use.dispelg"]], 35: [["use.fizzle"]], 36: [["cost", 3]], 39: [["use.like", 61]], 40: [["use.like", 48]], 44: [["wild", 1, 2]], 46: [["add.fire", 50]], 47: [["poison", 4]], 50: [["numb", 6]], 51: [["one"], ["kill", 6]], 52: [["twice"]], 53: [["all"], ["fades"]], 54: [["all"], ["fades"]], 55: [["all"], ["fades"]], 56: [["group"], ["fades"]], 57: [["group"], ["fades"]], 58: [["group"], ["fades"]], 59: [["group"], ["fades"]], 60: [["group"], ["fades"]], 61: [["all"], ["fades"]], 64: [["kill", 6]],
+            66: [["fixed", 69, 54, 43]], 87: [["dodge", 6]], 90: [["calm"]], 92: [["absorb", 6]], 93: [["less", 15, (0, 1)]], 97: [["awake"]], 99: [["reflect", 3]], 100: [["less", 15, (16,)]],
+            101: [["less", 15, _SPELLS]], 102: [["spikes"]], 103: [["less", 25, (0, 1, 16)]], 104: [["less", 20, _SPELLS]], 105: [["less", 10, _SPELLS]], 108: [["less", 15, (3, 17)]],
+            109: [["less", 25, (3, 17)], ["ward.d", 2]], 111: [["reflect", 3]], 112: [["less", 40, _BREATHS]], 113: [["slow"], ["less", 20, (1, 16, 17)]], 114: [["less", 30, _SPELLS + _BREATHS]],
+            115: [["less", 30, _SPELLS + _BREATHS]], 117: [["bare"], ["more", 20, _SPELLS]], 122: [["less", 4, _BREATHS]], 123: [["less", 7, (0, 1, 16)]], 124: [["less", 10, _BREATHS]],
+            125: [["less", 10, _BREATHS], ["use.like", 23]], 126: [["use.nospell"]], 127: [["less", 15, (3, 17)]], 129: [["less", 10, _BREATHS]], 130: [["less", 15, (0, 1, 16)]], 131: [["less", 15, _BREATHS], ["use.bounce"]], 132: [["less", 20, _BREATHS]],
+            133: [["ward.dazed", 1, 2]], 147: [["walkmp", 4]], 149: [_WARDS], 152: [["ward.from", (7,)]], 156: [["dying", (7,)]], 157: [["ward.all", 3, 4]], 158: [["less", 10, (2, 3)]],
+            159: [["less", 10, (0, 1, 4)]], 160: [["walkhp1"], ["roundhp", 10]], 258: [["twice"], ["part", 75]], 259: [["twice"], ["part", 75]], 265: [["use.like", 43]], 266: [["numb", 6]], 267: [["less", 20, _BREATHS]],
+            268: [["less", 30, _SPELLS + _BREATHS]], 271: [["walkexp"]], 273: [["joins"]]},
+        6: {10: [["numb", 6]], 13: [["dragons"]], 14: [["dizzy", 4]], 15: [["asleep", (11,)]], 16: [["twice"], ["part", 75]], 17: [["leech"]], 18: [["undead"]], 19: [["add.ice", 50]], 22: [["use.like", 37]], 23: [["add.fire", 50]],
+            24: [["group"], ["fades"]], 25: [["group"], ["fades"]], 26: [["group"], ["fades"]], 27: [["group"], ["fades"]], 28: [["group"], ["fades"]], 29: [["group"], ["fades"]], 31: [["group"], ["fades"]], 32: [["all"], ["fades"]], 33: [["all"], ["fades"]], 34: [["bare"], ["all"], ["fades"]], 35: [["all"], ["fades"]], 38: [["use.fizzle"]], 41: [["use.like", 56]], 43: [["all"], ["fades"]], 45: [["add.fire", 50]], 46: [["add.ice", 50]], 50: [["poison", 6]], 51: [["numb", 6]], 56: [["wild", 3, 8]], 59: [["one"], ["kill", 6]], 60: [["twice"]], 61: [["kill", 6]],
+            64: [["add.bolt", 50], ["use.like", 40]], 65: [["add.bolt", 50], ["use.like", 40]], 66: [["add.bolt", 50], ["use.like", 40]], 67: [["dragons"]], 68: [["twice"], ["part", 75]], 69: [["leech"]], 70: [["undead"]], 71: [["add.fire", 50]], 73: [["group"], ["fades"]], 74: [["group"], ["fades"]], 75: [["all"], ["fades"]], 76: [["all"], ["fades"]], 79: [["kill", 6]],
+            81: [["use.like", 37]], 97: [["spikes"]], 102: [["walkhp", 8]], 103: [["roundhp", 30]], 105: [["reflect", 3]], 117: [["dodge", 6]], 119: [["absorb", 6]], 120: [["reflect", 3]], 121: [["ward.d", 2]], 128: [["charm", 10]],
+            138: [["walkhp", 8]], 147: [["use.like", 22]], 155: [["use.bounce"]], 159: [["use.like", 22]], 173: [["ward.all", 7, 8]], 175: [["walkmp", 8]], 177: [["ward.all", 7, 8]], 179: [["ward.all", 3, 4]], 180: [["echo"]], 186: [["ward.all", 7, 8]], 191: [["use.like", 29]], 192: [["dying", (7,)]],
+            193: [["dying", 58]], 256: [["alone"]], 259: [["use.like", 60]], 260: [["use.like", 37]], 264: [["walkhp", 8], ["roundhp", 30]], 266: [["walkexp"]]}}
+MORE = {5: {148: {"wis": 15}}, 6: {}}                         # (what they raise too: HaveStatusInfo::getWisdom)
+LESS6 = {0: (0x29, 6), 1: (0x29, 7), 2: (0x2A, 0), 3: (0x2A, 1), 4: (0x2A, 2), 16: (0x2A, 3), 17: (0x2A, 4)}      # (DQ VI, + 0x26 how much, a bit a family: getDamageValueWithEquipmentDefence)
 COPIES = {5: (220, 224, 231, 232, 241, 249), 6: ()}           # (a second one of an item, for a step of the story)
 NO_USE = {5: (0x119, 0xDC), 6: (0x145, 0x112)}                # (UseItem::isUsuallyUse, isBattleUse)
 SEEDS = {12: "str", 13: "agi", 14: "res", 15: "wis", 16: "hp", 17: "mp"}      # (what an action that raises for good raises)
@@ -243,7 +258,7 @@ def prices(key):
 
 
 def wearers(key):
-    """[(a member's icon, its group, the message of its name)]: the people, then the monsters that join."""
+    """[(a member's icon, its group, the message of its name, its number)]: the people, then the monsters that join."""
     v = V_GAMES[key]
     ids, at, monster, _, first = WEARERS[v]
     out = []
@@ -251,7 +266,7 @@ def wearers(key):
         r = rows(key, "character_init")[i]
         beast = struct.unpack_from("<H", r, monster)[0] if monster and i > 16 else 0
         if r[at]:
-            out.append((FACES + r[at + 1], r[at], None if i == 1 else f"b1002000#{beast - 1}" if beast else f"b1001000#{i - first}"))
+            out.append((FACES + r[at + 1], r[at], None if i == 1 else f"b1002000#{beast - 1}" if beast else f"b1001000#{i - first}", i))
     return out
 
 
@@ -286,12 +301,14 @@ def items(key):
         value = struct.unpack_from("<h", r, at["value"])[0]
         raises = RAISES[v].get(r[0x28] >> 2 & 7 if v == 5 else r[0x2B] >> 4 & 3)
         casino, about = struct.unpack_from("<2I", r)
-        fx = [["agi2"]] * (value == TWICE) + WORN[v].get(n, [])
+        less = [f for f, (b, bit) in LESS6.items() if r[b] >> bit & 1] if v == 6 and r[0x26] else []
+        fx = [["agi2"]] * (value == TWICE) + WORN[v].get(n, []) + ([["less", r[0x26], less]] if less else [])
         used, battle = u16("used") != NO_USE[v][0], u16("battle")
-        use = _used(key, battle, used) if battle and battle != NO_USE[v][1] else None
-        worn = [k for k, (_, g, _) in enumerate(who) if r[bits[g][0]] >> bits[g][1] & 1] if kind not in ("tool", "key") else []
+        does = battle and battle != NO_USE[v][1]
+        use = _used(key, battle, used) if does else None
+        worn = [k for k, (_, g, *_) in enumerate(who) if r[bits[g][0]] >> bits[g][1] & 1] if kind not in ("tool", "key") else []
         out.append({"n": n, "kind": kind, "icon": n, "wear": worn, "sell": u16("sell") or None, "tokens": casino or None, "medals": medals.get(n), "about": message(key, about) if about else None, "said": [],
-                    "fx": fx + ([use] if use else []) + ([["cursed"]] if r[at["cursed"]] & 4 else []), **({raises: value} if raises and value and value != TWICE else {}),
+                    "fx": fx + ([use] if use else []) + (odds.told(key, rows(key, "action")[battle]) if does else []) + ([["cursed"]] if r[at["cursed"]] & 4 else []), **({raises: value} if raises and value and value != TWICE else {}), **MORE[v].get(n, {}),
                     **({"style": struct.unpack_from("<b", r, 0x25)[0]} if v == 6 and r[0x25] else {})})
     return out
 

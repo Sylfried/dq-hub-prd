@@ -3,29 +3,41 @@ camera's moves, its sounds) and a boss's changes of form. Nothing is fought, not
 
   {view: a monster, stances: [the numbers whose actions it plays (its own by default)], changes: [[the form it changes from, the one it changes into]],
    sizes: {a texture m<n>: [its width, its height]}}
-  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds}], changes: [{to: the form, frames, sounds}]}
+  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds}], changes: [{to: the form, frames, sounds, music: the one it begins, if any}]}
+  {view: a monster, casts: [[an action of the party's (0: a blow), its effect, the monster's own move once hit (HURT, FALLEN, GONE; 0: none), the sound then (0: none)]], sizes}: what the
+   party does to a monster -> {cells, acts: [{action, effect, frames, sounds}]}
+  {view: which of its monsters, fight: a row of the encounters, sizes}: a fight of the story as its script starts it, the actions of one of the monsters met together
+  -> {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}
 
-frames: [[pieces, camera, fade]]: pieces [[a cell, a, b, c, d, e, f: from the cell's pixels to the screen's, from the monster's feet, a pixel of its texture one of
-the screen when the camera is at rest, its opacity]] in the order they are drawn; camera: the matrix the battle's scenery is seen with, by columns, none when it is the one at rest; fade: [r, g, b, opacity] over everything, or none.
-sounds: [[a frame, a sound effect's number]]."""
+frames: [[pieces, camera, fade, solids, how many of the pieces are drawn before them (no more than the first three without any)]]: pieces [[a cell, a, b, c, d, e, f: from the cell's pixels to the screen's, from the monster's feet, a pixel of its texture one of
+the screen when the camera is at rest, its opacity]] in the order they are drawn (a fight's others: only while the camera moves); camera: the matrix the battle's scenery is seen with, by columns, none when it is the one at rest; fade: [r, g, b, opacity] over everything, or none.
+sounds: [[a frame, a sound effect's number]].
+solids: the effects' 3D models (tornadoes, ice): [[which of the answer's `solids`, its color, its picture's placement: scale and offset, its corners on the screen: x, y...]]; the answer's: [{w, h, picture: RGBA rows from
+the top, in base64, uv: its corners in it, tri: its triangles' corners, in the order they are drawn}]."""
+import base64
 import math
 import struct
 
 import numpy as np
 
+from ports.dq456 import paths as PATHS
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.window.constants import CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_SCENERY_SCALE, CB_YOFFSET
 from ports.dq456.window.helpers import rot_unity
+from ports.dq456.world import data as DATA
+from ports.dq456.world import fbx as FBX
 
 SCREEN = (256, 192)                                          # the DS's
 PIXEL = 0.048828125                                          # a pixel of a monster's texture in the world
 ROW, SCENERY = 1, b'btl_pl_d'                                # an encounters' row and a scenery that every game has (neither shows)
 STEP = 1                                                     # a step of the story: the party it gives
 STARTED, LONGEST = 900, 900                                  # steps waited for at most: the battle's start; an action, a change of form
+EFFECTS_AT_ONCE = 8                                          # (BattleEffectManager's units)
 MONSTER_ANIM, SLOTS, LAST_ANIM = 0x24, 12, 13                # a BattleMonster's animation (0 at rest); how many of them there are; the last of a monster's own (its 14), above: none
 PARAM = 'assets/param/param_monster_monster.dat'             # DQ IV: 60 bytes a row after 4: + 0x12 its six actions, + 0x28 their kinds
 BARRIER = 103                                                # DQ V: the effect of Kon the Knight's barrier going
 HIT_SOUND, HIT_AFTER = 403, 19                               # a hit's sound (AfterMessageTask), so many steps after an attack began
+MOVED = 14                                                   # steps a monster hurt blinks for, one knocked down is there
 CHANGED = 6                                                  # BattleExecEvent02::execChange: its last state
 
 
@@ -44,17 +56,20 @@ def camera(state):
 
 
 class View:
-    """The engine's battle against one monster, then another in its place (DQ IV; DQ V and VI: View5, View6)."""
+    """The engine's battle against one monster, or a fight of the story (DQ IV; DQ V and VI: View5, View6)."""
     key, FIRST, ATTACK, TURN_SOUND = 'dq4', 0, 71, 401       # (the first monster; the number of an attack; the sound a turn begins with: ExecMessageTask)
     MONSTERS, DRAW = '_ZN18BattleMonsterDraw211m_singletonE', '_ZN18BattleMonsterDraw2'      # (BattleMonsterDraw2: its BattleMonsters)
-    BECOME = '7cleanupEi', '5setupEii', '5setupEv'
+    BECOME, MOVE = ('7cleanupEi', '5setupEii', '5setupEv'), '_ZN13BattleMonster14startAnimationEii'
     SIZE, GROUP, MONSTER = 0xa90, 0xa68, 0x444               # (one's size, its group in it; the monster in a CharacterStatus)
     DOWN = -1                                                # (a texture's rows, from its v)
     CAMERA, EFFECTS, UNIT, UNITS = '_ZN12BattleCamera', '_ZN19BattleEffectManager', '_ZN16BattleEffectUnit', (0x1848, 0x130)      # (BattleEffectManager's units, one's size)
+    USE, AIMED, MEMBER = (0x1d8, 0x1e4), 'b', ('_ZN6status7g_PartyE', '_ZN6status11PartyStatus15getPlayerStatusEi')      # (a UseActionParam: its action, how many it is for; the party's first)
+    MAGIC, BLOW, HURT, FALLEN, GONE, PAUSE = 306, 400, 35, 34, 31, 8      # (the sounds an action of the party begins with; a monster's moves: hurt, knocked down, gone; BattleAutoFeed's shortest wait)
 
     def __init__(self, engine, catalog):
         self.e, self.catalog, self.sizes = engine, catalog, {}          # sizes: {a texture: [its width, its height]}
-        self.spent = False                                    # (its battle no longer against one monster alone: Mortamor's hands)
+        self.first, self.fight, self.actor = self.FIRST, None, 0          # (the monster alone in it; the fight's row, none: one monster alone; the monster that acts)
+        self.models, self.solids = {}, {}; engine.fbx_clips = lambda no: {k: {'dur': c['dur'], 'wrap': c['wrap']} for k, c in (self.model(no).clips if self.model(no) else {}).items()}      # (the effects' 3D models; the engine is told when one is over)
         self.cells = {}; self.feet, self.scale, self.rest = np.zeros(2), 1.0, None      # (the screen's place of its feet, a pixel of its texture there, its scenery's camera: at rest)
 
     def call(self, name, *args):
@@ -69,15 +84,16 @@ class View:
         self.e.step_calls = calls
 
     # --- the battle ---
-    def start(self):
-        e = self.e; c = e.core
+    def start(self, first, row=None):
+        """Against one monster alone, set up by the game itself (where it stands, how high it flies), or the fight of the story of a row."""
+        e = self.e; c = e.core; self.first, self.fight = first, row
         self.call(self.catalog.SET_EVENT_FLAG, STEP); self.call(self.catalog.SET_EVENT_PARTY, STEP)
         stage, name = c.export(self.catalog.BATTLE_MAP[self.key][0]), c.scratch('battle map', 32)
-        c.mem_w(name, SCENERY + b'\0'); self.call(self.catalog.BATTLE_MAP[self.key][1], stage, name)
+        c.mem_w(name, SCENERY + b'\0'); self.call(self.catalog.BATTLE_MAP[self.key][1 if row is None else 2], stage, name)
         if self.key == 'dq4': c.mem_w(stage, b'\0')          # (StageStatus: its place's kind, out of a dungeon)
-        e.force_next = self.FIRST
-        single, _, brew = self.catalog.ENCOUNT[self.key]
-        self.later(lambda: self.call(brew, self.call(single), ROW))
+        single, event, brew = self.catalog.ENCOUNT[self.key]
+        if row is None: e.force_next = first
+        self.later(lambda: self.call(brew if row is None else event, self.call(single), ROW if row is None else row))
         for n in range(STARTED):
             k = ENGINE.A if e.msg_visible and n % 8 == 0 else 0
             e.step(k, k)
@@ -87,19 +103,30 @@ class View:
         while still < 5: was = e.state.cam_pos; e.step(0, 0); still = still + 1 if e.state.cam_pos == was else 0      # (DQ VI: its camera still coming nearer)
         e.state.sounds = []
 
-        m, scenery, facing = camera(e.state); feet = np.array(next(e.state.meshes[k]['pos'] for k in sorted(e.state.meshes_seen & set(e.state.meshes))), float)
+        m, scenery, facing = camera(e.state); feet = np.array(next(e.state.meshes[k]['pos'] for k in sorted(e.state.meshes_seen & set(e.state.meshes))), float); feet[0] = 0.0
         at = lambda p: (lambda v: np.array([(v[0] / v[3] * 0.5 + 0.5) * SCREEN[0], (0.5 - v[1] / v[3] * 0.5) * SCREEN[1]]))(m @ np.array([*p, 1.0]))      # noqa: E731
         self.feet = at(feet); self.scale = float(np.linalg.norm(at(feet + facing @ (PIXEL, 0, 0)) - self.feet))
         rows, self.rest = self.pieces(); self.scale *= float(np.median([math.hypot(p[1], p[2]) for p in rows])); self.cells = {}      # (DQ V, VI: a pixel a little smaller)
+        self.troop, slot, party = [], {}, c.export('_ZN6status9g_MonsterE')
+        for i in range(self.call('_ZN6status12MonsterParty8getCountEv', party) & 0xff):
+            slot[i] = k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, i) & 0xffffffff; x = (at(np.array(e.state.meshes[k]['pos'], float)) - self.feet) / self.scale
+            self.troop.append([self.monster(i)[2], *(round(float(v)) for v in x)])
+        self.slot = slot
 
-    def monster(self):
+    def monster(self, i=None):
         """(Its BattleMonster, its status, its number)."""
-        c = self.e.core; party = c.export('_ZN6status9g_MonsterE')
-        k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, 0) & 0xffffffff
-        status = self.call('_ZN6status12MonsterParty16getMonsterStatusEi', party, 0)
+        c = self.e.core; party = c.export('_ZN6status9g_MonsterE'); i = self.actor if i is None else i
+        k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, i) & 0xffffffff
+        status = self.call('_ZN6status12MonsterParty16getMonsterStatusEi', party, i)
         return c.export(self.MONSTERS) + self.SIZE * k if k < SLOTS else None, status, struct.unpack('<i', c.mem(status + self.MONSTER, 4))[0]
 
+    def effects(self):
+        """Whether an effect still plays (one left would play over the next action recorded)."""
+        units = self.e.core.export(self.EFFECTS + '11m_singletonE') + self.UNITS[0]
+        return any(self.call(self.UNIT + '8isEnableEv', units + self.UNITS[1] * i) & 1 for i in range(EFFECTS_AT_ONCE))
+
     def busy(self):
+        if self.effects(): return True
         monster = self.monster()[0]
         if self.call('_ZN12BattleCamera17isCameraAnimationEv', self.call('_ZN12BattleCamera12getSingletonEv')) & 1: return True
         return monster is not None and struct.unpack('<i', self.e.core.mem(monster + MONSTER_ANIM, 4))[0] != 0
@@ -134,7 +161,7 @@ class View:
         """(in a step) The monster plays an action as on its turn: BattleMonster::startAnimation (its sound, its camera's animation, its own), then BattleActorEffect::setEnemyEffect's steps."""
         c = self.e.core; monster, status, number = self.monster()
         self.call('_ZN12SoundManager6playSeEi', self.TURN_SOUND)
-        self.call('_ZN13BattleMonster14startAnimationEii', monster, action, kind)
+        self.call(self.MOVE, monster, action, kind)
         r = self.row(number, action, kind)
         if r is None or not r[0x11]: return
         effects = c.export('_ZN19BattleEffectManager11m_singletonE'); p = self.call('_ZN19BattleEffectManager14getEffectParamEi', effects, r[0x11])
@@ -148,6 +175,25 @@ class View:
     def hit(self, monster, action, kind):
         """The steps from the start of an attack to its hit."""
         return HIT_AFTER
+
+    def begins(self, action, param):
+        """(in a step) The sound an action of the party begins with (ExecActionTask::initialize)."""
+        magic = action and self.call('_ZN6status9UseAction9isMahotonEi', action) & 1
+        self.call('_ZN12SoundManager6playSeEi', self.MAGIC if magic else self.BLOW)
+
+    def cast(self, action, effect):
+        """(in a step) What the party's first does to the monster: BattleActorEffect::setPlayerEffect's steps. -> the steps until it is hit."""
+        c = self.e.core; _, status, _ = self.monster(); param = c.scratch('viewer action', 0x300); c.mem_w(param, bytes(0x300)); party, member = self.MEMBER
+        actor = self.call(member, c.export(party), 0)
+        c.mem_w(param, struct.pack('<QQ', actor, status)); c.mem_w(param + self.USE[0], struct.pack('<i', action)); c.mem_w(param + self.USE[1], struct.pack('<i', 1))
+        self.begins(action, param)
+        if not effect: return 0
+        effects = c.export(self.EFFECTS + '11m_singletonE'); i = self.call(self.EFFECTS + '11setupEffectEi', effects, effect) & 0xffffffff
+        if i & 0x80000000: return 0
+        unit = effects + self.UNITS[0] + self.UNITS[1] * i
+        self.call(self.UNIT + '11setWaitTimeEi', unit, self.PAUSE)
+        self.call(self.UNIT + '9setTargetERN6status14UseActionParamE' + self.AIMED, unit, param, 0)
+        return ((self.call(self.UNIT + '11getHitFrameEv', unit) & 0xffff) + self.PAUSE) // 2
 
     def change(self, event, form):
         """(in a step) One step of the game's own change of form (BattleExecEvent02::execChange: its camera, the old form leaving, the new one). -> over."""
@@ -172,8 +218,10 @@ class View:
 
     # --- what shows ---
     def pieces(self):
-        s = self.e.state; m, scenery, facing = camera(s); w, h = SCREEN; drawn = []
+        s = self.e.state; m, scenery, facing = camera(s); w, h = SCREEN; drawn = []; scenery = [round(x, 4) for x in scenery.T.ravel().tolist()]
+        others = {k for i, k in self.slot.items() if i != self.actor} if self.fight is not None and scenery == self.rest else ()
         for slot, mesh in s.meshes.items():
+            if slot in others: continue
             texture, look = s.models.get(slot), s.mesh_state.get(slot) or {'shader': 1, 'visible': True, 'col': (1.0, 1.0, 1.0), 'off': (0.0, 0.0)}
             if slot not in s.meshes_seen or texture is None or not look['visible'] or len(mesh['v']) < 4: continue
             v = np.array(mesh['v'], np.float64)[:len(mesh['v']) // 4 * 4]; tw, th = self.sizes.get(texture, (256, 256))
@@ -195,7 +243,47 @@ class View:
                 cell = self.cells.setdefault((texture, *first[i].tolist(), *(last[i] - first[i]).tolist()), len(self.cells))
                 row.append([cell, *(round(x) if abs(x - round(x)) < 0.004 else round(x, 3) for x in (*across[i].tolist(), *down[i].tolist())), *(round(x, 1) for x in start[i].tolist()), alpha])
             drawn.append((queue, -depth, slot, row))
-        return [p for *_, row in sorted(drawn, key=lambda x: x[:3]) for p in row], [round(x, 4) for x in scenery.T.ravel().tolist()]
+        self.under = sum(len(row) for queue, *_, row in drawn if queue < 3850)      # (those drawn before the 3D models of the effects)
+        return [p for *_, row in sorted(drawn, key=lambda x: x[:3]) for p in row], scenery
+
+    def model(self, no):
+        """A 3D model of the effects, read once (the port's cache, else the game's data); None: not handled."""
+        if no not in self.models:
+            data = DATA.Data(self.e.apk_data, PATHS.Folders(game=self.key).cache, log=lambda *a: None)
+            try: self.models[no] = FBX.FbxModel(data.fbx_model(no))
+            except Exception: self.models[no] = None
+            data.free_up()
+        return self.models[no]
+
+    def solid(self, no, i, group):
+        """Which of the answer's solids is the i-th part of a model, and its corners among the model's."""
+        if (no, i) not in self.solids:
+            tex, tri = group; corners, tri = np.unique(tri, return_inverse=True); h, w = tex.shape[:2]
+            self.solids[no, i] = len(self.solids), corners, {'w': w, 'h': h, 'picture': base64.b64encode(np.ascontiguousarray(tex).tobytes()).decode(), 'uv': np.round(self.models[no].uv0[corners], 4).ravel().tolist(), 'tri': tri.ravel().tolist()}
+        return self.solids[no, i][:2]
+
+    def effect_models(self):
+        """The 3D models shown, as the port's window draws them (window/field.py _paint_fbx): the module's `solids`."""
+        s, out = self.e.state, []; m = camera(s)[0]
+        for slot, mod in sorted(s.fbx.items()):
+            model = self.model(mod['id']) if mod['visible'] else None
+            if model is None: continue
+            play = FBX.AnimPlayer({k: {'dur': c['dur'], 'wrap': c['wrap']} for k, c in model.clips.items()})
+            for image, seq, force in mod['anim']: play.play(seq, force, image)
+            size = 0.4 if mod['id'] == 10 else 1.0                       # (FbxObject.m_defScale)
+            poses = play.poses(self.e.frames - 1); world = model.vertices(FBX.object_matrix(mod['pos'], mod['rot'], [x * size for x in mod['scl']]), poses)
+            q = np.c_[world, np.ones(len(world))] @ m.T; w, h = SCREEN; near = np.maximum(q[:, 3], 1e-3)
+            px = (np.c_[(q[:, 0] / near * 0.5 + 0.5) * w, (0.5 - q[:, 1] / near * 0.5) * h] - self.feet) / self.scale
+            for i, (group, (color, placed)) in enumerate(zip(model.groups, model.materials(poses, mod['col'] if mod.get('col_set') else None))):
+                if color[3] <= 0.004: continue
+                n, corners = self.solid(mod['id'], i, group); at = px[corners]
+                if (np.ptp(at, axis=0) < 0.5).all(): continue                 # (nothing of it is seen yet)
+                out.append([n, [round(float(x), 3) for x in color], [round(float(x), 4) for x in placed], np.round(at, 1).ravel().tolist()])
+        return out
+
+    def told(self):
+        """The answer's cells and solids."""
+        return {'cells': [list(c) for c in self.cells], **({'solids': [s for *_, s in self.solids.values()]} if self.solids else {})}
 
     def record(self, stop):
         """The frames of what was just asked, until `stop`(how many) and nothing plays any more."""
@@ -205,13 +293,14 @@ class View:
             sounds += [[n, v] for t, v in e.state.sounds if t == 35 and v > 0]; e.state.sounds = []
             pieces, scenery = self.pieces()
             fade = next(([round(float(x), 3) for x in f['col']] + [round(float(f['a']), 3)] for f in (e.state.fade, e.state.background_fade) if f['a'] > 0.004), None)
-            frames.append([pieces, None if scenery == self.rest else scenery, fade])
+            solids = self.effect_models()
+            frames.append([pieces, None if scenery == self.rest else scenery, fade, *([solids, self.under] if solids else [])])
             if stop(n) and not self.busy(): break
         return {'frames': frames, 'sounds': sounds}
 
     def answer(self, monster, sizes, stances=None, changes=()):
         """(the module's question)"""
-        self.cells, self.sizes = {}, {int(n): size for n, size in sizes.items()}
+        self.cells, self.solids, self.sizes = {}, {}, {int(n): size for n, size in sizes.items()}
         acts, forms = [], []
 
         def shown(form):
@@ -225,12 +314,36 @@ class View:
                 self.later(lambda: self.act(action, kind))
                 got = self.record(lambda n: n >= hit)
                 if hit: got['sounds'].append([hit, HIT_SOUND])
-                acts.append({'of': of, 'action': action, **got})
+                if len(got['frames']) > 2: acts.append({'of': of, 'action': action, **got})          # (else it shows nothing: a message alone)
         for of in [monster] if stances is None else stances: play(of)
         for was, form in changes:
-            shown(was)
+            shown(was); music = self.e.state.music
             forms.append({'to': form, **self.turn(form)})
-        return {'cells': [list(c) for c in self.cells], 'acts': acts, 'changes': forms}
+            if self.e.state.music not in (music, None): forms[-1]['music'] = self.e.state.music
+        return {**self.told(), 'acts': acts, 'changes': forms}
+
+    def answer_casts(self, casts, sizes):
+        """(the module's question on the party's actions)"""
+        self.cells, self.solids, self.sizes, acts, dummy = {}, {}, {int(n): size for n, size in sizes.items()}, [], self.monster()[2]
+        for action, effect, move, sound in casts:
+            hit, over = [], []
+            self.later(lambda: hit.append(self.cast(action, effect)))
+
+            def struck(n):
+                """Once it is hit: its own move, its sound."""
+                if not over and hit and n >= hit[0]:
+                    over.append(n + (MOVED if move else 1))
+                    self.later(lambda: (move and self.call(self.MOVE, self.monster()[0], 0, move), sound and self.call('_ZN12SoundManager6playSeEi', sound)))
+                return bool(over) and n >= over[0]
+            acts.append({'action': action, 'effect': effect, **self.record(struck)})
+            if move and move != self.HURT:                    # (gone: there again)
+                self.later(lambda: self.become(dummy)); self.e.step(0, 0); self.e.step(0, 0); self.e.state.sounds = []
+        return {**self.told(), 'acts': acts}
+
+    def answer_fight(self, i, sizes):
+        """(the module's other question)"""
+        self.actor = i; got = self.answer(None, sizes, [self.troop[i][0]])
+        return {**self.told(), 'acts': got['acts'], 'troop': self.troop}
 
 
 class View5(View):
@@ -239,6 +352,7 @@ class View5(View):
     MONSTERS, DRAW, BECOME = '_ZN3btl18BattleMonsterDraw211m_singletonE', '_ZN3btl18BattleMonsterDraw2', ('7cleanupEi', '5setupEiib', '16setupBattleArrayEv')
     SIZE, GROUP, MONSTER = 0xcd0, 0xc90, 0x454
     CAMERA, EFFECTS, UNIT, UNITS = '_ZN3btl12BattleCamera', '_ZN3btl19BattleEffectManager', '_ZN3btl16BattleEffectUnit', (0x1730, 0x128)
+    USE, AIMED, MOVE = (0xb8, 0xcc), '', '_ZN3btl13BattleMonster14startAnimationEii'
     ACTIONS, KINDS = 0xe, 0x22                               # (a monster's row: its six actions, their kinds)
     START, SPOKEN = 0x2e, 0x1e                               # (an action's row: the sound it starts with, 1 and 2 two common ones; where it has a message of its own, none)
     PLACE = 0x14, 0x87, 0x17, 3, 0x78                        # (an effect's place in its row, what is kept there, where a MonsterAnim row has it, how far it is moved, what is taken)
@@ -249,13 +363,18 @@ class View5(View):
         d = fs.names[file].read(file); _, count, size = struct.unpack_from('<3I', d)
         return [d[20 + size * i:20 + size * (i + 1)] for i in range(count)]
 
-    def start(self):
+    def start(self, first, row=None):
         self.monsters, self.moves, self.own_actions = self.table('monster'), self.table('monster_anim'), self.table('action')
-        super().start()
+        super().start(first, row)
 
     def busy(self):
+        if self.effects(): return True
         monster = self.monster()[0]
         return monster is not None and struct.unpack('<i', self.e.core.mem(monster + MONSTER_ANIM, 4))[0] != 0 or self.pieces()[1] != self.rest
+
+    def begins(self, action, param):
+        sound = struct.unpack_from('<H', self.own_actions[action], self.START)[0] if action else 2
+        if sound in (1, 2) or sound and not struct.unpack_from('<H', self.own_actions[action], self.SPOKEN)[0]: self.call('_ZN12SoundManager6playSeEi', {1: self.MAGIC, 2: self.BLOW}.get(sound, sound))
 
     # (MonsterAnim: + 0 its effect's scale, + 8 its sound, + 0xa its effect's delay, + 0xe its effect, + 0x15 its animation, + 0x16 the effect's wait: in 1/60 s)
     def row(self, monster, action, kind):
@@ -279,7 +398,7 @@ class View5(View):
         c = self.e.core; monster, status, number = self.monster(); a = self.own_actions[action]
         sound = struct.unpack_from('<H', a, self.START)[0]
         if sound in (1, 2) or sound and not struct.unpack_from('<H', a, self.SPOKEN)[0]: self.call('_ZN12SoundManager6playSeEi', {1: 306, 2: self.TURN_SOUND}.get(sound, sound))
-        self.call('_ZN3btl13BattleMonster14startAnimationEii', monster, action, kind)
+        self.call(self.MOVE, monster, action, kind)
         r = self.row(number, action, kind); effect = struct.unpack_from('<H', r, 0xe)[0] if r else 0
         if not effect: return
         effects, param = c.export(self.EFFECTS + '11m_singletonE'), '_ZN3%s5level11EffectParam' % self.key
@@ -316,11 +435,11 @@ class View6(View5):
     FORMS = {240: (274, 275, 300), 242: (275, 276, 301)}     # (assets/script/battle.bin, its commands 426: the look it changes from, to, its pictures)
     MONSTERS, DRAW, BECOME = '_ZN3btl17BattleMonsterDraw11m_singletonE', '_ZN3btl17BattleMonsterDraw', ('7cleanupEib', '5setupEiib', '16setupBattleArrayEv', 1)
     SIZE, GROUP, MONSTER, UNITS = 0xe28, 0xdf8, 0x530, (0x1308, 0x128)
-    ACTIONS, KINDS, START, SPOKEN, PLACE = 0xc, 0x21, 0x3c, 0x28, (0x15, 0x0f, 0x18, 4, 0xf0)
+    ACTIONS, KINDS, START, SPOKEN, PLACE, USE = 0xc, 0x21, 0x3c, 0x28, (0x15, 0x0f, 0x18, 4, 0xf0), (0x168, 0x180)
 
     def turn(self, form):
         """Mortamor's, played by the game itself (script::CmdSetMetamorphoseAnim)."""
-        c = self.e.core; manager = c.export('_ZN3btl22BattleTransformManager11m_singletonE'); self.spent = True
+        c = self.e.core; manager = c.export('_ZN3btl22BattleTransformManager11m_singletonE')
         self.later(lambda: self.call('_ZN3btl22BattleTransformManager5startEiiii', manager, *self.FORMS[form][:2], form, self.FORMS[form][2]))
         return self.record(lambda n: n > 1 and self.call('_ZN3btl22BattleTransformManager5isEndEv', manager) & 1)
 

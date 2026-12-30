@@ -19,3 +19,8 @@ __pycache__/
 *.dqs
 *.xlsx
 /tools/.cache/
+
+# What the tools of the lab make for themselves (tools/lab/setup.sh)
+/tools/lab/ops*.txt
+/tools/lab/node_modules/
+/tools/lab/package-lock.json

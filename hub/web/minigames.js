@@ -70,9 +70,8 @@ function mgShow(fresh) {
     pick: (r, card) => {
       GL.game = { key: GL.key, b: r.b };
       const scene = card.querySelector(".gsscene"), at = scene && (r.g.at.find((x) => glPlaceSeen(x.map)) || r.g.at[0]);
-      if (scene) m4Scene(scene, at.map, at.ch[0], at);
+      if (scene) m4Scene(scene, at.map, at.ch[0], at, r.g.id === "tnt");
       card.querySelectorAll(".mglink").forEach((b) => (b.onclick = () => { GL.item = { key: GL.key, n: +b.dataset.n }; glGo("items"); }));
     } });
   box.classList.add("mgs"); box.classList.toggle("alone", rows.length < 2);
-  if (fresh) animateIn(box, 0);
 }

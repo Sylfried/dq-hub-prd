@@ -1754,7 +1754,16 @@ class Engine:
     _shops_done = None
     spells_plan = None                                                      # randomizer, spells: function (the game's ID) -> {table: its rows} (randomizer/spells.py); set by the window
     spell_tables = None; _spell_rows = None; _spells_done = None
+    musics_plan = None                                                      # randomizer, musics: function (the game's ID) -> {music: the one played instead} (randomizer/musics.py); set by the window
+    _musics_uid = None; _musics = {}
     _plan_uid = None; _plan = None
+
+    def _musics_drawn(self, packets):
+        """The step's packets, each music order (37: the track in its low byte; neither a jingle nor a stop) with the music the randomizer plays instead."""
+        uid = self.game_uid()
+        if uid != self._musics_uid: self._musics_uid = uid; self._musics = self.musics_plan(uid) if uid else {}
+        if not self._musics: return packets
+        return [(t, (a[0] & ~0xff | self._musics.get(a[0] & 0xff, a[0] & 0xff), *a[1:]), f) if t == 37 and a and 0 <= a[0] < 0x4000 and not a[0] & 0x1000 else (t, a, f) for t, a, f in packets]
 
     def _items_plan(self):
         """The items plan of the game being played (read once per game ID; forget_items_plan: read again)."""
@@ -1794,7 +1803,7 @@ class Engine:
 
     def forget_items_plan(self):
         """A game's rules have just been written (a new game): its plans are read again at the next use."""
-        self._plan_uid = None; self._plan = None; self._enc_uid = None; self._enc_plan = None; self._shops_done = None; self._spells_done = None
+        self._musics_uid = None; self._plan_uid = None; self._plan = None; self._enc_uid = None; self._enc_plan = None; self._shops_done = None; self._spells_done = None
 
     def _shop_hooks(self):
         """Randomizer, shops (randomizer/shops.py): at status::ShopList::getDataIndex (where every reading of the shops begins: the shop opened, a town's shop list), the
@@ -2618,6 +2627,7 @@ class Engine:
         if MSGDBG: self._log_message()
         if r is None: raise RuntimeError('the engine stopped:\n' + '\n'.join(self.log.lines[-12:]))
         pkt = early + self.pk.packets()
+        if self.musics_plan is not None: pkt = self._musics_drawn(pkt)
         if os.environ.get('DQ_PKT') and self.state.part == PART_BATTLE:       # (test) log of the battle packets: frame, [(type, ints...)]
             with open(os.environ['DQ_PKT'], 'a') as fj:
                 fj.write('%d %s\n' % (self.frames, [(t, a[:2]) if t != 22 else (22, a[0], a[1], [round(x, 2) for x in f[:3]], [round(min(f[3 + 5 * i + 2] for i in range(a[1])), 2), round(max(f[3 + 5 * i + 2] for i in range(a[1])), 2), round(min(f[3 + 5 * i + 3] for i in range(a[1])), 2), round(max(f[3 + 5 * i + 3] for i in range(a[1])), 2)]) for t, a, f in pkt if t not in (12, 13, 14)]))
@@ -3016,7 +3026,7 @@ class Engine:
             a = self.core.export('_ZN12SoundManager9bgmIndex_E')
             v = struct.unpack('<i', self.core.mem(a, 4))[0] if a else 0
         except Exception: return None
-        return v if 0 < v < 0x100 else None
+        return self._musics.get(v, v) if 0 < v < 0x100 else None
 
     def read_canvas(self):
         """Bitmap of the message text (height x width, 0-255 = opacity), or None if the canvas does not exist yet."""

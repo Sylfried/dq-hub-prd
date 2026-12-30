@@ -130,8 +130,8 @@ class ProgressDQ6(ProgressV2):
 
     def _spells(self, engine, member, info):
         bits = int.from_bytes(engine.core.mem(info + ACTION_BITS, 28), 'little')
-        for n in engine.challenges.spells - FIELD_FORMS:
-            if n < 224 and bits >> n & 1: self._event("spell.%d" % n)
+        for n in range(1, 224):
+            if bits >> n & 1 and n not in FIELD_FORMS: self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
 
     def _own(self, engine, members, flag):
         c = engine.core; X = c.export

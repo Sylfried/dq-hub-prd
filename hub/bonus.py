@@ -217,9 +217,10 @@ def state(platform, game, lang="en-us"):
              for n, p, kind in a.LIST]
     beaten = lambda n: n in unlocked or n in unearned      # noqa: E731
     finished = beaten(FINISHED_OF.get(key, FINISHED))
-    return {"achievements": items, "earned": sum(a.POINTS.get(n, 0) for n in unlocked), "total": a.TOTAL, "finished": finished,
+    from . import medals
+    return {"achievements": items, "medals": medals.url(key), "earned": sum(a.POINTS.get(n, 0) for n in unlocked), "total": a.TOTAL, "finished": finished,
             "opened": [*(("achievements", "maps") if finished else ()), *(("jukebox",) if beaten(ULTIMATE_OF.get(key, FINISHED)) else ())],
-            "official": official, "quiz_scores": _quiz_scores(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game),
+            "official": official, "quiz_scores": _quiz_scores(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game), "furthest": furthest(platform, game),
             "journal_texts": JOURNAL_TEXTS.get(key, "gl.journal"), "names": journal_names(key, lang) if key in JOURNAL_TEXTS else refs}
 
 
@@ -307,17 +308,24 @@ def journal(platform, game, adventure=None):
     return {"adventure": ident, "steps": out, "next": upcoming}
 
 
+def furthest(platform, game):
+    """How far the adventure that went the furthest is in the journal: [its steps done, all of them], or None without a journal."""
+    key = f"{platform}/{game}"
+    ids = progress.adventures(platform, game) if key in JOURNALS else ()
+    return max(([sum(s["done"] for s in j["steps"]), len(j["steps"])] for j in (journal(platform, game, i) for i in (None, *ids)) if j), default=None)
+
+
 def _part(hub, kind):
     r = hub.get(kind)
     return {k: v for k, v in r.items() if isinstance(v, int)} if isinstance(r, dict) else {}
 
 
 # The quizzes: a set of 5, 10, 15... questions (at most as many as what was discovered; hub/web/quiz.js), its score: each right answer 5, more with more
-# answers to choose from (3: as they are, 6: x1.25, 9: x1.5), and all of them right x1.5. Timed (5 to 30 seconds a question): always more, the more the
+# answers to choose from (2: x0.75, 3: as they are, 6: x1.25, 9: x1.5), and all of them right x1.5. Timed (5 to 30 seconds a question): always more, the more the
 # shorter (30 s: x1.25, 5 s: x2.5). Each quiz's best scores are kept.
-QUIZ_MODULES = ("silhouette", "sound", "monsters", "items")
+QUIZ_MODULES = ("mix", "silhouette", "zoom", "pixels", "duel", "sound", "cast", "place", "monsters", "items", "allies", "truth")
 QUIZ_STEP, QUIZ_MOST, QUIZ_GAIN, QUIZ_PERFECT = 5, 100, 5, 150
-QUIZ_CHOICES = {3: 100, 6: 125, 9: 150}
+QUIZ_CHOICES = {2: 75, 3: 100, 6: 125, 9: 150}
 QUIZ_TIMER = range(5, 31)
 
 
@@ -354,7 +362,7 @@ def quiz_end(platform, game, questions, good, choices=3, timer=None, module=QUIZ
     return {**state(platform, game), "gained": mine[0]}
 
 
-UNLOCKS = ("achievements", "journal", "maps", "jukebox", "items", "shops", "monsters")     # (the parts a button unlocks for good, the groups with the monsters)
+UNLOCKS = ("achievements", "journal", "maps", "jukebox", "allies", "skills", "items", "shops", "monsters")     # (the parts a button unlocks for good, the groups with the monsters)
 
 
 def unlock(platform, game, tab=None):

@@ -4,10 +4,11 @@ apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder o
   {log: an adventure log (data<n>.dat), map: a map or world<n>, at: the exit arrived by (none: its first; go false: the log is there),
    step, time: as at this step of the story and time of day (1 dawn, 2 day, 3 evening, 4 night; none: as the log has them)}
   -> {map, chapter, music, tint, top, bottom (colours of the sky, or none), me: [x, y, z, way], people: [[sheet, x, y, z, way,
-      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow]], objects: {object: {on, anim, pos, rot, alpha}}, event, line: the sheets of its party, links: [[exit or place of a world, kind
+      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow, the sound of its words]], objects: {object: {on, anim, pos, rot, alpha}}, event, line: the sheets of its party, party: DQ IV's members, those in
+      the wagon too, or none, glints: [the place of what shines on the ground], shows: (shows), links: [[exit or place of a world, kind
       (0, 4: none; 1, 3, 13, 14: a map; 2, DQ VI's 9: a world), where, the map it is on, the one it leads to]], places: [those of a world shown]}
 
-Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes}).
+Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes} or {view, fight, sizes}).
 
 The log is only read, from a copy; nothing is ever saved. What it does, and when, goes to its error output."""
 import json
@@ -17,10 +18,12 @@ import struct
 import sys
 import time
 
-WAYS = (0.5, 0.25, 0.0, 0.75)                                # a sheet's row -> a way (a turn: 1; 0 south, a quarter east); on a world: 8 of them
+WAYS = {4: (0.5, 0.25, 0.0, 0.75), 8: tuple((4 - d) % 8 / 8 for d in range(8))}      # a sheet's rows -> the way each one faces (a turn: 1; 0 south, a quarter east)
+EIGHT = frozenset((83, 100, 103, 106, 109, 112, 115, 118, 121, 124, 126, 127, 136, 137, 193))      # DQ IV's sheets of 8 rows (DQ V and VI: a character's identifier says how many, bits 16 to 19)
 LOADED, SETTLED = 90, 24                                     # steps waited for at most, then those of the map's first scripts
 PARTY = 8                                                    # the party's characters, in the engine's list
 WORLD = 14                                                   # the game's part: a world
+GROUND_SHADER = 4                                            # DQ V, VI: a model laid on the map (Custom/DssaNormal)
 PLACE_SIZE = 10                                              # a row of a world's places (+ 2 its number)
 # FieldData: a place's state (its size; + 0 shown, + 2 how much, DQ V and VI), its rows, how many
 PLACES = {'dq4': (3, 0x170, 0x1A0), 'dq5': (3, 0x1F8, 0x200), 'dq6': (4, 0x6C8, 0x6D0)}
@@ -28,10 +31,16 @@ PLACES = {'dq4': (3, 0x170, 0x1A0), 'dq5': (3, 0x1F8, 0x200), 'dq6': (4, 0x6C8, 
 # to, how a map is written
 LINKS = {'dq4': (0, 8, 0x30, 0, 4, 0x18, 0x1c, 0x26, '10s'), 'dq5': (0, 8, 0x24, 0, 4, 0x18, 0x1c, 0x20, '<I'), 'dq6': (0x3B0, 0x68, 0x1c, 0x10, 0x14, 0xc, 0x18, 0x1a, '<H')}
 LINKS_MOST = 45
+PARTY_MEMBERS, PARTY_SLOTS = 0x304, 13                       # status::g_Party: its members' numbers (core/engine.py)
 TIME = {'dq4': ('_ZN6status11StageStatus11setTimeZoneE9TIME_ZONE', '_ZN6status7g_StageE'), 'dq5': ('_ZN6status9StageInfo11setTimeZoneEN3dq59TIME_ZONEE', '_ZN6status11g_StageInfoE'),
         'dq6': ('_ZN6status9StageInfo11setTimeZoneEN3dq69TIME_ZONEE', '_ZN6status11g_StageInfoE')}
 ANY_MAP = 'm01uout'
 FIRST_CHAPTER = {'dq6': 1}                                   # (DQ VI counts its first chapter 2)
+WORDS, WORDS_FROM = 300, 252                                 # the sound of a character's words (one a line), what the engine takes off its number; DQ IV: by its sheet, else as its script says
+VOICES = 217                                                 # DQ IV's table of them: [a sheet, a sound]
+GLINTS = {'dq4': 325, 'dq5': 542, 'dq6': 606}                # the model of what shines on the ground (the page's own: hub/web/maps4.js M4_GLINT)
+GLINT_EVERY = 40                                             # (steps: how often it shines)
+WATCHED = 240                                                # steps a town's models are looked at for, to know how they move
 
 
 class Worker:
@@ -41,7 +50,7 @@ class Worker:
         from ports.dq456.debug import catalog as CAT
         self.ENGINE, self.CAT, self.apk = ENGINE, CAT, apk
         self.folder = folder
-        self.engine = self.loaded = self.battle = None                                       # (battle: the monsters', an engine of its own)
+        self.engine = self.loaded = self.battle = self.dummy = None                          # (battle: the monsters', an engine of its own; dummy: the one the party's actions are shown on)
 
     def start(self):
         self.engine = self.ENGINE.Engine(self.apk, self.folder, self.folder)
@@ -95,12 +104,20 @@ class Worker:
 
     def view(self, q):
         from ports.dq456.core import battle_view
-        if self.engine is None or self.battle is None or self.battle.spent:
+        row = q.get('fight'); first = None if row is not None else q['changes'][0][0] if q.get('changes') else (q.get('stances') or [q['view']])[0]
+        kept = q['view'] if q.get('casts') else None                                          # (what the party does to a monster: its battle goes on)
+        for one in (first, battle_view.View5.FIRST) if row is None else (None,):              # (a monster whose battle does not begin by itself: in the place of another)
+            if self.battle is not None and (row is not None and self.battle.fight == row or kept is not None and self.dummy == kept): break
             self.start(); self.run(SETTLED)
             for _ in range(5 if self.key == 'dq6' else 0):                                    # (no fight starts out of a map: the opening's scene, left)
                 if self.engine.state.game_map != ANY_MAP: self.run(SETTLED); self.go(ANY_MAP, None); self.run(SETTLED)
-            self.battle = battle_view.OF[self.key](self.engine, self.CAT); self.battle.start()
-        return self.battle.answer(q['view'], q['sizes'], q.get('stances'), q.get('changes') or ())
+            self.battle = battle_view.OF[self.key](self.engine, self.CAT)
+            try: self.battle.start(one, row); break
+            except ValueError: self.battle = None
+        if self.battle is None: raise ValueError('battle')
+        self.dummy = kept
+        if q.get('casts'): return self.battle.answer_casts(q['casts'], q['sizes'])
+        return self.battle.answer_fight(q['view'], q['sizes']) if row is not None else self.battle.answer(q['view'], q['sizes'], q.get('stances'), q.get('changes') or ())
 
     def answer(self, q):
         if 'view' in q: return self.view(q)
@@ -118,7 +135,8 @@ class Worker:
         core = self.engine.core; core.uc.mem_write(core.export(name), bytes(size))
 
     def state(self):
-        s = self.engine.state; r = lambda v: [round(float(x), 4) for x in v]; way = lambda d: (12 - d) % 8 / 8 if s.part == WORLD else WAYS[d % 4]
+        s = self.engine.state; r = lambda v: [round(float(x), 4) for x in v]
+        def way(p): rows = 8 if p['id'] >> 16 & 15 == 8 or self.key == 'dq4' and p['id'] & 0xfff in EIGHT else 4; return WAYS[rows][p['dir'] % rows]
         objects, event = {}, 0
         for kind, *v in s.object_cmds:
             if kind == 'map': objects, event = {}, 0; continue                                # (the map loaded: its objects as they are at first)
@@ -131,13 +149,65 @@ class Worker:
         people = []
         for slot, p in sorted(s.sprites.items()):
             if slot < PARTY or p['pos'] is None or len(p['pos']) < 3 or not p.get('visible', True) or p['col'][3] < 0.02: continue
-            people.append([p['id'] & 0xfff, *r(p['pos']), way(p['dir']), round(float(p.get('scale', 1.0)), 3), round(float(p['col'][3]), 3), [*p.get('sleeping_rot', (0.0, 0)), round(float(s.sleeping_height), 4)] if p.get('sleeping') else None,
-                           p.get('shadow', True) is not False])
+            people.append([p['id'] & 0xfff, *r(p['pos']), way(p), round(float(p.get('scale', 1.0)), 3), round(float(p['col'][3]), 3), [*p.get('sleeping_rot', (0.0, 0)), round(float(s.sleeping_height), 4)] if p.get('sleeping') else None,
+                           p.get('shadow', True) is not False, slot])
         me = s.sprites.get(0); line = [p['id'] & 0xfff for slot, p in sorted(s.sprites.items()) if slot < PARTY and p['pos'] is not None and p.get('visible', True)]
-        return {'line': line, 'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0] - FIRST_CHAPTER.get(self.key, 0), 'music': s.music, 'tint': r(s.tint),
+        voices = self.voices(sorted(slot for slot in s.sprites if slot >= PARTY) if s.part != WORLD else [], s.sprites)
+        for p in people: p[-1] = voices.get(p[-1], WORDS)
+        return {'line': line, 'glints': self.glints(), 'shows': self.shows(), 'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0] - FIRST_CHAPTER.get(self.key, 0), 'music': s.music, 'tint': r(s.tint),
                 'top': r(s.top_background) if s.top_background else None, 'bottom': r(s.bottom_background) if s.bottom_background else None,
-                'me': r(me['pos']) + [way(me['dir'])] if me and me['pos'] else None, 'people': people, 'objects': objects, 'event': event,
+                'me': r(me['pos']) + [way(me)] if me and me['pos'] else None, 'party': self.members(), 'people': people, 'objects': objects, 'event': event,
                 'links': self.changed(), 'places': self.places() if s.part == WORLD else []}
+
+    def glints(self):
+        s = self.engine.state; ours = [k for k, m in s.models.items() if m == GLINTS[self.key]] if s.part != WORLD else []
+        for k in ours: s.meshes.pop(k, None)
+        for _ in range(GLINT_EVERY if ours else 0):
+            self.run(1)
+            if all(k in s.meshes for k in ours): break
+        return [[round(float(c), 3) for c in s.meshes[k]['pos']] for k in ours if k in s.meshes]
+
+    def shows(self):
+        """The battles' models a town shows (a boss that waits, the board of T'n'T): [{m: its texture m<n>, at: its place, flat: its points are the map's (else it faces who looks), loop: [[its
+        steps, its pieces: [[u, v, x, y, z] by 4, their opacity]]]}], over and over."""
+        s, out = self.engine.state, []; own = [k for k, m in sorted(s.models.items()) if m != GLINTS[self.key]] if s.part != WORLD else []
+        if not own: return out
+        ground = lambda k: self.key != 'dq4' and (s.mesh_state.get(k) or {}).get('shader') == GROUND_SHADER      # noqa: E731
+        seen = {k: [] for k in own}
+        for _ in range(WATCHED):
+            s.meshes_seen = set(); self.run(1)
+            for k in own:
+                m, st = s.meshes.get(k), s.mesh_state.get(k) or {}
+                if m is None or not st.get('visible', True) or st.get('ortho') or not (k in s.meshes_seen or ground(k)): seen[k].append(None); continue
+                u, v = st.get('off') or ((0.0, 0.0) if self.key == 'dq4' else (0.0, 1.0))
+                points = [[round(float(c), 4) for c in (p[0] + u, -p[1] - v if self.key == 'dq4' else 1 - v + p[1], *p[2:5])] for p in m['v']]
+                seen[k].append((tuple(float(c) for c in m['pos']), [[points[i:i + 4], c / 255] for i, c in zip(range(0, len(points), 4), m.get('col') or [255] * len(points))]))
+        for k, all_ in seen.items():
+            if not any(all_): continue
+            n = next((n for n in range(1, WATCHED // 2) if all_[n:] == all_[:-n]), WATCHED); loop = []
+            for x in all_[:n]:
+                pieces = x[1] if x else []
+                if loop and loop[-1][1] == pieces: loop[-1][0] += 1
+                else: loop.append([1, pieces])
+            out.append({'m': s.models.get(k), 'at': [round(c, 4) for c in next(x for x in all_ if x)[0]], 'flat': bool(ground(k)), 'loop': loop})
+        return out
+
+    def members(self):
+        """Who travels at this moment (DQ IV): a member's number each, in the party's order."""
+        return [n for n in struct.unpack('<%dI' % PARTY_SLOTS, self.memory('_ZN6status7g_PartyE', 4 * PARTY_SLOTS, PARTY_MEMBERS)) if n] if self.key == 'dq4' else None
+
+    def voices(self, slots, sprites):
+        """The sound of the words of a town's characters: {slot: its number}."""
+        core = self.engine.core; ns = 'N' if self.key == 'dq4' else 'N3twn'; X = lambda name: core.export('_Z%s17TownCharacterBase%s' % (ns, name)); out = {}
+        first = core.export('_Z%s20TownCharacterManager11m_singletonE' % ns) + 8
+        by_sheet = {}
+        if self.key == 'dq4': d = core.mem(self.call('_ZN5param13getCharaVoiceEv'), 4 * VOICES); by_sheet = dict(struct.unpack_from('<hh', d, 4 * i) for i in range(VOICES))
+        for slot in slots:
+            i = slot - PARTY; at = first + 0x120 * i if self.key == 'dq6' else struct.unpack('<Q', core.mem(first + 8 * i, 8))[0]
+            if not at: continue
+            own = core.call(X('10checkVoiceEv'), at, label='checkVoice') & 1
+            out[slot] = (core.call(X('8getVoiceEv'), at, label='getVoice') & 0xff) + WORDS_FROM if own else max(WORDS, by_sheet.get(sprites[slot]['id'] & 0xfff, WORDS))
+        return out
 
     def changed(self):
         """The links the story changed: [[exit, kind, where it leads, the map it is on, the one it leads to]]."""

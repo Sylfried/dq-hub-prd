@@ -231,20 +231,31 @@ def stamp(platform, game):
 
 
 def seen(platform, game):
-    """{enemies, maps, musics, sounds: [numbers of the game], chests, doors: [[map, x, y]] opened, story: [the triggers ever
+    """{enemies, maps, musics, sounds: [numbers of the game], members: {who joined the party (hub/allies.py): the highest level reached}, skills: [the actions learnt], jobs: [the vocations mastered, 0: someone has one] (DQ IV-VI), chests, doors: [[map, x, y]] opened, story: [the triggers ever
     made, whichever adventure, deleted or not], world: base64 of the overworld's squares discovered (a bit each) or "",
     achievements: [unlocked]}: what the port noted, and what the saves show. None for a game nothing
     notes."""
     key = f"{platform}/{game}"
     if key in DQ456_PROGRESS:                                    # (DQ IV-VI: the dq456 port's progress.json; their maps by name, their sounds by their own numbers)
+        from . import allies
         data = _json(port_file(key)) or {}
         ints = lambda k: sorted({n for n in data.get(k, ()) if isinstance(n, int) and not isinstance(n, bool)})      # noqa: E731
         done = data.get("achievements") if isinstance(data.get("achievements"), dict) else {}
         facts = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+        events = [e.split(".") for e in facts.get("events", ()) if isinstance(e, str)]
+        number = lambda what: {int(e[1]) for e in events if len(e) == 2 and e[0] in what and e[1].isdigit()}      # noqa: E731
+        levels, members = facts.get("levels") if isinstance(facts.get("levels"), dict) else {}, {}
+        for n in facts.get("joined", ()):
+            if isinstance(n, int) and not isinstance(n, bool):
+                who = str(allies.member(key, n))
+                members[who] = max(members.get(who, 1), levels.get(str(n), 1))
+        for kind in number(("kind",)):                           # (DQ V's monsters recruited, those at the monster keeper's too)
+            members.setdefault(str(allies.FIRST_RECRUIT + kind), 1)
         return {"enemies": ints("enemies"), "maps": sorted({m for m in data.get("maps", ()) if isinstance(m, str)}), "musics": ints("musics"),
                 "sounds": ints("sounds"), "chests": [], "doors": [], "story": [], "world": "", "achievements": sorted(done), "sound_base": 0,
                 "items": sorted({n for n in facts.get("owned", ()) if isinstance(n, int) and not isinstance(n, bool)}),
-                "drops": sorted({n for n in facts.get("dropped", ()) if isinstance(n, int) and not isinstance(n, bool)})}
+                "drops": sorted({n for n in facts.get("dropped", ()) if isinstance(n, int) and not isinstance(n, bool)}),
+                "members": members, "skills": sorted(number(("spell", "skill"))), "jobs": sorted(number(("job",)) | ({0} if "vocation" in facts.get("events", ()) else set()))}
     if key not in GAMES:
         return None                                              # (nothing noted of it: all of it open)
     data = _json(port_file(key)) or {}
@@ -294,7 +305,7 @@ def seen(platform, game):
     unlocked = data.get("achievements") if isinstance(data.get("achievements"), dict) else {}
     return {"enemies": sorted(enemies), "maps": sorted(maps), "musics": sorted(musics), "sounds": sorted(sounds),
             "chests": sorted(map(list, chests)), "doors": sorted(map(list, doors)), "story": sorted({t for f in flags for t in _done(f)}), "world": base64.b64encode(bytes(world)).decode() if any(world) else "",
-            "achievements": sorted(unlocked), "items": sorted(items)}
+            "achievements": sorted(unlocked), "items": sorted(items), "members": {"1": max(1, facts.get("level") if isinstance(facts.get("level"), int) else 1)}, "skills": [], "jobs": []}
 
 
 # the items a hero holds (the glossary): their index in ItemCostTbl's order (hub/gallery.py
@@ -363,6 +374,15 @@ def _rules(platform, game, adventure):
         return {}
     data = _json(SAVES / platform / game / "savestates" / name / "rules" / f"{adventure}.json")
     return data if isinstance(data, dict) else {}
+
+
+def adventures(platform, game):
+    """The ids of the adventures of the enhanced game the port notes."""
+    key = f"{platform}/{game}"
+    if key in DQ456_PROGRESS:
+        return [i for i in _dq456_rules(game) if not _normal(platform, game, i)]
+    name = _rom_name(key) if key in GAMES else None
+    return [f.stem for f in (SAVES / key / "savestates" / name / "rules").glob("*.json") if f.stem.isalnum() and not _normal(platform, game, f.stem)] if name else []
 
 
 def _normal(platform, game, adventure):

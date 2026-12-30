@@ -139,7 +139,21 @@ async function filesOf(entry) {
   }
 }
 
-// --- the search: the games, the hub's pages, the parts of the game shown ---
+// --- the search: the games, the hub's pages, the parts of the game shown and what the player knows of it ---
+// (its monsters, items, places...: each opened on its own part, the one found chosen)
+function findThings() {
+  const show = (kind) => (GL.kind === kind ? glShow() : glGo(kind)), all = (kind, list, set) => list.map(([label, what]) => ({ label, sub: glTabName(kind), run: () => { set(what); return show(kind); } }));
+  const at = (name) => (what) => { GL[name] = { key: GL.key, ...what }; }, B = GL.bonus;
+  return [
+    ...all("monsters", glBeastList().filter(glMet).flatMap((m) => glFoes(m).map((x) => [glName(x), { n: m.n }])), at("beast")),
+    ...all("items", (GL.data.items || []).filter(glItemKnown).map((i) => [i.name, { n: i.n }]), at("item")),
+    ...(GL.data.maps4 || GL.data.maps ? all("maps", (GL.data.maps4 ? m4Sites() : glSites()).map((s) => [s.name, s.to]), (to) => { GL.mapWant = to; }) : []),
+    ...all("allies", (GL.data.allies || []).filter(alKnown).map((a) => [alName(a), { b: "ally." + a.n }]).concat(alJobs().filter(alJobKnown).map((j) => [j.name, { b: "ally.j" + j.n }])), at("ally")),
+    ...all("skills", skAll().filter(skKnown).map((s) => [s.name, { b: s.key }]), at("skill")),
+    ...all("achievements", B ? B.achievements.filter((a) => a.done || glOwned("ach." + a.id)).map((a) => [a.name, { id: a.id }]) : [], at("ach")),
+    ...glTracks().filter(glHeard).map((x) => ({ label: jbName(x, GL.key), sub: glTabName("jukebox"), run: async () => { await show("jukebox"); const tr = JB.tracks.find((y) => y.id === x.id); JB.kind = tr.kind; jbPlay(jbList().indexOf(tr)); } })),
+  ].filter((x) => x.label);
+}
 function findOpen() {
   if (document.querySelector(".modal.find")) return;
   document.querySelectorAll(".modal").forEach((m) => m.remove());
@@ -151,26 +165,29 @@ function findOpen() {
     ...["library", "studio", "translation"].map((k) => ({ label: t("nav." + k), sub: "", hash: "#/" + k, mine: true })), { label: t("add.title"), sub: "", hash: "#/welcome", mine: true },
     ...APP.views.settings.sections.map((k) => ({ label: t("set." + k), sub: t("nav.settings"), hash: "#/settings/" + k })),
     ...APP.views.settings.finds.map(([k, sec]) => ({ label: t(k), sub: t("nav.settings") + " · " + t("set." + sec), hash: "#/settings/" + sec })),
+    ...(shown ? findThings() : []),
   ];
   const box = modal(`<h2 class="t h2" id="find-t">${esc(t("search"))}</h2><input type="search" class="inp" id="find-q" data-first role="combobox" aria-labelledby="find-t" aria-expanded="true" aria-controls="find-list" aria-autocomplete="list" autocomplete="off" placeholder="${esc(t("find.hint"))}">
     <div class="findlist" id="find-list" role="listbox" aria-labelledby="find-t"></div>`, "find");
   const q = $("find-q"), list = $("find-list");
   let at = 0, found = [];
+  const open = (x, key) => { box.remove(); if (x.run) x.run(); else if (key) go(x.hash); };      // (a click on a page's: its link's)
   const mark = () => { [...list.children].forEach((e, i) => { e.setAttribute("aria-selected", i === at); if (i === at) e.scrollIntoView({ block: "nearest" }); }); if (found.length) q.setAttribute("aria-activedescendant", "find-" + at); else q.removeAttribute("aria-activedescendant"); };
   const draw = () => {
     const words = seekable(q.value).split(/\s+/).filter(Boolean);
-    found = (words.length ? items.filter((x) => words.every((w) => seekable(`${x.label} ${x.sub} ${x.more || ""}`).includes(w))) : items.filter((x) => x.mine)).slice(0, 40);
+    const first = (x) => !seekable(x.label).startsWith(words[0]);
+    found = (words.length ? items.filter((x) => words.every((w) => seekable(`${x.label} ${x.sub} ${x.more || ""}`).includes(w))).sort((a, b) => first(a) - first(b)) : items.filter((x) => x.mine)).slice(0, 40);
     at = 0;
-    list.innerHTML = found.map((x, i) => { const img = x.tile && tilePic(x.tile); return `<a role="option" tabindex="-1" id="find-${i}" class="hsmall" href="${x.hash}">${x.tile ? `<span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(x.tile.mark)}</span>` : ""}<span><span class="strong">${esc(x.label)}</span>${x.sub ? `<span class="muted small">${esc(x.sub)}</span>` : ""}</span></a>`; }).join("")
+    list.innerHTML = found.map((x, i) => { const img = x.tile && tilePic(x.tile); return `<a role="option" tabindex="-1" id="find-${i}" class="hsmall" href="${x.hash || "#"}">${x.tile ? `<span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(x.tile.mark)}</span>` : ""}<span><span class="strong">${esc(x.label)}</span>${x.sub ? `<span class="muted small">${esc(x.sub)}</span>` : ""}</span></a>`; }).join("")
       || `<p class="muted" role="status">${esc(t("find.none"))}</p>`;
-    list.querySelectorAll("a").forEach((a) => (a.onclick = () => box.remove()));
+    list.querySelectorAll("a").forEach((a, i) => (a.onclick = (ev) => { if (found[i].run) ev.preventDefault(); open(found[i]); }));
     mark();
   };
   q.oninput = draw;
   q.onkeydown = (ev) => {
     const d = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
     if (d && found.length) { ev.preventDefault(); at = (at + d + found.length) % found.length; mark(); }
-    else if (ev.key === "Enter" && found[at]) { ev.preventDefault(); box.remove(); go(found[at].hash); }
+    else if (ev.key === "Enter" && found[at]) { ev.preventDefault(); open(found[at], true); }
   };
   draw();
 }

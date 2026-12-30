@@ -10,8 +10,8 @@ UNIT = 20.0                                          # pixels of the monsters' p
 GROUND = (0.0, 3.5625, -29.859375, 1.0)              # where the monsters stand (the three games): the point that stays in place, whatever the scale
 
 VERTEX = '''#version 330 core
-in vec2 position;
-void main() { gl_Position = vec4(position, 0.0, 1.0); }'''
+in vec2 position; uniform float depth;
+void main() { gl_Position = vec4(position, depth, 1.0); }'''
 
 FRAG = '''#version 330 core
 uniform sampler2D tex; uniform vec2 origin; uniform float k; out vec4 fragColor;
@@ -54,19 +54,17 @@ class PixelLayer:
         gl.glDisable(gl.GL_SCISSOR_TEST); gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo); gl.glViewport(0, 0, *size_px)
         gl.glClearColor(0.0, 0.0, 0.0, 0.0); gl.glClear(gl.GL_COLOR_BUFFER_BIT)
         gl.glBlendFuncSeparate(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA, gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
-        S = np.eye(4)
+        S = np.eye(4); c = M @ np.array(GROUND); self.depth = float(c[2] / c[3])
         for i in (0, 1): S[i, i] = size[i] / (k * size_px[i]); S[i, 3] = (size[i] - 2 * self.origin[i]) / (k * size_px[i]) - 1
         return S @ M
 
     def end(self, region):
-        """The layer laid on the scene, inside `region`."""
+        """The layer laid on the scene, inside `region`, where the monsters stand: behind what of the scenery is nearer (DQ V: Bjørn the Behemoose behind the rampart), as their shader's ZTest LEqual."""
         if self.prog is None:
             self.prog = ShaderProgram(Shader(VERTEX, 'vertex'), Shader(FRAG, 'fragment'))
             self.vl = self.prog.vertex_list(6, gl.GL_TRIANGLES, position=('f', [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]))
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.scene.value); gl.glViewport(0, 0, *self.view)
         gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*region); gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
-        depth = gl.glIsEnabled(gl.GL_DEPTH_TEST); gl.glDisable(gl.GL_DEPTH_TEST)
-        self.prog.use(); self.prog['origin'] = tuple(float(v) for v in self.origin); self.prog['k'] = float(self.k)
+        self.prog.use(); self.prog['depth'] = self.depth; self.prog['origin'] = tuple(float(v) for v in self.origin); self.prog['k'] = float(self.k)
         gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(gl.GL_TEXTURE_2D, self.tex); self.vl.draw(gl.GL_TRIANGLES); self.prog.stop()
-        if depth: gl.glEnable(gl.GL_DEPTH_TEST)
         gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)

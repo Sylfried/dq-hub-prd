@@ -157,13 +157,13 @@ def dq4(key):
             continue
         in_order = lambda g: [[round(p, 4), [list(x) for x in m]] for m, p in sorted(g.items(), key=lambda v: (-v[1], v[0])) if p > 0]      # noqa: E731
         kept = {k: z[k] for k in ("id", "world", "maps") if k in z}
-        out.append({**kept, "ch": sorted(z["ch"]), "level": r[0x1E], "by": {t: in_order(g) for t, g in by.items()},
+        out.append({**kept, "ch": sorted(z["ch"]), "level": r[0x1E], "music": r[0], "by": {t: in_order(g) for t, g in by.items()},
                     "squares": {t: sorted(on) for t, on in z.get("squares", {}).items()}, "near": _near(key, z["world"], z["squares"]) if z.get("squares") else [],
                     "walk": {LANDS.get(a, ""): _steps(r[0x1F], GROUND_OF.get(a, 0)) for a in sorted(z["on"])},
                     "scenes": {l: "btl_" + l if "btl_" + l in scenes[z["row"]] else max(scenes[z["row"]], key=scenes[z["row"]].get) for a in z["on"] for l in [LANDS[a]]} if "world" in z
                     else {"": s for s in sorted({floor.get(m) for m in z["maps"]} - {None}, reverse=True)}})
     out.sort(key=lambda z: ("maps" in z, z.get("world", 0), "se" in z["walk"], z["ch"][:1 if "maps" in z else None], z["level"], z["id"]))
-    return {"zones": out, "tables": [ch for _, ch in TILES], "widths": {n: width(n) for z in out for groups in z["by"].values() for _, group in groups for n, _, _ in group}}
+    return {"zones": out, "tables": [ch for _, ch in TILES], "widths": {n: width(n) for z in out for groups in z["by"].values() for _, group in groups for n, _, _ in group}}, width
 
 
 # --- DQ V and VI (btl::EncountData): a row (encount_data) of ten monsters, A to J (+ 2), a special party (+ 0xc: encount_special), its level (+ 0xd), its rate (+ 0xf, 3 bits from
@@ -296,12 +296,12 @@ def dq56(key):
         loss = lambda kind: RATES56[r[0xF] >> 4 & 7] * GROUNDS56[GROUND_OF56[v][kind - 1] if kind else -1] >> 8      # noqa: E731, B023
         land = lambda kind: "se" if gallery56.LANDS[v][0].get(kind) == "btl_se" else LANDS.get(kind, "")      # noqa: E731
         order = lambda g: [[round(p, 4), [list(m) for m in group]] for group, p in sorted(g.items(), key=lambda i: (-i[1], i[0])) if p > 0]      # noqa: E731
-        out.append({**{k: x[k] for k in ("id", "world", "maps") if k in x}, "ch": sorted(x["ch"]), "level": r[0xD], "by": {t: order(g) for t, g in by.items()},
+        out.append({**{k: x[k] for k in ("id", "world", "maps") if k in x}, "ch": sorted(x["ch"]), "level": r[0xD], "music": r[0], "by": {t: order(g) for t, g in by.items()},
                     "squares": {t: sorted(on) for t, on in x.get("squares", {}).items()}, "near": _near(key, n, x["squares"]) if n is not None else [],
                     "walk": {land(a): round(2 * (START / (2 * loss(a)) + 1)) for a in sorted(x["on"])},
                     "scenes": {land(a): scene(x, a) for a in sorted(x["on"])} if n is not None else {"": s for m in x["maps"][::-1] for s in floor[m][:1] if s}})
     out.sort(key=lambda x: ("maps" in x, x.get("world", 0), "se" in x["walk"], x["ch"][:1 if "maps" in x else None], x["level"], x["id"]))
-    return {"zones": out, "tables": [(1,), (2,), (3,)] if v == 5 else [()], "widths": {n: width(n) for x in out for groups in x["by"].values() for _, group in groups for n, _, _ in group}}
+    return {"zones": out, "tables": [(1,), (2,), (3,)] if v == 5 else [()], "widths": {n: width(n) for x in out for groups in x["by"].values() for _, group in groups for n, _, _ in group}}, width
 
 
 # Dragon Warrior and Dragon Quest (the same code): a battle is one monster, one of the five of a row of EnemyGroupsTbl, each as likely (GetEnemyInRow); a zone is a row: the
@@ -311,6 +311,8 @@ def dq56(key):
 DW_SIDE, DW_ROWS, DW_CAVES = 15, {0x02: 0x10, 0x03: 0x0D, 0x06: 0x12}, range(0x0F, 0x1C)
 DW_ODDS = {0x00: 3 / 64, 0x01: 1 / 8, 0x02: 1 / 8, 0x04: 1 / 16, 0x06: 1 / 16, 0x0A: 3 / 64, 0x0B: 1 / 16, 0x0D: 1 / 16}
 DW_LANDS = {0x00: "pl", 0x01: "sd", 0x02: "mt", 0x06: "po", 0x0B: "wd"}
+# the fights of the story (CheckFights): the golem on the world, before a town (EN_GOLEM), the green dragon in a cave, the axe knight in ruins, the Dragonlord on his last floor: (a monster, a map's number or a place of the world)
+DW_FIGHTS = (0x1E, 0x15), (0x21, 0x03), (0x18, (73, 100)), (0x26, 0x06)
 
 
 def dw(prg, at, maps):
@@ -339,10 +341,75 @@ def dw(prg, at, maps):
     for (name, row), on in sorted(floors.items(), key=lambda f: sum(prg[at["en_groups"] + 5 * f[0][1]: at["en_groups"] + 5 * f[0][1] + 5])):      # (the monsters: from the weakest on)
         odds = [DW_ODDS[c] for m in on for c in base64.b64decode(m["cells"]) if c in DW_ODDS]
         out.append(zone(f"m{row}.{name}", row, {"": round(len(odds) / sum(odds)) if odds else 16}, maps=[m["id"] for m in on], scenes={"": "dungeon"}))
+    for n, at_ in DW_FIGHTS:
+        on = every.get(at_, {}).get("id") if isinstance(at_, int) else min(ways, key=lambda w: (w[1] - at_[0]) ** 2 + (w[2] - at_[1]) ** 2)[0] if ways else None      # noqa: B023
+        if on:
+            out.append({"id": f"b{n}", "event": 1, "ch": [], "maps": [on], "line": [n], "by": {"a": [[1, [[n, 1, 1]]]]}, "walk": {}, "scenes": {"": "dungeon" if isinstance(at_, int) else "outside"}})
     return {"zones": out, "tables": [()], "side": DW_SIDE}
+
+
+# --- the fights the maps' scripts start (gallery4.DQ4_FIGHT_OPS, gallery56.FIGHTS: + 4 its kind, 1 as an event, + 8 its row): the bosses', and the others of the story ---
+def told(key, z, most, floors=None):
+    """Each of them: (its row, its kind, the map whose script starts it, its sceneries); most: how many rows there are, floors: {a map: (its battles' scenery, its events' one)}."""
+    from .sound_contexts import _script_commands
+    ops, scenes = (gallery4.DQ4_FIGHT_OPS, gallery4.DQ4_FIGHT_SCENES) if key == gallery4.DQ4 else (gallery56.FIGHTS[gallery56.V_GAMES[key]], {})
+    for file in z.namelist():
+        name = file[14:-4]
+        if not file.startswith("assets/script/") or name.startswith("z"):      # (z...: the game's own tests)
+            continue
+        own, event = (floors or {}).get(name, (None, None))
+        for op, raw in _script_commands(z.read(file), 12):
+            kind, row = struct.unpack_from("<2i", raw, 4)
+            if op in ops and 0 < row < most:
+                yield row, kind, name, scenes.get(row) or ((event or own) if kind else (own or event),)
+
+
+def story(key, width):
+    """They as zones: {id, row, event: its kind, maps: where, line: its monsters, from left to right, by: {"a": [[1, the group]]}, music: its row's, walk: none, scenes}."""
+    lib = gallery4._library(key, gallery4._dq456_files(key)[1])
+    v = gallery56.V_GAMES.get(key)
+    rows, special = (gallery56.rows(key, "encount_data"), gallery56.rows(key, "encount_special")) if v else (gallery4._dq4_table(lib, "encount"), gallery4._dq4_table(lib, "special"))
+    links, out = maps4.links(key), {}
+    first = {maps4.place_code(key, m): m for m in sorted(links, reverse=True)}      # (a map of the story's scenes: its place's)
+
+    def line(row):
+        if v:
+            p = special[rows[row][0xC]] if 0 < rows[row][0xC] < len(special) else bytes(8)
+            return [m for i, m in enumerate(p[:4]) if m for _ in range(MANY[p[4 + i // 2] >> 3 * (i % 2) & 7][1])]
+        p = struct.unpack_from("<H", rows[row], 26)[0]
+        return [m for m, _, most in struct.iter_unpack("<3H", special[p][2:26]) if m not in (0, NONE) for _ in range(most)] if p else []
+    with zipfile.ZipFile(gallery56._apk(key) if v else gallery4._dq456_files(key)[0]) as z:
+        for row, kind, name, sceneries in told(key, z, len(rows), gallery56.floor_sceneries(key) if v else gallery4._dq4_floors(lib)):
+            at = name if name in links else first.get(maps4.place_code(key, name))
+            f = out.setdefault(row, {"id": f"b{row}", "row": row, "event": kind, "maps": [], "line": line(row), "music": rows[row][0], "scenes": {}})
+            f["maps"] += [at] if at and at not in f["maps"] else []
+            f["scenes"].update({str(i): s for i, s in enumerate(dict.fromkeys([*f["scenes"].values(), *(sceneries if sceneries[0] else ("btl_pl",))]))})
+    out = [{**f, "walk": {}, "by": {"a": [[1, [[m, n, n] for m, n in Counter(f["line"]).items()]]]}} for _, f in sorted(out.items()) if f["line"]]
+    return out, {m: width(m) for f in out for m in f["line"]}
+
+
+LAST_CHAPTER = 185                                            # (DQ IV: the row of its fifth chapter's last boss; a boss after it: the sixth)
+
+
+def dated(key, found, groups):
+    """The groups with the chapter of each fight of the story, told by its place's (hub/maps4.py _story: {a chapter: the step of the story that first goes there}) and by the order of the fights:
+    never before the one of the fight before it, but where its place is known to be of an earlier one alone. One that is no event: any time from there on."""
+    of, now = {m["id"]: g["story"] for g in groups for m in g["maps"]}, 1
+    for f in found["zones"]:
+        if "line" in f:
+            steps = {int(n): s for m in f["maps"] for n, s in of.get(m, {}).items()}
+            after = [n for n in steps if n >= now and (n == 6) == (key == gallery4.DQ4 and f["row"] > LAST_CHAPTER and f["event"] and 6 in steps)]
+            sure = [n for n, s in steps.items() if s == int(s)]
+            here = min(after) if after else max(sure) if sure else now
+            f["ch"] = [here] if f["event"] else sorted(n for n in steps if n >= min(now, 5))      # (6: DQ IV's fifth chapter too)
+            now = max(now, here) if f["event"] else now
+    found["zones"].sort(key=lambda f: ("line" in f, f["ch"][0] if "line" in f and f["ch"] else 0))
+    return found
 
 
 @functools.lru_cache(maxsize=3)
 def listing(key):
     """A game's groups."""
-    return dq4(key) if key == gallery4.DQ4 else dq56(key)
+    out, width = dq4(key) if key == gallery4.DQ4 else dq56(key)
+    fights, wide = story(key, width)
+    return {**out, "zones": out["zones"] + fights, "widths": {**out["widths"], **wide}}

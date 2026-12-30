@@ -31,7 +31,11 @@ SE_COMMAND = {4: 98, 5: 208, 6: 68}                     # cmd_set_se in each gam
 ATTACK = {4: 71, 5: 71, 6: 70}                          # the action of a plain attack
 SAME_MONSTER = {4: 1000, 5: 0, 6: 0}                     # MonsterAnim: a row of the monster above
 MONSTER_NAME = {4: 0, 5: 1, 6: 1}                        # b1002000: the monster less this
-ACTION_EFFECT = {5: 0x1e, 6: 0x28}                       # ActionParam: where its effect is (DQ IV: 0x26)
+ACTION_EFFECTS = {4: (0x26, 0x2a), 5: (0x1e, 0x20, 0x22), 6: (0x28, 0x2a)}      # ActionParam: where its effects are (its own, then those over the party)
+ACTION_SOUNDS = {4: (), 5: (0x2e, 0x2c), 6: (0x3c, 0x38)}      # its own sounds: as it begins (under 3: any action's), as it takes effect
+DQ4_RESULTS = {2: 501, 4: 553, 8: 547, 12: 544, 13: 543, 14: 541, 15: 559, 17: 618, 24: 502, 25: 506}      # DQ IV: the second by its kind (BattleActorAnimation::setPlayerSE)
+DQ4_SAPS = {37: 503, 38: 503}
+ANIM_EFFECT = 0xe                                        # MonsterAnim of DQ V and VI: the effect of a monster's own move
 BARE_HANDS = {4: 343, 5: 366, 6: 382}                   # the weapon effect without a weapon
 DQ5_WEAPONS = {368: 258, 369: 259, 370: 264, 371: 265, 372: 266}     # DQ V's weapon effects that are not 300 + the item
 # DQ IV's tables in libdq4core.so: file offset of the first row, rows, row size, the table's ID just before it
@@ -103,9 +107,22 @@ def _script_commands(data, length=8):
     return out
 
 
+# the musics the scripts ask for (cmd_set_music, cmd_play_music); the sound effects the engines play themselves out of the tables below, by the function that does
+# (SoundManager::playSe; {what: numbers}, the hub's texts jb.sfx.<what>), the same numbers in the three games but those of DQ4, DQ5, DQ6
+SONG_COMMANDS = {4: (134,), 5: (210, 214), 6: (70, 74)}
+ENGINE = {"menu": (300, 301, 302, 303, 304), "rise": (326, 629), "hit": tuple(range(400, 407)), "heal": (1129,), "screen": (1105,)}
+ENGINES = {4: {"field": (572, 573, 1124), "fight": (457, 459, 461, 646)}, 5: {"dragon": (363,), "puzzle": (1110, 1137), "truck": (1146, 1147, 1148, 1149, 1177, 1178), "way": (1136,), "use": (1115,)}, 6: {"ice": (1192,)}}
+
+
+def action_sounds(n, action, row):
+    """[the sound an action begins with, the one it takes effect with] when they are its own, 0 for none (its row of ActionParam)."""
+    begins, takes = (struct.unpack_from("<H", row, at)[0] for at in ACTION_SOUNDS[n]) if n > 4 else (0, DQ4_SAPS.get(action) or DQ4_RESULTS.get(row[0x38], 0))
+    return [begins if begins > 2 else 0, takes]
+
+
 def contexts(game):
     """{sound effect number: [context]} of a game: ("monster", monster, action), ("action", action), ("weapon", item),
-    ("bare",), ("event", script file); with {action: its message id} (DQ IV-VI's own numbers, nothing of their texts)."""
+    ("bare",), ("event", script file), ("effect", a battle's effect no action has); with {action: its message id} (DQ IV-VI's own numbers, nothing of their texts)."""
     n = GAMES[game]
     apk, lib = _files(game)
     stamp = ("contexts", game) + _stamp(apk, lib)
@@ -123,16 +140,16 @@ def contexts(game):
             anim, effects, actions = _excel(z, level + "monster_anim.dat"), _excel(z, level + "effect_param.dat"), _excel(z, level + "action.dat")
             items = _excel(z, level + "item_list.dat")
         weapon = lambda i: 0 < i < len(items) and len(items[i]) > ITEM_KIND[n] and items[i][ITEM_KIND[n]] == 1
-        monster = None
+        monster, moves, by_effect = None, {}, {}
         for r in anim:
             m, action, se = struct.unpack_from("<3H", r, 4)
             monster = monster if m == SAME_MONSTER[n] and monster is not None else m
             add(se, ("monster", monster, action))
-        by_effect = {}
+            if n > 4:
+                moves.setdefault(struct.unpack_from("<H", r.ljust(16, b"\0"), ANIM_EFFECT)[0], []).append(("monster", monster, action))
         for i, r in enumerate(actions):
-            e = struct.unpack_from("<H", r, ACTION_EFFECT.get(n, 0x26))[0]
             messages[i] = struct.unpack_from("<I", r, 0)[0]
-            if e:
+            for e in {struct.unpack_from("<H", r, at)[0] for at in ACTION_EFFECTS[n]} - {0}:
                 by_effect.setdefault(e, []).append(i)
         for r in effects:
             e, se = struct.unpack_from("<H", r, 4)[0], struct.unpack_from("<H", r, 0xa)[0]
@@ -140,10 +157,17 @@ def contexts(game):
                 continue
             for a in by_effect.get(e, []):
                 add(se, ("action", a))
+            for c in moves.get(e, []):
+                add(se, c)
             if e == BARE_HANDS[n]:
                 add(se, ("bare",))
             elif e not in by_effect and weapon(DQ5_WEAPONS.get(e, e - 300) if n == 5 else e - 300):      # (300 + an armour: another effect)
                 add(se, ("weapon", DQ5_WEAPONS.get(e, e - 300) if n == 5 else e - 300))
+            elif e not in by_effect and e not in moves:
+                add(se, ("effect", e))
+        for i, r in enumerate(actions):
+            for se in action_sounds(n, i, r):
+                add(se, ("action", i))
         for name in sorted(z.namelist()):
             if name.startswith("assets/script/") and name.endswith(".bin"):
                 for op, raw in _script_commands(z.read(name)):
@@ -283,10 +307,48 @@ def action_names(game, code, numbers):
     return {a: called or f"k.{kind}" for a in numbers for called, kind in [_action(game, mine, en, messages, a)]}
 
 
+def _places(game, code, words):
+    """{a map: its place, as the Maps tab names it in a language} ({} without the port's maps)."""
+    from . import maps4
+    try:
+        groups = (maps4.listing(game, code) or {}).get("groups", ())
+    except (OSError, KeyError, ValueError, struct.error):
+        return {}
+    return {m["id"]: g["place"] or words.get("gl.map4." + g["kind"], "").replace("{x}", g["x"]) for g in groups for m in g["maps"]}
+
+
+def _most(maps, places):
+    """The place that has the most of these maps, or none."""
+    named = [p for p in (places.get(m) for m in maps) if p]
+    return max(named, key=named.count) if named else None
+
+
+def songs(game, code, words):
+    """{a music's number: the place that plays it the most} (the hub's texts name the others: music.*): the maps' own, else the scripts'."""
+    from . import maps4
+    n, (apk, _), at = GAMES[game], _files(game), {}
+    for name, f in maps4.floors(game).items():
+        for song in set(f["music"]) - {0}:
+            at.setdefault(song, []).append(name)
+    if ("songs", game) not in _CACHE:
+        told = {}
+        with zipfile.ZipFile(apk) as z:
+            for name in z.namelist():
+                for op, raw in _script_commands(z.read(name), 16) if name.startswith("assets/script/") and name.endswith(".bin") and name[14] != "z" else ():
+                    if op in SONG_COMMANDS[n]:
+                        song = next((v for v in struct.unpack("<4i", raw.ljust(16, b"\0")) if 0 < v < 100), None)
+                        told.setdefault(song, []).append(name[14:-4])
+        _CACHE["songs", game] = told
+    for song, names_ in _CACHE["songs", game].items():
+        at.setdefault(song, names_)
+    places = _places(game, code, words)
+    return {song: place for song, maps in at.items() for place in [_most(maps, places)] if place}
+
+
 def titles(game, code, words):
     """{sound effect number: title} of the sounds whose title comes from the game's data, in a language (words: the
     hub's texts, jb.sfx.*). An action's name first, else its kind; a weapon; else the monsters that play it, for the
-    action most of them play it for."""
+    action most of them play it for; else the place whose story plays it, what opens or breaks, the engine's own."""
     out_ctx, messages = contexts(game)
     mine, en = names(game, code)
     n = GAMES[game]
@@ -297,7 +359,7 @@ def titles(game, code, words):
         called, kind = _action(game, mine, en, messages, a)
         return called or words.get("jb.sfx.k." + kind, "")
 
-    out = {}
+    out, places = {}, _places(game, code, words)
     for se, cs in out_ctx.items():
         acts = first(named(SPELLS, c[1] - 1) for c in cs if c[0] == "action")
         weapons = first(named(ITEMS, c[1] - 1) for c in cs if c[0] == "weapon")
@@ -323,6 +385,20 @@ def titles(game, code, words):
             who = ", ".join(who[:2]) + (" +%d" % (len(who) - 2) if len(who) > 2 else "")
             what = action(a)
             title = words.get("jb.sfx.monster", "{monster}: {action}").replace("{monster}", who).replace("{action}", what) if what else who
+        elif any(c[0] == "event" for c in cs):
+            place = _most([c[1] for c in cs if c[0] == "event"], places)
+            title = words.get("jb.sfx.scene", "").replace("{place}", place) if place else words.get("jb.sfx.story", "")
+        elif any(c[0] == "effect" for c in cs):
+            title = words.get("jb.sfx.fight", "")
         if title:
             out[se] = title
+    from . import maps4
+    kinds = {322: "jar", 319: "drawer", 320: "drawer"}
+    try:
+        opened = {se: (se,) for se in maps4.furniture_sounds(game).values()}
+    except KeyError:                                         # (the game's files without that table)
+        opened = {}
+    for what, numbers in (*((kinds.get(se, "container"), v) for se, v in opened.items()), *ENGINE.items(), *ENGINES[n].items()):
+        for se in numbers:
+            out.setdefault(se, words.get("jb.sfx." + what, ""))
     return out

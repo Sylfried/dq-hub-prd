@@ -926,9 +926,9 @@ class FieldMixin:
 
     def _smooth_objects(self, alpha):
         """Draws the moving map objects at fraction `alpha` of the way between the previous step and the current one (alpha 1 = the step's positions)."""
-        moving = getattr(self, 'obj_moving', None)
+        moving = getattr(self, 'obj_moving', None); self.obj_between = done = {}
         if not moving: return
-        alpha = min(1.0, max(0.0, alpha)); done = {}
+        alpha = min(1.0, max(0.0, alpha))
         for tex, vl, key in self.map_vl:
             m = moving.get(key)
             if m is None: continue
@@ -953,9 +953,9 @@ class FieldMixin:
             if key in dirty_keys: vl.position[:] = self.objects.cur[key].ravel()
 
     def _straighten_stacks(self, cam3d):
-        """The flat pictures of a tree or a bush (DQ VI) stand above one another on the screen, wherever it is (MapObjects.straight_stacks); every frame: they follow the camera."""
+        """The flat pictures (a jar, a torch, the crown of a DQ VI tree) stand straight above their foot on the screen, wherever it is (MapObjects.straight_stacks); every frame: they follow the camera."""
         if not self.objects.stacks or self._view_border is None: return
-        shown = self.objects.straight_stacks(np.asarray(self._view_border[0], float), np.asarray(cam3d[0], float), np.asarray(cam3d[2], float))
+        shown = self.objects.straight_stacks(np.asarray(self._view_border[0], float), np.asarray(cam3d[0], float), np.asarray(cam3d[2], float), getattr(self, 'obj_between', {}))
         for tex, vl, key in self.map_vl:
             if key in shown: vl.position[:] = shown[key].ravel()
 

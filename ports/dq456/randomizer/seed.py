@@ -8,7 +8,7 @@ a code of an older version keeps its meaning (the settings added after it take t
 import secrets
 
 ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-VERSION = 8
+VERSION = 9
 OPTIONS = {1: (), 2: (('safety', 2), ('items', 3)),
            3: (('safety', 2), ('items', 3), ('zones', 4), ('groups', 3), ('terrain', 2)),
            4: (('safety', 2), ('items', 3), ('zones', 4), ('groups', 3), ('terrain', 2), ('bosses', 3), ('boss_encounters', 2), ('boss_companions', 2), ('two_bosses', 2)),
@@ -16,11 +16,13 @@ OPTIONS = {1: (), 2: (('safety', 2), ('items', 3)),
            6: (('safety', 2), ('items', 3), ('encounters', 3), ('boss_encounters', 2), ('bosses', 3), ('two_bosses', 2)),
            7: (('safety', 2), ('items', 3), ('loot', 2), ('encounters', 3), ('single_enemy', 2), ('boss_encounters', 2), ('bosses', 3), ('two_bosses', 2)),
            8: (('safety', 2), ('items', 3), ('loot', 2), ('shops', 3), ('spell_levels', 2), ('spell_order', 2), ('encounters', 3), ('single_enemy', 2), ('boss_encounters', 2), ('bosses', 3),
-               ('two_bosses', 2))}
+               ('two_bosses', 2)),
+           9: (('safety', 2), ('items', 3), ('loot', 2), ('shops', 3), ('spell_levels', 2), ('spell_order', 2), ('encounters', 3), ('single_enemy', 2), ('boss_encounters', 2), ('bosses', 3),
+               ('two_bosses', 2), ('musics', 2))}
 # format version -> ((setting, number of values), ...): the Randomizer page's settings, added by the randomizer's steps (a new setting = a new version). 'safety' 0 on, 1 off;
 # 'items' 0 unchanged, 1 shuffled, 2 random, 'loot' 0 unchanged, 1 random (randomizer/items.py); 'encounters' 0 unchanged, 1 shuffled, 2 random; 'single_enemy' 0 no, 1 yes (random encounters only); 'boss_encounters' 0 no, 1 yes; 'bosses' 0 unchanged,
 # 1 shuffled, 2 random; 'two_bosses' 0 no, 1 yes (randomizer/encounters.py; Safety does not change the bosses); 'shops' 0 unchanged, 1 shuffled, 2 random (randomizer/shops.py);
-# 'spell_levels' 0 unchanged, 1 random, 'spell_order' 0 kept, 1 shuffled (randomizer/spells.py). Versions 3 and 4 had 'zones' (4 values) and 'groups' (3 values)
+# 'spell_levels' 0 unchanged, 1 random, 'spell_order' 0 kept, 1 shuffled (randomizer/spells.py); 'musics' 0 unchanged, 1 shuffled (randomizer/musics.py). Versions 3 and 4 had 'zones' (4 values) and 'groups' (3 values)
 # for the random encounters: read as 'encounters'; versions 3 to 5 had 'terrain', no longer a setting (_older).
 RANDOM_DIGITS = 8                    # 40 bits
 PACKED_FROM = 3                      # from this version, the settings are packed (a code stays short as the settings grow)

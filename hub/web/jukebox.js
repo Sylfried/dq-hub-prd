@@ -34,7 +34,11 @@ const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor
 // one, in the hub's language; DQ IV-VI's other sound effects: named by the server from where the game plays them, with
 // the game's own names), else "Music 12". Dragon Quest (Famicom): Dragon Warrior's titles (the same pieces, the same numbers).
 const JB_SAME = { "famicom/dq1": "nes/dq1" };
-const jbTitle = (tr, k) => TEXTS[`${tr.id.startsWith("BGM") ? "music" : "sfx"}.${(JB_SAME[k] || k).replace("/", ".")}.${tr.n}`] || tr.title || "";
+// the jingles of DQ IV-VI (hub texts music.j.*), by what makes the engines play them (MenuSoundManager, cmn::CommonSoundManager setPlaySound)
+const JB_JINGLES = { "mobile/dq4": { 39: "save", 40: "church", 41: "inn", 43: "cursed", 44: "win1", 45: "win2", 46: "win3" }, "mobile/dq5": { 36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed" },
+  "mobile/dq6": { 36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed" } };
+const jbTitle = (tr, k) => TEXTS[`${tr.id.startsWith("BGM") ? "music" : "sfx"}.${(JB_SAME[k] || k).replace("/", ".")}.${tr.n}`]
+  || (tr.id.startsWith("BGM") && (JB_JINGLES[k] || {})[tr.n] ? t("music.j." + JB_JINGLES[k][tr.n]) : tr.title || "");
 const jbName = (tr, k) => jbTitle(tr, k) || t("jb.n." + tr.kind, { n: tr.n });
 const jbGame = (k) => JB.games.find((g) => g.key === (k || JB.key)) || {};
 
@@ -369,7 +373,6 @@ function jbRows(fresh) {
     box.querySelectorAll(".jhide").forEach((b) => (b.onclick = () => glHide(b.dataset.b)));
     box.dataset.on = "";
     arrowList(box, ".jrow", null, "grid");
-    if (fresh) animateIn(box, 0);
   }
   box.querySelectorAll(".jrow:not(.unheard)").forEach((b) => {
     const me = b.dataset.id === on;
@@ -378,7 +381,7 @@ function jbRows(fresh) {
   });
   // the list follows the sound chosen (previous, next, the auto mode)
   const row = on && on !== box.dataset.on && box.querySelector(`.jrow[data-id="${on}"]`);
-  if (row) row.scrollIntoView({ block: box.dataset.on ? "nearest" : "center", behavior: box.dataset.on && $("app").dataset.motion !== "reduced" ? "smooth" : "auto" });
+  if (row) row.scrollIntoView({ block: box.dataset.on ? "nearest" : "center", behavior: box.dataset.on && !noMotion() ? "smooth" : "auto" });
   box.dataset.on = on;
 }
 
@@ -495,7 +498,7 @@ function jbMini() {
   if (!show) return;
   const name = off ? glMapTrackName() : jbName(JB.cur, JB.curKey), tp = $("jbm-tabplay");
   $("jbm-tabname").textContent = name;
-  $("jbm-tabsub").textContent = off || (JB.curKey === GL.key && JB.cur.id === GL.music) ? t("gl.music") : jbGame(JB.curKey).title || "";
+  $("jbm-tabsub").textContent = off || (JB.curKey === GL.key && JB.cur.id === GL.music) ? t(GL.kind === "monsters" ? "gl.view.music" : "gl.music") : jbGame(JB.curKey).title || "";
   tp.innerHTML = JB.playing ? JB_ICON.pause : JB_ICON.play;
   tp.title = t(JB.playing ? "video.pause" : "video.play"); tp.setAttribute("aria-label", tp.title);
   if (!off) $("jbm-go").href = "#/library/" + JB.curKey + "/jukebox";

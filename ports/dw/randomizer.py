@@ -8,7 +8,9 @@ its settings and its seed). Its modes:
   quest's stay where they are (the throne room's Magic Key, the Stones of Sunlight, the Silver Harp, the Staff of Rain);
 - shops: the weapon and tool shops' lists reversed (the first towns sell what the last ones did; none keeps what it sold, the order nearest the reversed one where each sells another list), or each place drawn among its
   kind, what it did not sell first (one that sold all of its kind: one less), never Erdrick's sword and armor;
-- spells: the levels they are learned at drawn (between 2 and 20), their order kept or shuffled.
+- spells: the levels they are learned at drawn (between 2 and 20), their order kept or shuffled;
+- musics: each theme of the places and the fights plays in the place of another, the same one until the end (the jingles, the title and
+  the ending stay).
 The tables are the game's own, changed in the port's copy of the ROM (never the player's file): TreasureTbl, ShopItemsTbl,
 BaseStatsTbl and the levels of ChkNewSpell; the same seed gives the same game again (tables(): the chests' and shops', as the
 hub's maps show them). In the Japanese version, the chests' and the levels' tables are in the CHR ROM (the PPU's copy is changed:
@@ -17,7 +19,8 @@ the game reads them through the PPU).
 
 import random
 
-from . import versions
+from . import script, versions
+from .progress import INIT_MUSIC, INIT_MUSIC_BANK
 
 # the chests: TreasureTbl ($9DCD, bank 1), 31 entries of 4 bytes (map, x, y, content)
 TREASURES, CHESTS = (1, 0x1DCD), 31
@@ -39,6 +42,8 @@ STATS, NEW_SPELL_LEVELS = (1, 0x20CD), (3, 0x2AE9)
 SPELL_LEVELS = (3, 4, 7, 9, 10, 12, 13, 15, 17, 19)
 ENEMIES = tuple(range(0x26))
 MODES = ("enemies", "bosses", "items", "shops", "spells")
+# the musics (InitMusicSFX's), by theme: the dungeons' eight levels are one, the fight's beginning and its return too
+THEMES = ((0x02,), (0x03,), (0x04,), (0x05,), tuple(range(0x06, 0x0E)), (0x0E, 0x18), (0x0F,))
 
 
 def new_seed():
@@ -51,12 +56,19 @@ class Randomizer:
         self.settings = {}               # the adventure's ({}: none)
         self.patches = {}                # bank (or "chr") -> {offset: byte}
         self.random = random.Random()
+        self.musics = {}                 # music of the game -> the one played instead
+        script.chain(machine, INIT_MUSIC, self._music, first=True, bank=INIT_MUSIC_BANK)
+
+    def _music(self, cpu):
+        cpu.a = self.musics.get(cpu.a, cpu.a)
+        return False
 
     def set(self, settings):
         """The adventure's randomizer ({} or None: none). -> its patches of the ROM's copy."""
         self.settings = dict(settings or {})
         self.random = random.Random(self.settings.get("seed", 0))
         self.patches = self._patches() if self.settings else {}
+        self.musics = musics(self.settings)
         return self.patches
 
     def apply(self):
@@ -179,6 +191,15 @@ def _drawn(own, kind, r):
         return sorted(r.sample(own, len(own) - 1))
     take = r.sample(fresh, min(len(own), len(fresh)))
     return sorted(take + r.sample(own, len(own) - len(take)))
+
+
+def musics(settings):
+    """{music of the game: the one played instead} ({}: "Musics" unchanged)."""
+    if not settings.get("musics"):
+        return {}
+    themes = list(THEMES)
+    random.Random(f"musics {settings.get('seed', 0)}").shuffle(themes)
+    return {n: other[0] for theme, other in zip(themes, themes[1:] + themes[:1]) for n in theme}
 
 
 def modes(settings):

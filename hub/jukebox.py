@@ -114,13 +114,26 @@ def tracks(platform, game, lang="en-us"):
         for old in [s for s in _INDEX if s[0] == stamp[0]]:       # (each game's kept: Bonus goes from one to another)
             del _INDEX[old]
         _INDEX[stamp] = out
-    named = {}
-    if f"{platform}/{game}" in sound_contexts.GAMES:
+    key, words, named, songs = f"{platform}/{game}", ui_texts(lang), {}, {}
+    if key in sound_contexts.GAMES:
         try:
-            named = sound_contexts.titles(f"{platform}/{game}", lang, ui_texts(lang))
+            named, songs = sound_contexts.titles(key, lang, words), sound_contexts.songs(key, lang, words)
         except (OSError, KeyError, ValueError, struct.error, zipfile.BadZipFile):
-            named = {}                                      # (the sounds still play, by their number)
-    return {"tracks": [dict(t, title=named.get(t["n"], "")) if t["id"].startswith("SE") else t for t in _INDEX[stamp]]}
+            pass                                            # (the sounds still play, by their number)
+    out, same = [], {}
+    for t in _INDEX[stamp]:                                  # (a sound the hub has no text of its own for: from where the game plays it; several alike: numbered)
+        effect = t["id"].startswith("SE")
+        title = named.get(t["n"]) if effect else words.get("jb.at." + t["kind"], "").replace("{place}", songs[t["n"]]) if t["n"] in songs else ""
+        if f"{'sfx' if effect else 'music'}.{key.replace('/', '.')}.{t['n']}" not in words:
+            title = title or (words.get("jb.sfx.spare", "") if named else "")
+            if title != words.get("jb.sfx.spare"):
+                same.setdefault(title, []).append(t["n"])
+        out.append(dict(t, title=title or ""))
+    for t in out:
+        at = same.get(t["title"], [])
+        if t["title"] and len(at) > 1 and t["n"] in at:
+            t["title"] += f" ({at.index(t['n']) + 1})"
+    return {"tracks": out}
 
 
 def sound(platform, game, name):

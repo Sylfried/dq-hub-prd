@@ -5,6 +5,7 @@ elsewhere: hub/maps56.py); coordinates are the port's (x east, y up, z north: th
 import functools
 import importlib.util
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -149,6 +150,11 @@ def links(key):
     return out
 
 
+def outside_first(m):
+    """The order of a place's maps: its outside, then by their name, its numbers as numbers (the 2nd floor before the 10th)."""
+    return m["label"]["part"] != "out", [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", m["id"])]
+
+
 def wells(key):
     """{a map: [those with a well that leads to it]}."""
     out = {}
@@ -210,6 +216,8 @@ def floors(key):
 OPS = {DQ4: {"show": 7, "switch": 24, "time": 25, "objects": (29, 30), "stroll": 91, "shop": 152},
        "mobile/dq5": {"show": 5, "switch": 3, "time": 86, "objects": (163, 166), "stroll": 21, "shop": 176},
        "mobile/dq6": {"show": 5, "switch": 3, "time": 93, "objects": (180, 183), "stroll": 28, "shop": 16}}
+GLINTS = {DQ4: 325, "mobile/dq5": 542, "mobile/dq6": 606}     # (its picture, m<n>: core/map_state.py)
+OP_GROUND = {DQ4: 43, "mobile/dq5": 171, "mobile/dq6": 188}   # (where a piece of furniture without an object is: its uid, its place)
 OP_OTHER_SHOP, OP_FAMILY = 60, 140                            # (DQ IV, chapter 3: 0 the foxes' shop, 1 who buys only; Torneko's own, kept by his wife)
 # the minigame a character opens: its command, its first number (hub/minigames.py)
 GAMES = {DQ4: {(17, 0): "poker", (17, 2): "arena", (152, 28): "job", **{(61, n): "tourney" for n in range(1, 6)}},
@@ -372,9 +380,9 @@ def people(key, d, name):
 THINGS = (("door", "door"), ("tbox", "chest"), ("tubo", "jar"), ("taru", "jar"), ("tansu", "drawer"), ("hikidashi", "drawer"))
 
 
-def things(key, d, c):
-    """The doors and containers (the empty ones too) of a map (its .stg, its picture's objects: the port's cache): [{i: its objects, kind (THINGS; other), n, x, y, z,
-    item, gold, monster, flag}], and {an object (uid): the sound it makes, opened}."""
+def things(key, d, c, script=None):
+    """The doors and containers (the empty ones too) of a map (its .stg, its picture's objects: the port's cache), what shines on its ground (its script's): [{i: its objects, kind (THINGS; other;
+    ground), n, x, y, z, item, gold, monster, flag}], and {an object (uid): the sound it makes, opened}."""
     rows, r3 = furniture(key, d), lambda v: round(v, 3)
     sounds = {uid: furniture_sounds(key)[r["kind"]] for uid, r in rows.items() if r["kind"] in furniture_sounds(key)}
     out = {}
@@ -386,6 +394,11 @@ def things(key, d, c):
         kind = next((k for part, k in THINGS if part in label), "other")
         t = out.setdefault((kind, o["uid"] or -1 - o["i"]), {**(row or {}), "i": [], "kind": kind, "x": r3(o["pos"][0]), "y": r3(o["pos"][1]), "z": r3(o["pos"][2])})
         t["i"].append(o["i"])
+    of = {o["uid"] for o in (c or {}).get("objects", ())}
+    for uid, x, y, z in (a for g, _ in (_parts(script, 0) if script else ()) for o, _ in _parts(script, g) for at, _ in _parts(script, o)[1:] for op, *a in _commands(script, at) if op == OP_GROUND[key] and len(a) == 4):
+        row = rows.get(uid)
+        if row and uid not in of and (row["item"] or row["gold"]):
+            out.setdefault(("ground", uid), {**row, "i": [], "kind": "ground", "x": r3(x / 4096), "y": r3(y / 4096), "z": r3(-z / 4096)})
     return [dict(t, n=n) for (_, n), t in out.items() if t["kind"] in ("door", "chest") or n in sounds or t.get("item") or t.get("gold") or t.get("monster")], sounds
 
 
@@ -393,9 +406,62 @@ def holds(key, names):
     """What there is to take on each map: {a map: [[its kind (THINGS), its taken flag] or, with nothing in it, [its kind, 0, its objects]]}."""
     out = {}
     for name in names:
-        have, _ = things(key, _asset(key, f"map/{name}.stg"), gallery4._dq4_map_cache(key, name, day_first=False))
+        have, _ = things(key, _asset(key, f"map/{name}.stg"), gallery4._dq4_map_cache(key, name, day_first=False), _asset(key, f"script/{name}.bin"))
         out[name] = [[t["kind"], t["flag"]] if t.get("flag") else [t["kind"], 0, *t["i"]] for t in have if t["kind"] != "door"]
     return {name: have for name, have in out.items() if have}
+
+
+TAKE_SIZE, TAKE_LEAN = 48, 46.8                                # a container's picture; how much a town is seen from above (degrees)
+
+
+def container(key, kind, size=TAKE_SIZE):
+    """A kind of container (THINGS), as its game draws it: the first one of its maps by itself, seen as in a town (PNG of that size, see-through around), drawn once; None without the port's maps."""
+    import io
+    import math
+    import numpy as np
+    from PIL import Image
+    f = gallery4._kept_folder(key) / f"take{1 if size == TAKE_SIZE else size}-{kind}.png"
+    if f.is_file():
+        return f.read_bytes()
+    if kind == "ground":                                      # (what shines there: the largest of its pictures)
+        glint = gallery4._dq4_picture_res(key, f"m{GLINTS[key]}")
+        img = Image.open(io.BytesIO(glint)) if glint else None
+        buf = io.BytesIO()
+        if img:
+            img.crop((img.width // 2, 0, img.width, img.height // 2)).save(buf, "PNG")
+        return buf.getvalue() or None
+    if kind not in ("chest", "jar", "drawer", "other"):
+        return None
+    for name in links(key):
+        c = gallery4._dq4_map_cache(key, name, day_first=False) if _there(key, f"map/{name}.stg") else None
+        every = next((t["i"] for t in things(key, _asset(key, f"map/{name}.stg"), c)[0] if t["kind"] == kind and t["i"] and all(math.dist(c["objects"][i]["pos"], c["objects"][t["i"][0]]["pos"]) < 1 for i in t["i"])), ()) if c else ()      # (its lid, its drawers with it)
+        groups = {}
+        for g, first, n in (s for i in every for s in c["spans"].get(i, ())):
+            groups.setdefault(g, []).append([a[first:first + n] if a is not None else None for a in c["groups"][g]])
+        groups = {g: [np.concatenate(x) if x[0] is not None else None for x in zip(*all_)] for g, all_ in groups.items()}
+        ct, st, k = math.cos(math.radians(TAKE_LEAN)), math.sin(math.radians(TAKE_LEAN)), size * 4
+        seen = lambda p: (p[:, 0], p[:, 1] * ct + p[:, 2] * st, p[:, 2] * ct - p[:, 1] * st)      # noqa: E731
+        for g, (pos, *more) in groups.items():                # (its front alone, as the game shows it)
+            x, y = (v[:len(v) // 3 * 3].reshape(-1, 3) for v in seen(pos)[:2])
+            front = np.repeat((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0]) < 0, 3)
+            groups[g] = [a[:len(front)][front] if a is not None else None for a in (pos, *more)]
+        groups = {g: a for g, a in groups.items() if len(a[0])}
+        if not groups:
+            continue
+        xs, ys = (np.concatenate(v) for v in zip(*(seen(pos)[:2] for pos, *_ in groups.values())))
+        room = max(np.ptp(xs), np.ptp(ys)) * 1.04
+        img = np.zeros((k, k, 3), np.float32)
+        far = gallery4._dq4_raster({**c, "groups": groups}, k, k, lambda p: (lambda x, y, z: ((x - (xs.min() + xs.max()) / 2) / room * k + k / 2, k / 2 - (y - (ys.min() + ys.max()) / 2) / room * k, np.ones(len(p)), z))(*seen(p)), img)
+        if not np.isfinite(far).any():
+            continue
+        rgba = np.dstack([np.clip(img, 0, 1), np.isfinite(far)])
+        small = Image.fromarray((rgba * 255).astype(np.uint8)).resize((size, size), Image.LANCZOS)
+        buf = io.BytesIO()
+        small.save(buf, "PNG")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(buf.getvalue())
+        return buf.getvalue()
+    return None
 
 
 def stage(key, name):
@@ -419,9 +485,8 @@ def stage(key, name):
             (ax, _, az), (bx, _, bz) = max(((p, q) for p in points for q in points), key=lambda s: (s[0][0] - s[1][0]) ** 2 + (s[0][2] - s[1][2]) ** 2)
             ys = [p[1] for p in points]
             out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
-    c = gallery4._dq4_map_cache(key, name, day_first=False)
-    out["things"], out["sounds"] = things(key, d, c)
-    script = _asset(key, f"script/{name}.bin")
+    c, script = gallery4._dq4_map_cache(key, name, day_first=False), _asset(key, f"script/{name}.bin")
+    out["things"], out["sounds"] = things(key, d, c, script)
     out["people"] = people(key, script, name) if script else []
     uids = {o["uid"] for o in (c or {}).get("objects", ()) if o["uid"]}
     out["shown"] = sorted(uids & set(_hidden(key, script))) if script else []
@@ -659,19 +724,28 @@ def world(key, n):
     return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "tints": b64(tints(key, atlas(key, n))), "atlas": atlas(key, n), "symbols": "symbol" if key == "mobile/dq6" else "field", "icons": CH_ICONS_V2.get(key[7:], CH_ICONS_DQ4), "kinds": b64(f["kinds"]), "places": symbols(key, n), **floors(key).get(WORLDS[key][n], {"music": [0, 0]})}
 
 
+# --- the towns the games have a drawn map of (the phone's map button): the textures "<stem>_map<n>", 256 x 256 (DQ V, VI: their first 192 rows), by the stem of
+# their maps' names, ":" how many when there are several (as the town grows, or later in the story) ---
+PLANS = {4: "cb cd cf cg ha hc:3 hh ma mb:2 mc md me mf mh mi mj mm mn mo mp mq mr ms",
+         5: "cbout:2 ccout cdout:2 maout1 maout2:2 mbout mcout1 mcout2 mdout meout mfout mgout mhout miout mjout mkout mlout",
+         6: "c03dout c08dout h01dout h01uout h02dout m01dout m01uout m02uout m03dout:2 m04dout m05dout:2 m06dout m06uout m07dout m08dout m09dout m10dout m10uout m11uout "
+            "m12uout m13dout m14dout:2 m19dout"}
+
+
 # --- the list of its maps, for their menu ---
 def listing(key, lang):
     """The Maps tab: {worlds: [{id, music}], groups: [{place: its name in the game, or kind and x (gl.map4.<kind>), maps: [{id,
-    label (hub/gallery4.py dq4_map_label)}], story: when it is reached (_story)}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops, holds,
+    label (hub/gallery4.py dq4_map_label)}], story: when it is reached (_story)}], members: {a member's number: its name in the game}, chapters: (chapters), wells, outside, shops, holds, plans: [[a stem, how many]] (PLANS),
     sheets: the characters' it has, none as long as they were not drawn}; none without the port's maps."""
     from . import sound_contexts
     all_ = gallery4.dq4_map_names(key)
-    names = [n for n in all_ if n in links(key) and not n.startswith("ev") and _there(key, f"map/{n}.stg")]      # (ev: the story's scenes)
+    names = [n for n in all_ if n in links(key) and not n.startswith("ev" if _own(key) else ("ev", "z")) and _there(key, f"map/{n}.stg")]      # (ev: the story's scenes, z: DQ IV's tests)
     if not names:
         return None
     threading.Thread(target=ENGINES[key].warm, daemon=True).start()
     named = lambda keys: {**sound_contexts.game_names(key, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(key, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
     common = {"worlds": list(world_ids(key)), "wells": wells(key), "outside": outside(key), "shops": shops(key), "sheets": gallery4.sheets(key),
+              "plans": [[stem, int(n or 1)] for stem, _, n in (p.partition(":") for p in PLANS[int(key[-1])].split())],
               "holds": gallery4._dq4_kept(key, f"holds-{len(names)}", gallery4._dq456_files(key), lambda: holds(key, names))}      # (more maps drawn since: read again)
     if _own(key):
         groups, worlds = _own(key).groups(key, lang, names)
@@ -680,15 +754,47 @@ def listing(key, lang):
     places = named([f"b1007000#{n}" for n in gallery4.DQ4_PLACE_OF.values()])
     groups = {}
     for name in names:
-        n = gallery4.DQ4_PLACE_OF.get(name[:2])
+        n = gallery4.DQ4_PLACE_OF.get(name[:3], gallery4.DQ4_PLACE_OF.get(name[:2]))
         place = places.get(f"b1007000#{n}") if n is not None else None
         label = gallery4.dq4_map_label(name, all_)
         if place:
             label["place"] = place[:1].upper() + place[1:]
+            label["stage"] = label.get("stage") or None
+        elif gallery4.DQ4_NAMED.get(name[:2]):                 # (named by the place beside it)
+            label["x"] = places[f"b1007000#{gallery4.DQ4_PLACE_OF[gallery4.DQ4_NAMED[name[:2]]]}"]
         g = groups.setdefault(n if place else name[:2], {"place": label.get("place"), "kind": label["kind"], "x": label["x"], "maps": []})
         g["maps"].append({"id": name, "label": label})
+    kept, homes = {}, gallery4.DQ4_HOMES
+    building = lambda name: re.match(r"..\d?[a-z]?\d?", name)[0]                # noqa: E731
+    for s in common["shops"]:                                # (a house or a building called by what is sold there, else by who lives there)
+        if s["kind"] != "save" and s["kind"] not in kept.setdefault(building(s["map"]), []):
+            kept[building(s["map"])].append(s["kind"])
+    said = {**sound_contexts.game_texts(key, "en-us", homes.values()), **sound_contexts.game_texts(key, lang, homes.values())}
+    for g in groups.values():                                # (a castle and its town: which of the two)
+        if any(m["label"]["part"] in ("inn", "church", "house", "building") for m in g["maps"]):
+            for m in g["maps"]:
+                if m["id"][0] == "c" and (m["label"]["part"] is None or m["label"]["part"] == "out" and any(x["id"][0] == "h" and x["label"]["part"] == "out" for x in g["maps"])):
+                    m["label"]["castle"] = True
+    for m in (m for g in groups.values() for m in g["maps"]):
+        b, label = building(m["id"]), m["label"]
+        if label.get("part") in ("house", "building"):
+            letter = gallery4.DQ4_SHOP_BUILDINGS.get(b.rstrip("0123456789")[-1])
+            label["sold"] = kept.get(b, [letter] if letter else [])[:2]
+        if b in homes and "@b" in said.get(homes[b], ""):
+            label["home"] = said[homes[b]].split("@b")[0][2:]
+        if m["id"].startswith("ss0"):
+            label["chapter"] = 5
+    for g in groups.values():                                # (the houses no one's: numbered among themselves)
+        left = {}
+        for m in g["maps"]:
+            if m["label"].get("part") in ("house", "building") and not m["label"].get("sold") and "home" not in m["label"]:
+                left.setdefault((m["label"].get("stage"), m["label"]["part"]), {}).setdefault(building(m["id"]), []).append(m["label"])
+        for houses in left.values():
+            for n, (_, labels) in enumerate(sorted(houses.items()), 1):
+                for label in labels:
+                    label["n"] = n if len(houses) > 1 else 0
     for g in groups.values():                                # (a place's outside first)
-        g["maps"].sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
+        g["maps"].sort(key=outside_first)
     _story(key, list(groups.values()), ((step, n, name) for step, n, name in sorted(_steps()) if step))      # (0: the prologue)
     members = named([f"b1001000#{n - 1}" for n in MEMBERS if n > 2])
     return {**common, "groups": [g for _, g in sorted(groups.items(), key=lambda kv: (not isinstance(kv[0], int), str(kv[0]).zfill(3)))],
@@ -822,8 +928,8 @@ ENGINES = {key: _Engine(key) for key in WORLDS}
 
 def state(key, map, adventure=None, at=None, step=None, time=None):
     """A map as a log's adventure has it, or (Libre) as the game has it at a step of its story and a time of day: {music, tint, top,
-    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
-    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party}; none without
+    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow, voice: the sound of its words}], objects, event (the port's core/map_state.py),
+    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party, party: DQ IV's members, or none, glints: where something shines on the ground, shows: the battles' models it shows}; none without
     the engine."""
     logs = [(progress._dq456_id(mode, n), f, log(key, str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(key[7:])]
     logs = [x for x in logs if x[2] and (adventure is None or x[0] == adventure)]
@@ -844,8 +950,8 @@ def state(key, map, adventure=None, at=None, step=None, time=None):
     for where, kind, to, here, there in a["links"]:          # (a map's: asked for the exits from EXTRA_EXITS on only, unless it takes one away)
         if world >= 0 or here == map and (kind == LINK_NONE or where & 0xFFF >= EXTRA_EXITS):
             exits[where] = None if kind == LINK_NONE else [to | 0x7000, "world"] if kind in LINK_WORLDS else [to, there] if there else None
-    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow"), p), h=p[0] & 0xFFF) for p in a["people"]]
-    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line")}, "people": people, "exits": exits}
+    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow", "voice"), p), h=p[0] & 0xFFF) for p in a["people"]]
+    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints")}, "people": people, "exits": exits}
 
 
 # --- an adventure log: where its party is, who it is, what it did ---
@@ -911,8 +1017,13 @@ def explored(key, record, state):
 
 
 def file(key, name):
-    """(bytes, type) of a file of the Maps tab: stage.<map>.json, map.<map>.bin, world.<n>.json."""
+    """(bytes, type) of a file of the Maps tab: stage.<map>.json, map.<map>.bin, world.<n>.json, take.<a kind of container>.png."""
     kind, what = name.split(".")[:2]
+    if kind == "take":
+        data = container(key, what)
+        if data is None:
+            raise LookupError(name)
+        return data, "image/png"
     if kind == "map":
         return geometry(key, what), "application/octet-stream"
     return json.dumps(stage(key, what) if kind == "stage" else world(key, int(what))).encode(), "application/json"

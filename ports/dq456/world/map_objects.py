@@ -194,12 +194,15 @@ class MapObjects:
 
     @property
     def stacks(self):
-        """The trees and bushes of DQ VI: objects made of flat pictures one above another (roots, leaves, crown), around the same axis. {group key: (indices of their vertices, their height above
-        the object's lowest picture, the foot of the axis under each)}; read once."""
+        """The flat pictures that stand on their foot: those that turn with the camera around it (barrels, jars, bottles, torches...), then the trees and bushes of DQ VI, objects made of several of
+        them one above another (roots, leaves, crown), around the same axis. {group key: (indices of their vertices, their height above the foot, the foot under each)}; read once."""
         if self._stacks is None:
             found = {}
             for i, o in enumerate(self.objs[:self.nbase]):
                 sp = self.spans.get(i)
+                if sp and self.bill.get(i, 0) & 36 == 4:
+                    foot = self._origin(i)[0]
+                    for k, d, n in sp: found.setdefault(k, []).append((np.arange(d, d + n), self.orig[k][d:d + n, 1] - foot[1], np.tile(foot, (n, 1))))
                 if not sp or i in self.bill or i in self.auto: continue
                 pts = np.concatenate([self.orig[k][d:d + n] for k, d, n in sp]); tri = pts.reshape(-1, 3, 3); size = np.ptp(pts, axis=0)
                 if np.ptp(tri[..., 1], axis=1).max() > 0.01 or size[1] < 0.1 or max(size[0], size[2]) > STACK_WIDTH: continue          # (a slope or a wall; one picture; a floor)
@@ -209,12 +212,12 @@ class MapObjects:
             self._stacks = {k: tuple(np.concatenate(x) for x in zip(*parts)) for k, parts in found.items()}
         return self._stacks
 
-    def straight_stacks(self, eye, right, forward):
-        """{group key: positions} of the groups that hold `stacks`, each picture slid sideways so that it shows right above its object's foot. A picture above the ground, closer to the camera, slides away
+    def straight_stacks(self, eye, right, forward, drawn):
+        """{group key: positions} of the groups that hold `stacks` (`drawn`: those shown between two steps), each picture slid sideways so that it shows right above its object's foot. A picture above the ground, closer to the camera, slides away
         from the middle of the screen; the wide field of 16/9 took the crown of a tree up to a tile away from its roots at the left and right edges (the characters' panels: Game._town_panel)."""
         out = {}
         for k, (idx, height, foot) in self.stacks.items():
-            d = foot - eye; z = np.maximum(d @ forward, 0.5); cur = self.cur[k].copy()
+            d = foot - eye; z = np.maximum(d @ forward, 0.5); cur = drawn.get(k, self.cur[k]).copy()
             cur[idx] += np.outer(height * ((d @ right) / z * forward[1] - right[1]), right) * cur[idx].any(axis=1)[:, None]          # (a hidden object's vertices stay at zero)
             out[k] = cur
         return out

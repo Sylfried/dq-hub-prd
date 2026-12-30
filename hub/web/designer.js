@@ -487,7 +487,6 @@ function glEditor(fresh) {
   if (!ed.view || fresh) fit();
   ed.pasting = false;
   swatch(); npcSwatch(); state(); draw(); status();
-  if (fresh) animateIn(box, 0);
 }
 
 // --- a message in the game's dialog window: written here, shown as the game shows its texts
@@ -796,15 +795,14 @@ function glMessages(fresh) {
   GL.msgResize.observe(stage);
   show();
   glGameFontReady().then(() => cv.isConnected && show());
-  if (fresh) animateIn(box, 0);
 }
-// DQ IV's Designer: its messages (as Dragon Warrior's), in the game's message window (its frame: the
+// DQ IV, V and VI's Designer: their messages (as Dragon Warrior's), in the game's message window (the same in the three; its frame: the
 // game's MenuTexture, 12 units a corner from 8 pixels; 452 x 126 units; 4 lines, 24 units apart, the first baseline 35 units
 // down: the dq456 port's ui_layout and message_font), alone or over a monster's battle (its scenery, the monster on it)
 const GL4_WIN = { w: 452, h: 126, x: 12, base: 35, line: 24, lines: 4, width: 422 }, GL4_SCREEN = { w: 512, h: 384 };
 function gl4MsgPages(text) {                                // -> [[lines]], the words wrapped at the window's width in the game's font
   const g = document.createElement("canvas").getContext("2d"), out = [];
-  g.font = '24px "gf-dq4", sans-serif';
+  g.font = `24px "${glFamily()}", sans-serif`;
   for (const para of text.split("\n")) {
     let line = "";
     for (const word of para.split(" ")) {
@@ -827,11 +825,11 @@ function gl4MsgDraw(lines, screen, shown, k, back) {         // -> a canvas, k p
     if (back) g.drawImage(back, 0, 0, c.width, c.height);
     ox = (GL4_SCREEN.w - GL4_WIN.w) / 2; oy = GL4_SCREEN.h - GL4_WIN.h - 8;
   }
-  const F = GL.msg4Frame, X = [8, 16, 24, 32, 40], Y = [512, 520, 528, 536], dx = [0, 12, GL4_WIN.w - 12, GL4_WIN.w], dy = [0, 12, GL4_WIN.h - 12, GL4_WIN.h];
+  const F = (GL.msg4Frame || {})[GL.key], X = [8, 16, 24, 32, 40], Y = [512, 520, 528, 536], dx = [0, 12, GL4_WIN.w - 12, GL4_WIN.w], dy = [0, 12, GL4_WIN.h - 12, GL4_WIN.h];
   const sx = [[X[0], X[1]], [X[1], X[2]], [X[3], X[4]]], sy = [[Y[0], Y[1]], [Y[1], Y[2]], [Y[2], Y[3]]];
   if (F) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++)
     g.drawImage(F, sx[i][0], sy[j][0], 8, 8, (ox + dx[i]) * k, (oy + dy[j]) * k, (dx[i + 1] - dx[i]) * k, (dy[j + 1] - dy[j]) * k);
-  g.font = `${24 * k}px "gf-dq4", sans-serif`; g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
+  g.font = `${24 * k}px "${glFamily()}", sans-serif`; g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
   let left = shown == null ? Infinity : shown;
   lines.forEach((l, n) => {
     const part = l.slice(0, Math.max(0, left)); left -= l.length;
@@ -847,13 +845,13 @@ function glMessages4(fresh) {
   const S = (GL.msgs[GL.key] = GL.msgs[GL.key] || { text: "", screen: true, page: 0, back: "" });
   const met = GL.data.models.filter((m) => m.kind === "monsters" && glMet(m) && glBackdrop(m));
   if (!met.some((m) => m.id === S.back)) S.back = met.length ? met[0].id : "";
-  if (!GL.msg4Frame) {                                       // (the game's window: its texture, loaded once)
-    const img = new Image();
-    img.onload = () => { GL.msg4Frame = img; if (GL.kind === "tiles" && box.querySelector(".glmsgtext")) glMessages4(false); };
+  if (!(GL.msg4Frame || {})[GL.key]) {                       // (the game's window: its texture, loaded once)
+    const img = new Image(), key = GL.key;
+    img.onload = () => { GL.msg4Frame = { ...GL.msg4Frame, [key]: img }; if (GL.kind === "tiles" && box.querySelector(".glmsgtext")) glMessages4(false); };
     img.src = `/gallery/${GL.key}/res.MenuTexture.png`;
   }
   box.innerHTML = `<div class="glmsgside">
-      <label class="field"><span class="lbl">${esc(t("gl.msg.text"))}</span><textarea class="glmsgtext" rows="8" spellcheck="false" placeholder="${esc(t("gl.msg.placeholder"))}">${esc(S.text)}</textarea></label>
+      <label class="field"><span class="lbl">${esc(t("gl.msg.text"))}</span><textarea class="glmsgtext" style='font: 24px/1.15 "${glFamily()}", sans-serif' rows="8" spellcheck="false" placeholder="${esc(t("gl.msg.placeholder"))}">${esc(S.text)}</textarea></label>
       <div class="opts" role="radiogroup" aria-label="${esc(t("gl.msg.frame"))}"><button type="button" role="radio" class="opt" data-s="0" aria-checked="${!S.screen}">${esc(t("gl.msg.window"))}</button><button type="button" role="radio" class="opt" data-s="1" aria-checked="${S.screen}">${esc(t("gl.msg.screen"))}</button></div>
       <div class="glmsgscreen"${S.screen ? "" : " hidden"}>${met.length ? `<label class="field glmsgback"><span class="lbl">${esc(t("gl.msg.back"))}</span><select class="sel">${
         met.map((m) => `<option value="${esc(m.id)}"${m.id === S.back ? " selected" : ""}>${esc(glName(m))}</option>`).join("")}</select></label>` : `<p class="muted small">${esc(t("gl.unmet"))}</p>`}</div>
@@ -906,7 +904,6 @@ function glMessages4(fresh) {
   GL.msgResize.observe(stage);
   show();
   glGameFontReady().then(() => cv.isConnected && show());
-  if (fresh) animateIn(box, 0);
 }
 // the Designer's map as an image: the map and its characters, k pixels a pixel
 function glEdPicture(k) {

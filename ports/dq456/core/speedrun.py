@@ -22,12 +22,12 @@ from ports.dq456.persistence import achievements as A
 # the key moments, the story's end the last
 MOMENTS = {'dq4': ('prologue', 'psaros_pawn', 'chapter_1', 'master_kung', 'tourney', 'chapter_2', 'own_shop', 'chapter_3', 'balzack', 'chapter_4', 'sisters_join', 'torneko_joins',
                    'three_lights', 'marquis', 'ragnar_joins', 'baalzack', 'zenith_helm', 'zenith_shield', 'zenith_armour', 'estark', 'zenith_sword', 'nadiria_guardians', 'psaro'),
-           'dq5': ('sabrecub', 'gold_orb', 'winter_queen', 'generation_2', 'ras_mirror', 'faux_dowager', 'pankraz_letter', 'zenith_sword', 'circle_fire', 'circle_water',
-                   'zenith_shield', 'sancho', 'royal_insignia', 'kon', 'generation_3', 'twins', 'dr_agon', 'dragon_eyes', 'bjorn', 'slon', 'dragon_orb', 'tintinnabulum', 'zenith_helm',
-                   'ladja_1', 'queen_ferz', 'korol', 'zenith_armour', 'circle_life', 'ladja_2', 'nimzo'),
-           'dq6': ('spirit_crown', 'carver', 'tower_sentry', 'bloodcreeper', 'dream_dew', 'milly', 'grrrgoyle', 'ras_mirror', 'murdaw_dream', 'nevan', 'murdaw', 'vocation', 'ashlynn', 'amos',
-                   'brutus', 'jamirus', 'tests', 'spiegel', 'flying_carpet', 'loreleis_harp', 'gracos', 'ramias', 'orgo', 'valora', 'sebath', 'demons_at_arms', 'stormsgate', 'dhuran',
-                   'celestial_reins', 'averill', 'blackmar', 'mortamor')}
+           'dq5': ('gold_orb', 'sabrecub', 'winter_queen', 'generation_2', 'pankraz_letter', 'zenith_sword', 'ras_mirror', 'faux_dowager', 'circle_fire', 'circle_water',
+                   'zenith_shield', 'sancho', 'royal_insignia', 'kon', 'generation_3', 'twins', 'zenith_helm', 'dr_agon', 'bjorn', 'dragon_eyes', 'slon', 'ladja_1',
+                   'dragon_orb', 'tintinnabulum', 'zenith_armour', 'queen_ferz', 'korol', 'circle_life', 'ladja_2', 'nimzo'),
+           'dq6': ('spirit_crown', 'tower_sentry', 'carver', 'bloodcreeper', 'dream_dew', 'milly', 'grrrgoyle', 'ashlynn', 'ras_mirror', 'murdaw_dream', 'nevan', 'murdaw',
+                   'vocation', 'amos', 'brutus', 'jamirus', 'tests', 'spiegel', 'loreleis_harp', 'gracos', 'flying_carpet', 'orgo', 'valora', 'demons_at_arms',
+                   'sebath', 'ramias', 'stormsgate', 'dhuran', 'celestial_reins', 'averill', 'blackmar', 'mortamor')}
 GAMES = tuple(MOMENTS)              # the games whose end it knows
 BROKEN = ("savestate", "replay", "accelerator", "battle_speed", "text_speed", "cheats", "difficulty", "challenges", "randomizer", "interrupted")
 WRITE_EVERY = 30.0                  # seconds between two writes of a running timer (the hub shows it running meanwhile)

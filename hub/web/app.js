@@ -200,6 +200,20 @@ function holdLeft(el) {
   }
   return left;
 }
+// (the settings: fewer animations)
+const noMotion = () => $("app").dataset.motion === "reduced";
+// a change of the page, what was there fading into what comes, what is the same in both still (the browser's own view transitions: style.css ::view-transition)
+// (moves: the parts that go from one place to another meanwhile, named in style.css under [data-moves])
+function smoothly(change, moves) {
+  if (!document.startViewTransition || document.hidden || noMotion()) return change();
+  const root = document.documentElement;
+  if (moves) root.dataset.moves = moves;
+  const v = document.startViewTransition(change), over = () => { if (moves) delete root.dataset.moves; };
+  v.ready.catch(() => {}); v.finished.then(over, over);      // (cut short by the next one, or the window hidden since)
+  return v.updateCallbackDone;
+}
+// what was just changed on the page is on the screen (a tab lit before what it shows is drawn)
+const painted = () => new Promise((ok) => (document.hidden ? ok() : requestAnimationFrame(() => setTimeout(ok))));
 // what box shows kept in sight while draw() makes it again, until all of it is there (30 s at most: then as it is)
 async function hold(box, draw) {
   if (!box) return draw();
@@ -226,10 +240,13 @@ async function hold(box, draw) {
     if (HOLD.waits === waits) HOLD.waits = was;
     holdCorner(-1);
   }
-  if (box._hold !== token) return r;
-  box._hold = null;
-  box.classList.remove("holding");
-  if (box._snap) { box._snap.remove(); box._snap = null; }
+  const shown = () => {
+    if (box._hold !== token) return;
+    box._hold = null;
+    box.classList.remove("holding");
+    if (box._snap) { box._snap.remove(); box._snap = null; }
+  };
+  await (box._snap ? smoothly(shown) : shown());
   return r;
 }
 // a copy of what box shows, over it (its canvases' pictures, its videos' frames), nothing in it answering
@@ -246,7 +263,7 @@ function holdSnap(box) {
     try { cv.getContext("2d").drawImage(o, 0, 0); } catch (e) { /* (no frame yet) */ }
     v.replaceWith(cv);
   });
-  c.classList.add("holdsnap"); c.classList.remove("holding", "enter", "from-left", "from-right", "from-below"); c.inert = true; c.setAttribute("aria-hidden", "true");
+  c.classList.add("holdsnap"); c.classList.remove("holding"); c.inert = true; c.setAttribute("aria-hidden", "true");
   Object.assign(c.style, fixed ? { position: "fixed", left: r.left + "px", top: r.top + "px" } : { position: "absolute", left: box.offsetLeft + "px", top: box.offsetTop + "px" },
     { width: box.offsetWidth + "px", height: box.offsetHeight + "px", boxSizing: "border-box", margin: "0", zIndex: getComputedStyle(box).zIndex === "auto" ? 6 : getComputedStyle(box).zIndex, pointerEvents: "none" });
   box.after(c);
@@ -298,6 +315,15 @@ function introShow(name) {
   };
   show(0);
 }
+
+// A window or a list closed goes out as it came in ("leaving", no longer "modal": nothing takes it for an open one)
+document.addEventListener("DOMContentLoaded", () => new MutationObserver((all) => all.forEach(({ removedNodes, nextSibling }) => removedNodes.forEach((x) => {
+  if (!x.classList || !x.classList.contains("modal") || noMotion()) return;
+  x.classList.replace("modal", "leaving"); x.inert = true;
+  x.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+  $("app").insertBefore(x, nextSibling && nextSibling.parentNode === $("app") ? nextSibling : null);
+  x.addEventListener("animationend", (ev) => { if (ev.target === x) x.remove(); });
+}))).observe($("app"), { childList: true }));
 
 // A list to choose from under its button (a language, a file...): items [{value, label, sub}]; pick(value) once chosen.
 // An item {add: true} is an action at the end of the list, always in sight (a language added).
@@ -362,6 +388,74 @@ function placeMarker(box, el, axis, instant) {
   } else apply(pos);
   MARKS[id] = pos;
 }
+// A part of the page drawn again over itself: what is the same stays (its focus, its place, its transitions go on), only what differs is changed
+const nodeKey = (n) => n.nodeName + (n.dataset ? [n.id, n.dataset.id, n.dataset.of, n.dataset.kind, n.dataset.group, n.dataset.flag, n.dataset.set, n.getAttribute("role") === "switch" ? "" : n.dataset.value].join("|") : "");
+function redraw(box, html) {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  const patch = (a, b) => {
+    const had = new Map();
+    for (const n of a.childNodes) had.set(nodeKey(n), [...(had.get(nodeKey(n)) || []), n]);
+    let at = a.firstChild;
+    for (const n of [...b.childNodes]) {
+      const o = (had.get(nodeKey(n)) || []).shift();
+      if (!o) { a.insertBefore(n, at); continue; }
+      if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; } else if (!o.isEqualNode(n)) {
+        if (o.nodeName === "IMG" && o.classList.contains("ok") && o.getAttribute("src") === n.getAttribute("src")) n.classList.add("ok");
+        for (const { name } of [...o.attributes]) if (!n.hasAttribute(name) && name !== "data-arrows") o.removeAttribute(name);
+        for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+        if (o.nodeName === "INPUT" && o !== document.activeElement) o.value = n.value;
+        patch(o, n);
+      }
+      if (o === at) at = at.nextSibling; else a.insertBefore(o, at);
+    }
+    for (const left of had.values()) left.forEach((n) => n.remove());
+  };
+  patch(box, page.content);
+}
+// a part that opens or closes in its place: its height, from one to the other
+const roll = (el, from, to) => el.animate([[from, from && 1], [to, to && 1]].map(([h, o]) => ({ height: h + "px", opacity: o, overflow: "hidden" })), { duration: 220, easing: EASE });
+const EASE = "cubic-bezier(.3, .7, .2, 1)";
+// Another sheet in a place: the one that was there fades over it, what it holds coming from the side of the list it is on (way: 1, further; -1, before) -> it
+function swap(place, html, way) {
+  const old = noMotion() ? null : place.firstElementChild, scene = old && old.contains(M4.cv) && M4.cv, size = old && { width: old.offsetWidth + "px", height: old.offsetHeight + "px", left: old.offsetLeft + "px", top: old.offsetTop - place.scrollTop + "px" }, y = old && old.scrollTop;
+  while (place.lastChild && place.lastChild !== old) place.lastChild.remove();
+  if (scene) {                                              // (the scenery's only canvas goes on to the new one: its picture stays)
+    const cv = Object.assign(document.createElement("canvas"), { className: scene.className, width: scene.width, height: scene.height });
+    cv.style.cssText = scene.style.cssText;
+    M4.again();
+    cv.getContext("2d").drawImage(scene, 0, 0);
+    scene.replaceWith(cv);
+  }
+  place.insertAdjacentHTML("afterbegin", html);
+  place.scrollTop = 0;
+  const el = place.firstElementChild;
+  if (old) {
+    old.inert = true; delete old.dataset.v; old.classList.add("going"); Object.assign(old.style, size); old.scrollTop = y;
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => old.remove();
+    for (const x of el.children) x.animate([{ transform: `translateY(${12 * (way || 1)}px)` }, { transform: "none" }], { duration: 260, easing: EASE });
+  }
+  return el;
+}
+// The mark of what is chosen in a list slides from the one chosen before to it: its own look, whatever the theme, drawn between the list and its texts
+function glide(box, sel) {
+  const el = box.isConnected && box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]))`), was = box._mark;
+  if (!el || !el.offsetWidth) { box._mark = null; return; }
+  const a = box.getBoundingClientRect(), r = el.getBoundingClientRect(), at = { x: r.left - a.left + box.scrollLeft - box.clientLeft, y: r.top - a.top + box.scrollTop - box.clientTop, w: r.width, h: r.height };
+  if (box._gliding && Math.abs(box._mark.x - at.x) + Math.abs(box._mark.y - at.y) < 1) return;
+  box._mark = { ...at, el, who: JSON.stringify(el.dataset) };
+  if (box._gliding) box._gliding.finish();
+  if (!was || was.who === box._mark.who || noMotion() || was.y + was.h < box.scrollTop || was.y > box.scrollTop + box.clientHeight) return;
+  for (let p = el.parentElement; p !== box; p = p.parentElement) if (!/, 0\)$/.test(getComputedStyle(p).backgroundColor)) return;      // (in a panel of its own in the list: it would pass behind it)
+  const { background, border, borderRadius, boxShadow } = getComputedStyle(el), g = document.createElement("i");
+  g.className = "glide"; g.setAttribute("aria-hidden", "true");
+  Object.assign(g.style, { left: at.x + "px", top: at.y + "px", width: at.w + "px", height: at.h + "px", background, border, borderRadius, boxShadow });
+  box.append(g); box.classList.add("glides"); el.classList.add("glided");
+  const from = { transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, to = { transform: "none" };
+  if (Math.abs(was.w - at.w) + Math.abs(was.h - at.h) > 1) { Object.assign(from, { width: was.w + "px", height: was.h + "px" }); Object.assign(to, { width: at.w + "px", height: at.h + "px" }); }
+  box._gliding = g.animate([from, to], { duration: 220, easing: EASE });
+  box._gliding.onfinish = () => { box._gliding = null; g.remove(); el.classList.remove("glided"); box.classList.remove("glides"); };
+}
 // The wheel on a row of tabs (only the workshop's files since the same evening, and its cards):
 // up, the tab on the left; down, the one on the right. A notch of a
 // mouse's wheel is one tab; a trackpad's stroke (its events close together, its glide included) one tab too.
@@ -394,7 +488,12 @@ const seenSoundBase = (s) => (s && typeof s.sound_base === "number" ? s.sound_ba
 // (a text as it is looked for: without its accents nor its capitals)
 const seekable = (x) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 // what is shown by hand whatever was played: the hub's setting {game: [a part, or one thing's key]} (bonus.js GL_TAB_OF)
-const unlocked = (game, tab) => !!(((APP.settings && APP.settings.unlocked) || {})[game] || []).includes(tab);
+const BY_HAND = new WeakMap();                                // (each game's list, as a set)
+function unlocked(game, tab) {
+  const all = ((APP.settings && APP.settings.unlocked) || {})[game];
+  if (all && !BY_HAND.has(all)) BY_HAND.set(all, new Set(all));
+  return !!all && BY_HAND.get(all).has(tab);
+}
 async function setUnlocked(game, tab, on) {
   const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, tabs = new Set(all[game] || []);
   if (on) tabs.add(tab); else tabs.delete(tab);
@@ -414,44 +513,6 @@ const skeleton = {
   detail: () => `<div class="skel" aria-busy="true"><span class="sk"></span><span class="sk line"></span></div>`,
   rows: (n = 9) => `<div class="skel" aria-busy="true">${'<span class="sk sk-row"></span>'.repeat(n)}</div>`,                   // (the jukebox's tracks)
 };
-// A tab's parts at the places they had last time (its loading as it will be drawn): their blocks once
-// it was drawn (skKeep: its cards, rows, panels, buttons, labels..., what showed of it without scrolling; kept in this
-// browser, the game's own, else the last game's), drawn again there while it loads (skAt; the box's width fitted to now).
-const SK_PARTS = {
-  settings: ".gcard",
-  jukebox: ".jsec > h3, .jrow > *, .jctl > *, .jnames > *, .jseekrow > *, .jvol > *",
-  any: "section, li, button, canvas, img, h2, h3, input, select, p, .panel, .lbl, .jseekbox",
-};
-function skKeep(box, key, kind) {
-  if (!box || !box.isConnected || box.offsetParent === null || box.querySelector(".sk, .skabs")) return;
-  const at = box.getBoundingClientRect(), H = box.clientHeight, top = box.scrollTop, picked = [], r = [];
-  for (const el of box.querySelectorAll(SK_PARTS[kind] || SK_PARTS.any)) {
-    if (picked.some((p) => p.contains(el))) continue;
-    let e = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2);    // (seen: not scrolled away nor under another part)
-    if (!hit || !(el.contains(hit) || hit.contains(el))) continue;
-    if (!el.matches("button, input, select, canvas, img, li, section, .panel, .glshopbar, .art-slot") && el.textContent.trim()) {
-      const g = document.createRange(); g.selectNodeContents(el);                 // (a text: its words' width, not its line's)
-      const w = g.getBoundingClientRect(); if (w.width) e = w;
-    }
-    const y = Math.round(e.top - at.top + top);
-    if (e.width < 4 || e.height < 4 || y >= H || y + e.height <= 0) continue;
-    picked.push(el);
-    r.push([Math.round(e.left - at.left), y, Math.round(e.width), Math.round(Math.min(e.height, H - y))]);
-    if (r.length >= 90) break;
-  }
-  if (!r.length) return;
-  const v = JSON.stringify({ w: box.clientWidth, r });
-  store("hub.sk." + key, v); store("hub.sk.*|" + key.split("|")[1], v);
-}
-function skAt(key, width) {
-  let s = null;
-  for (const k of [key, "*|" + key.split("|")[1]]) { try { s = JSON.parse(store("hub.sk." + k) || "null"); } catch (e) { s = null; } if (s && s.r) break; }
-  if (!s || !s.r || !s.r.length) return "";
-  const f = width && s.w ? Math.min(1, width / s.w) : 1, h = Math.max(...s.r.map((b) => b[1] + b[3]));
-  return `<div class="skabs" aria-busy="true" style="height:${h}px">${s.r.map(([x, y, w, bh]) =>
-    `<span class="sk" style="left:${Math.round(x * f)}px;top:${y}px;width:${Math.round(w * f)}px;height:${bh}px"></span>`).join("")}</div>`;
-}
 
 // --- the menu on the left: every main game (a game: its versions on every platform, the catalogue's games of one series), then the spin-offs
 // by family; each shown as on the platform chosen for it (its picture, its title: Dragon Warrior on the NES), with its state; folded, the
@@ -492,10 +553,10 @@ function sideAt(key) {
 // a game's small picture: its icon, else its box art, else its number
 function tilePic(e) { const code = (APP.settings.game_languages || {})[e.key]; return pic(e, "icon", "", code) || pic(e, "cover", "", code); }
 function sideTile(el, e) { const img = tilePic(e); el.style.backgroundImage = img ? `url('${img}')` : ""; el.textContent = img ? "" : e.mark; }
-function sideRender() {
+function sideRender(pressed) {      // (pressed: a head was, its list rolls open or closed)
   const box = $("side-games");
   if (!box || !SIDE.lib) return;
-  const at = box.contains(document.activeElement) && document.activeElement.dataset.id, mini = $("app").classList.contains("folded"), here = ["library", "translation", "studio"].includes(APP.current);
+  const mini = $("app").classList.contains("folded"), here = ["library", "translation", "studio"].includes(APP.current);
   const all = sideSeries(), first = (s) => s.entries.map((e) => e.released || "9").sort()[0], isOpen = (id) => mini || SIDE.open.has(id);
   const item = (s) => {
     const e = sideEntry(s), img = tilePic(e), on = here && s.entries.some((x) => x.key === SIDE.at);
@@ -505,20 +566,27 @@ function sideRender() {
   const family = ([f]) => {
     const list = [...all.values()].filter((s) => !SIDE_MAIN.includes(s.id) && sideFamily(s.id) === f), name = t("side.fam." + f), open = SIDE.open.has(f) && !mini;
     return !list.length ? "" : `<button type="button" class="sitem sfam" data-id="${f}" aria-expanded="${open}" title="${esc(name)}"><span class="stile">${esc(name.charAt(0))}</span>
-      <span class="stext"><span class="sname">${esc(name)}</span><span class="sstate">${list.length}</span></span><span class="caret">▾</span></button>${open ? `<div class="sfamlist">${list.sort((a, b) => first(a).localeCompare(first(b))).map(item).join("")}</div>` : ""}`;
+      <span class="stext"><span class="sname">${esc(name)}</span><span class="sstate">${list.length}</span></span><span class="caret">▾</span></button>${open ? `<div class="sfamlist" data-of="${f}">${list.sort((a, b) => first(a).localeCompare(first(b))).map(item).join("")}</div>` : ""}`;
   };
-  const group = (id, label, body) => (body ? `<h2 class="sgrph"><button type="button" class="sitem slbl sgrp" data-id="${id}" aria-expanded="${isOpen(id)}"><span>${esc(label)}</span><span class="caret">▾</span></button></h2>${isOpen(id) ? body : ""}` : "");
-  box.innerHTML = group("main", t("side.main"), SIDE_MAIN.filter((id) => all.has(id)).map((id) => item(all.get(id))).join("")) + group("spin", t("side.spinoff"), SIDE_FAMILIES.map(family).join(""));
+  const group = (id, label, body) => (body ? `<h2 class="sgrph"><button type="button" class="sitem slbl sgrp" data-id="${id}" aria-expanded="${isOpen(id)}"><span>${esc(label)}</span><span class="caret">▾</span></button></h2>${isOpen(id) ? `<div class="sgrpl" data-of="${id}">${body}</div>` : ""}` : "");
+  const had = pressed && !noMotion() && new Map([...box.querySelectorAll("[data-of]")].map((e) => [e.dataset.of, [e, e.offsetHeight]]));
+  redraw(box, group("main", t("side.main"), SIDE_MAIN.filter((id) => all.has(id)).map((id) => item(all.get(id))).join("")) + group("spin", t("side.spinoff"), SIDE_FAMILIES.map(family).join("")));
   box.querySelectorAll(".sgame").forEach((b) => (b.onclick = () => { const k = sideEntry(all.get(b.dataset.id)).key; if (SIDE.go) SIDE.go(k); else go("#/library/" + k); }));
   box.querySelectorAll(".sgrp, .sfam").forEach((b) => (b.onclick = () => {
     const id = b.dataset.id;
-    if (mini) { SIDE.open.add("spin").add(id); return sideFold(false); }       // (folded: the menu opens on the family)
+    if (mini) { SIDE.open.add("spin").add(id); return smoothly(() => sideFold(false), "side"); }       // (folded: the menu opens on the family)
     if (!SIDE.open.delete(id)) SIDE.open.add(id);
-    sideRender();
-    if (SIDE.open.has(id)) box.querySelector(`[data-id="${id}"]`).scrollIntoView({ block: "start" });    // (what it opens in sight)
+    sideRender(true);
   }));
   arrowList(box, ".sitem");
-  if (at) { const b = box.querySelector(`[data-id="${at}"]`) || box.querySelector(".sitem"); if (b) b.focus(); }
+  if (!had) return;
+  for (const e of box.querySelectorAll("[data-of]")) if (!had.delete(e.dataset.of)) roll(e, 0, e.offsetHeight).onfinish = () => box.querySelector(`[data-id="${e.dataset.of}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });      // (opened: then in sight)
+  for (const [id, [e, height]] of had) {                     // (closed)
+    const head = box.querySelector(`[data-id="${id}"]`);
+    if (!head) continue;
+    e.inert = true; (head.closest("h2") || head).after(e);
+    roll(e, height, 0).onfinish = () => e.remove();
+  }
 }
 // the menu's game before or after the one shown (the translator's LT / RT)
 function sideStep(d) {
@@ -554,13 +622,6 @@ function platTabs(box, entries, at, pick) {
     e.plat.logo ? `<img src="/art/platforms/${encodeURIComponent(e.plat.logo)}" alt="${esc(e.plat.name)}">` : esc(shortPlatform(e.plat))}${e.edition ? `<span class="ed">${esc(e.edition)}</span>` : ""}</button>`).join("") + `<span class="marker"></span>`;
   box.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => { if (b.dataset.key !== at) pick(b.dataset.key); }));
   placeMarker(box, box.querySelector("[aria-selected=true]"), "x", first);
-}
-
-function animateIn(el, dir) {
-  if (!el || $("app").dataset.motion === "reduced") return;
-  el.classList.remove("enter", "from-left", "from-right");
-  void el.offsetWidth;
-  el.classList.add("enter", dir < 0 ? "from-left" : dir > 0 ? "from-right" : "from-below");
 }
 
 // --- settings: the look (theme.css, themes.json: every element of every theme a choice of its own, a
@@ -611,10 +672,13 @@ let lookTimer = 0;
 function screenLook() {
   clearTimeout(lookTimer);
   lookTimer = setTimeout(() => {
-    const cs = getComputedStyle($("app")), frame = document.querySelector("#side .slogo .lf");
+    const cs = getComputedStyle($("app")), probe = $("app").appendChild(Object.assign(document.createElement("i"), { hidden: true }));
+    probe.style.color = "var(--accent)";
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
     const pat = $("app").dataset.anim && $("app").dataset.anim !== "aucune" ? getComputedStyle($("app"), "::before") : cs;   // (a moving pattern: on its own layer)
     const d = $("app").dataset, attrs = Object.fromEntries(["theme", ...LOOKS.elements, "light", "pcmode"].filter((k) => d[k]).map((k) => [k, d[k]]));
-    const look = { bg: cs.backgroundColor, page: pat.backgroundImage, size: pat.backgroundSize, text: cs.color, accent: frame ? getComputedStyle(frame).fill : "", font: cs.fontFamily, attrs };
+    const look = { bg: cs.backgroundColor, page: pat.backgroundImage, size: pat.backgroundSize, text: cs.color, accent, font: cs.fontFamily, attrs };
     const was = JSON.stringify((APP.settings && APP.settings.screen) || {});
     if (JSON.stringify(look) !== was) api("set_screen_look", { look }).then((kept) => { APP.settings.screen = kept; }).catch(() => {});
   }, 1000);
@@ -758,8 +822,13 @@ function route() {
   const changed = APP.shown !== name, first = APP.shown === undefined;
   APP.shown = name; APP.entered = changed;                       // (a page entered, not shown again: its places by default)
   // (another page: the one shown stays until it is all there, app.js hold)
-  const showing = hold($("view"), () => { if (changed && !first) $("view").innerHTML = ""; return v.show(APP.args); });
-  sideRender();                                               // (as the view wants it: the translator's games)
+  const show = () => {
+    const shown = hold($("view"), () => { if (changed && !first) $("view").innerHTML = ""; return v.show(APP.args); });
+    sideRender();                                             // (as the view wants it: the translator's games)
+    return shown;
+  };
+  if (name === "library" && !first) sideAt(parts.slice(1, 3).join("/"));      // (the game chosen lit at once)
+  const turn = (APP.turn = (APP.turn || 0) + 1), showing = first ? show() : painted().then(() => (turn === APP.turn ? show() : null));
   Promise.resolve(showing).then(() => {                       // (a reload: what the view kept, once it is shown)
     const h1 = $("view").querySelector("h1"), at = document.activeElement;
     if (!first && h1 && APP.current === name && (at === document.body || at.closest(".side"))) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }     // (the page asked: the keyboard goes on from its title)
@@ -868,7 +937,13 @@ function slideRow(row) {
 function arrowList(box, sel, pick, across) {
   const rows = () => [...box.querySelectorAll(sel)], stop = (row) => rows().forEach((b) => (b.tabIndex = b === row ? 0 : -1));
   stop(box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current])`) || box.querySelector(sel));
-  if (!box.dataset.arrows) { box.dataset.arrows = 1; box.addEventListener("focusin", (ev) => { const row = ev.target.closest(sel); if (row) stop(row); }); }
+  if (!box.dataset.arrows) {
+    box.dataset.arrows = 1;
+    box.addEventListener("focusin", (ev) => { const row = ev.target.closest(sel); if (row) stop(row); });
+    const look = () => { if (!box._looks) box._looks = requestAnimationFrame(() => { box._looks = 0; glide(box, sel); }); };
+    new MutationObserver(look).observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-pressed", "aria-selected", "aria-checked", "aria-current"] });
+    look();
+  }
   box.onkeydown = (ev) => {
     const list = rows(), i = list.indexOf(document.activeElement), line = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
     let to = { [across ? "ArrowRight" : "ArrowDown"]: i + 1, [across ? "ArrowLeft" : "ArrowUp"]: i - 1, Home: 0, End: list.length - 1 }[ev.key];
@@ -1140,7 +1215,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   applyTheme(APP.settings);
   await Promise.all([setLanguage(APP.settings.language), uiFonts()]);
   sideFold(store("hub.side.mini") === "1");
-  $("side-fold").onclick = () => sideFold(!$("app").classList.contains("folded"));
+  $("side-fold").onclick = () => smoothly(() => sideFold(!$("app").classList.contains("folded")), "side");
   $("find-open").onclick = findOpen;
   $("mode-switch").onclick = modeSwitch;
   if (DARK_PC) DARK_PC.addEventListener("change", () => {      // (the PC's mode changed: followed at once, Appearance too)

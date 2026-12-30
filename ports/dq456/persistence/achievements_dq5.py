@@ -25,16 +25,16 @@ SPELLS = 56                                                   # the spells its c
 
 LIST = (
     # --- the story ---
-    ("sabrecub", 5, ("joined_any", (16, 17, 18))),
     ("gold_orb", 10, ("owned", 203)),
+    ("sabrecub", 5, ("joined_any", (16, 17, 18))),
     ("winter_queen", 15, ("beaten", 227)),
     ("herald", 5, ("owned", 195)),
     ("generation_2", 15, ("chapter", 2)),
-    ("ras_mirror", 10, ("owned", 193)),
-    ("faux_dowager", 15, ("beaten", 64)),
+    ("first_recruit", 5, ("events", "kind.", 1)),
     ("pankraz_letter", 10, ("owned", 211)),
     ("zenith_sword", 15, ("owned_any", ZENITH_SWORD)),
-    ("first_recruit", 5, ("events", "kind.", 1)),
+    ("ras_mirror", 10, ("owned", 193)),
+    ("faux_dowager", 15, ("beaten", 64)),
     ("sabrecat", 15, ("joined_any", (19, 20, 21))),
     ("pankraz_sword", 10, ("owned", 13)),
     ("zoombloom", 5, ("owned", 196)),
@@ -47,19 +47,19 @@ LIST = (
     ("kon", 15, ("beaten", 17)),
     ("generation_3", 15, ("chapter", 3)),
     ("twins", 10, ("joined_all", (13, 14), None)),
+    ("zenith_helm", 10, ("owned", 151)),
     ("flying_carpet", 5, ("owned", 190)),
-    ("faerie_horn", 5, ("owned", 198)),
     ("dr_agon", 5, ("joined", 15)),
-    ("dragon_eyes", 10, ("owned_all", (201, 202))),
+    ("faerie_horn", 5, ("owned", 198)),
     ("bjorn", 20, ("beaten", 228)),
+    ("dragon_eyes", 10, ("owned_all", (201, 202))),
     ("slon", 15, ("beaten", 82)),
+    ("ladja_1", 20, ("beaten", 87)),
     ("dragon_orb", 15, ("owned", 205)),
     ("tintinnabulum", 10, ("owned", 191)),
-    ("zenith_helm", 10, ("owned", 151)),
-    ("ladja_1", 20, ("beaten", 87)),
+    ("zenith_armour", 10, ("owned", 114)),
     ("queen_ferz", 15, ("beaten", 88)),
     ("korol", 20, ("beaten", 230)),
-    ("zenith_armour", 10, ("owned", 114)),
     ("bianca", 15, ("joined_all", (4,), 3)),
     ("nera", 15, ("joined_all", (9,), 3)),
     ("debora", 15, ("joined_all", (10,), 3)),
@@ -140,7 +140,7 @@ LIST = (
     ("rd_spells", 15, ("end", "rd_spells")),
 )
 # the sections of the list shown: the achievement each one begins with
-SECTIONS = {"sabrecub": "story", "jackpot": "games", "first_victory": "battles", "level_20": "levels", "treasure_c": "collection",
+SECTIONS = {"gold_orb": "story", "jackpot": "games", "first_victory": "battles", "level_20": "levels", "treasure_c": "collection",
             "no_zenith_sword": "feats", "hard_exp": "difficulty", "ch_no_purchases": "challenges", "rd_items": "randomizer"}
 POINTS = {a: p for a, p, _ in LIST}
 TOTAL = sum(POINTS.values())

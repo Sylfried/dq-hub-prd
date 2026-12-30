@@ -76,12 +76,13 @@ function glShopOne(s, name, at = 0) {
 }
 // its place as the game shows it, its keeper in the middle: DQ IV's in 3D (maps4.js), Dragon Warrior's by its blocks
 function glShopScene(box, s, at) {
-  if (GL.data.maps4) return m4Shot(box, s.map, s.lists[at].ch[0], s);
-  const m = s.m, W = Math.min(15, m.w), H = Math.min(8, m.h), x0 = Math.max(0, Math.min(m.w - W, s.who.x - (W >> 1))), y0 = Math.max(0, Math.min(m.h - H, s.who.y - 3));
+  if (GL.data.maps4) return m4Live(box, s.map, s.lists[at].ch[0], s);
+  const d = devicePixelRatio || 1, bw = box.clientWidth, bh = box.clientHeight, few = s.k && ((side) => Math.ceil(side / 16 / s.k * d));       // (s.k: that many pixels of the screen one of the game, as much of the place as there is room for)
+  const m = s.m, W = Math.min(few ? few(bw) : 15, m.w), H = Math.min(few ? few(bh) : 8, m.h), x0 = Math.max(0, Math.min(m.w - W, s.who.x - (W >> 1))), y0 = Math.max(0, Math.min(m.h - H, s.who.y - (H >> 1) + 1));
   const cv = document.createElement("canvas"), g = cv.getContext("2d"), one = document.createElement("canvas"), map = glMapCanvas(m, undefined, true), models = new Map(GL.data.models.filter((x) => x.kind === "characters").map((x) => [x.id, x]));
-  const d = devicePixelRatio || 1, bw = box.clientWidth, bh = box.clientHeight, k = Math.ceil(Math.max(bw / W, bh / H) / 16 * d - 1e-6) / d;      // (over the whole place, a pixel of the game a whole number of the screen's)
+  const k = s.k ? s.k / d : Math.ceil(Math.max(bw / W, bh / H) / 16 * d - 1e-6) / d;      // (over the whole place, a pixel of the game a whole number of the screen's)
   cv.width = W * 16; cv.height = H * 16; box.append(cv);
-  const mid = (room, side, at) => Math.round(Math.min(0, Math.max(room - side * 16 * k, room / 2 - (at + 0.5) * 16 * k)) * d) / d + "px";      // (its keeper in the middle, but at the map's edge)
+  const mid = (room, side, at) => Math.round((side * 16 * k < room ? (room - side * 16 * k) / 2 : Math.min(0, Math.max(room - side * 16 * k, room / 2 - (at + 0.5) * 16 * k))) * d) / d + "px";      // (its keeper in the middle, but at the map's edge)
   Object.assign(cv.style, { width: cv.width * k + "px", height: cv.height * k + "px", left: mid(bw, W, s.who.x - x0), top: mid(bh, H, s.who.y - y0) });
   const draw = () => {
     if (!cv.isConnected) return;
@@ -117,7 +118,7 @@ function glShopList(fresh) {
     index.forEach((x, k) => (k === i ? x.setAttribute("aria-current", "true") : x.removeAttribute("aria-current"))); pick.value = i;
     if (index[i].offsetTop < nav.scrollTop || index[i].offsetTop + index[i].offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = index[i].offsetTop - nav.clientHeight / 2;
   };
-  const go = (i) => { mark(i); parts[i].scrollIntoView({ block: "start", behavior: $("app").dataset.motion === "reduced" ? "auto" : "smooth" }); };
+  const go = (i) => { mark(i); parts[i].scrollIntoView({ block: "start", behavior: noMotion() ? "auto" : "smooth" }); };
   index.forEach((b) => (b.onclick = () => go(+b.dataset.p)));
   pick.onchange = () => go(+pick.value);
   if (index.length) arrowList(nav, "button");
@@ -143,6 +144,7 @@ function glShopList(fresh) {
     const press = el.querySelector(".glpress");
     if (press) press.onclick = () => (unmet ? glUnveil(el.dataset.v) : glHide(el.dataset.v));
   });
-  glNear(box, box.querySelectorAll(".gsb:not(.unmet)"), (el) => glShopScene(el.querySelector(".gsscene"), by.get(el.dataset.v)[0], 0));
-  if (fresh) { box.scrollTop = 0; animateIn(box, 0); }
+  const chosen = (el) => +(el.querySelector('.gswhen [aria-checked="true"]') || { dataset: { l: 0 } }).dataset.l;
+  glNear(box, box.querySelectorAll(".gsb:not(.unmet)"), (el) => glShopScene(el.querySelector(".gsscene"), by.get(el.dataset.v)[0], chosen(el)), GL.data.maps4 && ((el) => m4Rest(el.querySelector(".gsscene"))));
+  if (fresh) box.scrollTop = 0;
 }

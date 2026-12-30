@@ -2,11 +2,11 @@
 "use strict";
 
 // the part of the game a thing is in, by its key's first word ("enemy.12")
-const GL_TAB_OF = { maps: "maps", map: "maps", journal: "journal", ach: "achievements", item: "items", shop: "shops", enemy: "monsters", drop: "monsters", zone: "monsters", music: "jukebox", sound: "jukebox" };
+const GL_TAB_OF = { maps: "maps", map: "maps", journal: "journal", ach: "achievements", item: "items", shop: "shops", enemy: "monsters", drop: "monsters", zone: "monsters", music: "jukebox", sound: "jukebox", ally: "allies", skill: "skills" };
 // What is still hidden in a game: as it is played, or all of it shown (its settings, for the whole game; each part's own buttons, glEvery). Back to
 // the first one, what was revealed by hand is hidden again, and the maps show a save again, not the free one. A part unlocked for good by
 // its button (hub/bonus.py unlock) is as if the game had given it: nothing by hand in it, nothing to hide.
-const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "items", "shops", "monsters"];
+const GL_REVEAL = ["achievements", "journal", "maps", "jukebox", "allies", "skills", "items", "shops", "monsters"];
 const glOfficial = (tab) => !!(GL.bonus && (GL.bonus.official || {})[tab]);
 const glOpenTab = (tab) => unlocked(GL.key, tab) || glOfficial(tab);
 // one thing (its key), met or not: its part shown whole by hand, for good or by the game itself (hub/bonus.py opened), or it alone by hand
@@ -26,6 +26,8 @@ const GL_THINGS = {
   journal: () => glJourOf().steps.filter((s) => !s.done && !s.passed).map((s) => ["journal." + s.id, false]),
   maps: () => [["maps", glEndedIn()]],
   jukebox: () => glTracks().map((x) => [jbBonus(x), glPlayed(x)]),
+  allies: () => (GL.data.allies || []).map((a) => ["ally." + a.n, alLevel(a.n) != null]).concat(alJobs().map((j) => ["ally.j" + j.n, alJobMine(j)])),
+  skills: () => skAll().map((s) => [s.key, skMine(s)]),
   items: () => GL.data.items.map((i) => ["item." + i.n, glItemMine(i)]),
   shops: () => glShops().map((s) => ["shop." + s.id, s.seen]),
   monsters: () => GL.data.models.filter((m) => m.kind === "monsters").flatMap((m) => [["enemy." + m.n, glSeenAs(m, "seen")], ...(m.drop && GL.seen.drops ? [["drop." + m.n, GL.seen.drops.includes(m.n)]] : [])])
@@ -94,7 +96,7 @@ const GL_NOEYE_ICON = "M10.6 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 
 const glPointsName = () => (GL.bonus && GL.bonus.points_name) || "";
 function glPointsIcon() {
   const ms = (GL.data && GL.data.models) || [], m = ms.find((x) => x.id === "monster.00") || ms.find((x) => x.kind === "monsters" && x.n === 0);
-  if (m && m.atlas && !m._atlas) (m._asked ||= glAtlases({ models: [m] }).then(() => { glPoints(); if (GL.kind === "achievements") glCards(false); }));     // (its picture: drawn again with it)
+  if (m && m.atlas && !m._atlas) (m._asked ||= glAtlases({ models: [m] }).then(() => { glScore(); if (GL.kind === "achievements") glCards(false); }));     // (its picture: drawn again with it)
   if (!m || (m.atlas && !m._atlas)) return glIcon(GL_STAR, 15);
   if (!m._icon) {
     const img = glImage({ ...m, at: null, _img: null }, 0), w = img.width;                                   // (without its scenery)
@@ -107,14 +109,17 @@ function glPointsIcon() {
   return `<img class="glptsico ok${m.atlas ? " soft" : ""}" src="${m._icon}" alt="">`;     // (shown at once: no fade each time it is drawn again)
 }
 const GL_STAR = "M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z";
-function glPoints() {
-  glSpDraw();
-  const el = $("gl-points"), B = GL.bonus;
+// the score of the game shown, under its version: how far the adventure that went the furthest is, its achievements, its points (every adventure's together)
+function glScore() {
+  if (!PRD) glSpDraw();
+  const el = $("gl-score"), B = GL.bonus;
   if (!el) return;
-  el.hidden = !B;
-  const html = B ? `${glPointsIcon()}<b>${B.earned}</b> ${esc(glPointsName())}` : "";
+  const pct = (a, b) => Math.floor(100 * a / b) + " %", J = B && B.furthest, A = B ? B.achievements : [], won = A.filter((a) => a.done).length, nice = (n) => n.toLocaleString(LANG);
+  const one = (icon, name, value, title) => `<span title="${esc(title)}">${icon}<span class="muted">${esc(name)}</span> <b>${esc(value)}</b></span>`;
+  el.hidden = !A.length;
+  const html = !A.length ? "" : (J ? one(lineIcon(TILE_ICONS.journal), t("gl.score.story"), pct(...J), t("gl.score.story.title") + " : " + t("count.of", { n: J[0], all: J[1] })) : "") +
+    one(lineIcon(TILE_ICONS.achievements), t("gl.achievements"), `${won}/${A.length} (${pct(won, A.length)})`, t("gl.achievements")) + one(glPointsIcon(), t("gl.score.points"), `${nice(B.earned)}/${nice(B.total)}`, glPointsName());
   if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }     // (drawn again only when it changed: no flicker)
-  el.title = B ? t("bonus.points.title", { earned: B.earned, p: glPointsName() }) : "";
 }
 // The game's whole progression back to zero (from Reset after the tabs, its explanation first): its
 // achievements, what playing showed, what was shown by hand, in the hub as in the game.
@@ -171,27 +176,28 @@ function glAchievements(fresh) {
   box.style.backgroundImage = "";
   const viewed = new Set((GL.viewed && GL.viewed.achievements) || []), key = (a) => "ach." + a.id;
   const look = (a) => (a.done ? "done" : a.unearned ? "free" : glOwned(key(a)) ? "todo" : "hid"), hand = (a) => look(a) === "todo" && glByHand("achievements", false, key(a));
-  const icon = (a) => `<span class="glmedi" aria-hidden="true">${look(a) === "hid" ? glIcon(GL_LOCK_ICON, 24) : GL_TROPHY}</span>`;
+  const icon = (a, big = 1) => { const n = all.indexOf(a);     // (its picture on the game's sheet: hub/medals.py)
+    return `<span class="glmedi" aria-hidden="true" style="--big:${big}${B.medals && look(a) !== "hid" ? `;--col:${n % 16};--row:${n >> 4}" data-pic` : '"'}>${look(a) === "hid" ? glIcon(GL_LOCK_ICON, 24) : B.medals ? "" : GL_TROPHY}</span>`; };
   const medal = (a) => { const fresh_ = a.done && !viewed.has(a.id);
     return `<li><button type="button" class="glmed ${look(a)}${fresh_ ? " fresh" : ""}${hand(a) ? " glmanual" : ""}${glCame(key(a), hand(a)) ? " glreveal" : ""}" data-v="${esc(key(a))}" title="${esc(a.name)}">${icon(a)}<span class="glmedn">${esc(a.name)}</span>${newDot(fresh_)}</button></li>`; };
   const sheet = (a) => { const l = look(a), press = l === "hid" ? glPress(true, t("bonus.unveil"), a.name) : hand(a) ? glPress(false, t("bonus.hide"), a.name) : "", done = all.filter((x) => x.done).length;
     const when = a.done ? t("gl.ach.got", { date: new Date(a.done * 1000).toLocaleDateString(LANG, { dateStyle: "long" }) }) : a.unearned ? t("gl.ach.unearned") : "";
-    return `<article class="glachone panel ${l}${press ? " glclick" : ""}${hand(a) ? " glmanual" : ""}" data-v="${esc(key(a))}">${press}${icon(a)}<div><h3 aria-level="2">${esc(a.name)}</h3><p>${l === "hid" ? `<span class="mystery">${GL_UNKNOWN}</span>` : esc(a.desc)}</p>${
-      when ? `<p class="muted small">${esc(when)}</p>` : ""}${PRD ? "" : `<p class="glachpts">${glPointsIcon()}${a.points} ${esc(glPointsName())}</p>`}${a.progress && !a.done ? glShare("", ...a.progress) : ""}</div>
+    return `<article class="glachone panel ${l}${press ? " glclick" : ""}${hand(a) ? " glmanual" : ""}" data-v="${esc(key(a))}">${press}${icon(a, 2)}<div><h3 aria-level="2">${esc(a.name)}</h3><p>${l === "hid" ? `<span class="mystery">${GL_UNKNOWN}</span>` : esc(a.desc)}</p>${
+      when ? `<p class="muted small">${esc(when)}</p>` : ""}<p class="glachpts">${glPointsIcon()}${a.points} ${esc(glPointsName())}</p>${a.progress && !a.done ? glShare("", ...a.progress) : ""}</div>
       ${glShare(t("gl.achievements"), done, all.length)}<button type="button" class="btn icon ghost small glachshut" title="${esc(t("close"))}" aria-label="${esc(t("close"))}">✕</button></article>`; };
   // by section (hub/bonus.py "section", the ports' SECTIONS), each with what is done of it
   const head = (s) => { const [k, n] = s.split("_"); return t("gl.ach.s." + k, { n }); };
-  box.innerHTML = `<div class="glachs"><div class="glcols">${[...new Set(all.map((a) => a.section))].map((s) => {
+  box.innerHTML = `<div class="glachs" style="--s:${96 * Math.max(1, Math.round(0.8 * (devicePixelRatio || 1))) / (devicePixelRatio || 1)}px${B.medals ? `;--sheet:url('${B.medals}')` : ""}"><div class="glcols">${[...new Set(all.map((a) => a.section))].map((s) => {
     const of = all.filter((a) => a.section === s), shown = of.filter((a) => glShows(a.done || a.unearned)), done = of.filter((a) => a.done).length;
     return shown.length ? `<section class="glachsec panel"><h3 aria-level="2">${esc(head(s))}<span class="jcount">${done}/${of.length}</span>${glBar(done, of.length)}</h3><ul class="glmeds">${shown.map(medal).join("")}</ul></section>` : "";
   }).join("")}</div><div class="glachat"></div></div>`;
   const cols = box.querySelector(".glcols"), at = box.querySelector(".glachat"), medals = [...cols.querySelectorAll(".glmed")];
   glColumns(cols, 560);
   const show = (a) => {
+    const way = medals.findIndex((m) => m.dataset.v === key(a)) - medals.findIndex((m) => m.getAttribute("aria-pressed") === "true");
     GL.ach = { key: GL.key, id: a.id };
     medals.forEach((m) => m.setAttribute("aria-pressed", m.dataset.v === key(a)));
-    at.innerHTML = sheet(a);
-    const one = at.firstChild;
+    const one = swap(at, sheet(a), Math.sign(way));
     one.onclick = (ev) => { if (ev.target.closest(".glachshut")) { at.innerHTML = ""; return; } if (look(a) === "hid") glUnveil(key(a)); else if (hand(a)) glHide(key(a)); };
   };
   medals.forEach((m) => (m.onclick = () => show(all.find((a) => key(a) === m.dataset.v))));
@@ -203,7 +209,6 @@ function glAchievements(fresh) {
     const [platform, game] = GL.key.split("/");
     api("progress_view", { platform, game, kind: "achievements", ids: unseen }).then((v) => { GL.viewed = v; glTabs(); }).catch(() => {});
   }
-  if (fresh) animateIn(box, 0);
 }
 // how much of something is done: a bar, its words and its count above it
 const glBar = (n, of) => `<i class="glbar" style="--w:${(100 * n / of).toFixed(1)}%"></i>`;
@@ -272,10 +277,9 @@ async function glJournal(fresh) {
     `<button type="button" data-ch="${c}"${c === now ? ' aria-current="true"' : ""}>${glShare(m4ChapterName(c), ...count(part(c)))}</button>`).join("")}</nav>` : ""}<div>${
     J.next ? "" : `<p>${esc(t("gl.journal.end"))}</p>`}<div class="glcols">${chapters.reverse().map(section).join("")}</div></div></div>`;
   glColumns(box.querySelector(".glcols"), 800, 2);
-  box.querySelectorAll(".gljidx button").forEach((b) => (b.onclick = () => box.querySelector(`.gljsec[data-ch="${b.dataset.ch}"]`).scrollIntoView({ block: "start", behavior: $("app").dataset.motion === "reduced" ? "auto" : "smooth" })));
+  box.querySelectorAll(".gljidx button").forEach((b) => (b.onclick = () => box.querySelector(`.gljsec[data-ch="${b.dataset.ch}"]`).scrollIntoView({ block: "start", behavior: noMotion() ? "auto" : "smooth" })));
   if (chapters.length > 1) arrowList(box.querySelector(".gljidx"), "button");
   box.querySelectorAll(".gljour .glpress").forEach((b) => { const v = b.closest("li").dataset.v; b.onclick = () => (v === C.next ? glUnveil(v) : glHide(v)); });
   const pick = $("gl-adv").querySelector("select");
   if (pick) pick.onchange = () => { store("hub.gallery.journal." + key, pick.value); glJournal(false); };
-  if (fresh) animateIn(box, 0);
 }

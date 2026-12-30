@@ -55,7 +55,7 @@ function glMapCanvas(m, inside, clear) {
 // the map's music: jukebox.js jbMini), beside it the stage where the map shows; both kept from one map to the next ---
 const GL_SITE_ICONS = { town: "M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5", castle: "M4 21V8h3v3h3V6h4v5h3V8h3v13zM10 21v-5h4v5", cave: "M3 20c0-9 4-15 9-15s9 6 9 15zM9 20c0-4 1-6 3-6s3 2 3 6",
   tower: "M8 21V8l4-5 4 5v13zM6 21h12M12 11v3", place: "M12 21c4.500-4.500 7-8 7-11.500a7 7 0 1 0-14 0C5 13 7.500 16.500 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z" };
-const GL_SITE_HEADS = { town: "gl.site.towns", castle: "gl.site.towns", cave: "gl.site.caves", tower: "gl.site.caves", place: "gl.site.others" }, GL_TAKES = ["chest", "jar", "drawer", "other"];
+const GL_SITE_HEADS = { town: "gl.site.towns", castle: "gl.site.towns", cave: "gl.site.caves", tower: "gl.site.caves", place: "gl.site.others" }, GL_TAKES = ["chest", "jar", "drawer", "ground", "other"], GL_CHEST = 12;      // (Dragon Warrior's chest: its block)
 function glStage() {
   if (!$("gl-stage")) $("gl-grid").innerHTML = `<aside class="panel mpside" id="gl-side" aria-label="${esc(t("gl.maps.go"))}"><div class="mptop"></div>
     <input type="search" class="inp" placeholder="${esc(t("gl.site.find"))}" aria-label="${esc(t("gl.site.find"))}" hidden><div class="mplist"></div><section class="mphold"></section><div id="gl-mapmusic"></div></aside><div class="panel mpstage" id="gl-stage"></div>`;
@@ -90,7 +90,8 @@ function glMapSide({ menus, sites, here, at, go }) {
   if (on && moved && (on.offsetTop < y || on.offsetTop + on.offsetHeight > y + list.clientHeight)) list.scrollTop = on.offsetTop - list.clientHeight / 2;
   const kinds = at ? Object.entries(at.have) : [];
   hold.hidden = !kinds.length;
-  hold.innerHTML = at ? `<h3 aria-level="2">${esc(at.name)}</h3><ul>${kinds.map(([k, n]) => `<li>${free ? "" : `<i class="mpdot${n[0] < n[1] ? "" : " taken"}"></i>`}<span>${esc(t(k === "other" ? "side.fam.others" : "gl.take." + k))}</span><span class="jcount">${count(n)}</span></li>`).join("")}</ul>` : "";
+  hold.innerHTML = at ? `<h3 aria-level="2">${esc(at.name)}</h3><ul>${kinds.map(([k, n]) => `<li${free || n[0] < n[1] ? "" : ' class="taken"'}><i>${GL.data.maps4 ? `<img src="/gallery/${GL.key}/m4.take.${k}.png" alt="">` : ""}</i><span>${esc(t(k === "other" ? "side.fam.others" : "gl.take." + k))}</span><span class="jcount">${count(n)}</span></li>`).join("")}</ul>` : "";
+  if (!GL.data.maps4) hold.querySelectorAll("li > i").forEach((i) => i.append(glEdBlocks("dungeon").cvs[GL_CHEST]));
   const focus = again && side.querySelector(again);
   if (focus) focus.focus({ preventScroll: true });
 }
@@ -383,7 +384,7 @@ function glGameFontReady() {
 // stopped when the maps are left; its own volume (an upright bar under the button, the pointer on
 // it; half by default, kept), times the jukebox's. GL.music: the one the gallery plays. (A battle
 // plays its own.)
-const glMusicOn = () => store("hub.gallery.mapmusic") === "1";
+const glMusicOn = () => store(GL.kind === "monsters" ? "hub.gallery.fightmusic" : "hub.gallery.mapmusic") === "1";      // (the bestiary's: its battles', on with its own button)
 const glMapVolume = () => { const v = parseFloat(store("hub.gallery.mapvolume")); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5; };
 // the map's music named (the mini player, the music off); played or paused from the mini player (no
 // button of its own on the map), paused: the next maps silent too
@@ -680,7 +681,7 @@ function glMaps(fresh, at, from) {
   // on each chest of a journal, whether the game opened it; with Reveal, those that would tell: "?"; without it, nothing in a journal answers but what changes the map
   const marks = () => {
     const on = glRevealOn();
-    box.classList.toggle("gljournal", !!file);
+    box.classList.toggle("gljournal", !!file); box.classList.toggle("glrevealing", on);
     chestEls.forEach((el) => el.classList.toggle("inert", !!file && !on));
     npcs.forEach((n) => n.service && n.el.classList.toggle("inert", !!file && !on));
     chestEls.forEach((el, i) => {
@@ -746,7 +747,7 @@ function glMaps(fresh, at, from) {
   let anim = 0, aim = 0;                                    // (aim: the zoom it goes to)
   const go = (to, smooth) => {                              // (the zoom by its ratio and the middle together, in .45 s)
     cancelAnimationFrame(anim); aim = to.z;
-    if (!smooth || $("app").dataset.motion === "reduced") { GL.mapView = to; show(); return; }
+    if (!smooth || noMotion()) { GL.mapView = to; show(); return; }
     const [vw, vh] = size(), from = GL.mapView, t0 = performance.now();
     const mid = (v) => [(vw / 2 - v.x) / v.z, (vh / 2 - v.y) / v.z], a = mid(from), b = mid(to);
     const step = (now) => {
@@ -767,14 +768,18 @@ function glMaps(fresh, at, from) {
   };
   const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(Math.max(GL_MAP_Z, Math.min(2 * GL_MAP_Z, Math.floor(fitZ())))); go({ z, x: vw / 2 - z * px, y: vh / 2 - z * py }, smooth); };
   const zoomed = (z, px, py) => { const v = GL.mapView; return { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; };
-  let still = 0;                                            // (the zoom left alone: pixel perfect, glWhole)
-  const zoomAt = (z, px, py) => {
-    cancelAnimationFrame(anim); clearTimeout(still);
-    GL.mapView = zoomed(aim = Math.max(zMin(), Math.min(zMax, z)), px, py); show();
-    still = setTimeout(() => { if (plane.isConnected) go(zoomed(glWhole(GL.mapView.z), px, py), true); }, 180);
+  let still = 0, began = 0;                                 // (the zoom left alone: pixel perfect, glSettled)
+  const zoomAt = (k, px, py) => {                           // (k times closer, toward a point: a wheel's notch smoothly, a pinch under the fingers)
+    const from = aim || GL.mapView.z, kept = (z) => Math.max(zMin(), Math.min(zMax, z));
+    if (!still) began = from;
+    clearTimeout(still); still = 0;
+    if (glNotch(k)) { go(zoomed(kept(glWheeled(from, k)), px, py), true); return; }
+    cancelAnimationFrame(anim);
+    GL.mapView = zoomed(aim = kept(from * k), px, py); show();
+    still = setTimeout(() => { still = 0; if (plane.isConnected) go(zoomed(kept(glSettled(aim, began)), px, py), true); }, 180);
   };
-  GL.mapPlace = (v) => { GL.mapView = { z: +v.z || 1, x: +v.x || 0, y: +v.y || 0 }; show(); };
-  const zoomTo = (z) => { const [vw, vh] = size(); clearTimeout(still); go(zoomed(Math.max(zMin(), Math.min(zMax, z)), vw / 2, vh / 2), true); };      // (from the middle of the sight)
+  GL.mapPlace = (v) => { aim = 0; GL.mapView = { z: +v.z || 1, x: +v.x || 0, y: +v.y || 0 }; show(); };
+  const zoomTo = (z) => { const [vw, vh] = size(); clearTimeout(still); still = 0; go(zoomed(Math.max(zMin(), Math.min(zMax, z)), vw / 2, vh / 2), true); };      // (from the middle of the sight)
   box.querySelectorAll("[data-z]").forEach((b) => (b.onclick = () => zoomTo(glZoomStep(aim || GL.mapView.z, +b.dataset.z))));
   zv.onclick = () => zoomTo(glWhole(GL_MAP_Z));
   box.querySelector(".mphome").onclick = () => home(true);
@@ -782,7 +787,7 @@ function glMaps(fresh, at, from) {
   // it darker by a step ($10 off each colour), to black; the next one back the same way; the frames, names and cards
   // hidden meanwhile
   let fading = false, dimmed = 0, dimCv = null;
-  const reduced = () => $("app").dataset.motion === "reduced";
+  const reduced = () => noMotion();
   const black = box.querySelector(".glblack");
   const dim = (step) => {
     dimmed = step >= 4 ? 0 : step;
@@ -848,7 +853,7 @@ function glMaps(fresh, at, from) {
   box.onwheel = (ev) => {
     if (ev.target.closest(".mpbar, .mpkey")) return;
     const r = box.getBoundingClientRect();
-    wheelView(ev, (k) => zoomAt(GL.mapView.z * k, ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { cancelAnimationFrame(anim); GL.mapView.x += dx; GL.mapView.y += dy; show(); });
+    wheelView(ev, (k) => zoomAt(k, ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { cancelAnimationFrame(anim); GL.mapView.x += dx; GL.mapView.y += dy; show(); });
   };
   let drag = null;
   const own = ".mpbar, .mpkey, .glhot:not(.ring), .glchest, .gltrig, .glnpc, .glpop";

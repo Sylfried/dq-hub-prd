@@ -87,11 +87,11 @@ class GameWindow(pyglet.window.Window):
         # an achievement unlocked: a card in the hub's look, at the bottom right (a click: its achievements in the hub)
         self.cards = hub_card.Cards(self, "famicom/dq1" if self.japanese else "nes/dq1", "DQ1F" if self.japanese else "DW1N",
                                     on_show=lambda full: self.audio.chime(sound.chime(full)) if self.audio is not None and self.machine.sound else None)
-        self.progress.on_unlock = lambda name: self.cards.push(tr("achievements.toast"), tr(f"achievements.{name}"),
-                                                               tr(f"achievements.{name}.desc"), achievements.POINTS.get(name, 0))
+        card = lambda name, points: self.cards.push(tr("achievements.toast"), tr(f"achievements.{name}"), tr(f"achievements.{name}.desc"), points,      # noqa: E731
+                                                    [a for a, _, _ in achievements.LIST].index(name))
+        self.progress.on_unlock = lambda name: card(name, achievements.POINTS.get(name, 0))
         # (one unlocked before, done again in this adventure: its card dashed, no points)
-        self.progress.on_again = lambda name: self.cards.push(tr("achievements.toast"), tr(f"achievements.{name}"),
-                                                              tr(f"achievements.{name}.desc"), None)
+        self.progress.on_again = lambda name: card(name, None)
         self.progress.on_end = self._adventure_end
         logs.on_play = self._play
         logs.on_new_quest = self._new_quest_panel
@@ -598,7 +598,7 @@ class GameWindow(pyglet.window.Window):
         self.progress.adventure((self.game_rules.data or {}).get("achievements"), new, self.speedrun.run() is not None)
         settings_file.save(self.settings)
         wanted = self.game_rules.randomizer()
-        if wanted or self.randomizer.patches:
+        if wanted or self.randomizer.settings:
             self.translation.apply(self.translation.code, force=True)      # (the ROM's copy as it is: the tables drawn from it)
             self.randomizer.set(wanted)
             self.randomizer.apply()

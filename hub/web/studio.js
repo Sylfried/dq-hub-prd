@@ -454,11 +454,15 @@ function stStage() {
     stSelShow(); stTextPlace();
   };
   const zoomed = (z, px, py) => { const V = ST.view, k = z / V.z; V.x = px - (px - V.x) * k; V.y = py - (py - V.y) * k; V.z = z; ST.place(); };
-  let resting = 0;                                           // (the zoom left alone: pixel perfect, models.js glWhole)
-  const zoomAt = (z, px, py) => { clearTimeout(resting); zoomed(Math.max(zMin(), Math.min(zMax, z)), px, py); resting = setTimeout(() => { if (cv.isConnected && ST.view) zoomed(glWhole(ST.view.z), px, py); }, 180); };
+  let resting = 0, began = 0;                                // (the zoom left alone: pixel perfect, models.js glSettled)
+  const zoomAt = (z, px, py) => {
+    if (!resting) began = ST.view.z;
+    clearTimeout(resting); zoomed(Math.max(zMin(), Math.min(zMax, z)), px, py);
+    resting = setTimeout(() => { resting = 0; if (cv.isConnected && ST.view) zoomed(Math.max(zMin(), Math.min(zMax, glSettled(ST.view.z, began))), px, py); }, 180);
+  };
   bar.oninput = () => zoomAt(fromBar(+bar.value), stage.clientWidth / 2, stage.clientHeight / 2);
   zv.onclick = () => { ST.view = null; fit(); ST.place(); };
-  stage.onwheel = (ev) => { const r = stage.getBoundingClientRect(); wheelView(ev, (k) => zoomAt(ST.view.z * k, ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { ST.view.x += dx; ST.view.y += dy; ST.place(); }); };
+  stage.onwheel = (ev) => { const r = stage.getBoundingClientRect(); wheelView(ev, (k) => zoomAt(glWheeled(ST.view.z, k), ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { ST.view.x += dx; ST.view.y += dy; ST.place(); }); };
   const at = (ev) => { const r = cv.getBoundingClientRect(); return [Math.floor((ev.clientX - r.left) / ST.view.z), Math.floor((ev.clientY - r.top) / ST.view.z)]; };
   let drag = null;
   stage.onpointerdown = (ev) => {

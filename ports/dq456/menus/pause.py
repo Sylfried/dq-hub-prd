@@ -479,6 +479,7 @@ class Pause:
     names['randomizer.shops_setting'] = {0: N_('randomizer.shops_unchanged'), 1: N_('randomizer.shops_shuffled'), 2: N_('randomizer.shops_random')}          # (randomizer/shops.py: UNCHANGED, SHUFFLED, RANDOM)
     names['randomizer.spell_levels_setting'] = {0: N_('randomizer.spell_levels_unchanged'), 1: N_('randomizer.spell_levels_random')}          # (randomizer/spells.py)
     names['randomizer.spell_order_setting'] = {0: N_('randomizer.spell_order_kept'), 1: N_('randomizer.spell_order_shuffled')}
+    names['randomizer.musics_setting'] = {0: N_('randomizer.musics_unchanged'), 1: N_('randomizer.musics_shuffled')}          # (randomizer/musics.py)
     names['randomizer.encounters_setting'] = {0: N_('randomizer.encounters_unchanged'), 1: N_('randomizer.encounters_shuffled'), 2: N_('randomizer.encounters_random')}     # (randomizer/encounters.py: UNCHANGED, SHUFFLED, RANDOM)
     names['randomizer.bosses_setting'] = {0: N_('randomizer.bosses_unchanged'), 1: N_('randomizer.bosses_shuffled'), 2: N_('randomizer.bosses_random')}      # (randomizer/encounters.py: UNCHANGED_BOSSES, SHUFFLED_BOSSES, RANDOM_BOSSES)
     names['difficulty.allies_revived_battle_end'] = RG.REVIVAL_NAMES
@@ -746,7 +747,8 @@ class Pause:
                            ('single_enemy', 'randomizer.single_enemy_setting', 'randomizer.single_enemy_yes   randomizer.single_enemy_no'),
                            ('boss_encounters', 'randomizer.boss_encounters_setting', 'randomizer.boss_encounters_yes   randomizer.boss_encounters_no'),
                            ('bosses', 'randomizer.bosses_setting', 'randomizer.bosses_where   randomizer.bosses_shuffled_hint   randomizer.bosses_random_hint'),
-                           ('two_bosses', 'randomizer.two_bosses_setting', 'randomizer.two_bosses_yes   randomizer.two_bosses_no'))
+                           ('two_bosses', 'randomizer.two_bosses_setting', 'randomizer.two_bosses_yes   randomizer.two_bosses_no'),
+                           ('musics', 'randomizer.musics_setting', 'randomizer.musics_where   randomizer.musics_shuffled_hint'))
     YES_NO_SETTINGS = ('safety',)                                           # (value 0 = Yes)
     NO_YES_SETTINGS = ('single_enemy', 'boss_encounters', 'two_bosses')     # (value 0 = No)
     NEEDS = {'single_enemy': ('encounters', 2)}                             # a setting that only acts with another one's value (grayed otherwise): one enemy, with random encounters "Random"

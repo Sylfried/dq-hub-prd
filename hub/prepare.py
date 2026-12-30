@@ -94,7 +94,7 @@ def maps(key, tell=lambda n: None):
 def pages():
     """What the hub's pages show: the games' fonts, sounds and Bonus, DQ IV, V and VI's maps and monsters, the loading screen's slimes and covers."""
     from translation.workshop import Workshop
-    from . import gallery, gallery4, jukebox, library, media
+    from . import bonus, gallery, gallery4, jukebox, library, medals, media
     work = Workshop()
     steps = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"), *((f"mobile/dq{n}", "message") for n in (4, 5, 6)))]
     steps += [lambda g=g: jukebox.tracks(g["platform"], g["game"]) for g in _list(_quietly(jukebox.games)) if g["ready"]]
@@ -119,6 +119,8 @@ def pages():
         _quietly(maps, key, lambda n: _line(f"{label}  {n}"))
         _quietly(gallery.models, platform, game, lang)
         _line(label, end=True)
+    for key in bonus.MODULES:                                    # (the achievements' pictures)
+        _quietly(medals.sheet, key)
 
 
 def checks():

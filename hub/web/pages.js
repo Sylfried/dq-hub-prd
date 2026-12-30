@@ -140,12 +140,9 @@ APP.views.settings = {
         <h2 class="lbl section">${esc(t("prog.phone.title"))}</h2><div id="progs" class="muted small">${esc(t("phone.reading"))}</div>`);
     }
     const again = this.shown === sec && document.querySelector("#view .settings");
-    const scroll = again ? document.querySelector("#view .smain").scrollTop : 0;
-    const first = !document.querySelector("#view .settings");
-    $("view").innerHTML = `<div class="page settings"><div class="snavs"><h1 class="t page-title" tabindex="-1">${esc(t("nav.settings"))}</h1><nav aria-label="${esc(t("nav.settings"))}">${nav}</nav></div>
+    const page = `<div class="page settings"><div class="snavs"><h1 class="t page-title" tabindex="-1">${esc(t("nav.settings"))}</h1><nav aria-label="${esc(t("nav.settings"))}">${nav}</nav></div>
       <div class="smain" tabindex="0" role="region" aria-label="${esc(t("set." + sec))}">${m}</div></div>`;
-    if (again) document.querySelector("#view .smain").scrollTop = scroll;
-    else if (!first) animateIn(document.querySelector("#view .smain"), Math.sign(this.sections.indexOf(sec) - this.sections.indexOf(this.shown)) || 0);
+    if (again) redraw($("view"), page); else $("view").innerHTML = page;
     this.shown = sec;
     bindOpen();
     $("view").querySelectorAll("[data-set]").forEach((b) => (b.onclick = async () => {
@@ -184,7 +181,8 @@ APP.views.settings = {
         b.onmouseenter = b.onfocus = () => show(b.dataset.set, b.dataset.value);
       });
       $("lkopts").onmouseleave = () => show(null);
-      $("lkopts").addEventListener("focusout", (ev) => { if (!$("lkopts").contains(ev.relatedTarget)) show(null); });
+      if (!$("lkopts").dataset.left) $("lkopts").addEventListener("focusout", (ev) => { if (!$("lkopts").contains(ev.relatedTarget)) show(null); });
+      $("lkopts").dataset.left = 1;
     }
     // every element of the look back to the hub's default one, Custom too, once the player agrees
     if ($("look-reset")) $("look-reset").onclick = () => {

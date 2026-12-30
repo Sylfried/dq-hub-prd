@@ -446,7 +446,7 @@ def build(host, new_quest=False):
                       note="challenges.note_playing" if playing else "challenges.note")
 
     # --- randomizer: chosen before a new quest (its seed drawn then); during an adventure, its own, shown ---
-    RANDOMIZER = (("safety", None), ("enemies", 2), ("bosses", 2), ("items", 3), ("shops", 3), ("spell_levels", 2), ("spell_order", 2))
+    RANDOMIZER = (("safety", None), ("enemies", 2), ("bosses", 2), ("items", 3), ("shops", 3), ("spell_levels", 2), ("spell_order", 2), ("musics", 2))
     if playing:
         own = rules.randomizer()
         lines = [Item("randomizer.seed", value_text=lambda _: str(own.get("seed", "")), off=True)] if own else [

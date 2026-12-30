@@ -121,11 +121,13 @@ def field(key, n):
     if key == "mobile/dq6":
         walked = reached(n, "bbl" if n == 2 else "wlk").ravel()      # (the bottom of the sea: in the ship's bubble)
         sailed = reached(n, "shp").ravel() & ~walked if n < 2 else np.zeros(w * h, bool)
+        flown = reached(n, "jyu").ravel() if n < 2 else np.zeros(w * h, bool)      # (the carpet, the bed)
     else:
         shore, (first, last) = np.where(kind == 0, np.arange(len(rows)), s2), COASTS[n]
         walked = np.where(np.isin(attr, NOT_WALKED), False, np.where(attr == 7, (shore >= first) & (shore < last), True))[cells]
         sailed = np.isin(attr, (7, 8))[cells] & ~walked
-    bits = walked * 1 + sailed * 2 + (attr == 8)[cells] * 4 + (attr == 7)[cells] * 8
+        flown = ~np.isin(attr, (7, 8, 9))[cells]               # (the carpet: FieldStage::isCarpetColl)
+    bits = walked * 1 + sailed * 2 + (attr == 8)[cells] * 4 + (attr == 7)[cells] * 8 + flown * 16
     return {"w": w, "h": h, "tiles": (tile[cells] | turn << 12).astype("<u2"), "kinds": bits.astype(np.uint8)}
 
 
@@ -177,7 +179,7 @@ def groups(key, lang, names):
             of.setdefault(maps4.place_code(key, name), []).append({"id": name, "label": named[name]})
     title = {}
     for code, maps in of.items():
-        maps.sort(key=lambda m: (m["label"]["part"] != "out", m["id"]))
+        maps.sort(key=maps4.outside_first)
         called = [m["label"]["place"] for m in maps]
         title[code] = called[0] if maps[0]["label"]["part"] else max(called, key=called.count)
     worlds = [texts[k].replace("{place}", title.get(FAIRIES, "")) for k in WORLD_NAMES[key]]

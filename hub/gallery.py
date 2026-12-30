@@ -39,12 +39,12 @@ where `at` says, its CHR ROM as Dragon Warrior's four banks); what differs, belo
 has no shores, its Dragonlord's true form and its title screen are its own. Its names: Dragon Warrior's in the hub's language
 (the same game: the pack of nes/dq1, else the English of the player's Dragon Warrior ROM when it is there).
 """
-import base64, json, struct
+import base64, json, re, struct
 
 from translation import sources
 from translation.pack import Pack, fields, pack_path
 
-from . import encounters, gallery4, tips
+from . import allies, encounters, gallery4, tips
 
 GAMES = ("famicom/dq1", "nes/dq1")
 FPS = 60.0988                                            # the NES's frames a second (the durations are in frames)
@@ -302,7 +302,7 @@ def _dw_models(rom):
             m["battle"] = m["scenes"][0]
             m["stats"] = dict(zip(DW_STATS, (prg[stats + 16 * m["n"] + i] for i in DW_STATS_AT)))
             r, d = prg[stats + 16 * m["n"] + 4], prg[stats + 16 * m["n"] + 5]
-            m["resist"] = {"sleep": r >> 4, "stopspell": r & 0x0F, "hurt": d >> 4, "dodge": d & 0x0F}
+            m["resist"], m["dodge"] = [r >> 4, r & 0x0F, d >> 4], d & 0x0F      # (to SLEEP, STOPSPELL, HURT and HURTMORE: hub/allies.py nes)
             m["ai"] = prg[stats + 16 * m["n"] + 3]           # (its spells: EnSpell, the game's enemy turn reads it)
     out += _dq_titles(prg, rom.chr, at, colours) if japanese else _dw_titles(prg, chr_rom, at, colours)
     blocks = _dw_blocks(prg, chr_rom, at, colours)
@@ -311,7 +311,7 @@ def _dw_models(rom):
     out += _dw_palettes(prg, at, colours)
     maps = _dw_maps(prg, at, blocks)
     maps["battle"] = _dw_battle(prg, chr_rom, at, colours)
-    maps["encounters"] = encounters.dw(prg, at, maps)
+    maps["encounters"], maps["party"] = encounters.dw(prg, at, maps), allies.nes(rom, japanese, colours)
     if japanese:
         maps["message"] = dict(DQ_MESSAGE, font=_dq_font(rom.chr))
     return out, maps
@@ -338,11 +338,12 @@ DW_STATS, DW_STATS_AT = ("hp", "atk", "def", "gold", "exp"), (2, 0, 1, 7, 6)
 # what the sheets and the quizzes say of a battle: the keys of the game's texts (the stats' names, the spells, the items that do something in a battle,
 # ChkCmbtItemUsed, in the inventory's order: their names, two lines as the inventory's window)
 DW_BATTLE_TEXTS = {
-    "lv": "window.popup.01", "hp": "window.popup.02", "mp": "window.popup.03", "gold": "window.popup.04", "exp": "window.popup.05",
+    "str": "window.status.02", "agi": "window.status.03", "lv": "window.popup.01", "hp": "window.popup.02", "mp": "window.popup.03", "gold": "window.popup.04", "exp": "window.popup.05",
     "spell_names": ["spell.%02d" % i for i in range(10)],
     "items": [["item.17.1", "item.17.2"], ["item.19.1", "item.19.2"], ["item.25.1", "item.25.2"], ["item_b.02.1", "item_b.02.2"],
               ["item_b.00.1", "item_b.00.2"], ["item.26.1", "item.26.2"], ["item_b.01.1", "item_b.01.2"]]}
 DW_BATTLE_ITEMS = ("herb", "scale", "flute", "ring", "belt", "harp", "necklace")
+DW_FIGHT_MUSIC = {0: 0x18, 0x27: 0x0F}                    # (MSC_REG_FIGHT; the Dragonlord's true form: MSC_END_BOSS)
 DW_BATTLE_MUSIC = {k: "BGM%02d" % v for k, v in (("harp", 0x11), ("flute", 0x12), ("cursed", 0x17))}   # (the items': MSC_SILV_HARP...)
 # the bosses: the game's fixed fights, the golem, the green dragon by Gwaelin, the
 # axe knight by Erdrick's armor, the Dragonlord's two forms (EN_GOLEM, EN_GDRAGON, EN_AXEKNIGHT, EN_DRAGONLORD1 and 2)
@@ -377,7 +378,7 @@ def _dw_battle(prg, chr_rom, at, colours):
                         px[(ty * 8 + y) * 8 * n + tx * 8 + x] = pal * 4 + c
         out[kind] = {"w": 8 * n, "h": 8 * n, "px": base64.b64encode(bytes(px)).decode(), "palette": palette}
     order = prg[at["battle_order"]: at["battle_order"] + DW_BATTLE_BLOCKS]
-    return {**out, "order": [[v >> 4, v & 0x0F] for v in order], "musics": DW_BATTLE_MUSIC, "texts": DW_BATTLE_TEXTS, "items": DW_BATTLE_ITEMS, "bosses": DW_BOSSES, "hero": _dw_hero(prg, at)}
+    return {**out, "order": [[v >> 4, v & 0x0F] for v in order], "musics": DW_BATTLE_MUSIC, "music": DW_FIGHT_MUSIC, "texts": DW_BATTLE_TEXTS, "items": DW_BATTLE_ITEMS, "bosses": DW_BOSSES, "hero": _dw_hero(prg, at)}
 
 
 def _dw_hero(prg, at):
@@ -1143,7 +1144,7 @@ def models(platform, game, lang="en-us"):
     out = [dict(m, name=_name(words, m["name"], english) if m["name"] else None, **({"article": _text(words, m["article"], english)} if "article" in m else {}))
            for m in items]
     maps = json.loads(json.dumps({k: v for k, v in maps.items() if k != "_raw"}))
-    battle, zones = maps.pop("battle", None), maps.pop("encounters", None)
+    battle, zones, party = maps.pop("battle", None), maps.pop("encounters", None), _named(maps.pop("party", {}), words, english)
     maps = _named(maps, words, english)
     if f"{platform}/{game}" == JAPANESE:
         for m in out:
@@ -1160,7 +1161,7 @@ def models(platform, game, lang="en-us"):
         battle["texts"] = {k: text(v) for k, v in battle["texts"].items()}
     things = _named(json.loads(json.dumps(_dw_items(raw, battle["hero"]))), words, english) if raw and battle else []
     said = tips.listing(f"{platform}/{game}", lambda keys: {k: _name(words, [k + ".1", k + ".2"] if k.startswith("item") else [k], english) for k in keys})
-    return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said, "groups": zones}
+    return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said, "groups": zones, **party}
 
 
 def _read(platform, game):
@@ -1426,6 +1427,12 @@ def picture(platform, game, name):
     """(PNG bytes, type) of a picture of a game the gallery draws from (DQ IV: a monster's texture m<n>, a battle scenery
     scene.<name>[.small], one of its textures res.<name>, its Studio's title.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>)."""
     key = f"{platform}/{game}"
+    if name == "medals.png":                                  # (its achievements': hub/medals.py)
+        from . import medals
+        data = medals.sheet(key)
+        if data is None:
+            raise LookupError(name)
+        return data, "image/png"
     if name.startswith("plate."):
         from . import minigames
         data = minigames.plate(key, name[6:].removesuffix(".png"))
@@ -1446,7 +1453,9 @@ def picture(platform, game, name):
         return maps4.file(key, name[3:])
     if name.startswith("view."):                              # (what a monster does in its battle: hub/gallery4.py dq4_view)
         import zlib
-        data = gallery4.dq4_view(key, *(int(x) for x in name[5:].removesuffix(".json").split(".")))
+        party = re.fullmatch(r"view\.([sw]\d+)\.json", name)   # (what the party does)
+        *fight, n = party.groups() if party else re.fullmatch(r"view\.(?:b(\d+)\.)?([\d.]+)\.json", name).groups()
+        data = gallery4.dq4_cast(key, n) if party else gallery4.dq4_view(key, *map(int, n.split(".")), fight=int(fight[0]) if fight[0] else None)
         if data is None:
             raise LookupError(name)
         return zlib.decompress(data), "application/json"
