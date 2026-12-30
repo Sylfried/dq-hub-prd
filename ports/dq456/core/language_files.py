@@ -10,10 +10,8 @@ are; another language (French...) from the APK files its patch made (the hub's, 
   - titles: the title screen's pictures (`m8901`: the logo and its subtitle; `taptostart`), read once into the cache from the files of the language played.
 So a language can change while the game runs, and a savestate or an adventure log is the same in every language (Engine.lib_prints: the savestates of the earlier
 engines, the patched library's, load too)."""
-import base64
 import hashlib
 import io
-import json
 import os
 import struct
 import zipfile
@@ -136,25 +134,26 @@ def title_pictures(apk, cache, log=print):
     return {n: p for n, p in files.items() if os.path.isfile(p)}
 
 
-def studio_title(folder, language, pics, cache, log=print):
-    """The title pictures `pics` ({name: PNG file}, title_pictures) with the title screen made in the hub's Studio for `language` (<folder>/<language>.json: its "Tap to Start", its subtitle
-    and the place it takes in the logo's picture), written in `cache`/titles/studio; `pics` as they are without one."""
+def title_screen(folder, language, pics, cache, log=print):
+    """The title pictures `pics` ({name: PNG file}, title_pictures) with the language's title screen (hub/titles.py `shown`: the one made in the hub's Studio, in the folder `folder`, else the
+    language's own), written in `cache`/titles/studio, and where its parts then are on the phone's screen (450 x 800): {'taptostart', 'copyright': [left, top, right, bottom],
+    'subtitle': (the logo's piece that holds it, where that piece is drawn)}. `pics` as they are when the game's own is shown."""
     try:
-        with open(os.path.join(folder, language + '.json'), encoding='utf-8') as f: made = json.load(f)
-        picture = lambda part: base64.b64decode(part['png'].split(',', 1)[1])
-        out = {}
-        if made.get('tap') and 'taptostart' in pics: out['taptostart'] = picture(made['tap'])
-        if made.get('subtitle') and 'm8901' in pics:
-            from PIL import Image
-            logo = Image.open(pics['m8901']).convert('RGBA'); logo.paste(Image.open(io.BytesIO(picture(made['subtitle']))).convert('RGBA'), tuple(made['subtitle']['box']))
-            buf = io.BytesIO(); logo.save(buf, 'PNG'); out['m8901'] = buf.getvalue()
+        from pathlib import Path
+        from hub import titles as HT
+        game = GM.profile().key; n = int(game[2:]); made = HT.shown('mobile/' + game, language, Path(folder) if folder else None); out, places = {}, {}
+        for part, name in (('tap', 'taptostart'), ('rights', 'copyright')):
+            if part in made: out[name] = made[part]['png']; places[name] = made[part]['box']
+        if 'subtitle' in made and 'm8901' in pics:
+            piece = HT.around(made['subtitle']['box']); buf = io.BytesIO()
+            with open(pics['m8901'], 'rb') as f: HT.logo(n, made['subtitle'], piece, f.read()).save(buf, 'PNG', compress_level=1)
+            out['m8901'] = buf.getvalue(); places['subtitle'] = (HT.cell(n), piece)
         own = os.path.join(cache, 'titles', 'studio'); os.makedirs(own, exist_ok=True)
         for name, png in out.items():
             with open(os.path.join(own, name + '.png'), 'wb') as f: f.write(png)
-        return {**pics, **{name: os.path.join(own, name + '.png') for name in out}}
-    except FileNotFoundError: return pics
+        return {**pics, **{name: os.path.join(own, name + '.png') for name in out}}, places
     except Exception as ex:
-        log("The Studio's title screen is not shown: %r" % (ex,)); return pics
+        log("The language's title screen is not shown: %r" % (ex,)); return pics, {}
 
 
 def patched_fingerprint(image, changes):

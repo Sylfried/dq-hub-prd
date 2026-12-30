@@ -54,12 +54,12 @@ def steps(language):
     """[(about how many seconds the first time, what it makes, as the loading screen says it, its function)]"""
     from translation import sources
     from translation.workshop import Workshop, language_name
-    from . import bonus, gallery, gallery4, games, library, media, medals
+    from . import bonus, gallery, gallery4, games, library, media, medals, titles
     text, work = library.ui_texts(language), Workshop()
     say = lambda key, **names: text["launch." + key].format(**names)                             # noqa: E731
     mine = {n: games.status(f"mobile/dq{n}") for n in NAMES}
     out = [(120, say("menus", game=NAMES[n]), lambda n=n: menus(n, sys.stderr)) for n, st in mine.items() if st["play"] and os.name == "nt"]
-    out += [(25, say("patch", game=NAMES[n], language=language_name(code)), lambda g=st["game"], c=code: games.build(g, c, games.patched_dir(g, c)))
+    out += [(25, say("patch", game=NAMES[n], language=language_name(code)), lambda g=st["game"], c=code: (games.build(g, c, games.patched_dir(g, c)), titles.shown(g, c)))
             for n, st in mine.items() for code in st["patch_languages"]]
     out += [(2, say("texts"), lambda g=g: sources.build_new(g)) for g in sorted(sources.translatable()) if g != "hub/ui"]
     pages = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"), *((f"mobile/dq{n}", "message") for n in NAMES))]

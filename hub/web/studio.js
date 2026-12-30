@@ -7,7 +7,7 @@
 // the picture (added, copied, moved, removed, each its duration), the previous one seen through, played; undo and redo.
 // A title screen for each language, as the translations' packs: the language chosen in the bar
 // (those made, then another added); each one open stays as it is while the hub is open (ST.docs); saved, exported as
-// pictures or animations. ---
+// pictures or animations. A drawing of DQ IV, V and VI (a part of their title screen: ST.part, its document `smooth`) has the same page, one frame, tools of its own: drawing.js. ---
 const ST = { key: null, lang: null, data: null, list: [], docs: {}, tool: "pencil", color: "#FCFCFC", size: 1, filled: false, grid: true, onion: false, all: false, text: 1,
              clip: null, playing: null, wanted: null };
 const ST_GAMES = ["nes/dq1", "famicom/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"];
@@ -19,7 +19,7 @@ const ST_ICONS = {
   pencil: "M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3", erase: "M15 4l5 5-10 10H6l-3-3zM9 10l5 5M11 20h9",
   fill: "M4 11l7-7 7 7-7 7zM4 11h14M20 15s1.6 2.1 1.6 3.2a1.6 1.6 0 0 1-3.2 0c0-1.1 1.6-3.2 1.6-3.2z",
   pick: "M3 21l1-3 9-9M11 7l6 6M14.5 4.5a2.1 2.1 0 0 1 3 0l2 2a2.1 2.1 0 0 1 0 3L17 12l-5-5z",
-  line: "M5 19L19 5", rect: "M4 6h16v12H4z", text: "M5 5h14M12 5v14M9 19h6",
+  line: "M5 19L19 5", rect: "M4 6h16v12H4z", oval: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z", back: "M15 5l-7 7 7 7", text: "M5 5h14M12 5v14M9 19h6",
   add: "M12 5v14M5 12h14", left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", play: "M7 4l13 8-13 8z", stop: "M6 6h12v12H6z",
   onion: "M9 9h11v11H9zM4 4h11v11", merge: "M12 3v10M7 8l5 5 5-5M4 17l8 4 8-4", toLayer: "M3 9l9 5 9-5-9-5zM12 17v4M9 19l3 3 3-3", up: "M12 19V5M6 11l6-6 6 6", down: "M12 5v14M6 13l6 6 6-6",
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",
@@ -28,14 +28,16 @@ const ST_ICONS = {
 const ST_UNDO = 20;
 const stIcon = (d, n = 18) => glIcon(d, n);
 const stTip = (k, keys) => esc(t(k) + (keys ? ` (${keys})` : ""));
-const stDoc = () => ST.docs[ST.key + "|" + ST.lang];
+const stId = () => ST.key + "|" + ST.lang + (ST.part ? "|" + ST.part : ""), stDoc = () => ST.docs[stId()];
+const stSmooth = () => !!(stDoc() && stDoc().smooth);
 const stFrame = () => { const D = stDoc(); return D && D.frames[D.at]; };
 // the frames a change is made on (a title screen animated, its every frame changed at once): the one
 // shown, or all of them
 const stTargets = () => (ST.all ? stDoc().frames : [stFrame()]);
 const stCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 function stCopy(src) { const c = stCanvas(src.width, src.height); c.getContext("2d").drawImage(src, 0, 0); return c; }
-const stCtx = (cv) => { const g = cv.getContext("2d", { willReadFrequently: true }); g.imageSmoothingEnabled = false; return g; };
+const stCtx = (cv) => { const g = cv.getContext("2d", { willReadFrequently: true }); g.imageSmoothingEnabled = stSmooth(); g.imageSmoothingQuality = "high"; return g; };
+const stW = (it) => it.w || it.cv.width, stH = (it) => it.h || it.cv.height;      // (an element's size: its picture's, or its own in a smooth drawing)
 // a frame: a drawing a layer (its cels; layers, D.layers from the bottom, D.layer the one drawn on),
 // the elements added on a layer (a logo, a text: moved with the mouse until put in its drawing), its duration
 const stCel = (f, id = stDoc().layer) => f.cels[id] || (f.cels[id] = stCanvas(stDoc().w, stDoc().h));
@@ -44,8 +46,9 @@ const stSeen = () => stDoc().layers.filter((l) => !l.hidden);
 function stPaint(g, f, skip) {
   for (const l of stSeen()) {
     g.globalAlpha = (l.opacity ?? 100) / 100;                   // (a layer's opacity: its drawing and its elements)
-    if (f.cels[l.id]) g.drawImage(f.cels[l.id], 0, 0);
-    for (const it of f.items) if (it.layer === l.id && it.id !== skip) g.drawImage(it.cv, it.x, it.y);
+    const cel = ST.stroke && l.id === stDoc().layer ? smLive(f) : f.cels[l.id];
+    if (cel) g.drawImage(cel, 0, 0);
+    for (const it of f.items) if (it.layer === l.id && it.id !== skip) g.drawImage(it.cv, it.x, it.y, stW(it), stH(it));
   }
   g.globalAlpha = 1;
 }
@@ -75,7 +78,7 @@ APP.views.studio = {
     const own = TI_KEYS.includes(key);
     intro(own ? "titles" : "studio");
     if (SIDE.lib) platTabs($("st-plats"), sideVersions(key).filter((e) => ST_GAMES.includes(e.key)), key, (k) => go("#/studio/" + k));
-    ST.key = key; stStop();
+    ST.key = key; ST.part = null; stStop();
     if (own) { await tiShow(key); return; }
     const [platform, game] = key.split("/");
     let data = null, list = [];
@@ -116,7 +119,7 @@ function stNew(original) {
   else { const c = stCanvas(w, h), g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, w, h); D.frames.push({ cels: { 1: c }, ms: 100, items: [] }); }
   return D;
 }
-function stOpen(D) { ST.docs[ST.key + "|" + ST.lang] = D; ST.sel = null; ST.float = null; ST.view = null; }
+function stOpen(D) { ST.docs[stId()] = D; ST.sel = null; ST.float = null; ST.view = null; }
 async function stLoad(language) {
   const [platform, game] = ST.key.split("/"), d = await api("studio_load", { platform, game, language });
   const layers = d.layers && d.layers.length ? d.layers : [{ id: 1 }];
@@ -128,7 +131,7 @@ async function stFramesOf(list, first = 1) {
   const frames = await Promise.all(list.map(async (f) => {
     const cels = {};
     for (const [id, png] of Object.entries(f.cels || { [first]: f.png })) { const c = await pic(png); if (c) cels[id] = c; }
-    const items = await Promise.all((f.items || []).map(async (it) => ({ id: it.id, x: it.x, y: it.y, layer: it.layer || first, cv: await pic(it.png), ...(it.text ? { text: it.text } : {}) })));
+    const items = await Promise.all((f.items || []).map(async (it) => ({ id: it.id, x: it.x, y: it.y, layer: it.layer || first, cv: await pic(it.png), ...(it.w ? { w: it.w, h: it.h } : {}), ...(it.text ? { text: it.text } : {}) })));
     items.forEach((it) => (ST.ids = Math.max(ST.ids || 0, it.id)));
     return { cels, ms: f.ms, items: items.filter((it) => it.cv) };
   }));
@@ -150,14 +153,15 @@ function stAsk(text, label) {
     box.addEventListener("click", (ev) => { if (ev.target === box) done(false); });
   });
 }
+const stDesign = (D) => ({ w: D.w, h: D.h, layers: D.layers,
+  frames: D.frames.map((f) => ({ cels: Object.fromEntries(D.layers.filter((l) => f.cels[l.id]).map((l) => [l.id, f.cels[l.id].toDataURL("image/png")])), ms: f.ms,
+    items: f.items.map((it) => ({ id: it.id, png: it.cv.toDataURL("image/png"), x: Math.round(it.x), y: Math.round(it.y), layer: it.layer, ...(it.w ? { w: it.w, h: it.h } : {}), ...(it.text ? { text: it.text } : {}) })) })) });
 async function stSave(quiet) {
   const D = stDoc(), language = ST.lang;
   stCommit();
   const [platform, game] = ST.key.split("/");
   try {
-    await busy($("st-save"), api("studio_save", { platform, game, language, design: { w: D.w, h: D.h, layers: D.layers,
-      frames: D.frames.map((f) => ({ cels: Object.fromEntries(D.layers.filter((l) => f.cels[l.id]).map((l) => [l.id, f.cels[l.id].toDataURL("image/png")])), ms: f.ms,
-        items: f.items.map((it) => ({ id: it.id, png: it.cv.toDataURL("image/png"), x: it.x, y: it.y, layer: it.layer, ...(it.text ? { text: it.text } : {}) })) })) } }));
+    await busy($("st-save"), api("studio_save", { platform, game, language, design: stDesign(D) }));
     D.saved = true; D.dirty = false;
     ST.list = await api("studio_designs", { platform, game });
     if (!quiet) toast(t("st.saved", { lang: langName(language) }));
@@ -173,26 +177,26 @@ async function stSave(quiet) {
 function stPage() {
   const D = stDoc();
   if (!D.frames.length) D.frames.push({ cels: {}, ms: 100, items: [] });
-  const tip = (id) => (["move", "line", "text"].includes(id) ? "st." : "gl.ed.") + id;
+  const smooth = stSmooth(), keys = Object.entries(smooth ? SM_KEYS : ST_KEYS), tip = (id) => (["move", "line", "text", "oval"].includes(id) ? "st." : "gl.ed.") + id;
   const tool = ([id, k]) => `<button type="button" class="btn icon sttool" data-tool="${id}" aria-pressed="${ST.tool === id}" title="${stTip(tip(id), k)}" aria-label="${stTip(tip(id))}">${stIcon(ST_ICONS[id])}</button>`;
   $("st-body").innerHTML = `<div class="stbar" id="st-head"></div>
     <div class="stwork">
-      <div class="sttools" role="toolbar" aria-label="${esc(t("st.title"))}">${Object.entries(ST_KEYS).map(tool).join("")}
+      <div class="sttools" role="toolbar" aria-label="${esc(t("st.title"))}">${keys.map(tool).join("")}
         <span class="stsep"></span>
         <button type="button" class="btn icon" data-act="undo" title="${stTip("gl.ed.undo", "Ctrl+Z")}" aria-label="${stTip("gl.ed.undo")}">${stIcon(GL_ED_ICONS.undo)}</button>
         <button type="button" class="btn icon" data-act="redo" title="${stTip("gl.ed.redo", "Ctrl+Y")}" aria-label="${stTip("gl.ed.redo")}">${stIcon(GL_ED_ICONS.redo)}</button>
         <span class="stsep"></span>
-        <button type="button" class="btn icon" data-act="grid" aria-pressed="${ST.grid}" title="${stTip("gl.ed.grid")}" aria-label="${stTip("gl.ed.grid")}">${stIcon(ST_ICONS.grid)}</button>
+        ${smooth ? `<button type="button" class="btn icon" data-act="behind" aria-pressed="${ST.behind !== false}" title="${stTip("st.behind")}" aria-label="${stTip("st.behind")}">${stIcon(ST_ICONS.eye)}</button>` : `<button type="button" class="btn icon" data-act="grid" aria-pressed="${ST.grid}" title="${stTip("gl.ed.grid")}" aria-label="${stTip("gl.ed.grid")}">${stIcon(ST_ICONS.grid)}</button>
         <button type="button" class="btn icon" data-act="onion" aria-pressed="${ST.onion}" title="${stTip("st.onion")}" aria-label="${stTip("st.onion")}">${stIcon(ST_ICONS.onion)}</button>
-        <button type="button" class="btn icon" data-act="all" aria-pressed="${ST.all}" title="${stTip("st.all")}" aria-label="${stTip("st.all")}">${stIcon(ST_ICONS.all)}</button></div>
-      <div class="ststage" id="st-stage"><div class="stplane" id="st-plane"><canvas id="st-view"></canvas><div class="stgrid" id="st-grid"></div><div class="stsel" id="st-sel" hidden></div><div class="sttsel" id="st-tsel" hidden></div><div class="stcaret" id="st-caret" hidden></div></div>
+        <button type="button" class="btn icon" data-act="all" aria-pressed="${ST.all}" title="${stTip("st.all")}" aria-label="${stTip("st.all")}">${stIcon(ST_ICONS.all)}</button>`}</div>
+      <div class="ststage" id="st-stage"><div class="stplane${smooth ? " smooth" : ""}" id="st-plane"><canvas id="st-view"></canvas><div class="stgrid" id="st-grid"></div><div class="stsel" id="st-sel" hidden></div><div class="sttsel" id="st-tsel" hidden></div><div class="stcaret" id="st-caret" hidden></div></div>
         <input type="text" class="inp sttextin" id="st-textin" hidden placeholder="${esc(t("st.text.ph"))}" aria-label="${esc(t("st.text"))}">
         <div class="glzoom stzoom"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg>
           <input type="range" min="0" max="1" step="0.001" aria-label="${esc(t("gl.zoom"))}"><button type="button" class="glzv" title="${esc(t("gl.zoom.reset"))}">100 %</button></div>
         <span class="stpos muted small" id="st-pos"></span></div>
       <aside class="stside" id="st-side"></aside>
     </div>
-    <div class="stframes" id="st-frames"></div>`;
+    ${smooth ? "" : `<div class="stframes" id="st-frames"></div>`}`;
   $("st-body").querySelectorAll("[data-tool]").forEach((b) => (b.onclick = () => stTool(b.dataset.tool)));
   $("st-body").querySelectorAll(".sttools [data-act]").forEach((b) => (b.onclick = () => stAct(b.dataset.act)));
   stHead(); stSide(); stFrames(); stStage();
@@ -200,6 +204,7 @@ function stPage() {
 function stHead() {
   const D = stDoc(), box = $("st-head");
   if (!box) return;
+  if (D.smooth) { smHead(box, D); return; }
   box.innerHTML = `<button type="button" class="btn dd langdd" id="st-pick" aria-haspopup="listbox" title="${esc(t("language"))}"><span class="strong">${esc(langName(ST.lang))}</span>${D.dirty ? `<span class="stdirty" title="${esc(t("st.unsaved"))}" aria-label="${esc(t("st.unsaved"))}"></span>` : ""}<span class="caret">▾</span></button>
     <button type="button" class="btn dd" id="st-restart" aria-haspopup="listbox">${esc(t("st.restart"))}<span class="caret">▾</span></button>
     <span class="muted small">${D.w} × ${D.h}</span>
@@ -246,6 +251,7 @@ function stHead() {
 function stSide() {
   const box = $("st-side");
   if (!box) return;
+  if (stSmooth()) { smSide(box); return; }
   const sw = (c) => `<button type="button" class="stsw${c.toLowerCase() === ST.color.toLowerCase() ? " on" : ""}" data-c="${c}" style="--c:${c}" title="${c}" aria-label="${c}"></button>`;
   const own = stColours(), nes = ST.data.maps ? [...new Set(ST.data.maps.fade.nes)] : [];
   // (the side in tabs, Drawing, Layers, Elements; their parts folded or not, as they were left)
@@ -439,7 +445,7 @@ function stStage() {
   cv.width = D.w; cv.height = D.h;
   const zMin = () => Math.min(1, (stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h) / 2, zMax = 16;
   const fit = () => {                                        // (the whole picture in sight; the NES's at a whole zoom)
-    const room = Math.min((stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h), z = Math.max(zMin(), room >= 1 ? glSnap(room) : Math.min(1, room));
+    const room = Math.min((stage.clientWidth - 40) / D.w, (stage.clientHeight - 40) / D.h), z = Math.max(zMin(), D.smooth ? Math.min(2, room) : room >= 1 ? glSnap(room) : Math.min(1, room));
     ST.view = { z, x: (stage.clientWidth - D.w * z) / 2, y: (stage.clientHeight - D.h * z) / 2 };
   };
   if (!ST.view) fit();
@@ -450,7 +456,7 @@ function stStage() {
     plane.style.setProperty("--z", V.z);
     bar.value = toBar(V.z); zv.textContent = Math.round(V.z * 100) + " %";
     const g = $("st-grid"), n = 8;                             // (a tile of the NES)
-    g.hidden = !ST.grid || V.z * n < 6; g.style.backgroundSize = `${n}px ${n}px`;
+    g.hidden = !ST.grid || D.smooth || V.z * n < 6; g.style.backgroundSize = `${n}px ${n}px`;
     stSelShow(); stTextPlace();
   };
   const zoomed = (z, px, py) => { const V = ST.view, k = z / V.z; V.x = px - (px - V.x) * k; V.y = py - (py - V.y) * k; V.z = z; ST.place(); };
@@ -458,15 +464,17 @@ function stStage() {
   const zoomAt = (z, px, py) => {
     if (!resting) began = ST.view.z;
     clearTimeout(resting); zoomed(Math.max(zMin(), Math.min(zMax, z)), px, py);
-    resting = setTimeout(() => { resting = 0; if (cv.isConnected && ST.view) zoomed(Math.max(zMin(), Math.min(zMax, glSettled(ST.view.z, began))), px, py); }, 180);
+    resting = setTimeout(() => { resting = 0; if (cv.isConnected && ST.view && !D.smooth) zoomed(Math.max(zMin(), Math.min(zMax, glSettled(ST.view.z, began))), px, py); }, 180);
   };
   bar.oninput = () => zoomAt(fromBar(+bar.value), stage.clientWidth / 2, stage.clientHeight / 2);
   zv.onclick = () => { ST.view = null; fit(); ST.place(); };
   stage.onwheel = (ev) => { const r = stage.getBoundingClientRect(); wheelView(ev, (k) => zoomAt(glWheeled(ST.view.z, k), ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { ST.view.x += dx; ST.view.y += dy; ST.place(); }); };
-  const at = (ev) => { const r = cv.getBoundingClientRect(); return [Math.floor((ev.clientX - r.left) / ST.view.z), Math.floor((ev.clientY - r.top) / ST.view.z)]; };
+  const at = (ev) => { const r = cv.getBoundingClientRect(), p = [(ev.clientX - r.left) / ST.view.z, (ev.clientY - r.top) / ST.view.z]; return D.smooth && !["select", "pick", "fill"].includes(ST.tool) ? p : p.map(Math.floor); };
+  if (D.smooth) smBehind(plane, cv);
   let drag = null;
   stage.onpointerdown = (ev) => {
     if (ev.target.closest(".stzoom, .sttextin") || ST.playing) return;
+    if (ev.target.dataset.h && !ev.button) { stage.setPointerCapture(ev.pointerId); drag = { size: smSizing(ev.target.dataset.h, at(ev)) }; return; }
     stage.setPointerCapture(ev.pointerId);
     if (ev.button === 1 || ev.button === 2 || ST.space) { ev.preventDefault(); drag = { pan: true, x: ev.clientX, y: ev.clientY }; stage.classList.add("panning"); return; }
     if (ev.button !== 0) return;
@@ -475,19 +483,22 @@ function stStage() {
   };
   stage.onpointermove = (ev) => {
     const p = at(ev);
-    $("st-pos").textContent = p[0] >= 0 && p[1] >= 0 && p[0] < D.w && p[1] < D.h ? `${p[0]}, ${p[1]}` : "";
+    $("st-pos").textContent = p[0] >= 0 && p[1] >= 0 && p[0] < D.w && p[1] < D.h ? `${Math.floor(p[0])}, ${Math.floor(p[1])}` : "";
+    if (D.smooth) smCursor(p);
     if (!drag) { if (ST.tool === "text" || ST.tool === "move" || ST.float) stage.style.cursor = (ST.float && stInFloat(p)) || (ST.tool === "move" && stHit(p)) ? "move" : ""; return; }
+    if (drag.size) { drag.size(p, ev.shiftKey); return; }
     if (drag.pan) { ST.view.x += ev.clientX - drag.x; ST.view.y += ev.clientY - drag.y; drag.x = ev.clientX; drag.y = ev.clientY; ST.place(); return; }
     stMove(drag.p, p, ev);
   };
   stage.onpointerup = stage.onpointercancel = (ev) => {
-    if (drag && !drag.pan) stUp(drag.p, at(ev), ev);
+    if (drag && drag.size) drag.size(null); else if (drag && !drag.pan) stUp(drag.p, at(ev), ev);
     drag = null; stage.classList.remove("panning");
   };
   stage.oncontextmenu = (ev) => ev.preventDefault();
   stage.ondblclick = (ev) => {
     if (ST.tool === "text" && stTextIndex(at(ev), true) != null) { $("st-textin").select(); stCaret(); return; }     // (the whole text selected)
     const it = ST.tool === "move" && stTextAt(at(ev));
+    if (it && D.smooth) { smWords(true); return; }
     if (it) { stTool("text"); stTextStart(null, it); }
   };
   stage.onmousedown = (ev) => { if (!ev.target.closest(".stzoom, .sttextin")) ev.preventDefault(); };      // (the text's field keeps its focus)
@@ -508,14 +519,14 @@ function stDraw(only) {
   stSelShow(); stCaret();
 }
 const stInFloat = ([x, y]) => { const F = ST.float; return F && x >= F.x && y >= F.y && x < F.x + F.cv.width && y < F.y + F.cv.height; };
-const stIn = (it, [x, y]) => x >= it.x && y >= it.y && x < it.x + it.cv.width && y < it.y + it.cv.height;
+const stIn = (it, [x, y]) => x >= it.x && y >= it.y && x < it.x + stW(it) && y < it.y + stH(it);
 const stChosen = () => (ST.tool === "move" && ST.item != null && stFrame() ? stFrame().items.find((it) => it.id === ST.item) : null);
 // the element under the mouse: the one chosen anywhere on its picture, else the one on top seen there (not its transparent pixels)
 const stItemsSeen = () => { const f = stFrame(); return stSeen().flatMap((l) => f.items.filter((it) => it.layer === l.id)); };   // (from the bottom)
 function stHit(p) {
   const its = stItemsSeen(), chosen = stChosen();
   if (chosen && stIn(chosen, p)) return chosen;
-  for (let i = its.length - 1; i >= 0; i--) if (stIn(its[i], p) && (its[i].text || stCtx(its[i].cv).getImageData(p[0] - its[i].x, p[1] - its[i].y, 1, 1).data[3])) return its[i];   // (a text: anywhere in its box)
+  for (let i = its.length - 1; i >= 0; i--) if (stIn(its[i], p) && (its[i].text || stSmooth() || stCtx(its[i].cv).getImageData(p[0] - its[i].x, p[1] - its[i].y, 1, 1).data[3])) return its[i];   // (a text: anywhere in its box)
   return null;
 }
 const stTextAt = (p) => stItemsSeen().reverse().find((it) => it.text && stIn(it, p)) || null;    // (a text: anywhere in its box, between its letters too)
@@ -528,7 +539,7 @@ function stItemAct(a, dx = 0, dy = 0) {
     const it = f.items.find((x) => x.id === id);
     if (a === "move" || a === "drag") { it.x += dx; it.y += dy; continue; }
     if (a === "layer") { it.layer = D.layer; f.items = f.items.filter((x) => x !== it).concat([it]); continue; }     // (on top of its new layer)
-    if (a === "merge") { const c = stCopy(stCel(f, it.layer)); c.getContext("2d").drawImage(it.cv, it.x, it.y); f.cels[it.layer] = c; }   // (a new canvas: the undo keeps the old one)
+    if (a === "merge") { const c = stCopy(stCel(f, it.layer)); stCtx(c).drawImage(it.cv, it.x, it.y, stW(it), stH(it)); f.cels[it.layer] = c; }   // (a new canvas: the undo keeps the old one)
     f.items = f.items.filter((x) => x !== it);
   }
   if (a === "remove" || a === "merge") ST.item = null;
@@ -545,9 +556,10 @@ function stItem(c, x, y, chosen, text) {                     // (a game's elemen
 function stSelShow() {
   const lb = document.querySelector('#st-layers [data-la="item"]');            // (its button: an element chosen, on another layer)
   if (lb) { const c = stChosen(); lb.disabled = !c || c.layer === stDoc().layer; }
-  const el = $("st-sel"), it = stChosen(), S = ST.float ? { x: ST.float.x, y: ST.float.y, w: ST.float.cv.width, h: ST.float.cv.height } : it ? { x: it.x, y: it.y, w: it.cv.width, h: it.cv.height } : ST.sel;
+  const el = $("st-sel"), it = stChosen(), S = ST.float ? { x: ST.float.x, y: ST.float.y, w: ST.float.cv.width, h: ST.float.cv.height } : it ? { x: it.x, y: it.y, w: stW(it), h: stH(it) } : ST.sel;
   if (!el) return;
   el.hidden = !S || !S.w || !S.h;
+  if (stSmooth()) smHandles(el, !!it && !ST.float);
   if (S) el.style.cssText = `left:${S.x}px;top:${S.y}px;width:${S.w}px;height:${S.h}px`;
 }
 
@@ -559,6 +571,7 @@ function stTool(id) {
   ST.tool = id;
   document.querySelectorAll("#st-body .sttool").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tool === id));
   $("st-stage").dataset.tool = id;
+  if (stSmooth()) stSide();
   stSelShow(); stDraw();
 }
 function stPlot(g, x, y) { const n = ST.size, o = Math.floor((n - 1) / 2); g.fillRect(x - o, y - o, n, n); }
@@ -581,6 +594,7 @@ function stRect(g, [x0, y0], [x1, y1]) {
 const stEach = (fn) => stTargets().forEach((f) => { const g = stCtx(stCel(f)); g.fillStyle = ST.color; fn(g, f); });
 function stDown(p, ev) {
   const D = stDoc(), F = stFrame(), g = stCtx(stCel(F));
+  if (D.smooth && smDown(p, ev)) return;
   g.fillStyle = ST.color;
   ST.last = p;
   if (ST.tool === "pencil" || ST.tool === "erase") { stKeep(); stEach((c) => stLine(c, p, p, ST.tool === "erase")); stDirty(); stDraw(); }
@@ -591,7 +605,7 @@ function stDown(p, ev) {
     if (i == null) { stTextStart(p, stTextAt(p)); return; }
     ST.textFrom = i; inp.setSelectionRange(i, i); inp.focus(); stCaret();
   }
-  else if (ST.tool === "move") { const it = stHit(p); ST.item = it ? it.id : null; ST.moving = it && { at: p, kept: false }; stSelShow(); }
+  else if (ST.tool === "move") { const it = stHit(p), other = ST.item !== (it ? it.id : null); ST.item = it ? it.id : null; ST.moving = it && { at: p, kept: false }; if (D.smooth && other) stSide(); stSelShow(); }
   else if (ST.tool === "select") {
     if (ST.float && stInFloat(p)) { ST.moving = { dx: p[0] - ST.float.x, dy: p[1] - ST.float.y }; return; }
     if (ST.sel && !ST.float && p[0] >= ST.sel.x && p[1] >= ST.sel.y && p[0] < ST.sel.x + ST.sel.w && p[1] < ST.sel.y + ST.sel.h) {
@@ -602,6 +616,7 @@ function stDown(p, ev) {
   void D; void ev;
 }
 function stMove(p0, p, ev) {
+  if (stSmooth() && smMove(p0, p, ev)) return;
   const F = stFrame(), g = stCtx(stCel(F));
   g.fillStyle = ST.color;
   if (ST.tool === "pencil" || ST.tool === "erase") { const q = ST.last; stEach((c) => stLine(c, q, p, ST.tool === "erase")); ST.last = p; stDraw(); }
@@ -625,6 +640,7 @@ function stMove(p0, p, ev) {
   }
 }
 function stUp(p0, p) {
+  if (stSmooth() && smUp()) return;
   const F = stFrame(), g = stCtx(stCel(F));
   g.fillStyle = ST.color;
   if (ST.tool === "line" || ST.tool === "rect") {
@@ -854,7 +870,7 @@ function stImport() {
 function stExport(anchor) {
   const D = stDoc(), what = store("hub.studio.export") || "frame", f = store("hub.bonus.format") || "png", sc = +(store("hub.bonus.scale") || 2);
   stCommit();
-  const kinds = ["frame", "frames", "gif", "webp"];
+  const kinds = D.smooth ? ["frame"] : ["frame", "frames", "gif", "webp"];
   const { pop, close } = glPopover(anchor, "glexport", `<label class="field"><span class="lbl">${esc(t("gl.ed.export.what"))}</span><select class="sel" data-k="w">${kinds.map((x) => `<option value="${x}"${x === what ? " selected" : ""}>${esc(t("st.export." + x))}</option>`).join("")}</select></label>
     <label class="field stfmt"><span class="lbl">${esc(t("bonus.format"))}</span><select class="sel" data-k="f">${GL_FORMATS.map((x) => `<option value="${x}"${x === f ? " selected" : ""}>${x.toUpperCase()}</option>`).join("")}</select></label>
     <label class="field"><span class="lbl">${esc(t("bonus.scale"))}</span><select class="sel" data-k="s">${[1, 2, 3, 4, 6, 8].map((x) => `<option value="${x}"${x === sc ? " selected" : ""}>×${x}</option>`).join("")}</select></label>
@@ -878,6 +894,7 @@ function stExport(anchor) {
   pop.querySelector('[data-k="dir"]').onclick = () => { api("open_folder", { path: ST.imagesDir || (APP.system ? APP.system.data + "/images" : "data/images") }).catch((e) => toast(e.message, true)); };
 }
 function stFileName() {
+  if (ST.part) return [ST.key.replace("/", " "), t("ti." + ST.part), ST.lang].join(" ");
   const p = ((SIDE.lib && SIDE.lib.platforms) || []).find((x) => x.games.some((g) => g.key === ST.key)), g = p && p.games.find((x) => x.key === ST.key);
   return [g ? g.title : ST.key, p ? p.name : "", t("st.title"), ST.lang].filter(Boolean).join(" ");
 }
@@ -886,7 +903,8 @@ function stFileName() {
 // the drawing), Escape, the arrows (what is selected moved: 1 pixel, 8 with Shift), Space held (the picture moved with the mouse) ---
 function stAct(a) {
   const D = stDoc();
-  if (a === "undo") { stCommit(); stBack(D.undo, D.redo); }
+  if (a === "behind") { ST.behind = ST.behind === false; document.querySelector('#st-body [data-act="behind"]').setAttribute("aria-pressed", ST.behind); $("st-behind").hidden = !ST.behind; }
+  else if (a === "undo") { stCommit(); stBack(D.undo, D.redo); }
   else if (a === "redo") { stCommit(); stBack(D.redo, D.undo); }
   else if (a === "grid") { ST.grid = !ST.grid; document.querySelector('#st-body [data-act="grid"]').setAttribute("aria-pressed", ST.grid); ST.place(); }
   else if (a === "onion") { ST.onion = !ST.onion; document.querySelector('#st-body [data-act="onion"]').setAttribute("aria-pressed", ST.onion); stDraw(); }
@@ -921,7 +939,7 @@ window.addEventListener("keydown", (ev) => {
     ST.float.x += dx; ST.float.y += dy; stSelShow(); stDraw();
   } else if (k === " ") { ST.space = true; $("st-stage").classList.add("pan"); }
   else {
-    const tool = Object.entries(ST_KEYS).find(([, key]) => key.toLowerCase() === k);
+    const tool = Object.entries(D.smooth ? SM_KEYS : ST_KEYS).find(([, key]) => key.toLowerCase() === k);
     if (tool) stTool(tool[0]); else done = false;
   }
   if (done) { ev.preventDefault(); ev.stopPropagation(); }

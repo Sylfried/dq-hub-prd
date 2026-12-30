@@ -11,7 +11,7 @@ from ports.dq456.render import title_sky as CT
 from ports.dq456.render import postfx as PF
 from ports.dq456.menus import flags as FL
 from ports.dq456.menus import ui_menu as UI
-from ports.dq456.window.constants import EXTENDED_SKIES, SCENERY_BIAS, SFX_BUTTON
+from ports.dq456.window.constants import EXTENDED_SKIES, SCENERY_BIAS, SFX_BUTTON, TITLE_ZOOM
 from ports.dq456.core import engine as ENGINE
 
 
@@ -174,7 +174,7 @@ class TitleMixin:
         """The window of type 73 (Make_TitleTouch; port 12 in DQ IV / V, 13 in DQ VI): the engine gives it no cell, "Touchez l'ecran" and the copyright are drawn by Unity (TapToStart); code 0 is CountReset."""
         eng = self.engine; f = next((w for w in eng.ui.f.values() if w.get('type') == AP.TITLE_TOUCH_TYPE and w.get('act')), None)
         if f is not None:
-            if self.title_screen is None: self.title_screen = AP.TitleTouch(eng.frames, self.pre_game_files); self.title_n = f.get('n_codes', {}).get(0, 0)
+            if self.title_screen is None: self.title_screen = AP.TitleTouch(eng.frames, self.pre_game_files, self.title_places); self.title_n = f.get('n_codes', {}).get(0, 0)
             n = f.get('n_codes', {}).get(0, 0)
             if n > self.title_n: self.title_screen.reset()
             self.title_n = n
@@ -252,4 +252,4 @@ class TitleMixin:
     def _draw_title(self):
         if self.title_screen is None: return
         cx, cy, ui_scale = self._ui_reference(); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        self.title_screen.draw_all(cx, cy, ui_scale, self.height)
+        self.title_screen.draw_all(cx, cy, ui_scale * TITLE_ZOOM, self.height)

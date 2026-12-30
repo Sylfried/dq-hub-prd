@@ -58,6 +58,14 @@ ACCENTS = {"́": ("....##..", "...##..."), "̀": ("..##....", "...##..."), "̂":
 CEDILLA = "...##..."
 
 
+GLUED = re.compile(r" (?=[!?:;»])|(?<=«) ")       # (French: a space that never ends a line)
+
+
+def dialog_bytes(text):
+    """The game's bytes of a dialog's text: a space that never ends a line is the game's other blank, which does not end a word."""
+    return texts.encode(GLUED.sub("{blank}", text), LETTERS)
+
+
 def available(code):
     path = FOLDER / f"{code}.json"
     return path if path.is_file() else None
@@ -336,7 +344,7 @@ class Translation:
         """The letters of a dialog in the language applied (the ROM's own when no translation is)."""
         if key in self.done:
             text = self._articles(self._source(key))
-            return texts.encode(text, LETTERS) if text != texts.EMPTY else b""
+            return dialog_bytes(text) if text != texts.EMPTY else b""
         return self.text_bytes(key) if self.done else self.items[key].raw
 
     def _state(self):

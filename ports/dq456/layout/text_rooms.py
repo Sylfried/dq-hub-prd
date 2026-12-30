@@ -9,7 +9,8 @@ import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, '..', '..', '..')))
-GEN = 2                                                  # (a file of an older version is written again)
+GEN = 3                                                  # (a file of an older version is written again)
+CHURCH = 66                                              # Make_ChurchRoot
 EDGE, ROW, NUMBER = 240, 8, 70                           # half the screen's width; what a row's cells may differ by; the room kept for a number written up to its right
 
 
@@ -36,6 +37,7 @@ class Rooms:
         """The window and its text nodes: {cell: node}."""
         if typ not in self.win:
             w = self.U.Window(self.ml, typ); cells = {}
+            if w.church: w._church(0)                        # (its buttons, made by the game's own code)
             for cell, p in w.params.items():
                 ib = None if 'custom' in p else w._ib(p)[1]
                 node = w.N.get(ib.get('go')) if ib and ib.get('k') == 'text' else None
@@ -71,11 +73,12 @@ class Rooms:
             r['lines'] = max(1, int((r['height'] - full) // step) + 1)
         return r
 
-    def places(self, where):
-        """The places of a text, from the table's [window type, cell id (none: any of its rows), cell number]."""
+    def places(self, where, button=None):
+        """The places of a text, from the table's [window type, cell id (none: any of its rows), cell number]; `button`: which of the church's it is on, its buttons not all as wide."""
         out = []
         for typ, i, no in where:
             if str(typ) not in self.ml.types: continue
+            if typ == CHURCH and i is None: i = button
             name = self.ml.types[str(typ)].get('name', '').replace('Make_', '').split('(')[0]
             for cell in ([(i, no)] if i is not None else sorted(c for c in self.window(typ)[1] if c[1] == no)):
                 room = self(typ, cell)
@@ -87,7 +90,8 @@ def main():
     from ports.dq456 import paths as CH
     cache = sys.argv[1] if len(sys.argv) > 1 else CH.FOLDERS.cache
     table = json.load(open(os.path.join(HERE, 'text_places.json'), encoding='utf-8'))[CH.FOLDERS.game]; rooms = Rooms(cache)
-    found = {t: {k: p for k, p in ((k, rooms.places(v)) for k, v in table[t].items()) if p} for t in ('texts', 'lists')}
+    church = sorted((k for k, v in table['texts'].items() if [CHURCH, None, 0] in v), key=lambda k: int(k.split('#')[1]))          # (its services, in the order of their texts)
+    found = {t: {k: p for k, p in ((k, rooms.places(v, church.index(k) if k in church else None)) for k, v in table[t].items()) if p} for t in ('texts', 'lists')}
     with open(os.path.join(cache, 'ui_text_rooms.json'), 'w', encoding='utf-8') as f: json.dump({'gen': GEN, **found}, f, indent=0)
     print('ui_text_rooms.json: %d texts, %d lists' % (len(found['texts']), len(found['lists'])))
 

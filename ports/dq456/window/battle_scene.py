@@ -9,7 +9,7 @@ from ports.dq456.world import hd as HD
 from ports.dq456.menus import sheets as SH
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.persistence import settings as RG
-from ports.dq456.window.constants import TITLE_MAP, CB_CAP, CB_MSG_BOTTOM, CH_PX, HD_LEVELS, MODE_PP, ENGINE_STEP, ORTHO_HALF_WIDTH
+from ports.dq456.window.constants import TITLE_MAP, CB_CAP, CB_VIEW_H, CB_VIEW_Y, CH_PX, HD_LEVELS, MODE_PP, ENGINE_STEP, ORTHO_HALF_WIDTH
 from ports.dq456.core import phone_scenes as PS
 from ports.dq456.window.shaders import BLUR_EFFECT
 from ports.dq456.window.helpers import rot_unity
@@ -23,36 +23,6 @@ class BattleMixin:
     def set_battle_speed(self, v):
         """Texte page of the Esc menu: new "Battle speed" (applied immediately, also in the middle of a battle)."""
         self.reg['battle_speed'] = RG.battle_notch(v); self.apply_scroll()
-
-    battle_anchor = None                                                # attachment of the battle speed button (see _anchor_battle_speed and hud_mobile.Buttons.anchor)
-
-    def _anchor_battle_speed(self, entries, msg, dz, s, cx, ref_frame, tf_msg):
-        """Battle speed button: it attaches to the bottom LEFT corner of the bottom box (commands, or message), just as "Flee" attaches to the bottom right corner of the commands. Only the message window
-        and the command windows (RG.BATTLE_COMMAND_WINDOWS) count: among them, the one whose frame extends lowest; the others (team banner at the top, monster names in the middle) have nothing to do with the bottom of
-        the screen (the button jumped below them for one frame between two boxes). The plate has the size of the "Flee" plate (the rectangle attached under the frame, at its right edge) when it is found, otherwise the last known one.
-        No visible box (between two boxes): the anchor stays where it was; very first frame of the battle (no anchor yet): the message box at its expected place (the button never appears at the grid's
-        default position, on the left of the screen). -> self.battle_anchor = dict(x, y, w, h) in pixels (x: left edge of the frame, y: bottom edge of the frame)."""
-        if self.engine.state.part != ENGINE.PART_BATTLE: self.battle_anchor = None; return
-        cands = []
-        def message_box(dzm, tf):
-            c = self.ui_msg.N.get('frame')
-            if c and c['vtx']: cands.append((tf[1] + (min(c['pos'][2] + v[1] for v in c['vtx']) + dzm) * tf[2], tf[0] + min(c['pos'][0] + v[0] for v in c['vtx']) * tf[2], None))      # (tf: reference frame without the message offset dzm)
-        if msg and self.ui_msg is not None: message_box(dz, tf_msg or (cx, ref_frame('msg')[0], s))
-        for _, p in entries:
-            wnd = self.ui_g.f[p]
-            if p in self.ui_followers or self._menu_hidden(wnd.typ) or self._type_name(wnd.typ) not in RG.BATTLE_COMMAND_WINDOWS: continue
-            rs = wnd.rects(); tf = self.ui_tf.get(p)
-            if not rs or tf is None: continue
-            border_part = max(rs, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))                          # the window frame: the largest rectangle
-            flee = [r for r in rs if r is not border_part and r[3] <= border_part[1] + 2.0 and r[2] >= border_part[2] - 12.0]          # plate attached under the frame, at its right edge
-            d = (min((r[2] - r[0]) * tf[2] for r in flee), min((r[3] - r[1]) * tf[2] for r in flee)) if flee else None
-            cands.append((tf[1] + border_part[1] * tf[2], tf[0] + border_part[0] * tf[2], d))
-        if not cands and self.battle_anchor is None and self.ui_msg is not None:
-            ov = self.reg['interface_windows'].get('msg'); message_box(CB_MSG_BOTTOM - self.ui_msg.bottom(), self._ui_custom('bottom', s, ov) if ov else (cx, ref_frame('msg')[0], s))
-        if not cands: return
-        bottom, left, d = min(cands, key=lambda c: c[0])
-        d = d or (self.battle_anchor and self.battle_anchor.get('w') and (self.battle_anchor['w'], self.battle_anchor['h'])) or None
-        self.battle_anchor = dict(x=left, y=bottom, w=d[0] if d else None, h=d[1] if d else None)
 
     def _anchor_effects(self, e):
         """Town mesh effects (packets 21 / 22): the engine places the effect on the ray of ITS camera, between the camera and the character (Morph spell, frog splash: exactly halfway,
@@ -133,8 +103,9 @@ class BattleMixin:
                 if arr is None: print('monster texture missing from the data:', mid, flush=True)          # 25 numbers have no m<id> texture
             if arr is None: arr = np.zeros((16, 16, 4), np.uint8)               # monster not drawn (transparent texture) rather than stopping the game
             elif ENGINE.ENGINE_V2: arr = HD._dilate(arr, 2)          # DQ V / VI: transparent pixels = the color of the neighboring edge (alpha unchanged); their sheets keep a color under them (DQ VI pure green, DQ V pale pink) that linear filtering showed as a fringe
-            t = self._tex(arr, True, 0)          # wrap Repeat like the game's monster sheets (Texture2D wrapMode 0): some animations use v beyond 1 (DQ IV's last boss parting from his head)
-            gl.glTexParameteri(t.target, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR); gl.glTexParameteri(t.target, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
+            finer = bool(pic) and mid == 8901 and 'subtitle' in self.title_places          # (the logo with a subtitle of its own: twice finer than the game's)
+            t = self._tex(arr, True, 2 if finer else 0)          # wrap Repeat like the game's monster sheets (Texture2D wrapMode 0): some animations use v beyond 1 (DQ IV's last boss parting from his head)
+            gl.glTexParameteri(t.target, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR if finer else gl.GL_LINEAR); gl.glTexParameteri(t.target, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
             orig = self.cb_tex[(mid, 0)] = dict(t=t, tw=arr.shape[1], th=arr.shape[0], hd=False, arr=arr)
         if self.mode in (0, MODE_PP): return orig
         lookup_key = (mid, self.mode); jc = ('m',) + lookup_key
@@ -208,6 +179,7 @@ class BattleMixin:
             V = np.array(mm['v'], np.float32); ix = np.array(mm['idx'], np.int64)
             if self.cb_order and len(ix) % 6 == 0: ix = ix.reshape(-1, 6)[::-1].ravel()          # (trial) quadrilaterals in reverse order
             P = V[ix]
+            if town and mid == 8901 and 'subtitle' in self.title_places and self.map_name == TITLE_MAP: P = AP.moved_piece(P, *self.title_places['subtitle'])          # (the title's logo: its subtitle where the language has it)
             loc = P[:, 2:5]
             if town and ortho and mid in AP.LOGO_MODELS and self.map_name == TITLE_MAP and e.part == ENGINE.PART_TOWN:          # DQ VI's title logo, as wide as DQ V's (pre_game.ORTHO_LOGO_SCALE; the logo of the end roll keeps its size)
                 loc = AP.ortho_logo(loc, 1.0 / float(self._ortho_matrix(self.width / max(1.0, float(self.height)), e)[0, 0]), ENGINE.GM.profile().key)
@@ -263,8 +235,7 @@ class BattleMixin:
         """X coordinates (interface units, 450 x 800 portrait column) of the monsters in a mask: slot i = bit i (MeshChara) projected by the battle camera. -> (min, max), or the list of x coordinates (one per monster) if `entries`."""
         M = getattr(self, '_M_battle', None); e = self.engine.state
         if M is None: return None
-        ui_scale = self.height / 800.0 * self.ui_k; cx = {'center': self.width / 2, 'right': self.width - 225 * ui_scale, 'left': 225 * ui_scale}.get(self.args.ui_pos, self.width / 2)
-        xs = []
+        cx, _cy, ui_scale = self._ui_reference(); xs = []
         for i in range(32):
             if not (mask >> i) & 1: continue
             mm = e.meshes.get(i)
@@ -274,6 +245,12 @@ class BattleMixin:
             xs.append((((c[0] / c[3]) * 0.5 + 0.5) * self.width - cx) / ui_scale)
         if entries: return xs
         return (min(xs), max(xs)) if xs else None
+
+    def _battle_picture(self):
+        """The battle's picture in interface units, for what the game places over it (ui_menu.Window.arrange): half its width; the z of the phone's screen -> the z where that place of its picture
+        (CB_VIEW_Y and CB_VIEW_H of its 800 units) is in the window; the highest z free over the picture: under the party's plates when they are over it."""
+        x, y, w, h = self.battle_frame((self.width, self.height)); s = self.height / 800.0; low = (y - self.height / 2) / s
+        return w / 2 / s, lambda z: low + (z + 400.0 - 800.0 * CB_VIEW_Y) / (800.0 * CB_VIEW_H) * h / s, 370.0 if self._party_column(s) is not None else 195.0
 
     def _draw_effect(self, ef):
         """Battle start effect: the pieces of the capture fall and fade away (see battle_effect.py), uncovering the place blurred (black on the phone)."""
@@ -314,8 +291,8 @@ class BattleMixin:
         sp = self._digits_tex()
         if not sp: self.damage_count = []; return
         img = self.engine.frames + self.alpha                          # engine frame, fraction included
-        ui_scale = self.height / 800.0 * self.ui_k; living = []
-        gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        ui_scale = self.battle_frame((self.width, self.height))[2] / 450.0; living = []          # (the picture's own units: 450 across, as on the phone)
+        gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)          # (a digit's box half over the one before)
         for n in self.damage_count:
             mm = e.meshes.get(n['ch'])
             digits = [int(c) for c in str(max(0, min(9999, n['dm'] & 0xffff)))]

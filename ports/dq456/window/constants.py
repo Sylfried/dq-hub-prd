@@ -26,9 +26,9 @@ DIST_ADJ_TOWN = ENGINE.SCENE_DISTANCE_ADJUST          # SceneCamera.s_distanceAd
 LOOK_DOWN_DEFAULT = ENGINE.SCENE_LOOK_DOWN                 # SceneCamera.s_lookDownAdjust (.cctor): the camera raises its pitch by 0.2 degree
 EDGE_CORRECTION_DEFAULT = 0.0     # sprite edge correction (see Game._edge_correction): 0 = the game's original panel (default), 1 = rebuilt on screen (vertical edges)
 SPRITE_L, SPRITE_H, SPRITE_SCALE = 24, 32, 0.036             # town panel 0.864 x 1.152, the game's (Chara: mesh4 0.48 x 0.64, localScale 1.8 x s, s = 1.0 on 99.5 % of the maps; was 0.045, x 1.25)
-UI_ZOOM = 1.12            # magnification of the game windows (the original portrait column exactly fills the window height); reduced to 1 if a group of windows no longer fits on the screen
+BOOK_ZOOM = 1.12            # the square screens (the bestiary, the maps, the shop pictures) over the scale of the game's windows, with settings.BOOK_SCALE
+TITLE_ZOOM = 1.12           # the title screen's lines ("Tap to start", the copyright) over that scale, for the size of its logo
 CB_MSG_BOTTOM = -338.0         # battle: bottom edge of the message frame = bottom edge of the main frame of the command menus (Combattre / Attaquer...)
-CB_ZONE_MENUS = (-402.0, -144.0)       # battle: area taken by the command menus (Fuir / back button included); used to keep the same interface scale as the messages
 MSG_BOTTOM = -362.0           # field message window moved down: bottom edge of the frame (interface units), like the battle messages
 YESNO_BOX_SPACING = 1.0        # Yes/No (type 1): VISIBLE space between the bottom edge of the Yes / No stack and the top edge of the dialogue box (the stack is placed on its top right corner; 1 unit, like between Oui and Non; before: 4 units between the mesh cells, i.e. 8.5 visible)
 TITLE_MAP = ENGINE.TITLE_MAP         # title screen map (sky, logo, island, dragon: a scene without a hero whose camera the game sets by itself; see _town_camera)
@@ -71,7 +71,9 @@ CAM_DRAG_STEP = 6                                                           # wh
 CAM_DRAG_MAX = 180.0                                                       # rotation requested with the mouse and not yet done: cap in degrees (a large drag does not make the camera turn for long after the release)
 ENGINE_STEP = 1.0 / 30.0                                                     # the original engine runs at 30 Hz (Time.fixedDeltaTime of Boot)
 FAST_STEP_BUDGET = float(os.environ.get('DQ_STEP_BUDGET', '0.030'))                                                   # maximum duration (s) of engine steps within a single displayed frame when walking is accelerated (walking speed x2 to x4, accelerator): beyond that, the game falls behind instead of freezing the frame
-CB_FOV_NOMINAL, CB_NEAR, CB_FAR, CB_YOFFSET, CB_SCENERY_SCALE = 48.0, 0.25, 2000.0, 0.04, 6.0      # battle: Global.CameraInitParams[1] of the original Unity (nominal field of view; Unity multiplies it by 4/3 and applies it to the horizontal of a 4/3 view; its far distance, 500, cut the sky of fifteen sceneries)
+CB_FOV_NOMINAL, CB_NEAR, CB_FAR, CB_YOFFSET, CB_SCENERY_SCALE = 48.0, 0.25, 2000.0, 0.0 if ENGINE.ENGINE_V2 else 0.04, 6.0      # battle: Global.CameraInitParams[1] of the original Unity (nominal field of view; Unity multiplies it by 4/3 and applies it to the horizontal of a 4/3 view; its far distance, 500, cut the sky of fifteen sceneries; DQ V, VI: no vertical offset)
+CB_VIEW_Y, CB_VIEW_H = 0.275, 0.42          # its `view`: where the picture of a battle stands on a 9:16 screen (from the bottom, in height); the rest of the screen is black (SceneCamera.s_clearPlane)
+CB_ASPECT = ASPECT_PORTRAIT / CB_VIEW_H     # that picture: 1.34, about 4:3
 _cb = [float(x) for x in os.environ.get('DQ_CB', '0,0').split(',')]
 CB_MIRROR_X, CB_DEC_Z = int(_cb[0]), _cb[1]      # (trials) left/right mirror; scenery offset on z
 CB_CAP = 1536       # vertices reserved per monster (fixed-size lists)

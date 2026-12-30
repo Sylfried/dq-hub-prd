@@ -7,9 +7,9 @@ const pageTitle = (text, more = "") => `<div class="htop"><h1 class="t page-titl
 const playerGames = () => SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => g.port).map((g) => ({ ...g, plat: p }))).sort((a, b) => SIDE_MAIN.indexOf(a.series) - SIDE_MAIN.indexOf(b.series));
 const platformName = (g) => shortPlatform(g.plat) + (g.edition ? " · " + g.edition : "");
 // a game started from its card, in its language, from its title screen
-async function playFrom(btn, key) {
+async function playFrom(key) {
   const info = await gameInfo(key);
-  await playGame(key, gameLanguage(key, info.languages.map((l) => l.code)), btn);
+  await playGame(key, gameLanguage(key, info.languages.map((l) => l.code)));
 }
 
 APP.views.home = {
@@ -36,7 +36,7 @@ APP.views.home = {
         <div class="hbars">${J ? bar(t("gl.journal"), done, J.steps.length, pct(done, J.steps.length) + " %") : ""}${bar(t("gl.achievements"), won, A.length, t("count.of", { n: won, all: A.length }))}<a class="btn" href="#/library/${last.key}">${esc(t("home.open"))}</a></div></section>
       <section>${`<div class="htop"><h2 class="t">${esc(t("side.yours"))}</h2><a class="btn" href="#/welcome">${esc(t("add.title"))}</a></div>`}<div class="hcards">${[...mine, ...missing].map(card).join("")}</div></section>
       <section id="home-soon"></section></div>`;
-    $("view").querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => playFrom(b, b.dataset.play)));
+    $("view").querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => playFrom(b.dataset.play)));
     const info = LIB.info[last.key], code = info && gameLanguage(last.key, info.languages.map((l) => l.code));
     SHEET.buttons(last, info, code);
     if (info) { $("langrow").hidden = !info.port; SHEET.language(info, code); await SHEET.playOptions(info); }

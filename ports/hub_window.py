@@ -1,7 +1,13 @@
 """A game in the hub's place: its window opens where the hub's is, as big (the hub hides while the game runs: hub/__main__.py), and the hub comes
-back when it closes. Not started by the hub, the hub in the browser, or not on Windows: the game's own place and size."""
+back when it closes. Not started by the hub, the hub in the browser, or not on Windows: the game's own place and size.
+Started by the hub, a game shows its window once its first picture is ready: until then the hub's loading screen goes on (hub/web/library.js playGame)."""
 import os
 import sys
+
+
+def waits():
+    """Is the game started by the hub, which shows a loading screen until its window does?"""
+    return bool(os.environ.get("DQ_HUB_URL"))
 
 
 def place():

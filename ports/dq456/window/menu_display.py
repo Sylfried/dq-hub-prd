@@ -13,8 +13,7 @@ from ports.dq456.menus import ui_menu as UI
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.core import window_layout as WL
 from ports.dq456.persistence import settings as RG
-from ports.dq456.window.constants import (BTN_LANGUAGE, BTN_SAVES, CB_MSG_BOTTOM, CURSOR_CANCEL, CURSOR_ROW, button_sfx, CB_ZONE_MENUS, CENTERED_WINDOWS, MSG_BOTTOM, YESNO_BOX_SPACING, FONTS, SFX_BUTTON,
-    UI_ZOOM)
+from ports.dq456.window.constants import (BTN_LANGUAGE, BTN_SAVES, CB_MSG_BOTTOM, CURSOR_CANCEL, CURSOR_ROW, button_sfx, BOOK_ZOOM, CENTERED_WINDOWS, MSG_BOTTOM, YESNO_BOX_SPACING, FONTS, SFX_BUTTON)
 from ports.dq456.window.shaders import FRAG_GRADIENT, FRAG_SIDES, VERTEX_GRADIENT, VERTEX_SIDES
 from ports.dq456.window.helpers import background_gradient
 from ports.dq456.window.backdrop import fade_black
@@ -23,9 +22,14 @@ from ports.dq456.window import battle_replay as RP
 MAP_WINDOWS = ('CityMap', 'WorldLargeMap', 'ShopMap')      # map overviews (town, world) and the town's shop list shown in their place: centered on the screen by default (_map_anchor)
 MAP_BUTTONS = 'MapButton'                       # their "map mode" and "back" buttons: just right of the map's bottom right corner
 MAP_BUTTON_GAP = 6.0                            # interface units between the map and its buttons
+PARTY = 'BattleUpStatus'                        # the party's plates in a battle: beside its picture, one under the other, when there is room (_party_column)
 BOOK = 'MonsterEncyclopedia'                    # the bestiary's window: its parchment and its monster (backdrop.py, camera.py) follow its frame (book_frame)
 BOOK_TOP = 200.25                               # interface units: top of the bestiary's parchment (backdrop.PARCHMENT_HEIGHT x 225), kept on the screen when the book is enlarged
 SQUARE_FIT = 0.96                              # a square screen (map, shop picture, the book) enlarged at most to this share of the screen's height and width
+ROOT = 'RootMenu'                               # the game's menu
+MENU_WINDOWS = (ROOT, 'LeftCharaList', 'TargetCharaList', 'Money', 'Pageing', 'ItemList', 'ItemInfo', 'OperationItemList', 'Status', 'Chapter2Status', 'MemberShift', 'MemberShiftButton',
+                'NameButton', 'BCInfo', 'Senreki')          # its windows and what opens from it: at the side of the screen (_menu_side; the interface editor shows them there)
+MENU_MARGIN = 12.0                              # interface units between them and the screen's edge
 CHARACTER_LIST = 4                 # Make_LeftCharaList: the party on the left of the field menu (Magic, Attributes, Misc > Equipment...)
 CANCEL, ROW = CURSOR_CANCEL, CURSOR_ROW
 LABEL_CACHE = 1500                 # text labels kept by _lbl (the Esc menu: about 400 at one size, the new-game panel and the name entry about 100 more)
@@ -199,14 +203,16 @@ class MenusMixin:
 
     def _paint_fade(self, fd):
         if fd['a'] <= 0.004: return
-        column = self.battle_column() if self.engine.state.part == ENGINE.PART_BATTLE else None
-        if column is not None and fade_black(fd) and self._backdrop_texture() is not None: self._paint_backdrop(min(float(fd['a']), 1.0)); return          # (a battle comes and goes: the place it began in, blurred, instead of black)
-        if column is not None: gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*column)          # (its flashes: the phone's screen alone)
+        frame = self.battle_frame() if self.engine.state.part == ENGINE.PART_BATTLE and not self.phone else None
+        if frame is not None and fade_black(fd):
+            if (self.overlay_tr or {}).get('black'): frame = None          # (black, all over)
+            elif self._backdrop_texture() is not None: self._paint_backdrop(min(float(fd['a']), 1.0)); return          # (a battle comes and goes: the place it began in, blurred, instead of black)
+        if frame is not None: gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*frame)          # (its flashes: its picture alone)
         gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         r = pyglet.shapes.Rectangle(0, 0, self.width, self.height, color=tuple(int(round(255 * min(max(c, 0.0), 1.0))) for c in fd['col']))
         r.opacity = int(round(255 * min(fd['a'], 1.0)))
         r.draw()
-        if column is not None: gl.glDisable(gl.GL_SCISSOR_TEST)
+        if frame is not None: gl.glDisable(gl.GL_SCISSOR_TEST)
 
     def _draw_message(self):
         if self.ui_msg: return                                   # drawn with the original windows (_draw_menus)
@@ -486,7 +492,7 @@ class MenusMixin:
 
     def _helptext_margin(self):
         """(side, width) of the F1 info block: at the top RIGHT of the screen by default; width = the free margin next to the interface column (centered 450 x 800 portrait), so as not to hide the game windows (see inputs.info_zone)."""
-        return EN.info_zone(self.width, self.height, bool(self.ui_render), UI_ZOOM, self.args.ui_pos)
+        return EN.info_zone(self.width, self.height, bool(self.ui_render), self.args.ui_pos)
 
     def _cursor(self, port):
         """Highlighted button of the active menu: the engine's cursor (messages 4) or, without an engine cursor, the local arrow-key cursor."""
@@ -498,8 +504,14 @@ class MenusMixin:
 
     def _ui_reference(self):
         """Game interface column (centered 450 x 800 portrait, window height): (center x, center y, pixels per unit)."""
-        ui_scale = self.height / 800.0 * self.ui_k
+        ui_scale = self.height / 800.0
         return {'center': self.width / 2, 'right': self.width - 225 * ui_scale, 'left': 225 * ui_scale}.get(self.args.ui_pos, self.width / 2), self.height / 2.0, ui_scale
+
+    def _menu_side(self):
+        """The middle of the column of the game's menu (its root and what opens from it): at the left of the screen, so that the hero and what is around him stay in sight; in the middle of a window
+        too narrow for that (4:3)."""
+        cx, _cy, s = self._ui_reference()
+        return (225.0 + MENU_MARGIN) * s if self.width / 2 >= (450.0 + MENU_MARGIN + 100.0) * s else cx          # (100: half the hero's surroundings)
 
     def window_names(self):
         """Names (Make_* from MenuPortItemTable, without the prefix) of the game windows that have a layout: {name: [type numbers]} (interface editor)."""
@@ -536,11 +548,12 @@ class MenusMixin:
         x = bx + float(v[1]) * self.width + ((edges[0] * bs - edges[1] * s2) if edges else 0.0)
         return x, y_bottom - e0 * s2, s2
 
-    def _ui_custom(self, mode, s, v):
-        """Reference frame (cx, cy, s) of a window modified by the player (interface editor): size v[0] around the edge of its group (bottom, top or middle of the screen), then shift v[1], v[2] as a fraction of the screen."""
+    def _ui_custom(self, mode, s, v, x=None):
+        """Reference frame (cx, cy, s) of a window modified by the player (interface editor): size v[0] around the edge of its group (bottom, top or middle of the screen), then shift v[1], v[2] as a fraction of the screen.
+        `x`: the middle of its column (the interface's without one)."""
         s2 = s * float(v[0]); H = float(self.height)
         cy = 400.0 * s2 if mode == 'bottom' else (H - 400.0 * s2 if mode == 'top' else H / 2.0)
-        return self._ui_reference()[0] + float(v[1]) * self.width, cy + float(v[2]) * H, s2
+        return (self._ui_reference()[0] if x is None else x) + float(v[1]) * self.width, cy + float(v[2]) * H, s2
 
     def _map_reference(self):
         """(x0, z0, x1, z1) of the map frame all the map windows are placed from: the whole layout of WorldLargeMap (450 x 343.5 units, z 58.5 to 402 in the three games), whatever
@@ -573,7 +586,15 @@ class MenusMixin:
             cx, cy, s2 = self.square_frame(float(v[0]) / RG.SMALL_SCREEN_SCALE)
             dx, dz = self._map_anchor(name_str, wnd, s2, cx, cy, (cx, cy))
             return cx + dx * s2 + float(v[1]) * self.width, cy + dz * s2 + float(v[2]) * self.height, s2
-        return self._ui_custom(mode, s, v)
+        if name_str == PARTY:
+            s2 = s * float(v[0]); x = self._party_column(s2); wnd.stack(x is not None)
+            if x is not None: return x + 167.0 * s2 + float(v[1]) * self.width, self.height - 405.0 * s2 + float(v[2]) * self.height, s2
+        return self._ui_custom(mode, s, v, self._menu_side() if name_str in MENU_WINDOWS else None)
+
+    def _party_column(self, s):
+        """The middle (pixels) of the party's plates beside the battle's picture, on its left; None without the room for them there: they stay over the picture, side by side, as on the phone."""
+        room = self.battle_frame((self.width, self.height))[0]
+        return room - min(room / 2, 90.0 * s) if room >= 100.0 * s else None
 
     def _update_preview_canvas(self, wnd):
         if getattr(self, '_trial', None) is None: self.new_sample()
@@ -607,15 +628,15 @@ class MenusMixin:
         if not e: return None
         if lookup_key == 'YesNo': return self._yesno_preview(wnd, e)
         dz = (MSG_BOTTOM - wnd.bottom()) if lookup_key == 'msg' else 0.0
-        k, gr, modes = self._ui_scale([(e[0] + dz, e[1] + dz)]); s = self.height / 800.0 * k
-        mode = modes[0] if modes else 'bottom'
+        s = self.height / 800.0; mode = WL.mode_of_group(e[0] + dz, e[1] + dz)
         v = self.reg['interface_windows'].get(lookup_key) or RG.default_window(lookup_key)
-        cx, cy, s2 = self._ui_place(lookup_key, wnd, mode, s, v)
+        cx, cy, s2 = self._ui_place(lookup_key, wnd, mode, s, v); e = wnd.extent()
         wnd.selected = None; wnd.selected_node = None; wnd.press_node = None
         self.ui_render.draw_all([wnd], cx, cy + dz * s2, s2, (self.width, self.height))
         x0, x1 = cx - 225 * s2, cx + 225 * s2; y0, y1 = cy + (e[0] + dz) * s2, cy + (e[1] + dz) * s2          # yellow frame: footprint of the window
         bb = wnd.menu_border(0.0, True) if lookup_key in MAP_WINDOWS or lookup_key == MAP_BUTTONS else None
-        if bb: x0, x1 = cx + bb[0] * s2, cx + bb[2] * s2          # (map and its buttons, out of the column: their own width)
+        if lookup_key == PARTY and wnd.extent_x(): bb = (wnd.extent_x()[0], 0, wnd.extent_x()[1])
+        if bb: x0, x1 = cx + bb[0] * s2, cx + bb[2] * s2          # (map and its buttons, a battle's party, out of the column: their own width)
         pyglet.shapes.Box(x0, y0, x1 - x0, y1 - y0, thickness=2, color=(255, 235, 130)).draw()
         return x0, y0, x1, y1
 
@@ -624,8 +645,7 @@ class MenusMixin:
         fm = self._preview_window('msg'); self._update_preview_canvas(fm); em = fm.extent()
         if not em: return None
         pose = self._yesno_on_message(fm, wnd); dzm = MSG_BOTTOM - fm.bottom(); D = dzm + (pose[0] if pose else em[1] + YESNO_BOX_SPACING - e[0])
-        k, gr, modes = self._ui_scale([(em[0] + dzm, em[1] + dzm), (e[0] + D, e[1] + D)]); s = self.height / 800.0 * k
-        mode = modes[0] if modes else 'bottom'; ov = self.reg['interface_windows']
+        s = self.height / 800.0; mode = WL.groups([(em[0] + dzm, em[1] + dzm), (e[0] + D, e[1] + D)])[1][0]; ov = self.reg['interface_windows']
         cxm, cym, sm = self._ui_custom(mode, s, ov.get('msg') or RG.DEFAULT_WINDOW)
         fm.selected = None; fm.selected_node = None; wnd.selected = None; wnd.selected_node = None
         self.ui_render.draw_all([fm], cxm, cym + dzm * sm, sm, (self.width, self.height))
@@ -634,13 +654,6 @@ class MenusMixin:
         ex = wnd.extent_x(); x0, x1 = (cx + ex[0] * s2, cx + ex[1] * s2) if ex else (cx - 225 * s2, cx + 225 * s2); y0, y1 = cy + e[0] * s2, cy + e[1] * s2          # (yellow frame: the Yes / No stack)
         pyglet.shapes.Box(x0, y0, x1 - x0, y1 - y0, thickness=2, color=(255, 235, 130)).draw()
         return x0, y0, x1, y1
-
-    def _ui_scale(self, intervals):
-        """Window enlargement: intervals [(bottom, top)] in interface units -> (k, mode of each group).
-        Close windows (less than 60 units apart) form a group; a bottom (resp. top, resp. middle) group is enlarged around the bottom
-        (top, center) edge of the screen, to stay attached to that edge. k = UI_ZOOM, reduced (down to 1) while a group goes off the screen or overlaps another (window_layout.fresh:
-        the interface editor's previews; the game's windows go through _layout_memory, which keeps that layout while they stay open)."""
-        return WL.fresh(intervals, self.width, float(self.height), UI_ZOOM)
 
     def _layout_memory(self):
         """The layout of the game windows kept while they stay open (window_layout.Memory)."""
@@ -678,11 +691,11 @@ class MenusMixin:
         and the shop pictures in its parchment's place (centered on cy). `factor`, `shift`: the player's settings (interface editor)."""
         if self.phone: return self._ui_reference()          # (the normal game: where the phone has them)
         H, W = float(self.height), float(self.width)
-        s = min(H / 800.0 * UI_ZOOM * RG.BOOK_SCALE, SQUARE_FIT * H / (400.0 + BOOK_TOP), SQUARE_FIT * W / 450.0) * float(factor)
+        s = min(H / 800.0 * BOOK_ZOOM * RG.BOOK_SCALE, SQUARE_FIT * H / (400.0 + BOOK_TOP), SQUARE_FIT * W / 450.0) * float(factor)
         cx = {'right': W - 225.0 * s, 'left': 225.0 * s}.get(getattr(self.args, 'ui_pos', 'center'), W / 2.0)
         return cx + float(shift[0]) * W, 400.0 * s + float(shift[1]) * H, s
 
-    def _book_place(self, mode=None, s=None, v=None):
+    def _book_place(self, v=None):
         """The bestiary's frame: square_frame with the player's settings (v; BOOK_SCALE by default)."""
         v = v or self.reg['interface_windows'].get(BOOK) or RG.default_window(BOOK)
         return self.square_frame(float(v[0]) / RG.BOOK_SCALE, (v[1], v[2]))
@@ -730,7 +743,7 @@ class MenusMixin:
         eng = self.engine; active = self._keyboard_port(eng.active_menu()); black = max(float(eng.state.fade['a']), float(eng.state.background_fade['a'])) >= 0.6
         entries = [p for _, p in sorted((f['order'], p) for p, f in eng.ui.f.items() if f['visible'] and p in self.ui_g.f)] if not (black and eng.state.part == ENGINE.PART_BATTLE) else []
         wins = [self.ui_g.f[p] for p in entries]; self.ui_render.neighbors = wins; self.ui_render.hidden_cells = None; self.ui_render.hide_up_cursor = False
-        self.ui_k = 1.0; self.ui_dz = 0.0; self.ui_followers = set(); self.ui_dzp = {}; place = self._ui_reference(); self.ui_tf = {p: place for p in entries}
+        self.ui_dz = 0.0; self.ui_followers = set(); self.ui_dzp = {}; place = self._ui_reference(); self.ui_tf = {p: place for p in entries}
         for p, wnd in zip(entries, wins):
             if wnd.typ == 53: wnd.auto_plate()
             elif wnd.typ == 25: self._plan_window(wnd, eng.ui.f[p])
@@ -772,8 +785,9 @@ class MenusMixin:
                 pose = self._yesno_on_message(self.ui_msg, self.ui_g.f[p]) if self.ui_g.f[p].typ == 1 else None
                 self.ui_dzp[p] = dz + (pose[0] if pose else 0.0); ui_edges[p] = pose[1] if pose else None
             ivs = {}
+            names = {p: self._type_name(self.ui_g.f[p].typ) or '' for _, p in entries}
             for _, p in entries:
-                e = self.ui_g.f[p].extent()
+                e = self.ui_g.f[p].extent() if names[p] != PARTY or self._party_column(self.height / 800.0) is None else None
                 if e: ivs[p] = (e[0] + self.ui_dzp.get(p, 0.0), e[1] + self.ui_dzp.get(p, 0.0))
             if msg:
                 e = self.ui_msg.extent()
@@ -781,18 +795,15 @@ class MenusMixin:
             pictures = {p for _, p in entries if getattr(self.ui_g.f[p], 'pictures', None)}
             battle = self.engine.state.part == ENGINE.PART_BATTLE
             keys = {p: ('msg', getattr(self.ui_msg, 'type', 0)) if p == 'msg' else (p, self.ui_g.f[p].typ) for p in ivs}
-            k, edges = memory.update((id(self.ui_g), battle, self.width, self.height), {keys[p]: iv for p, iv in ivs.items()}, eng.frames, self.width, self.height, UI_ZOOM,
-                                     extra=[CB_ZONE_MENUS] if battle else [], cap=1.0 if pictures or battle else None)
-            # (battle: the phone's own scale, its screen is a column of the window (backdrop.battle_column); shop picture (DQ V's T'n'T, DQ VI's shops): the windows that come with it keep the original scale.
-            #  The scale and each window's screen edge are kept while the windows stay open (window_layout.Memory): a window that hides a part, closes or opens no longer moves the others)
-            self.ui_k = k
-            H = float(self.height); s = H / 800.0 * k; cx = self._ui_reference()[0]
+            edges = memory.update((id(self.ui_g), battle, self.width, self.height), {keys[p]: iv for p, iv in ivs.items()}, eng.frames, root=ROOT in names.values())
+            # (every window at the phone's own scale. Each one's screen edge is kept while the windows stay open (window_layout.Memory): a window that hides a part, closes or opens no longer moves the others)
+            H = float(self.height); s = H / 800.0; cx = self._ui_reference()[0]; cx_menu = self._menu_side() if memory.root else cx          # (the messages in the middle; the game's menu at the side)
             def mode_of(lookup_key):                                 # 'bottom', 'top' or 'center': screen edge the window is stuck to
                 return edges.get(keys.get(lookup_key), 'bottom')
             def ref_frame(lookup_key):                                  # (cy, scale) of the window group that contains this window
                 m = mode_of(lookup_key)
                 return (400.0 * s if m == 'bottom' else H - 400.0 * s if m == 'top' else H / 2), s
-            self.ui_tf = {p: (cx,) + ref_frame(p) for _, p in entries}
+            self.ui_tf = {p: (cx if p in self.ui_followers else cx_menu,) + ref_frame(p) for _, p in entries}
             ov = self.reg['interface_windows']; tf_msg = None; custom = {}; yes_no = {}           # windows modified by the player (size, position): drawn separately, with their own frame of reference (the touch zones follow it)
             mask = set(self.reg['interface_hidden'])                                  # hidden interfaces ("Show this interface on screen" = Non): computed like the others (the layout does not move), only their drawing is omitted
             if ov and msg and ov.get('msg'): tf_msg = self._ui_custom(mode_of('msg'), s, ov['msg'])
@@ -807,15 +818,14 @@ class MenusMixin:
                     t2 = self._ui_yesno(base, D, e1[0], v or RG.DEFAULT_WINDOW, ui_edges.get(p))
                     self.ui_tf[p] = (t2[0], t2[1] - D * t2[2], t2[2]); yes_no[p] = t2
                 elif v:                                                                      # no dialogue box: in its place, with the player's settings
-                    t2 = self._ui_yesno((cx,) + ref_frame(p), 0.0, e1[0], v); self.ui_tf[p] = (t2[0], t2[1], t2[2]); custom[p] = t2
+                    t2 = self._ui_yesno(self.ui_tf[p], 0.0, e1[0], v); self.ui_tf[p] = (t2[0], t2[1], t2[2]); custom[p] = t2
             if ov:
                 for _, p in entries:
                     if self.ui_g.f[p].typ == 1 or p in self.ui_followers: continue
                     name_str = self._type_name(self.ui_g.f[p].typ) or ''; v = ov.get(RG.WINDOW_COMPANIONS.get(name_str, name_str)) if name_str not in RG.REMOVED_WINDOWS else None
-                    if v: custom[p] = self.ui_tf[p] = (self._book_place if name_str == BOOK else self._ui_custom)(mode_of(p), s, v)          # (a companion window, drawn inside another's frame, follows that window: same size, same place, drawn after it)
-            names = {p: self._type_name(self.ui_g.f[p].typ) or '' for _, p in entries}
-            for _, p in entries:                                                         # map overviews and their buttons: PC default place (centered map, buttons beside it), then the player's settings
-                if names[p] in MAP_WINDOWS or names[p] == MAP_BUTTONS:
+                    if v: custom[p] = self.ui_tf[p] = self._book_place(v=v) if name_str == BOOK else self._ui_custom(mode_of(p), s, v, cx_menu)          # (a companion window, drawn inside another's frame, follows that window: same size, same place, drawn after it)
+            for _, p in entries:                                                         # map overviews and their buttons, a battle's party: PC default place (centered map, buttons beside it), then the player's settings
+                if names[p] in MAP_WINDOWS or names[p] in (MAP_BUTTONS, PARTY):
                     v = (ov or {}).get(names[p]) or RG.default_window(names[p])
                     custom[p] = self.ui_tf[p] = self._ui_place(names[p], self.ui_g.f[p], mode_of(p), s, v)
             for _, p in entries:
@@ -836,7 +846,7 @@ class MenusMixin:
                         sp = min(qs * 450.0 / (exx[1] - exx[0]) if exx and exx[1] > exx[0] else qs, qs * 2.0 * BOOK_TOP / (ex[1] - ex[0]) if ex and ex[1] > ex[0] else qs)
                         self.ui_tf[p] = (qx - c[0] * sp, qy - c[1] * sp, sp)
                     backdrop.append((self.ui_tf[p], wnd))
-                elif p not in custom: bottom.setdefault(self.ui_tf[p][1], []).append(wnd)
+                elif p not in custom: bottom.setdefault(self.ui_tf[p][:2], []).append(wnd)
             for tf, wnd in backdrop:                             # shop pictures: under the dialogue box and the menus (the game draws its message and its windows over the picture)
                 if not self._menu_hidden(wnd.typ): self.ui_render.draw_all([wnd], tf[0], tf[1], tf[2], (self.width, self.height))
             def draw_messages():
@@ -848,10 +858,10 @@ class MenusMixin:
                     else: self.ui_render.draw_all([wnd], cx, ref_frame('msg')[0] + dzf * s, s, (self.width, self.height))
             square = msg and self._square_screen([p for _, p in entries])          # (the book, a map, a shop picture: their messages over them, not under their buttons)
             if not square: draw_messages()
-            for cy, wins_g in bottom.items():
+            for (x, y), wins_g in bottom.items():
                 for wnd in wins_g:
-                    if wnd.typ == 53: self._initial_border(wnd, cx, cy, s)
-                self.ui_render.draw_all([wnd for wnd in wins_g if not self._menu_hidden(wnd.typ)], cx, cy, s, (self.width, self.height))
+                    if wnd.typ == 53: self._initial_border(wnd, x, y, s)
+                self.ui_render.draw_all([wnd for wnd in wins_g if not self._menu_hidden(wnd.typ)], x, y, s, (self.width, self.height))
             for p, tf in custom.items():
                 if self._menu_hidden(self.ui_g.f[p].typ) or p in pictures: continue          # (a picture the player placed: drawn under the dialogue box, above)
                 if self.ui_g.f[p].typ in CENTERED_WINDOWS: self._initial_border(self.ui_g.f[p], tf[0], tf[1], tf[2], True)
@@ -869,7 +879,6 @@ class MenusMixin:
                 draw_messages()
             book = next((self.ui_tf[p] for _, p in entries if names[p] == BOOK), None)
             if book is not None or eng.state.part != ENGINE.PART_BESTIARY: self.ui_book_tf = book          # (the bestiary's parchment and monster follow it, book_frame; kept while the book closes)
-            self._anchor_battle_speed(entries, msg, dz, s, cx, ref_frame, tf_msg)
         wins = [(p, f) for p, f in eng.ui.visible_ones() if not (self.ui_g and p in self.ui_g.f)]
         if not wins: return
         ui_scale = self.height / 720.0; W, H = self.width, self.height

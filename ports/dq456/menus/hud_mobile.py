@@ -1,6 +1,6 @@
 """Touch buttons of the mobile version, displayed on screen outside battle: Map, Commands (menu), party chat, and the D-pad (touch gamepad, usable with the mouse).
 In battle, only the port's own "Battle speed" button ("Manual", "Normal", "Fast", "Tres rapide"; click = next speed) is shown: there is no equivalent button in the mobile game, and it sends nothing to the engine.
-It is on the left edge of the screen (grid cell; DQ_SPEED_ANCHOR=1 attaches it to the bottom left corner of the bottom box (commands or message), as the "Flee" button is to the bottom right corner of the commands, which was the default), and has no label: arrows show the speed
+It is beside the battle's picture, at the bottom right (grid cell), and has no label: arrows show the speed
 (hollow triangle: "Manual"; one triangle: "Normal"; two: "Fast"; three: "Tres rapide"). A player who moves it in the interface editor keeps it at the chosen location.
 
 The original game draws them in the Unity layer (TouchPad: "Map Button" = key 0x1000, "Command Button" = 0x800, "Talk Button" = 0x400; icons 3, 4 and 15 of the
@@ -20,14 +20,6 @@ from ports.dq456.core import pad_modes as PM
 from ports.dq456 import games as GM
 
 COLS, LINES = 32, 18                       # screen grid (cells proportional to the window)
-SPEED_ANCHOR_DEFAULT = False                 # battle speed button: False = at its place in the grid, on the left edge of the screen (default); True = attached to the bottom left corner of the bottom box
-
-def speed_anchor():
-    """Is the battle speed button attached to the bottom box? Not by default: it stays on the left edge of the screen, at the grid cell (DEFAULT) or where the player placed it. To try it: environment variable DQ_SPEED_ANCHOR=1 (attached to the bottom left corner of the box) or 0."""
-    v = os.environ.get('DQ_SPEED_ANCHOR')
-    if v is None or not v.strip(): return SPEED_ANCHOR_DEFAULT
-    v = v.strip().lower()
-    return True if v in ('1', 'oui', 'yes', 'true', 'vrai') else False if v in ('0', 'non', 'no', 'false', 'faux') else SPEED_ANCHOR_DEFAULT
 NAMES = ('map', 'menu', 'chat')
 EXTRA = 'extra'                               # DQ VI's extra button (vehicle command, l_btExtra): shown only in the input modes that have it (core/pad_modes.py)
 DPAD = 'dpad'
@@ -48,7 +40,7 @@ def editor_names(target):
     """Elements of the interface editor for the chosen target (settings.SCREEN_TARGET, settings.SPEED_TARGET, settings.VEHICLE_TARGET); empty for another interface."""
     return {'buttons': SCREEN_EDITOR_NAMES, 'speed_button': SPEED_EDITOR_NAMES, 'vehicle_button': VEHICLE_EDITOR_NAMES}.get(target, ())
 
-DEFAULT = {'map': (0.4, 1.5), 'menu': (0.4, 12), 'chat': (0.4, 14), EXTRA: (0.4, 10), BATTLE: (0.4, 8)}      # top left corner (column, line): left column (the D-pad is at the bottom right), Map at the top (line 1.5: below the rotation bar), Commands then Chat lower; battle speed between the two: to the left of the battle windows (centered portrait column), it hides none of them
+DEFAULT = {'map': (0.4, 1.5), 'menu': (0.4, 12), 'chat': (0.4, 14), EXTRA: (0.4, 10), BATTLE: (28.7, 16.1)}      # top left corner (column, line): the battle speed beside the battle's picture, at the bottom right (its party is on the left: menu_display._party_column); left column (the D-pad is at the bottom right), Map at the top (line 1.5: below the rotation bar), Commands then Chat lower; battle speed between the two: to the left of the battle windows (centered portrait column), it hides none of them
 DECL = {'map': 0x1000, 'menu': 0x800, 'chat': 0x400, EXTRA: PM.EXTRA_KEY}          # (extra: 90 units above Commands, like c_btnExtraY 368 / c_btnCMD_Y 278)
 ICON = {'map': 3, 'menu': 4, 'chat': 15, SWAP: 17, 'rot_l': 0, 'rot_r': 1, 'bar_1': 42, 'bar_2': 43, 'bar_3': 44}      # icon number in the MenuTexture sheet (32 per row); rot_g / rot_d: the two rotation icons and barre_1..3: the central pattern of l_RotBar (TouchPad.Start: AddIcon 0 and 1 at -198 and +198, AddContiguousIcon 42 of 3 x 1, size 0.9)
 CAPTION = {'map': N_('controls.map'), 'menu': N_('menu.controls'), 'chat': N_('interface.talk'), EXTRA: N_('controls.vehicle_command'), BATTLE: N_('controls.battle_speed'), DPAD: N_('interface.d_pad'), BAR: N_('interface.camera_rotation_bar')}            # (names of the elements in the interface editor: translated when drawn)
@@ -258,26 +250,9 @@ class Buttons:
     def size_value(self):
         return DQ_PLATE['map'][0] * self.scale_factor()
 
-    def anchor(self):
-        """Attachment of the battle speed button to the bottom box (dict x, y, w, h in pixels, computed by the window: left edge and bottom edge of the box, size of the "Flee" plate), or None: out of battle, in
-        the editor, when the player placed it themselves, or as long as no box has been seen (grid position)."""
-        J = self.J; a = getattr(J, 'battle_anchor', None)
-        if a is None or self.editing or J.reg['speed_button_pos'] or not speed_anchor(): return None
-        from ports.dq456.core.engine import PART_BATTLE
-        return a if J.engine.state.part == PART_BATTLE else None
-
-    def _anchor_ready(self):
-        """The speed button is shown only if it has a place: the one the player gave it, or, with the original menus, its anchor under the bottom box (computed by the window before drawing: never the default grid position, which is on the left of the screen)."""
-        J = self.J
-        if not speed_anchor(): return True                                          # no anchor: the button is at its grid cell, on the left edge, from the first frame
-        return bool(J.reg['speed_button_pos']) or getattr(J, 'ui_msg', None) is None or getattr(J, 'battle_anchor', None) is not None
-
     def dims(self, name_str):
         """(width, height) in pixels: original plate of a button (72 x 64, 63 x 56.8...) or diameter of the D-pad ring."""
         if name_str == DPAD: c = self.dpad_diameter(); return c, c
-        if name_str == BATTLE:
-            a = self.anchor(); t = float(self.J.reg['speed_button_size'])
-            if a and a.get('w'): return a['w'] * t, a['h'] * t       # same plate as "Flee" (at the size of the button setting)
         w, h, _ = DQ_PLATE[name_str]; k = self.scale_factor(name_str); return w * k, h * k
 
     def dpad_diameter(self):
@@ -298,9 +273,6 @@ class Buttons:
         W, H = self.J.width, self.J.height
         if name_str == BAR: h = BAR_HEIGHT * H / 800.0; return 0.0, H - h, float(W), h
         w, h = self.dims(name_str)
-        if name_str == BATTLE:
-            a = self.anchor()
-            if a: return min(max(0.0, a['x']), W - w), min(max(0.0, a['y'] - h), H - h), w, h         # under the bottom left corner of the box (the top of the plate touches its bottom edge)
         col, lig = self.cell(name_str)
         x = min(max(0.0, col * W / COLS), W - w); y = min(max(0.0, H - lig * H / LINES - h), H - h)
         return x, y, w, h
@@ -325,7 +297,7 @@ class Buttons:
         from ports.dq456.persistence import settings as RG
         if on_title(J.engine.state): return ()
         if J.engine.state.part != PART_BATTLE and screen_faded(J.engine.state) or J.engine.state.part == PART_BESTIARY: return ()
-        if J.engine.state.part == PART_BATTLE: return (BATTLE,) if J.reg['speed_button'] and not RG.normal(J.reg) and battle_visible(J.engine.state) and self._anchor_ready() else ()        # (the speed button has its own display setting; none in the normal game)
+        if J.engine.state.part == PART_BATTLE: return (BATTLE,) if J.reg['speed_button'] and not RG.normal(J.reg) and battle_visible(J.engine.state) else ()        # (the speed button has its own display setting; none in the normal game)
         phone = self.phone; screen = phone or bool(J.reg['buttons']); vehicle = GM.profile().key == 'dq6' and bool(J.reg['vehicle_button'])          # ("On-screen buttons and D-pad" and DQ VI's "Vehicle button": two interfaces, each with its own display setting)
         if not (screen or vehicle): return ()
         if J.map_open: return ()                                                  # map open: no more buttons on screen (the "mode" button and the back button are those of the map window, type 22)

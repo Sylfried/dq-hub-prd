@@ -309,7 +309,7 @@ def font_families(game_fonts=(), language=None):
 
 
 WIDE = '\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef'          # Japanese and Chinese characters and their punctuation (written without spaces; Korean has spaces)
-_UNITS = re.compile(r'(\s*)([%s]|[^\s%s]+)' % (WIDE, WIDE))
+_UNITS = re.compile(r'(\s*)([%s]|(?:«\s)?[^\s%s]+(?:\s[:;!?»]+(?!\S))*)' % (WIDE, WIDE))      # (French: a sign after its space stays with its word)
 NO_LINE_START = set('、。，．・：；！？）」』】〉》〕｝…ー')                  # (Japanese and Chinese punctuation never starts a line)
 
 

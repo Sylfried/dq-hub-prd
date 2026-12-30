@@ -12,7 +12,7 @@ from pyglet.graphics.shader import Shader, ShaderProgram
 from ports.dq456.language import tr
 from ports.dq456 import language as LG
 from ports.dq456 import games as GM
-from ports.dq456.core.plates import separate_plates
+from ports.dq456.core.plates import PLATE_HALF_WIDTH, PLATE_X_LIMIT, separate_plates
 
 VERTEX = '''#version 330 core
 in vec2 position; in vec2 tex_coords; in vec4 colors;
@@ -707,6 +707,17 @@ class Window:
             if n in self.N: self.N[n]['pos'][0] = b[0]; self.N[n]['pos'][2] = b[2]
         if red: self.param_str(i, 5, '')
 
+    MEMBER, UNDER = 111.0, 195.0          # from a member's plate to the next one's, side by side (the game's); one under the other, its order and target between them
+
+    def stack(self, on):
+        """The members' plates one under the other (on), or side by side as the game has them. What the game moves in the meantime (the arrow over the member who chooses) is told by its x: a
+        plate's own column, the first one's being where they all go."""
+        for node in self.N.values():
+            if node['par'] is None: continue
+            p = node['pos']; i = int((p[0] + 225.0) // self.MEMBER)
+            if on and i > 0: node['stacked'] = i; p[0] -= i * self.MEMBER; p[2] -= i * self.UNDER
+            elif not on and node.get('stacked') and i <= 0: i = node.pop('stacked'); p[0] += i * self.MEMBER; p[2] += i * self.UNDER
+
     def _cursor_icon(self, no, reveal=False):
         """Icon of the target arrow (sheet 10); reveal: SetActive(true) of code >= 0 (the exporter does not see it: the code only moves it, the arrow stayed hidden)."""
         for pt in self.parts:
@@ -812,23 +823,25 @@ class Window:
         pl[i] = dict(frame=border, text=text, mask=mask, code=code, two=two)
         nc['act'] = True
 
-    def arrange(self, n, proj):
+    def arrange(self, n, proj, picture=None):
         """b__1(code = number of plates): x = center of the group's monsters (clamped to +-142), z = 105 (69 if more than two plates), rows of 58 going up; plates of the same row that
-        overlap are then moved apart (separate_plates)."""
+        overlap are then moved apart (separate_plates). `picture`: (half the width of the battle's picture, the z of the phone's screen -> the z where that place of the picture is, the
+        highest z free over it), when it is not the phone's."""
         pl = getattr(self, 'pl', {})
         lst = [i for i in range(min(n, 4)) if i in pl]
         xs = {}
         for i in lst:
             b = proj(pl[i]['mask']) if proj else None
             xs[i] = (b[0] + b[1]) / 2 if b else 0.0
-        zs = {i: (69.0 if n > 2 else 105.0) for i in lst}
-        xs = {i: min(max(xs[i], -142.0), 142.0) for i in lst}
+        half, rise, top = picture() if picture else (PLATE_X_LIMIT + PLATE_HALF_WIDTH, lambda z: z, 400.0); lim = half - PLATE_HALF_WIDTH
+        zs = {i: min(rise(69.0), top - 58.0) if n > 2 else min(rise(105.0), top) for i in lst}
+        xs = {i: min(max(xs[i], -lim), lim) for i in lst}
         order = lst
         if n > 2:
             order = sorted(lst, key=lambda i: xs[i])
             for k, i in enumerate(order):
                 if 1 <= k <= n - 2: zs[i] += 58.0
-        separate_plates(order, xs, zs)
+        separate_plates(order, xs, zs, lim)
         for i in lst:
             d = pl[i]; x = xs[i]; z = zs[i]
             nc, nt = self.N[d['frame']], self.N[d['text']]
@@ -838,7 +851,7 @@ class Window:
             if pl[i]['code'] != 2 or not proj: continue
             for x in (proj(pl[i]['mask'], True) or []):
                 if k >= len(marks): break
-                node = marks[k]; k += 1; node['pos'] = [x, 0.0, -64.0]; node['act'] = True
+                node = marks[k]; k += 1; node['pos'] = [x, 0.0, rise(-64.0)]; node['act'] = True
                 for j, uv in enumerate(uv_icon(self.ml.info[6], 5 + i, 0)): node['uv'][j] = list(uv)
 
     def buttons(self, ident=False):
@@ -1684,12 +1697,13 @@ class Manager:
         f = self.f.get(port)
         if f: f.selection(b)
     proj = None            # called with a monster mask -> (x min, x max) in interface units, or None; proj(mask, True) -> the list of x coordinates, one per monster (supplied by the viewer)
+    picture = None         # () -> the battle's picture, for the monsters' names (Window.arrange)
     def plate(self, port, i, name_str, prm, code):
         f = self.f.get(port)
         if f: f.plate(i, name_str, prm, code)
     def arrange(self, port, n):
         f = self.f.get(port)
-        if f: f.arrange(n, self.proj)
+        if f: f.arrange(n, self.proj, self.picture)
     def tick(self):
         """One game frame: window animations (shaking of the battle plates, blinking of the target arrow)."""
         for f in self.f.values(): f.tick()

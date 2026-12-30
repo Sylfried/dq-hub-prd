@@ -427,8 +427,7 @@ def install(job, n, code):
     game = f"mobile/dq{n}"
     job.log("patched files…")
     job.progress(None, "patch")
-    title = titles.in_game(game, code)                         # (a title screen of the Studio: its own files, the port plays the others)
-    folder = games.build(game, code, games.patched_dir(game, code + "-studio" if title else code), log=job.log, title=title)
+    folder = games.build(game, code, games.patched_dir(game, code + "-phone"), log=job.log, title=titles.in_game(game, code))      # (its title screen in its own files: the port draws it itself)
     signed = sources.DATA / "cache" / "games" / game / f"{code}-signed"
     apks = sign(job, folder, signed)
     job.log(f"{len(apks)} APK files signed", "ok")

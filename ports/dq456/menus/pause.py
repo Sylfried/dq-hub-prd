@@ -48,6 +48,7 @@ DPAD = (50, 291, 61, 301)                        # the game's red cross (clear a
 BACK_ICON = (352, 224, 384, 256)               # icon of the game's back button (cell 11 of the icon row)
 LIST_OPACITY = 0.94                             # an open drop-down list: its background hides the lines it covers (the other windows keep the game's 68 %)
 WIDTH_SW, HEIGHT_SW = 46.0, 24.0                    # Yes / No toggle: size at 900 px high (multiplied by k)
+ROW, CARD_ROW, GAP = 40.0, 62.0, 14.0                 # height of a line, the same on every page; of a line of the achievements' cards; space over a line that begins a group (`gap`) (at 900 px high, multiplied by k)
 INDENT = 28.0                                        # shift to the right of a line under another one (`indent`: the notched lines under "Difficulty"), at 900 px high (multiplied by k)
 HELP_H = 96.0                                        # two windows: height of the help zone at the bottom of the right frame (3 lines), at 900 px high (multiplied by k)
 HERO_SHEETS = (100, 103)                             # the hero's sprite sheets (h100 male, h103 female): the pictures of the gender page of a new game
@@ -58,7 +59,6 @@ DEVICE_ROW = 48.0                                    # "Controls": height of the
 GAME_SIZE = 1.0                                  # scale of the texts in the game font (relative to the system fonts)
 MSAA_CHOICES = (0, 2, 4, 8)
 # mouse gestures on the field ("Controls" page, read-only: these are not keys): (gesture, effect); the camera only turns left / right and recenters
-KEY_SIDE = {'LSHIFT': N_('keys.key_side_left'), 'RSHIFT': N_('keys.key_side_right'), 'LCTRL': N_('keys.key_side_left'), 'RCTRL': N_('keys.key_side_right')}          # "Controls": the keys that exist on both sides share their picture; a small word beside it says which one (Alt and Alt Gr have pictures of their own: no word)
 MOUSE_GESTURES = ((N_('controls.hold_middle_click_move'), N_('controls.rotates_camera')),
                  (N_('controls.middle_click'), N_('controls.recenters_camera')))          # (French texts, translated as they are drawn)
 # interface editor: names of the game windows (Make_* functions of MenuPortItemTable; 'boutons' = buttons and D-pad of the screen, 'msg' = dialogues) and groupings
@@ -238,7 +238,7 @@ class Pause:
         return self.opened and self.screen_page in self.FROZEN_PAGES
 
     def open_menu(self, page=None, new_game=False, side=None):
-        """`new_game`: the panel of a new game, at its name entry (title_screen._update_name_entry): Display (open), Sound, Controls, Difficulty (its "Cheats" line), Randomizer, the hero's name and gender,
+        """`new_game`: the panel of a new game, at its name entry (title_screen._update_name_entry): the hero's name (open) and gender, Difficulty (its "Cheats" line), Challenges, Randomizer, Display, Sound, Controls,
         "Start the adventure"; its back button (or Esc at its root) goes back to the start menu. The game's rules start at their default (game_rules.GAME_KEYS: difficulty, cheats);
         display, sound and controls are the application's, the same for every game: shown as they are."""
         if self.opened: return
@@ -255,9 +255,9 @@ class Pause:
         self.dims = {}; self.left_zones = []; self.page_rect = None
         self._guard().keyboard(self.mouse_pos)                    # the selection is by keyboard as long as the pointer has not really moved (cumulative offset from its opening point: inputs.MouseGuard)
         if page: self.stack = [page]; self.selected[page] = 2           # directly opens this page (exit question: "No" preselected, "No" or Esc close everything)
-        if new_game: side = 'display'
+        if new_game: side = 'name'
         if side in self.RULE_PAGES and self._normal(): side = 'display'          # (the normal game: none of the rules' pages)
-        if side: self.stack = ['root', side]; self.selected['root'] = next((i for i, x in enumerate(self._entries_root()) if x.get('page') == side), 0)          # (Esc in the game: the page last open; a new game: Display, its first line)
+        if side: self.stack = ['root', side]; self.selected['root'] = next((i for i, x in enumerate(self._entries_root()) if x.get('page') == side), 0)          # (Esc in the game: the page last open; a new game: the hero's name, its first line)
         self.J.pause_game(True)
         if page == 'history' or (side == 'history' and not page): self.hist.enter()
 
@@ -354,54 +354,47 @@ class Pause:
 
     def _entries_root(self):
         entries = self._root_lines()
-        return ([e for e in entries if e.get('page') not in self.RULE_PAGES] if self._normal() else entries) + self._rules_recap()
-
-    RECAP_WIDTH = 26          # letters of a line of the recap (the root's column)
+        return [e for e in entries if e.get('page') not in self.RULE_PAGES] if self._normal() else entries
 
     def _rules_recap(self):
-        """The rules of the game being played that are not the game's, under the root's lines (once the game is begun, all its choices made;
-        there only): its difficulty (or its lock), its cheats, challenges, randomizer, speedrun."""
+        """The rules of the game being played that are not the game's, at the bottom of the root's window (once the game is begun, all its choices made;
+        there only): its difficulty (or its lock), its cheats, challenges, randomizer, speedrun. '' without any."""
         gr, sr, R = getattr(self.J, 'game_rules', None), getattr(self.J, 'speedrun', None), getattr(self.J, 'reg', None)
-        if self.new_game or gr is None or getattr(gr, 'uid', None) is None: return []
+        if self.new_game or gr is None or getattr(gr, 'uid', None) is None: return ''
         changed = [k for k, on in (('menu.difficulty', gr.locked() or any(R[k] != RG.DEFAULT[k] for k in GR.DIFFICULTY_KEYS)), ('menu.cheats', gr.cheats_on()),
                                    ('menu.challenges', any(v == 'on' for v in gr.challenges().values())), ('menu.randomizer', bool(gr.seed())),
                                    ('challenges.speedrun', sr is not None and sr.run() is not None)) if on]
-        if not changed: return []
-        lines = textwrap.wrap(tr('menu.rules_changed') % ', '.join(tr(k) for k in changed), self.RECAP_WIDTH)
-        return [dict(t='sep', l='', gray=True)] + [dict(t='sep', l=x, gray=True) for x in lines]
+        return tr('menu.rules_changed') % ', '.join(tr(k) for k in changed) if changed else ''
 
     def _root_lines(self):
-        if self.new_game:                                  # panel of a new game: the application's settings, the game's rules, the hero's name (the game's name entry, drawn on the right) and gender, then the start
-            ready = self._hero_ready()                     # ("Start the adventure" grayed as long as the hero has no name or no gender)
-            return [dict(t='act', l='menu.display', ok=self._go('display'), sub=True, page='display'),
-                    dict(t='act', l='menu.sound', ok=self._go('sound'), sub=True, page='sound'),
-                    dict(t='act', l='menu.controls', ok=self._go('controls'), sub=True, page='controls'),
-                    dict(t='act', l='menu.difficulty', ok=self._go('difficulty'), sub=True, page='difficulty'),
-                    dict(t='act', l='menu.challenges', ok=self._go('challenges'), sub=True, page='challenges'),
-                    dict(t='act', l='menu.randomizer', ok=self._go('randomizer'), sub=True, page='randomizer'),
-                    dict(t='act', l='new_game.hero_name', ok=self._go('name'), sub=True, page='name', hint='new_game.name_hero_new_game'),
-                    *([] if ENGINE.ENGINE_V2 else [          # (DQ V / VI: the hero is a boy, the game asks no gender)
-                        dict(t='act', l='new_game.hero_gender', ok=self._go('gender'), sub=True, page='gender', hint='new_game.gender_hero_new_game')]),
-                    dict(t='act', l='new_game.start_adventure', ok=self._start_adventure, off=lambda: not self._hero_ready(), hint='new_game.rules_saved_with_game' if ready else 'new_game.choose_name_gender_first')]
-        quit_line = dict(t='act', l='menu.quit_game', ok=self._quit_game, page='quit',          # (no chevron, even though the line opens the Yes / No confirmation)
-                         hint='menu.closes_game_settings_history_saved')          # same Yes / No confirmation page as the start menu (page 'quitter', "No" preselected); "Yes" -> Game.quit_game: on_close then exit
-        settings = [dict(t='act', l='menu.resume', ok=self.shutdown),
-                    dict(t='act', l='menu.display', ok=self._go('display'), sub=True, page='display'),
+        """The root's lines, by group: what is done in the adventure, its rules, the application's settings, the ways out."""
+        settings = [dict(t='act', l='menu.display', ok=self._go('display'), sub=True, page='display', gap=True),
                     dict(t='act', l='menu.sound', ok=self._go('sound'), sub=True, page='sound'),
                     dict(t='act', l='menu.controls', ok=self._go('controls'), sub=True, page='controls')]
-        if not getattr(self.J, 'in_adventure', lambda: True)(): return settings + [quit_line]          # (title, start menu: nothing of an adventure, its rules, its saves, its history, its achievements)
-        return [*settings,
-                dict(t='act', l='menu.save_states', ok=self._go('states'), sub=True, page='states'),
+        rules = [dict(t='act', l='menu.difficulty', ok=self._go('difficulty'), sub=True, page='difficulty', gap=True),
+                 dict(t='act', l='menu.challenges', ok=self._go('challenges'), sub=True, page='challenges'),
+                 dict(t='act', l='menu.randomizer', ok=self._go('randomizer'), sub=True, page='randomizer')]
+        if self.new_game:                                  # panel of a new game: the hero's name (the game's name entry, drawn on the right) and gender, the game's rules, the settings, then the start
+            ready = self._hero_ready()                     # ("Start the adventure" grayed as long as the hero has no name or no gender)
+            return [dict(t='act', l='new_game.hero_name', ok=self._go('name'), sub=True, page='name', hint='new_game.name_hero_new_game'),
+                    *([] if ENGINE.ENGINE_V2 else [          # (DQ V / VI: the hero is a boy, the game asks no gender)
+                        dict(t='act', l='new_game.hero_gender', ok=self._go('gender'), sub=True, page='gender', hint='new_game.gender_hero_new_game')]),
+                    *rules, *settings,
+                    dict(t='act', l='new_game.start_adventure', ok=self._start_adventure, off=lambda: not self._hero_ready(), hint='new_game.rules_saved_with_game' if ready else 'new_game.choose_name_gender_first', gap=True)]
+        quit_line = dict(t='act', l='menu.quit_game', ok=self._quit_game, page='quit',          # (no chevron, even though the line opens the Yes / No confirmation)
+                         gap=True, hint='menu.closes_game_settings_history_saved')          # same Yes / No confirmation page as the start menu (page 'quitter', "No" preselected); "Yes" -> Game.quit_game: on_close then exit
+        resume = dict(t='act', l='menu.resume', ok=self.shutdown)
+        if not getattr(self.J, 'in_adventure', lambda: True)(): return [resume, *settings, quit_line]          # (title, start menu: nothing of an adventure, its rules, its saves, its history, its achievements)
+        return [resume,
+                dict(t='act', l='menu.save_states', ok=self._go('states'), sub=True, page='states', gap=True),
                 dict(t='act', l='menu.history', ok=lambda: (self.hist.enter(), self._go('history')()), sub=True, page='history', off=lambda: not getattr(self.J, 'history_possible', lambda: True)(),
                      hint='menu.only_available_when_control_character'),
                 dict(t='act', l='menu.achievements', ok=self._go('achievements'), sub=True, page='achievements', off=lambda: self._achievements() is None, hint='achievements.note'),
-                dict(t='act', l='menu.difficulty', ok=self._go('difficulty'), sub=True, page='difficulty'),
-                dict(t='act', l='menu.challenges', ok=self._go('challenges'), sub=True, page='challenges'),
-                dict(t='act', l='menu.randomizer', ok=self._go('randomizer'), sub=True, page='randomizer'),
-                *([dict(t='act', l='menu.cheats', ok=self._go('cheats'), sub=True, page='cheats')] if self._cheats_on() else []),          # (once the cheats are on for the adventure: the Difficulty page)
-                dict(t='act', l='menu.return_title_screen', ok=self._return_to_title, off=lambda: not getattr(self.J, 'back_to_title_possible', lambda: True)(),
+                *rules, *([dict(t='act', l='menu.cheats', ok=self._go('cheats'), sub=True, page='cheats')] if self._cheats_on() else []),          # (once the cheats are on for the adventure: the Difficulty page)
+                *settings,
+                dict(t='act', l='menu.return_title_screen', gap=True, ok=self._return_to_title, off=lambda: not getattr(self.J, 'back_to_title_possible', lambda: True)(),
                      hint='menu.only_available_towns_world_map'),          # (the menu closes, the game opens its Yes / No box: the only way back to the game's title)
-                quit_line]
+                dict(quit_line, gap=False)]
 
     def _choice(self, label, value_list, get, set_, off=False, default=NO_DEFAULT, restore_default=None, is_default=None):
         """Value entry: Yes / No = toggle (confirming or clicking toggles it; left = No, right = Yes); any other choice, even with two values = drop-down list
@@ -506,19 +499,19 @@ class Pause:
         contrast = slider('display.contrast', 'contrast'); contrast['hint'] = 'display.contrast_game_picture_not_windows   display.0_as_original_game   display.100_twice_contrast'
         color_filter = self._choice('display.filter', list(RG.COLOR_FILTERS), lambda: R['color_filter'], set_('color_filter'), default=RG.DEFAULT['color_filter'])
         color_filter['hint'] = 'display.colors_game_picture_not_windows'
-        # (this order; no "Resolution" line; "Battle speed" is on the Controls page; "Colors" just above "Sprite smoothing"; no "Motion blur" line)
-        if self._normal(): return [lang, win, msaa, dict(t='act', l='menu.interface', ok=self._go('interface'), sub=True)]          # (the normal game: the picture and the speeds as the game's)
-        return [lang, win,
-                self._curs('display.brightness', lambda: R['brightness'], lambda v: R.__setitem__('brightness', v), 0.5, 1.5, 0.05, 0.1, pct, 100.0, default=RG.DEFAULT['brightness']),
-                contrast, color_filter,
-                self._choice('display.shader', list(RG.MODES_SPRITES), lambda: J.mode, set_('sprite_mode', J.set_mode), default=RG.DEFAULT['sprite_mode']),
-                slider('display.vignette_effect', 'vignette'),
-                slider('display.edge_blur', 'edge_blur'),          # (just under the vignette, same places)
-                self._curs('display.sharpness', lambda: R['sharpness'], lambda v: R.__setitem__('sharpness', v), 0.0, 1.0, 0.05, 0.1, pct, 100.0, default=RG.DEFAULT['sharpness']),
+        interface = dict(t='act', l='menu.interface', ok=self._go('interface'), sub=True)          # (on-screen interface editor: buttons, dialogues, game windows)
+        # (by group: the window and its texts, the sprites and their edges, the colors, the effects; no "Resolution" nor "Motion blur" line; "Battle speed" is on the Controls page, under its key)
+        if self._normal(): return [lang, win, msaa, interface]          # (the normal game: the picture and the speeds as the game's)
+        first = lambda entry: dict(entry, gap=True)
+        return [lang, win, interface, self._text_speed(),
+                first(self._choice('display.shader', list(RG.MODES_SPRITES), lambda: J.mode, set_('sprite_mode', J.set_mode), default=RG.DEFAULT['sprite_mode'])),
                 msaa,
                 self._choice('display.supersampling', [1.0, 1.5, 2.0], lambda: R['render_scale'], set_('render_scale'), default=RG.DEFAULT['render_scale']),
-                self._text_speed(),          # (here since then; "Battle speed" is in Commandes, under its key)
-                dict(t='act', l='menu.interface', ok=self._go('interface'), sub=True)]          # (on-screen interface editor: buttons, dialogues, game windows; at the very end of the list)
+                self._curs('display.sharpness', lambda: R['sharpness'], lambda v: R.__setitem__('sharpness', v), 0.0, 1.0, 0.05, 0.1, pct, 100.0, default=RG.DEFAULT['sharpness']),
+                first(self._curs('display.brightness', lambda: R['brightness'], lambda v: R.__setitem__('brightness', v), 0.5, 1.5, 0.05, 0.1, pct, 100.0, default=RG.DEFAULT['brightness'])),
+                contrast, color_filter,
+                first(slider('display.vignette_effect', 'vignette')),
+                slider('display.edge_blur', 'edge_blur')]
 
     # ---- interface editor: screen buttons, dialogue window and game windows (size, position, display)
     def targets(self):
@@ -575,10 +568,8 @@ class Pause:
             e.append(self._choice('interface.show_camera_rotation_bar', [True, False], lambda: R['rotation_bar'], lambda v: R.__setitem__('rotation_bar', v), default=RG.DEFAULT['rotation_bar']))
         elif c == RG.VEHICLE_TARGET:                                                 # DQ VI's vehicle button: its size; its position is set by dragging it
             e.append(self._curs('interface.button_size_one', lambda: R['vehicle_button_size'], lambda v: R.__setitem__('vehicle_button_size', v), 0.5, 2.0, 0.05, 0.1, lambda v: '%d %%' % round(v * 100), 100.0, default=RG.DEFAULT['vehicle_button_size']))
-        elif c == RG.SPEED_TARGET:                                                   # battle speed button: its size; its position is set by dragging it (or "Put back under the battle box")
+        elif c == RG.SPEED_TARGET:                                                   # battle speed button: its size; its position is set by dragging it
             e.append(self._curs('interface.button_size_one', lambda: R['speed_button_size'], lambda v: R.__setitem__('speed_button_size', v), 0.5, 2.0, 0.05, 0.1, lambda v: '%d %%' % round(v * 100), 100.0, default=RG.DEFAULT['speed_button_size']))
-            if HM.speed_anchor(): e.append(dict(t='act', l='interface.put_back_under_battle_box', ok=lambda: R.__setitem__('speed_button_pos', []), hint='interface.button_goes_back_attached_bottom'))
-            else: e.append(dict(t='act', l='interface.put_back_left_edge', ok=lambda: R.__setitem__('speed_button_pos', []), hint='interface.button_goes_back_left_edge'))
         else:
             e += [self._curs('interface.size', lambda: self._ov()[0], lambda v: self._set_ov(0, v), 0.5, 2.0, 0.05, 0.1, lambda v: '%d %%' % round(v * 100), 100.0, default=RG.default_window(self.target)[0]),
                   self._curs('interface.horizontal_position', lambda: self._ov()[1], lambda v: self._set_ov(1, v), -0.5, 0.5, 0.01, 0.05, lambda v: '%+d %%' % round(v * 100), 100.0, default=RG.default_window(self.target)[1]),
@@ -649,9 +640,8 @@ class Pause:
         return cb
 
     def _entries_difficulty(self):
-        """Page "Difficulty" (formerly a tab of "Extras", formerly "Modifiers", "Changes", "Game"), in the root menu under "Achievements", then "Randomizer" and "Cheats": HP and MP restored,
-        allies revived, the difficulty level and its 6 notched lines, then "Cheats" and the lock (the Dragon Warrior port's: chosen in a new game's panel, every line grayed
-        during that adventure). Everything is as in the original game by default."""
+        """Page "Difficulty": the difficulty level and its 6 notched lines, HP and MP restored, allies revived, then the lock (the Dragon Warrior port's: chosen in a new
+        game's panel, every line grayed during that adventure) and "Cheats". Everything is as in the original game by default."""
         J, R = self.J, self.J.reg; locked = self._locked()
         def keep(e):
             if locked: e['off'] = True; e['hint'] = 'difficulty.locked'
@@ -683,7 +673,7 @@ class Pause:
         sp = rate('difficulty.damage_taken_party', 'party_damage_rate', 'difficulty.damage_hits_spells_party_multiplied')
         se = rate('difficulty.damage_taken_enemies', 'enemy_damage_rate', 'difficulty.damage_hits_spells_enemies_multiplied')
         sf = rate('difficulty.encounter_rate', 'encounter_rate', 'difficulty.random_battles_more_less_often')          # (set even without random encounters: it is kept for when they come back)
-        return [keep(e) for e in [sn, sb, sr, sd, sx, sg, sc, sp, se, sf]] + [self._cheats_line(), self._lock_line()]
+        return [keep(e) for e in [sd, sx, sg, sc, sp, se, sf, dict(sn, gap=True), sb, sr]] + [dict(self._lock_line(), gap=True), self._cheats_line()]
 
     def _locked(self):
         """The difficulty of the adventure being played locked from its start (never in a new game's panel: the lock is chosen there)."""
@@ -765,7 +755,7 @@ class Pause:
             if k in self.YES_NO_SETTINGS: e = self._choice(label, [True, False], lambda k=k: get(k) == 0, lambda v, k=k: set_option(k, 0 if v else 1), off=off, default=True if set_option else NO_DEFAULT)
             elif k in self.NO_YES_SETTINGS: e = self._choice(label, [True, False], lambda k=k: get(k) == 1, lambda v, k=k: set_option(k, 1 if v else 0), off=off, default=False if set_option else NO_DEFAULT)
             else: e = self._choice(label, list(range(len(self.names[label]))), lambda k=k: get(k), lambda v, k=k: set_option(k, v), off=off, default=0 if set_option else NO_DEFAULT)
-            e['hint'] = hint; lines.append(e)
+            e.update(hint=hint, gap=lines and lines[-1]['l'] == 'randomizer.safety'); lines.append(e)          # ("Safety" apart, above the others)
         return lines
 
     def _set_draft_option(self, k, v):
@@ -839,9 +829,9 @@ class Pause:
                 self.draft_challenges = [c for c in GR.CHALLENGES if c in chosen]
             lines = []
             for c in GR.CHALLENGES:
-                e = self._choice(self.CHALLENGE_LABELS[c], [True, False], lambda c=c: c in self.draft_challenges, lambda v, c=c: set_(c, v), default=False); e['hint'] = 'challenges.note'; lines.append(e)
+                e = self._choice(self.CHALLENGE_LABELS[c], [True, False], lambda c=c: c in self.draft_challenges, lambda v, c=c: set_(c, v), default=False); e.update(hint='challenges.note', gap=c == GR.DEATHS[0]); lines.append(e)
             if self._speedrun_option(): return lines          # (the speedrun option: every new adventure timed already, the Dragon Warrior port's way)
-            e = self._choice(N_('challenges.speedrun'), [True, False], lambda: self.draft_speedrun, lambda v: setattr(self, 'draft_speedrun', bool(v)), default=False); e['hint'] = 'challenges.note'
+            e = self._choice(N_('challenges.speedrun'), [True, False], lambda: self.draft_speedrun, lambda v: setattr(self, 'draft_speedrun', bool(v)), default=False); e.update(hint='challenges.note', gap=True)
             return lines + [e]          # (the speedrun, a challenge: the game timed; given up, its timer gone)
         gr = getattr(self.J, 'game_rules', None); state = (lambda c: gr.challenges().get(c)) if gr is not None else (lambda c: None)
         def give_up(c):
@@ -849,9 +839,9 @@ class Pause:
         sr = getattr(self.J, 'speedrun', None); timed = (lambda: sr.state()) if sr is not None else (lambda: None)
         def give_up_speedrun():
             self.popup = dict(title=tr('challenges.give_up_question'), detail=tr('challenges.speedrun'), yes=sr.abandon, choice=1)
-        return [dict(t='act', l=self.CHALLENGE_LABELS[c], v=lambda c=c: self._value_name('challenge_state', state(c)), ok=lambda c=c: give_up(c), off=lambda c=c: state(c) != 'on',
+        return [dict(t='act', l=self.CHALLENGE_LABELS[c], gap=c == GR.DEATHS[0], v=lambda c=c: self._value_name('challenge_state', state(c)), ok=lambda c=c: give_up(c), off=lambda c=c: state(c) != 'on',
                      hint='challenges.note_playing' if state(c) == 'on' else 'challenges.not_on') for c in GR.CHALLENGES] + [
-            dict(t='act', l=N_('challenges.speedrun'), v=lambda: self._value_name('challenge_state', timed()), ok=give_up_speedrun,
+            dict(t='act', l=N_('challenges.speedrun'), gap=True, v=lambda: self._value_name('challenge_state', timed()), ok=give_up_speedrun,
                  off=lambda: timed() != 'on' or sr.run()['end'] is not None, hint='challenges.note_playing' if timed() == 'on' else 'challenges.not_on')]
 
     def _entries_cheats(self):
@@ -931,7 +921,7 @@ class Pause:
         from ports.dq456.persistence import achievements as AC
         from ports.dq456.window import achievements_window as AW
         gr = getattr(self.J, 'game_rules', None); playing = gr is not None and gr.uid is not None
-        reach = (lambda n, k: AC.in_reach(n, k, gr.challenges(), gr.randomizer_options(), gr.locked())) if playing else (lambda n, k: True)
+        reach = (lambda n, k: AC.in_reach(n, k, self.J._challenges_taken(), gr.randomizer_options(), gr.locked())) if playing else (lambda n, k: True)
         core = getattr(getattr(self.J, 'engine', None), 'core', None)
         shown = [(n, p, k) for n, p, k in pr.list if n in pr.unlocked or reach(n, k)]
         done = sum(1 for n, _p, _k in shown if n in pr.unlocked); points = sum(p for n, p, _k in shown if n in pr.unlocked)
@@ -964,7 +954,7 @@ class Pause:
                     is_default=lambda: R.is_default_binding(action) and R.is_default_pad(action))          # (v[2]: the gamepad input name or names, drawn according to the connected controller; keys: the key names, for their pictures)
 
     def _entries_commands(self):
-        """Sections (subheadings): movement (keys), "Camera" (left / right keys, mouse, direction; a single group), speeds (key and accelerator multiplier: slider from x1 to x4; then the "Change battle speed" key), game actions, others (special key, info); then the key reset."""
+        """Sections (subheadings): movement (keys), game actions, "Camera" (left / right keys, mouse, direction; a single group), speeds (key and accelerator multiplier: slider from x1 to x4; then the "Change battle speed" key), others (special key, info); then the key reset."""
         R = self.J.reg; T = self._key_row
         def speed_accel_cursor(lib, lookup_key, minimum, maximum):
             return self._curs(lib, lambda: R[lookup_key], lambda v: R.__setitem__(lookup_key, v), minimum, maximum, 0.1, 0.5, lambda v: 'x%.2f' % v, 1.0, default=RG.DEFAULT[lookup_key])
@@ -977,14 +967,14 @@ class Pause:
         key_battle = T('battle_speed'); key_battle['hint'] = 'controls.goes_from_manual_normal_fast   controls.also_works_middle_battle_setting   ' + self.KEY_HELPTEXT
         return [dict(t='sep', l='controls.movement'),
                 T('up'), T('down'), T('left'), T('right'),
+                dict(t='sep', l='controls.game_actions'),
+                T('A'), T('B'), T('menu'), T('map'), T('chat'), *([T('extra')] if GM.profile().key == 'dq6' else []),          # (vehicle command: DQ VI only, see core/pad_modes.py)
                 dict(t='sep', l='controls.camera'),
                 *[dict(T(a), hint='controls.rotates_camera_around_hero_towns   controls.both_arrow_keys_together_recenters   controls.mouse_hold_middle_click_move   controls.middle_click_recenters_camera   controls.menus_previous_next_character_tab   ' + self.KEY_HELPTEXT) for a in ('cam_left', 'cam_right')],
                 *[dict(t='sep', l=g, v=e) for g, e in MOUSE_GESTURES],          # (read-only: information lines, neither chosen nor clickable)
                 inverse('controls.invert_left_right', 'camera_invert_lr', 'controls.camera_moved_mouse_hold_middle   controls.no_dragging_right_rotates_like   controls.keyboard_arrow_keys_do_not'),          # (under the mouse lines: it reverses the mouse drag)
                 *([] if self._normal() else [dict(t='sep', l='controls.speeds'),          # (the normal game: the game's own speeds)
                 accel, speed_accel, key_battle, self._battle_speed()]),          # ("Battle speed" under its key)
-                dict(t='sep', l='controls.game_actions'),
-                T('A'), T('menu'), T('B'), T('map'), T('chat'), *([T('extra')] if GM.profile().key == 'dq6' else []),          # (vehicle command: DQ VI only, see core/pad_modes.py)
                 dict(t='sep', l='controls.other'),
                 edit, info,
                 dict(t='act', l='controls.restore_default_keys', ok=lambda: (R.default_keys(), R.store()))]
@@ -1825,10 +1815,10 @@ class Pause:
         if two is None: self._draw_page(self.screen_page); return
         xl, xr, top, wl, wr, kk, hb = two
         if self.screen_page == 'root':
-            self._draw_page('root', 'left', (xl, top, wl), kk); self._border(xr, top - hb, wr, hb, kk)
+            self._draw_page('root', 'left', (xl, top, wl, hb), kk); self._border(xr, top - hb, wr, hb, kk)
             self._help_zone(xr, top - hb, wr, kk, self._described(self._entries_root(), self.selected.get('root', 0)))          # (the help of the root's line, in the empty frame)          # the root is chosen: its window alone, on the left (a page shows on its right only once opened: click, Enter, right)
         else:                                                                      # a page is open on the right: the root stays on the left, its line lit (a click on another line opens its page instead)
-            self._draw_page('root', 'side', (xl, top, wl), kk); self.left_zones = list(self.zones)
+            self._draw_page('root', 'side', (xl, top, wl, hb), kk); self.left_zones = list(self.zones)
             if hist:                                                               # (the history draws itself, in the right window's place and width)
                 self.page_rect = self.hist.draw_all((xr, top, wr, kk, hb))
                 if self.popup is not None: self._draw_popup(kk, 18 * kk, 13 * kk, W, H)
@@ -1921,7 +1911,7 @@ class Pause:
                 for p in ('root',) + (('display', 'difficulty', 'challenges', 'randomizer', 'name') if new else self.SIDE_PAGES):
                     self.stack = ['root'] if p == 'root' else ['root', p]
                     try:
-                        if p == 'root': self._draw_page('root', 'left', (xl, top, wl), kk); self._draw_page('root', 'side', (xl, top, wl), kk)
+                        if p == 'root': self._draw_page('root', 'left', (xl, top, wl, hb), kk); self._draw_page('root', 'side', (xl, top, wl, hb), kk)
                         elif p == 'name': J.name_entry.draw_all(0, 0, 1.0, place=(xr, top, wr, kk, hb)); J.name_entry.zones = []
                         else: self._draw_page(p, 'right', (xr, top, wr, hb), kk)
                     except Exception as ex: failed.append((p, ex))
@@ -1955,16 +1945,12 @@ class Pause:
         foot = 0.0                                          # (no more help line at the bottom: the help texts are tooltips; the information message is drawn above the frame)
         hmax = H - 2 * 36 * k - back_margin - (HELP_H * k if mode != 'single' else 0.0); h_title = 78 * k + (22 * k + DEVICE_ROW * k if wdir == 'controls' else 0.0)          # (Commandes: the column headers, and above them the Clavier / Manette row)
         if editor: h_title = 64 * k
-        rh = max(34 * k, min(52 * k, (hmax - h_title - pad / 2 - foot) / max(1, n)))
-        if editor: rh = 38 * k                                                    # compact panel
-        elif wdir == 'controls': rh = 46 * k                                       # tall lines: the key cells do not touch the edges (the list scrolls)
-        elif wdir == 'achievements': rh = 62 * k                                   # (its cards: a title, then its points and state)
-        fs = min(fs, rh * 0.5)                                                     # tight lines: smaller text, so that it fits in the button
+        rh = (CARD_ROW if wdir == 'achievements' else ROW) * k                     # (every page's lines at one size: a page too long scrolls)
         h_title += n_f * rh
-        n_s = n - n_f
-        h = min(hmax, h_title + n_s * rh + pad / 2 + foot)
-        visible_ones = max(1, int((h - h_title - pad / 2 - foot) / rh + 0.02)); has_bar = n_s > visible_ones
-        if has_bar: h = h_title + visible_ones * rh + pad / 2 + foot                     # (the window closes on the last visible line)
+        n_s = n - n_f; gaps = sum(GAP * k for x in e if x.get('gap'))
+        h = min(hmax, h_title + n_s * rh + gaps + pad / 2 + foot)
+        visible_ones = max(1, int((h - h_title - gaps - pad / 2 - foot) / rh + 0.02)); has_bar = n_s > visible_ones
+        if has_bar: h = h_title + visible_ones * rh + gaps + pad / 2 + foot                     # (the window closes on the last visible line)
         rdr = 56 * k                                                               # right margin of the line contents (buttons: 42 px margin on the left as on the right; the scrollbar is in the margin)
         # width: the longest label + room for the values / sliders / key cells
         lw = max([self._label(x['l'], fs).content_width + x.get('indent', 0) * INDENT * k for x in e if not (wdir == 'states' and x['t'] == 'slot')] + [0.0]); vw = 0.0       # (states: the date of the slots does not count, the window keeps the same size with or without a saved state; the date shrinks if needed)
@@ -1985,8 +1971,8 @@ class Pause:
         x0 = (W - pw - wmini - gap) / 2; y1 = (H + h + back_margin) / 2
         if place is not None: x0, y1 = place[0], place[1]
         y0 = y1 - h; frame = (x0, y0, x0 + pw + gap + wmini, y1)          # (returned at the end: `gap` is reused below)
-        fixed = mode == 'right' and place is not None and len(place) > 3; mx, my1, mw, mh = x0 + pw + gap, y1, wmini, h          # (mx...: the states' thumbnail box)
-        if fixed:                                                                  # two windows: the right one keeps the same frame for every page (`place[3]`: its height), its content at the top
+        fixed = place is not None and len(place) > 3; mx, my1, mw, mh = x0 + pw + gap, y1, wmini, h          # (mx...: the states' thumbnail box)
+        if fixed:                                                                  # two windows: both as high whatever the page (`place[3]`), their content at the top
             y0 = y1 - max(place[3], h); frame = (x0, y0, x0 + pw + gap + wmini, y1)
             mx, my1, mh = x0 + pw, y1 - h_title + 3 * k, h - h_title - pad / 2 - 6 * k          # (the thumbnail inside the frame, beside the lines)
         if editor:                                                                 # collapsed: the title bar alone, to see the whole screen; position: the player's after a move, otherwise the original (see _panel_pos)
@@ -2033,7 +2019,9 @@ class Pause:
         pos = []
         if n_f: pos.append((0, y1 - 66 * k))
         yy = y1 - h_title
-        for idx in range(begin, min(n, begin + visible_ones)): pos.append((idx, yy)); yy -= rh
+        for idx in range(begin, min(n, begin + visible_ones)):
+            if e[idx].get('gap') and idx > begin: yy -= GAP * k
+            pos.append((idx, yy)); yy -= rh
         mouse = self.mouse_mode; modal = self.popup is not None or self.open_dropdown is not None or self.capture is not None
         for idx, ytop in pos:
             entry = e[idx]; ybottom = ytop - rh; lines[idx] = (ybottom, ytop)
@@ -2110,7 +2098,7 @@ class Pause:
                 for c, cx in enumerate((cx1, cx2)):
                     name_c = slots[c] if c < len(slots) else None
                     if pad_mode: txt = PI.text_label(name_c, fam) if name_c else RG.key_name(None); pics = [PR.pad_file(fam, name_c)] if name_c else []
-                    else: txt = entry['v'][c]; pics = [PR.key_file(name_c)] if name_c else []          # (keys and inputs are drawn with their picture when there is one)
+                    else: txt = entry['v'][c]; pics = []          # (a key: its name on a cap; a controller's input: its picture when there is one)
                     face = bool(pics) and all(pics)
                     capturing = self.capture == (entry['act'], c, pad_mode)
                     active = (selected and not mouse and self.selected.get('col', 0) == c) or capturing; empty = not name_c          # (chosen cell: by keyboard, or waiting for a key; with the mouse it is the plate that darkens)
@@ -2118,18 +2106,18 @@ class Pause:
                     if active: pyglet.shapes.Box(cx, ybottom + 5 * k, CELL_WIDTH * k, rh - 10 * k, thickness=max(1.0, 2 * k), color=GOLD[:3]).draw()          # chosen cell (keyboard) or waiting for a key: a gold outline; no black frame around the cells any more
                     zone_t = CELL_WIDTH * k - (0 if empty else 2 * 22 * k); fz = fs * 0.8                 # text centered in the cell (equal margins: the red cross is on the right, outside the text zone)
                     vl = self._label(txt, fz, GOLD if active else (GRAY if empty or off else WHITE))
-                    if vl.content_width > zone_t - 8 * k: fz *= (zone_t - 8 * k) / vl.content_width; vl = self._label(txt, fz, GOLD if active else (GRAY if off else WHITE))
+                    room = zone_t - (8 if pad_mode else 28) * k          # (a key's cap goes past its name)
+                    if vl.content_width > room: fz *= room / vl.content_width; vl = self._label(txt, fz, GOLD if active else (GRAY if off else WHITE))
                     vl.x = cx + (CELL_WIDTH * k - vl.content_width) / 2; vl.y = ybottom + rh / 2 - self._cap(fz) / 2
+                    if not pad_mode and not empty and not capturing:                            # (the key: its name in a small window of the game's)
+                        hc = rh - 12 * k; wc = max(hc, vl.content_width + 20 * k); self._border(cx + (CELL_WIDTH * k - wc) / 2, ybottom + (rh - hc) / 2, wc, hc, 0.6 * k)
                     if face:
-                        word = self._label(KEY_SIDE[name_c], fz * 0.8, GOLD if active else (GRAY if off else WHITE)) if not pad_mode and name_c in KEY_SIDE else None          # (Shift, Ctrl, Alt: left or right)
-                        ww = word.content_width + 4 * k if word else 0.0
-                        side = rh + 4 * k; gap = 4 * k; npic = len(pics); side = min(side, (zone_t - 8 * k - ww - gap * (npic - 1)) / npic); x = cx + (CELL_WIDTH * k - (npic * side + gap * (npic - 1) + ww)) / 2          # (larger; the pictures have a transparent margin, the key itself stays inside the line)
+                        side = rh + 4 * k; gap = 4 * k; npic = len(pics); side = min(side, (zone_t - 8 * k - gap * (npic - 1)) / npic); x = cx + (CELL_WIDTH * k - (npic * side + gap * (npic - 1))) / 2          # (larger; the pictures have a transparent margin, the button itself stays inside the line)
                         for pic in pics:
                             def make(pic=pic, x=x):
                                 logo = pyglet.sprite.Sprite(self._tex_pil(PR.image(pic), ('prompt', pic)), x=x, y=ybottom + (rh - side) / 2)
                                 logo.scale = side / logo.image.width; logo.opacity = 110 if off else 255; return logo
                             self._sprite(('prompt', pic, round(x, 2), round(ybottom, 2), round(rh, 2), round(side, 2), off), make); x += side + gap
-                        if word: word.x = x - gap + 4 * k; word.y = ybottom + rh / 2 - self._cap(fz * 0.8) / 2; word.draw()
                     else: vl.draw()               # (baseline: the middle of the height of the capitals on the middle of the cell)
                     if not empty and not capturing:
                         cc = 12 * k; cxx = cx + CELL_WIDTH * k - cc - 8 * k; ze = (cxx - 4 * k, ybottom + 9 * k, cx + CELL_WIDTH * k, ybottom + rh - 9 * k)
@@ -2161,7 +2149,8 @@ class Pause:
                         el = self._label(line, fsp * 1.1, WHITE if j == 0 else GRAY); el.x = mx + (mw - el.content_width) / 2; el.y = my1 - 40 * k - h_i - 34 * k - j * 30 * k; el.draw()
                 else:
                     el = self._label('save_states.empty_slot' if not inf else 'save_states.no_thumbnail', fs, GRAY); el.x = mx + (mw - el.content_width) / 2; el.y = my1 - mh / 2; el.draw()
-        if fixed: self._help_zone(x0, y0, frame[2] - x0, k, self._described(e, i_selected))
+        if wdir == 'root' and fixed: recap = self._rules_recap(); recap and self._help_zone(x0, y0, pw, k, dict(hint=recap))
+        elif fixed: self._help_zone(x0, y0, frame[2] - x0, k, self._described(e, i_selected))
         if not interactive: return frame
         if self.open_dropdown is not None and self.open_dropdown[0] in lines and self.open_dropdown[0] < n and e[self.open_dropdown[0]]['t'] in ('choice', 'slot'):          # (a slot: the list of what to do with it)
            

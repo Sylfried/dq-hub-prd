@@ -381,11 +381,11 @@ class Api:
                 return getattr(gallery, name)(**args)
         if name in ("studio_designs", "studio_load", "studio_import", "studio_check"):     # (the Studio: hub/studio.py; its files only read)
             return getattr(studio, {"studio_designs": "designs", "studio_load": "design_load", "studio_import": "import_picture", "studio_check": "check"}[name])(**args)
-        if name == "studio_title":                              # (DQ IV, V and VI: hub/titles.py)
-            return titles.state(**args)
-        if name == "studio_title_save":
+        if name in ("studio_title", "studio_title_design", "studio_text"):      # (DQ IV, V and VI: hub/titles.py)
+            return getattr(titles, {"studio_title": "state", "studio_title_design": "drawing", "studio_text": "text"}[name])(**args)
+        if name in ("studio_title_save", "studio_title_draw"):
             with self.lock:
-                return titles.save(**args)
+                return getattr(titles, name[13:])(**args)
         if name in ("studio_save", "studio_remove", "studio_export"):
             with self.lock:
                 return getattr(studio, {"studio_save": "design_save", "studio_remove": "design_remove", "studio_export": "export_animation"}[name])(**args)

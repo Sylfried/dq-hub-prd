@@ -5,11 +5,10 @@ resume(), quit(), apply_settings(), save_slot(n), load_slot(n), delete_slot(n), 
 savestates_title() (the savestates page's title: whose adventure), in_adventure() (savestates only then), start_binding(action).
 """
 
-import textwrap
 import time
 
 from . import achievements, cheats as cheat_actions, game_rules, language, settings as settings_file
-from .language import text as _text, tr
+from .language import text as _text, tr, words
 from .savestates import SLOTS
 
 # the names of the game's items for the Cheats page (cheats.ITEMS: the bag's ITM_ numbers, then herbs and keys): their keys in
@@ -293,20 +292,20 @@ def build(host, new_quest=False):
     def set_language(code):
         s["language"] = code
         host.apply_settings()
-    display = Page("menu.display", [          # (the dq456 port's order: language, fullscreen, the picture's own settings, brightness, contrast, colors, rendering, text speed)
+    display = Page("menu.display", [          # (the dq456 port's order: the window and its texts, the picture, its colors)
         *([Item("menu.language", "choice", values=("auto", *names), get=lambda: s["language"], set=set_language,
                 value_text=lambda v: tr("language.auto") if v == "auto" else names.get(v, v))]
           if len(names) > 1 else []),                  # (no choice in a version of one language: the Japanese)
         toggle("display", "fullscreen", "display.fullscreen"),
+        Item("display.text_speed", "choice", values=settings_file.CHOICES[("display", "text_speed")], get=setting("display", "text_speed")[0],
+             set=setting("display", "text_speed")[1], value_text=lambda v: tr(TEXT_SPEEDS[v])),
         choice("display", "picture", "display.picture", lambda v: tr(f"display.picture_{v}")),
         choice("display", "aspect", "display.aspect", lambda v: tr(f"display.aspect_{v}")),
+        choice("display", "filter", "display.filter", lambda v: tr(f"display.filter_{v}")),
         choice("display", "palette", "display.palette", lambda v: tr(f"display.palette_{v}")),
         slider("display", "brightness", "display.brightness"),
         slider("display", "contrast", "display.contrast"),
-        choice("display", "colours", "display.colours", lambda v: tr(f"display.colours_{v}")),
-        choice("display", "filter", "display.filter", lambda v: tr(f"display.filter_{v}")),
-        Item("display.text_speed", "choice", values=settings_file.CHOICES[("display", "text_speed")], get=setting("display", "text_speed")[0],
-             set=setting("display", "text_speed")[1], value_text=lambda v: tr(TEXT_SPEEDS[v]))])
+        choice("display", "colours", "display.colours", lambda v: tr(f"display.colours_{v}"))])
 
     # --- sound: "General", then one line per channel of the console, all five whether the game uses them or not (requested: the
     # game's music and sound effects share them): a volume each (←→, 5 % a step), Enter mutes or unmutes it ---
@@ -329,11 +328,11 @@ def build(host, new_quest=False):
 
     controls = Page("menu.controls", [
         Item("controls.movement", "header"), *[binding_item(a) for a in ("up", "down", "left", "right")],
+        Item("controls.game_actions", "header"), *[binding_item(a) for a in ("a", "b", "start", "select")],
         Item("controls.speeds", "header"), binding_item("fast"),
         choice("speed", "accelerator", "controls.accelerator", lambda v: tr("controls.speed") % v),
         Item("controls.battle_speed", "choice", values=settings_file.CHOICES[("speed", "battle")], get=setting("speed", "battle")[0],
              set=setting("speed", "battle")[1], value_text=lambda v: tr(BATTLE_SPEEDS[v])),
-        Item("controls.game_actions", "header"), *[binding_item(a) for a in ("a", "b", "start", "select")],
         Item("controls.other", "header"), binding_item("special"),
         Item("controls.reset", action=reset_keys)],
         note="controls.pad")
@@ -389,7 +388,7 @@ def build(host, new_quest=False):
     def cheats_on(value):
         if not value:
             return
-        lines = [line for part in tr("difficulty.cheats_warning").split("\n") for line in textwrap.wrap(part, 30)]
+        lines = wrap(tr("difficulty.cheats_warning"))
 
         def go():
             if playing:
@@ -398,15 +397,13 @@ def build(host, new_quest=False):
                 s["next"]["cheats"] = True
             host.apply_settings()
             if playing and cheats_item not in main.items:  # (its page in the menu at once)
-                main.items.insert([i.label for i in main.items].index("menu.return_title_screen"), cheats_item)
+                main.items.insert([i.label for i in main.items].index("menu.display"), cheats_item)
         menu.popup = Popup("difficulty.cheats", [((lambda x=x: x), lambda: None) for x in lines] + [("common.yes", go), ("common.no", lambda: None)],
                            len(lines) + 1)
     enabled = (lambda: rules.cheats_on()) if playing else (lambda: bool(s["next"].get("cheats")))   # noqa: E731
     cheats_line = Item("difficulty.cheats", "toggle", get=enabled, set=cheats_on, off=lambda: enabled() or locked(),
                        hint="difficulty.cheats_for_good")
     difficulty = Page("menu.difficulty", [
-        difficulty_line(toggle("game", "level_up_heal", "game.level_up_heal")),
-        difficulty_line(toggle("game", "battle_end_heal", "difficulty.hp_mp_restored_battle_end")),
         difficulty_line(Item("difficulty.difficulty_level", "choice", values=settings_file.DIFFICULTIES, get=lambda: s["game"]["difficulty"],
                              set=level_set, value_text=lambda v: tr(f"difficulty.level_{v}"))),
         rate_line("exp_rate", "game.exp_rate"),
@@ -414,8 +411,10 @@ def build(host, new_quest=False):
         rate_line("party_damage_rate", "difficulty.damage_taken_party"),
         rate_line("enemy_damage_rate", "difficulty.damage_taken_enemies"),
         rate_line("encounter_rate", "game.encounter_rate"),
-        cheats_line,
-        lock],
+        difficulty_line(toggle("game", "level_up_heal", "game.level_up_heal")),
+        difficulty_line(toggle("game", "battle_end_heal", "difficulty.hp_mp_restored_battle_end")),
+        lock,
+        cheats_line],
         note="game.note")
 
     # --- challenges: chosen before a new quest; during an adventure, one can be given up, never taken again ---
@@ -446,7 +445,7 @@ def build(host, new_quest=False):
                       note="challenges.note_playing" if playing else "challenges.note")
 
     # --- randomizer: chosen before a new quest (its seed drawn then); during an adventure, its own, shown ---
-    RANDOMIZER = (("safety", None), ("enemies", 2), ("bosses", 2), ("items", 3), ("shops", 3), ("spell_levels", 2), ("spell_order", 2), ("musics", 2))
+    RANDOMIZER = (("safety", None), ("items", 3), ("shops", 3), ("spell_levels", 2), ("spell_order", 2), ("enemies", 2), ("bosses", 2), ("musics", 2))
     if playing:
         own = rules.randomizer()
         lines = [Item("randomizer.seed", value_text=lambda _: str(own.get("seed", "")), off=True)] if own else [
@@ -515,7 +514,7 @@ def build(host, new_quest=False):
         lines = []
         for paragraph in text.split("\n"):
             line = ""
-            for word in paragraph.split(" "):
+            for word in words(paragraph):
                 if line and len(line) + 1 + len(word) > width:
                     lines.append(line)
                     line = word
@@ -570,9 +569,6 @@ def build(host, new_quest=False):
     cheats_item = Item("menu.cheats", action=lambda: menu.open(cheats))
     main = Page("menu.title", [
         Item("menu.resume", action=host.resume),
-        Item("menu.display", action=lambda: menu.open(display)),
-        Item("menu.sound", action=lambda: menu.open(sound)),
-        Item("menu.controls", action=lambda: menu.open(controls)),
         Item("menu.savestates", action=lambda: menu.open(slots)),
         Item("menu.history", action=lambda: menu.open(history_page)),
         Item("menu.achievements", action=lambda: menu.open(achievement_page)),
@@ -580,6 +576,9 @@ def build(host, new_quest=False):
         Item("menu.challenges", action=lambda: menu.open(challenges)),
         Item("menu.randomizer", action=lambda: menu.open(randomizer_page)),
         cheats_item,
+        Item("menu.display", action=lambda: menu.open(display)),
+        Item("menu.sound", action=lambda: menu.open(sound)),
+        Item("menu.controls", action=lambda: menu.open(controls)),
         Item("menu.return_title_screen", action=lambda: menu.confirm("common.sure", host.back_to_title),
              off=lambda: not host.in_adventure(), hint="menu.title_screen_hint"),
         Item("menu.quit", action=lambda: menu.confirm("common.sure", host.quit))])

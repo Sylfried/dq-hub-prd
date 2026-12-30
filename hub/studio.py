@@ -80,15 +80,16 @@ def _whole(v, low, high):
     return v
 
 
-def _items(items, layers):
-    """A frame's elements checked -> [{id, png, x, y, layer, text}]."""
+def _items(items, layers, smooth=False):
+    """A frame's elements checked -> [{id, png, x, y, layer, text}]; smooth (DQ IV, V, VI's drawings): each as big as it is shown too (w, h)."""
     if not isinstance(items, list) or len(items) > MAX_ITEMS or not all(isinstance(it, dict) for it in items):
         raise ValueError("wrong items")
     if any(it.get("layer", min(layers)) not in layers for it in items):
         raise ValueError("an element on no layer")
     return [{"id": _whole(it.get("id"), 1, 1 << 31), "png": _picture(it.get("png")), "x": _whole(it.get("x"), -MAX_SIDE, MAX_SIDE),
              "y": _whole(it.get("y"), -MAX_SIDE, MAX_SIDE), "layer": it.get("layer", min(layers)),
-             **({"text": _text(it["text"])} if "text" in it else {})} for it in items]
+             **({"w": _whole(it.get("w"), 1, MAX_SIDE), "h": _whole(it.get("h"), 1, MAX_SIDE)} if smooth else {}),
+             **({"text": _words(it["text"]) if smooth else _text(it["text"])} if "text" in it else {})} for it in items]
 
 
 def _layers(layers):
@@ -126,9 +127,17 @@ def _text(text):
     return {"value": text["value"], "color": text["color"], "size": _whole(text.get("size"), 1, 4)}
 
 
-def design_save(platform, game, language, design):
-    """Saves the title screen of a language -> its summary (designs())."""
-    d = design if isinstance(design, dict) else {}
+def _words(text):
+    """A text of a smooth drawing: its words and its look (hub/titles.py STYLE)."""
+    from . import titles
+    if not isinstance(text, dict) or not isinstance(text.get("value"), str) or len(text["value"]) > 500:
+        raise ValueError("wrong text")
+    return {"value": text["value"], "style": titles._style(text.get("style"), titles.STYLE["tap"])}
+
+
+def checked(d, smooth=False):
+    """A drawing checked: {w, h, layers, frames}; smooth: DQ IV, V and VI's (one frame, its elements at any size)."""
+    d = d if isinstance(d, dict) else {}
     w, h, frames = d.get("w"), d.get("h"), d.get("frames")
     if not all(isinstance(v, int) and not isinstance(v, bool) and 0 < v <= MAX_SIDE for v in (w, h)):
         raise ValueError("wrong size")
@@ -138,14 +147,19 @@ def design_save(platform, game, language, design):
     ids = {lay["id"] for lay in layers}
     clean = [{"cels": _cels(f, ids, layers[0]["id"]),
               "ms": max(1, min(MAX_MS, int(f["ms"]) if isinstance(f.get("ms"), (int, float)) and not isinstance(f.get("ms"), bool) else 100)),
-              "items": _items(f.get("items", []), ids)} for f in frames]
-    out = {"format": FORMAT, "language": language, "w": w, "h": h, "layers": layers, "frames": clean, "updated": round(time.time(), 3)}
+              "items": _items(f.get("items", []), ids, smooth)} for f in frames]
+    return {"w": w, "h": h, "layers": layers, "frames": clean}
+
+
+def design_save(platform, game, language, design):
+    """Saves the title screen of a language -> its summary (designs())."""
+    out = {"format": FORMAT, "language": language, **checked(design), "updated": round(time.time(), 3)}
     path = _path(platform, game, language)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(out, separators=(",", ":")), "utf-8")
     os.replace(temporary, path)
-    return {"language": language, "w": w, "h": h, "frames": len(clean), "updated": out["updated"]}
+    return {"language": language, "w": out["w"], "h": out["h"], "frames": len(out["frames"]), "updated": out["updated"]}
 
 
 def design_remove(platform, game, language):

@@ -14,7 +14,7 @@ of its own: the same port on its ROM (Dragon Warrior's, when there, gives the le
 
 Each game runs in a process of its own (python -m ports.dq456, python -m ports.dw): the hub goes on if it stops on an error.
 """
-import base64, hashlib, importlib.util, io, json, os, re, runpy, shutil, subprocess, sys, time, types, zipfile
+import hashlib, importlib.util, json, os, re, runpy, shutil, subprocess, sys, time, types, zipfile
 from pathlib import Path
 
 from translation import sources
@@ -25,12 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PATCHES = sources.PATCHES
 APK_FILES = ("base.apk", "split_config.arm64_v8a.apk", "split_UnityDataAssetPack.apk")
 PATCHED_LANGUAGES = ("fr-fr",)                  # the languages the patch can build today (its French typography)
-TITLE_BUNDLE = "assets/bin/Data/datapack.unity3d"       # the logo and "Tap to Start" of the title screen
+TITLE_BUNDLE = "assets/bin/Data/datapack.unity3d"       # the logo, "Tap to Start" and the rights of the title screen
 TITLE_MODULES = ("UnityPy", "PIL", "numpy")
-# The pictures of the French title screen (title_art) brought to the boxes of each game, in the proportions the title screen shows:
-TITLE_STRETCH = {"subtitle_fr-fr.png": {(297, 31): (297, 31)}}           # DQ6: small box, the subtitle fills it
-TITLE_DISPLAY = {"tap_to_start_fr-fr.png": {(512, 64): (328, 61)}}      # DQ4: texture 512x64 shown squeezed like the 328x61 box of DQ5 / DQ6
-TITLE_MAX = {"subtitle_fr-fr.png": {(311, 59): (263, 40), None: (297, 31)}}        # DQ4: its letters as tall on the screen as DQ5's
 
 
 def _n(game):
@@ -55,7 +51,7 @@ def status(game):
 
 
 def title_ready():
-    """The modules of the French title screen (UnityPy, Pillow, numpy) are there."""
+    """The modules that read and write the title screens (UnityPy, Pillow, numpy) are there."""
     _sound_stand_in()
     return all(importlib.util.find_spec(m) is not None for m in TITLE_MODULES)
 
@@ -73,88 +69,57 @@ def _sound_stand_in():
 
 
 def install_title_modules(job):
-    """The modules of the French title screen (UnityPy, Pillow, numpy), the whole list of the hub's installed again."""
+    """The modules of the title screens (UnityPy, Pillow, numpy), the whole list of the hub's installed again."""
     if not install.install_modules(again=True) or not title_ready():
         raise RuntimeError("the modules could not be installed (internet needed)")
     return True
 
 
-def _title_art(art, P, dst):
-    """The pictures of title_art (any size) brought to the boxes of the game: cropped to their content, reduced without
-    distortion, centred on a transparent background."""
-    from PIL import Image
-    sb = P["SUBTITLE_BOX"]
-    boxes = {"subtitle_fr-fr.png": (sb[2] - sb[0], sb[3] - sb[1]), "tap_to_start_fr-fr.png": tuple(P.get("TAP_SIZE", (328, 61)))}
-    dst.mkdir(parents=True, exist_ok=True)
-    for name, tex in boxes.items():
-        W, H = TITLE_DISPLAY.get(name, {}).get(tex, tex)
-        im = Image.open(art / name).convert("RGBA")
-        im = im.crop(im.getchannel("A").getbbox() or (0, 0) + im.size)
-        sz = TITLE_STRETCH.get(name, {}).get((W, H))
-        if sz:
-            im = im.resize(sz, Image.LANCZOS)
-        mx = TITLE_MAX.get(name, {})
-        mw, mh = mx.get((W, H), mx.get(None, (W, H)))
-        k = min(W / im.size[0], H / im.size[1], mw / im.size[0], mh / im.size[1], 1.0)
-        if k < 1.0:
-            im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.LANCZOS)
-        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        out.alpha_composite(im, ((W - im.size[0]) // 2, (H - im.size[1]) // 2))
-        if tex != (W, H):
-            out = out.resize(tex, Image.LANCZOS)
-        out.save(dst / name)
-    return dst
-
-
-def _title_drawn(title, P, dst):
-    """The pictures of a title screen of the Studio (hub/titles.py) in place of the patch's in the folder dst."""
-    from PIL import Image
-    for part, name, size in (("subtitle", "subtitle_fr-fr.png", None), ("tap", "tap_to_start_fr-fr.png", tuple(P.get("TAP_SIZE", (328, 61))))):
-        if title.get(part):
-            im = Image.open(io.BytesIO(base64.b64decode(title[part]["png"].split(",", 1)[1]))).convert("RGBA")
-            (im.resize(size, Image.LANCZOS) if size else im).save(dst / name)
-    return dst
-
-
-def title_bundle(n, pack, log=print, title=None):
-    """The title screen bundle in French (logo subtitle, "Tap to Start") made from the original one of the asset pack and
-    the pictures of the patch, or of a title screen of the Studio (title); kept in data/cache (only the first time is long). None
-    when it cannot be made."""
-    if not title_ready():
-        log("French title screen: UnityPy, Pillow or numpy missing (Settings > Dependencies): the title screen stays in English", "warn")
-        return None
-    script, art = PATCHES / f"dq{n}" / "build_patch.py", PATCHES / f"dq{n}" / "title_art"
+def title_bundle(n, pack, pictures, log=print):
+    """The title screen's bundle of the asset pack `pack` with `pictures` ({texture: PIL image, of any size}) in place of its own; kept in data/cache (only the first
+    time is long)."""
+    import UnityPy
+    from PIL import ImageChops
+    from UnityPy.enums import TextureFormat
     with zipfile.ZipFile(pack) as z:
         info = z.getinfo(TITLE_BUNDLE)
-        h = hashlib.sha1(script.read_bytes())
-        for f in sorted(art.glob("*.png")):
-            h.update(f.read_bytes())
-        h.update(repr((TITLE_STRETCH, TITLE_DISPLAY, TITLE_MAX, title)).encode())
-        cache = sources.DATA / "cache" / "games" / "mobile" / f"dq{n}" / ("title-studio" if title else "title") / f"{info.CRC:08x}-{info.file_size}-{h.hexdigest()[:16]}.bin"
+        h = hashlib.sha1(repr([(k, im.size, im.tobytes()) for k, im in sorted(pictures.items())]).encode())
+        cache = sources.DATA / "cache" / "games" / "mobile" / f"dq{n}" / "title" / f"{info.CRC:08x}-{info.file_size}-{h.hexdigest()[:16]}.bin"
         if cache.is_file():
             return cache.read_bytes()
         bundle = z.read(info)
-    log("French title screen: made once (a minute or two)")
-    P = runpy.run_path(str(script), run_name="dq_title_screen")
-    images = _title_art(art, P, cache.parent / "images")
-    tb, msg = P["patch_title_bundle"](bundle, _title_drawn(title, P, images) if title else images)
-    log("French title screen: " + str(msg))
-    if tb is None:
-        return None
+    log("title screen: made once (a minute or two)")
+
+    def textures(env):
+        found = {}
+        for o in env.objects:
+            if o.type.name == "Texture2D" and o.peek_name() in pictures:
+                found.setdefault(o.peek_name(), []).append(o.read())
+        if any(len(found.get(k, ())) != 1 for k in pictures):
+            raise RuntimeError("the title screen's pictures are not where they were expected (another version of the game?)")
+        return {k: v[0] for k, v in found.items()}
+    env = UnityPy.load(bundle)
+    count = len(env.objects)
+    for name, t in textures(env).items():
+        t.set_image(pictures[name], TextureFormat.RGBA32)
+        t.save()
+    made = env.file.save(packer="original")
+    again = UnityPy.load(made)                                # (read again before it is taken)
+    if len(again.objects) != count or any(t.image.size != pictures[k].size or ImageChops.difference(t.image.convert("RGBA"), pictures[k]).getbbox() for k, t in textures(again).items()):
+        raise RuntimeError("the title screen could not be written")
     cache.parent.mkdir(parents=True, exist_ok=True)
     for old in cache.parent.glob("*.bin"):                  # (the ones of former pictures or files: 60 MB each)
         old.unlink()
-    cache.write_bytes(tb)
-    return tb
+    cache.write_bytes(made)
+    return made
 
 
 def _stamp(game, code):
-    """What the patched files are made from: the pack, the patch, its pictures, the original files (size and date)."""
+    """What the patched files are made from: the pack, the patch, the original files (size and date)."""
     n = _n(game)
     h = hashlib.sha256()
-    for f in (pack_path(game, code), PATCHES / f"dq{n}" / "build_patch.py", *sorted((PATCHES / f"dq{n}" / "title_art").glob("*.png"))):
+    for f in (pack_path(game, code), PATCHES / f"dq{n}" / "build_patch.py"):
         h.update(f.read_bytes())
-    h.update(f"title:{title_ready()}{TITLE_STRETCH}{TITLE_DISPLAY}{TITLE_MAX}".encode())
     for f in APK_FILES:
         st = (sources.mobile_dir(n) / f).stat()
         h.update(f"{f}:{st.st_size}:{st.st_mtime_ns}".encode())
@@ -175,8 +140,8 @@ def official_languages(game):
 
 
 def build(game, code, out, log=None, title=None):
-    """The patched APK files of game in language code, in the folder out (made again only when needed), with the French
-    title screen when its modules are there (title: a title screen of the Studio's pictures in it, hub/titles.py). -> out"""
+    """The patched APK files of game in language code, in the folder out (made again only when needed). title: the title screen of a phone's files (hub/titles.py
+    shown), put in them; the port draws it itself, so its files go without. -> out"""
     log = log or (lambda *a: None)
     st = status(game)
     if code not in st["patch_languages"]:
@@ -200,13 +165,21 @@ def build(game, code, out, log=None, title=None):
     if r.returncode:
         shutil.rmtree(tmp, ignore_errors=True)
         raise RuntimeError("the patch failed: " + (r.stderr or r.stdout).strip().splitlines()[-1])
-    tb = title_bundle(n, sources.mobile_dir(n) / "split_UnityDataAssetPack.apk", log, title)
-    if tb is not None:                                      # the French title screen in the asset pack
-        P = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq_title_screen")
-        pack = tmp / "split_UnityDataAssetPack.apk"
-        P["rewrite_zip"](pack, pack.with_suffix(".tmp"), {TITLE_BUNDLE: tb})
-        pack.with_suffix(".tmp").replace(pack)
-        log("French title screen: in place", "ok")
+    if title and title_ready():
+        from . import titles
+        P, config, pack = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq_title_screen"), tmp / APK_FILES[1], tmp / APK_FILES[2]
+        try:
+            with zipfile.ZipFile(config) as z:
+                pictures, files, library = titles.for_phone(n, title, z.read(titles.CODE))
+            for apk, new in ((pack, {TITLE_BUNDLE: title_bundle(n, pack, pictures, log), **files}), (config, {titles.CODE: library} if library else {})):
+                if new:
+                    P["rewrite_zip"](apk, apk.with_suffix(".tmp"), new)
+                    apk.with_suffix(".tmp").replace(apk)
+            log("title screen: in place", "ok")
+        except (KeyError, RuntimeError, StopIteration, ValueError) as error:      # (files that are not the ones expected: the game's own title screen)
+            log(f"title screen: not changed ({error})", "warn")
+    elif title:
+        log("title screen: UnityPy, Pillow or numpy missing (Settings > Dependencies): it stays in English", "warn")
     for f in tmp.iterdir():                                 # only the APK files; the reports stay out
         if f.suffix != ".apk":
             f.unlink()

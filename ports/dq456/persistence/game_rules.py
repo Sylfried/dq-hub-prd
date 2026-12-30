@@ -27,7 +27,8 @@ FORMAT = 1
 FIRST_PORT_UID = 0x100
 DIFFICULTY_KEYS = ('difficulty',) + RG.RATE_KEYS + ('level_up_heal', 'battle_end_heal', 'battle_end_revive')
 CHEAT_KEYS = ('random_encounters', 'lasting_cheats')
-CHALLENGES = ('no_purchases', 'no_weapons', 'no_armor', 'no_items', 'no_magic', 'permadeath', 'leader_down', 'no_church', 'no_bank') + {'dq5': ('no_recruit', 'monster_death', 'recruit_limit'), 'dq6': ('vocations',)}.get(GM.profile().key, ())          # (the Dragon Warrior port's, in its order, then others)
+DEATHS = ('leader_down',) + (('monster_death',) if GM.profile().key == 'dq5' else ()) + ('permadeath',)          # (what a death costs)
+CHALLENGES = ('no_purchases', 'no_weapons', 'no_armor', 'no_items', 'no_magic', 'no_church', 'no_bank') + {'dq5': ('no_recruit', 'recruit_limit'), 'dq6': ('vocations',)}.get(GM.profile().key, ()) + DEATHS          # (what is done without, then what a death costs)
 GAME_KEYS = DIFFICULTY_KEYS + CHEAT_KEYS                                    # the rules of each game
 APP_KEYS = tuple(k for k in RG.DEFAULT if k not in GAME_KEYS)                  # the application's: the same for every game (display, sound, controls, interface, language, window...)
 SYNC_EVERY = 30                                                            # steps between two checks of the settings changed during a game (1 s; a slider being dragged is not written at every step)

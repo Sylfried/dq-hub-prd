@@ -71,6 +71,8 @@ class FbxModel:
         self.uv0 = np.asarray(d['uv0'] if raw else d['uv'], np.float32)
         self.materials0 = [(g.get('node', -1), g.get('mat', 0), tuple(g.get('col', (1.0, 1.0, 1.0, 1.0))), tuple(g['st']) if raw and 'st' in g else (1.0, 1.0, 0.0, 0.0)) for g in (d.get('groups') or [{}])]          # per group: renderer node, material slot, _Color, _MainTex scale x y / offset x y
         self.effect = d.get('shader', 'Custom/ImdChara') == 'Custom/Effect0'          # Effect0 (battle attacks): transparent, no culling or depth write; otherwise ImdChara (opaque scenery)
+        self.lights = [g.get('light') for g in (d.get('groups') or [{}])]          # per group: the light of Custom/ImdShadeChara (direction, color, ambient, own glow), None: the color alone
+        self.normals = np.asarray(d['n'], float) if any(self.lights) else None
         self.vh = np.c_[self.v.astype(float), np.ones(len(self.v))]
         self.clips = {}
         for name_str, c in d['clips'].items():
@@ -114,6 +116,19 @@ class FbxModel:
 
     def vertices(self, M_obj, poses):
         """World positions (n, 3) of the skinned mesh's vertices; M_obj = world matrix of the model's root (position, rotation, scale given by the engine)."""
+        return self.posed(M_obj, poses)[0]
+
+    def colors(self, group, which, color, turned):
+        """The colors (n, 4) of a group's vertices (`which`), its material's color given: Custom/ImdShadeChara lights each vertex by its normal (`turned`: posed's)."""
+        light = None if turned is None else self.lights[group]
+        if light is None: return np.tile(np.array(color, np.float32), (len(which), 1))
+        toward, own, ambient, glow = (np.array(x[:3], float) for x in light); n = turned[which]
+        n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        lit = np.maximum(n @ (toward * (-1, -1, 1)), 0.0)[:, None] * own * np.array(color[:3]) + ambient + glow
+        return np.c_[np.clip(lit, 0.0, 1.0), np.full(len(n), min(1.0, light[1][3] * color[3]))].astype(np.float32)
+
+    def posed(self, M_obj, poses):
+        """The mesh at these poses, in the world -> (its vertices, their normals or None: a model no light touches)."""
         p, q, s = self.local(poses)
         R = quat_mat(q)
         W = np.empty((self.n_t, 4, 4))
@@ -121,12 +136,13 @@ class FbxModel:
             L = np.eye(4); L[:3, :3] = R[i] * s[i][None, :]; L[:3, 3] = p[i]
             W[i] = M_obj if self.parent[i] < 0 else (W[self.parent[i]] @ L)          # the root is the object the engine places (FbxObject: Transform.position / rotation / localScale): its own place in the prefab is replaced (Gigaglace c13: 20 units up)
         BM = W[self.os] @ self.bind                                    # skinning matrix of each bone: bone in the world x bind pose
-        out = np.zeros((len(self.v), 3))
+        out = np.zeros((len(self.v), 3)); turned = None if self.normals is None else np.zeros((len(self.v), 3))
         for k in range(self.bi.shape[1]):
             w = self.bw[:, k]
             if not np.any(w): continue
             out += w[:, None] * np.einsum('nij,nj->ni', BM[self.bi[:, k]], self.vh)[:, :3]
-        return out.astype(np.float32)
+            if turned is not None: turned += w[:, None] * np.einsum('nij,nj->ni', BM[self.bi[:, k], :3, :3], self.normals)
+        return out.astype(np.float32), turned
 
 
 class ScreenOverlay:

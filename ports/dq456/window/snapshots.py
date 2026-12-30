@@ -93,7 +93,7 @@ class SnapshotsMixin:
         """Savestate of the engine + the viewer (including the map's animated objects)."""
         viewer = {'object_states': self.objects.state if self.objects is not None else None, 'auto_objects': self.objects.auto if self.objects is not None else None, 'event_objects': self.objects.event_state() if self.objects is not None else None, 'sra_clocks': self.objects.sra_state() if self.objects is not None else None,
                   'palettes': self.palettes.state() if self.palettes is not None else None, 'map_name': self.map_name, 'pattern_n': self.pattern_n, 'acc_pattern': self.acc_pattern.copy(), 'music': self.sound.bgm_state(),
-                  'history_adventure': getattr(self.history, 'adventure', None)}          # (loading the state gives back the history of its adventure)
+                  'history_adventure': getattr(self.history, 'adventure', None), 'backdrop': self.backdrop_saved()}          # (loading the state gives back the history of its adventure)
         return SS.snapshot(self.engine, viewer)
 
     def save_state(self, n, thumbnail_png=b''):
@@ -161,7 +161,7 @@ class SnapshotsMixin:
         for sp in list(e.sprites.values()): self._sheet(sheet_id(sp, e.part == ENGINE.PART_FIELD), self.mode)
         music = viewer.get('music') if viewer else None
         self.sound.restore_bgm(music, e.music if e.music is not None or music is not None else self.engine.engine_bgm())         # the music restarts from the recorded moment (recorded silent: the game's own current track)
-        self._backdrop_forget()                                                          # (the blurred scenery of the mini-games belonged to the game before the load)
+        if getattr(self, '_replay', None) is None: self._backdrop_forget((viewer or {}).get('backdrop'))          # (the blurred place around a battle, behind a mini-game: the savestate's own; a battle played again: the place the player is in)
         if viewer and viewer.get('history_adventure') and hasattr(self.history, 'set_adventure') and not getattr(self.history, 'replaying', False): self.history.set_adventure(viewer['history_adventure'])          # (a state keeps the history in use)
         e.sounds = []
 

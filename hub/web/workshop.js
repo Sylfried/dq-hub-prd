@@ -13,7 +13,8 @@ const S = { projects: [], platform: null, game: null, language: null, summary: n
 const tabKey = () => `${S.game}|${S.language}|${S.filters.file}`;
 const draftKey = (key) => `${S.game}|${S.language}|${key}`;
 const PAGE = 500;                                         // texts asked at a time (the next ones when scrolled to)
-const FIELD_LABELS = { 0: "field.0", 1: "field.1", 2: "field.2", 3: "field.3", 4: "field.4", 5: "field.5", 6: "field.6", 7: "field.7" };
+const FIELD_LABELS = { 0: "field.0", 1: "field.1", 2: "field.2", 3: "field.3", 4: "field.4", 5: "field.5", 6: "field.6", 7: "field.7", 8: "field.8", 9: "field.9" };
+const fieldName = (n) => (FIELD_LABELS[n] ? t(FIELD_LABELS[n]) : t("field.n", { n }));
 
 // The codes that frame a text of DQ IV-VI (@1 label @, the fields of a name, end of message, mark of some labels):
 // never shown, only what lies between them (pack.TAGS).
@@ -85,7 +86,10 @@ function diff(a, b) {          // word by word: the words added underlined, thos
   return out;
 }
 
-const checkText = (c) => t("chk." + c.code, c.values || {}) === "chk." + c.code ? c.message : t("chk." + c.code, c.values || {});
+const checkText = (c) => {
+  const v = c.code === "fields" ? { fields: c.values.fields.replace(/@(\d)/g, (m, n) => fieldName(n)).replace(/ (?=\S)/g, " ") } : c.values || {}, x = t("chk." + c.code, v);
+  return x === "chk." + c.code ? c.message : x;
+};
 const level = (r) => r.checks.some((c) => c.level === "problem") ? "bad" : r.checks.some((c) => c.level === "potential") ? "warn" : "";
 
 // --- projects: the games chosen in the menu on the left (app.js: the hub's own texts no more here, the
@@ -220,7 +224,7 @@ function filtersDraw() {
   else sm.table.forEach((r) => ["english", "translation"].forEach((k) => { counts[k + ":" + r[k]] = (counts[k + ":" + r[k]] || 0) + r.count; }));
   const list = $("f-file"), at = files.findIndex((x) => x.id === f.file);
   list.innerHTML = files.map((x) => `<button type="button" role="tab" class="ftab${x.id === f.file ? " on" : ""}" aria-selected="${x.id === f.file}" data-file="${esc(x.id)}">` +
-    `<span class="fid">${esc(x.id)}</span>${x.id === "port" ? `<span>${esc(t("file.port"))}</span>` : x.label ? `<span>${esc(x.label)}</span>` : ""}<span class="fn">${x.count.toLocaleString()}</span></button>`).join("");   // (the port's own texts)
+    `<span class="fid">${esc(x.id)}</span>${x.label ? `<span>${esc(ctxWord(x.label))}</span>` : ""}<span class="fn">${x.count.toLocaleString(LANG)}</span></button>`).join("");   // (the port's own texts)
   const pick = (id) => { if (!id || id === f.file) return; f.file = id; renderFilters(); loadRows(); };
   list.querySelectorAll("[data-file]").forEach((b) => (b.onclick = () => pick(b.dataset.file)));
   const on = list.querySelector(".on");                   // (the tab chosen in sight)
@@ -241,7 +245,7 @@ function filtersDraw() {
   const count = (kind, value) => kind === "checks" ? (F && F.checks ? F.checks[value] : F ? null : sm.checks ? sm.checks[value] : null) : counts[kind + ":" + value] || 0;   // (the checks: "…" until counted)
   if (!aligned) f.english = [];
   const items = Object.keys(FILTERS).filter((kind) => kind !== "english" || aligned).flatMap((kind) => [{ head: t("filter." + kind) },
-    ...FILTERS[kind](sm).map(([value, label]) => ({ value: kind + ":" + value, label, sub: count(kind, value) == null ? "…" : count(kind, value).toLocaleString() }))]);
+    ...FILTERS[kind](sm).map(([value, label]) => ({ value: kind + ":" + value, label, sub: count(kind, value) == null ? "…" : count(kind, value).toLocaleString(LANG) }))]);
   const on_ = Object.keys(FILTERS).flatMap((kind) => (f[kind] || []).map((v) => kind + ":" + v)), chosen = items.filter((x) => on_.includes(x.value)).map((x) => x.label);
   const btn = $("f-filters");
   btn.classList.toggle("on", chosen.length > 0);
@@ -271,6 +275,7 @@ async function loadRows(more, upTo, want) {    // upTo: as many rows as that (fi
   if (seq !== S.seq) return;
   S.loading = false;
   if (!$("strip")) return;
+  gameLook();
   S.count = r.count;
   S.rows = more ? S.rows.concat(r.rows) : r.rows;
   S.groups = textGroups(S.rows);
@@ -282,45 +287,57 @@ async function loadRows(more, upTo, want) {    // upTo: as many rows as that (fi
 }
 
 // Where a text shows: what (a file's kind, a shop...), then one line per detail (who speaks, each character and place).
-const ctxWord = (x, r) => (x.startsWith("@") ? t(x.slice(1)) : nameText(x, r.names));
+// (in texts of the hub, told by their keys: {@win.Equip}, {@dw.at.row|row=2|column=5}, translation/workshop.py hub_words)
+const ctxTitle = (x, r) => { const s = ctxWord(x || "", r); return s.charAt(0).toUpperCase() + s.slice(1); };
+const ctxWord = (x, r) => (x.includes("{@") ? x.replace(/\{@([\w.]+)((?:\|\w+=[^|}]*)*)\}/g, (m, k, v) => t(k, Object.fromEntries(v.split("|").slice(1).map((p) => p.split("="))))) : nameText(x, r.names));
 // Each text in the window of its game, in its font (style.css .win; the fonts: gameFonts).
+const gameFont = (k) => (k === "nes" ? "gf-nes" : `gf-${k}-${S.game.replace("/", "-")}`);
 function gameFonts() {
-  let st = $("gamefonts");
-  if (!st) { st = document.createElement("style"); st.id = "gamefonts"; document.head.appendChild(st); }
-  const kinds = S.game.startsWith("mobile/") ? ["message", "menu"] : S.game.startsWith("nes/") ? ["nes"] : [];
-  const css = kinds.map((k) => `@font-face { font-family: "gf-${k}"; src: url("/gamefont/${S.game}/${k}.ttf") format("truetype"); font-display: block; }`).join("\n");
-  if (st.textContent !== css) st.textContent = css;
+  const kinds = S.game.startsWith("mobile/") ? ["message", "menu"] : S.game.startsWith("nes/") ? ["nes"] : [], id = "gamefonts-" + S.game;
+  if (kinds.length && !$(id)) document.head.appendChild(Object.assign(document.createElement("style"), { id,
+    textContent: kinds.map((k) => `@font-face { font-family: "${gameFont(k)}"; src: url("/gamefont/${S.game}/${k}.ttf") format("truetype"); font-display: block; }`).join("\n") }));
   return kinds;
+}
+function gameLook() {                       // the windows from now on those of the game asked (its texts are there: until then, the game before keeps its own)
+  const st = document.documentElement.style;
+  for (const k of gameFonts()) st.setProperty("--gf-" + k, `"${gameFont(k)}"`);
+  st.setProperty("--gwin", `url("/gallery/${S.game}/window.png")`);
 }
 function fontsReady() {                     // the game's fonts loaded (a missing one answers at once; at most 30 s)
   const kinds = gameFonts();
   if (!document.fonts || !kinds.length) return Promise.resolve();
-  return Promise.race([Promise.all(kinds.map((k) => document.fonts.load(`20px "gf-${k}"`))).catch(() => null), new Promise((ok) => setTimeout(ok, 30000))]);
+  return Promise.race([Promise.all(kinds.map((k) => document.fonts.load(`20px "${gameFont(k)}"`))).catch(() => null), new Promise((ok) => setTimeout(ok, 30000))]);
 }
 // What the game shows of a text, in the window of the place where it shows (style.css .win; its size: the row's zone, in
 // the game's units): no code nor mark (a name as its word, the first of variants, a label's line breaks), each bubble
 // a window, the speaker on top.
-const DW_SHOWN = { wait: "▼", s: "s", blank: " ", indent: "", empty: "", copy: "", end_sub: "", nop: "" };
+const DW_SHOWN = { wait: "▼", s: "s", blank: "\u00a0", indent: "", empty: "", copy: "", end_sub: "", nop: "" };
 const KEY_WORDS = [], KEY_CHAR = new Map(), KEY_RE = /[\u{F0000}-\u{FFFFD}]/gu;   // a key the game fills (a name, an item, a number): one character of its own while the text is compared,
 const keyMark = (w) => {                                                       // shown as its word on a lighter ground (style.css .dkey)
   if (!KEY_CHAR.has(w)) { KEY_CHAR.set(w, String.fromCodePoint(0xF0000 + KEY_WORDS.length)); KEY_WORDS.push(w); }
   return KEY_CHAR.get(w);
 };
 const keysHtml = (h) => h.replace(KEY_RE, (c) => `<span class="dkey">${esc(KEY_WORDS[c.codePointAt(0) - 0xF0000])}</span>`);
-function gameText(raw, r, lang) {            // lang: the language of its window ("en", or the translation's): the values chosen for its keys
+// A space before a French sign, or after «: never the end of a line (Dragon Warrior: ports/dw translation.py GLUED; the ports' own texts).
+const glued = (s, space = "\u00a0") => s.replace(/ (?=[!?:;»])|(?<=«) /g, space);
+// The DS cuts its lines for its own screen: put together again where a sentence goes on, as the phone (and the patch) cut them.
+const dsFlow = (s) => s.replace(/([^\n.!?:;…"”’»)\]*♪♫㈡-])[ \t]*\r?\n(?=[^\s㈡])/g, "$1 ");
+function gameText(raw, r, lang, ds) {        // lang: the language of its window ("en", or the translation's): the values chosen for its keys; ds: a text of the DS
   let s = raw || "", who = "";
   if (S.summary.method !== "official-alignment") {
     const val = (w) => { const k = DW_KINDS[w]; return k ? valueOf({ id: k, kind: k }, lang, 0, w.startsWith("a_")) : null; };
     const one = (S.vals || {}).number != null && S.vals.number !== "" && +S.vals.number === 1;
     s = s.replace(/\{([a-z_]+)\}/g, (m, w) => w === "s" ? (one ? "" : "s") : DW_SHOWN[w] != null ? DW_SHOWN[w] : val(w) != null ? keyMark(val(w)) : w === "hero" ? keyMark(t("chip.hero")) : /^[0-9a-f]{2}$/.test(w) ? "" : keyMark(w));
-    return { who: "", pages: [s] };
+    return { who: "", pages: [glued(s)] };
   }
+  if (r.file === "port") s = glued(s, " \u2060");       // (its own space, narrower than the font's no-break one)
   s = s.replace(/^@a(.*?)@b/, (m, n) => { who = n; return ""; }).replace(/\r?\n@c\d+@$/, "").replace(/^[\ufffd\xfe]+/, "");
   if (/^(?:@0[A-Z])?@[0-9]/.test(s)) {                      // a label, the fields of a name: what a list shows
     const f = {};
     for (const m of s.matchAll(/@(\d)([^@]*)/g)) f[m[1]] = m[2];
-    s = (f["4"] ?? f["1"] ?? Object.values(f).find((v) => v.trim()) ?? "").replace(/ ?;/g, "\n");
+    s = f["4"] ?? f["1"] ?? Object.values(f).find((v) => v.trim()) ?? "";
   }
+  if (r.file.startsWith("b1")) s = s.replace(/[ \t]*\r?\n?[ \t]*;/g, "\n").replace(/\r(?!\n)/g, "").replace(/\$/g, "\u00ad");      // (a menu's line break; $: where a word may be cut, seen only there)
   const word = (c, big) => {
     const v = varOf(r, c), x = v ? valueOf(v, lang, codeOf(c).form) : null, w = x != null ? x : nameWord(c, false, r.names);
     return keyMark(big && w ? w[0].toUpperCase() + w.slice(1) : w);
@@ -328,26 +345,30 @@ function gameText(raw, r, lang) {            // lang: the language of its window
   s = s.replace(/^(?:\s*(?:%3|%0(?!%a)))+/, "").replace(/%4\s*$/, "").replace(/%4(\s*㈡\s*)%3/g, "$1")
     .replace(/[\s\S]*/, (x) => pickVariants(x, r, lang))                // (the side of each variant the values make, else the first)
     .replace(/(%0)?(%a\d+)/g, (m, big, c) => word(c, big)).replace(/%0/g, "").replace(/㈢ ?/g, "").replace(TAGS, "");
+  if (ds && r.file.startsWith("b0")) s = dsFlow(s);
   return { who: nameText(who, r.names).replace(/%0/g, ""), pages: s.split(/[ \t]*\n?㈡\n?[ \t]*/) };
 }
 const winClass = () => S.summary.method === "official-alignment" ? "w-dq" : S.game.startsWith("nes/") ? "w-nes" : "";
-function winHtml(r, raw, base, mine, lang) {      // base: the text it is compared with (marks); mine: the translation; lang: "en" or the translation's
+// A text of the DS, or one whose place in the game is not known, never goes past its window: it is as wide as it needs. The translation does, where it is wider than its room (.over).
+function winHtml(r, raw, base, mine, lang, ds) {      // base: the text it is compared with (marks); mine: the translation; lang: "en" or the translation's; ds: a text of the DS
   const cls = winClass();
   if (!raw) return "";
   if (!cls) return base != null ? diff(plain(base, r.names), plain(raw, r.names)) : fmt(raw, false, r.names);
-  const z = r.zone || {}, g = gameText(raw, r, lang);
+  const z = r.zone || {}, g = gameText(raw, r, lang, ds), free = ds || z.kind === "label" || z.kind === "port";
   const menu = cls === "w-dq" && !r.file.startsWith("b0") ? " w-menu" : "";
-  const fixed = ["label", "button", "cell"].includes(z.kind) || (cls === "w-nes" && z.kind !== "dialog");
-  const look = cls !== "w-dq" || r.file.startsWith("b0") ? "" : { button: " w-plate w-in", cell: " w-in", label: " w-bare" }[z.kind] ?? "";   // (the menus: a button on its plate, a cell in its window, a label whose place is unknown with no frame)
+  const fixed = !ds && (["label", "button", "cell"].includes(z.kind) || (cls === "w-nes" && !["dialog", "port"].includes(z.kind)));
+  const look = cls !== "w-dq" || r.file.startsWith("b0") ? "" : z.kind === "button" ? " w-plate w-in" : " w-in";   // (the menus: a button on its plate, else a window)
   const side = menu ? z.align : null;      // (where its text starts in the room: from the left, in the middle, up to the right)
   const m = r.measure || {};
   const over = mine && (m.over || r.checks.some((c) => c.code === "too_long"));
-  const size = (z.width ? `width:calc(${z.width} * var(--u) + ${side === 1 ? 0 : menu ? 1 : 2} * var(--pad));` : "") + (z.lines ? `height:calc(${z.lines} * var(--lh) + 2 * var(--pad));` : "")
-    + (z.height ? `height:calc(${z.height} * var(--u));` : "") + (side != null ? `align-items:${["flex-start", "center", "flex-end"][side]};padding-${["right", "inline", "left"][side]}:0;` : "");
+  const wide = z.width ? `calc(${menu || cls !== "w-dq" ? z.width : z.kind === "desc" ? z.width + .5 : z.width - .5} * var(--u) + ${side === 1 ? 0 : menu && z.kind !== "port" ? 1 : 2} * var(--pad))` : "";
+  const size = (!wide ? "" : z.kind === "port" ? `width:fit-content;max-width:${wide};` : z.kind === "label" ? `width:max-content;min-width:${wide};` : `width:${wide};${free ? "min-width:min-content;" : ""}`)
+    + (z.lines ? `${ds || z.kind === "desc" ? "min-" : ""}height:calc(${z.lines} * var(--lh) + 2 * var(--pad));` : "") + (z.height ? `${ds ? "min-" : ""}height:calc(${z.height} * var(--u));` : "") + (side != null ? `align-items:${["flex-start", "center", "flex-end"][side]};padding-${["right", "inline", "left"][side]}:0;` : "");
   if (!g.pages.some((p) => p.trim())) return "";                     // (an empty text: no window)
-  const box = (html, plate) => `<div class="win ${cls}${menu}${look}${fixed ? " fixed" : ""}${z.lines ? " full" : ""}${over ? " over" : ""}" style="${size}">${plate && g.who ? `<div class="plate">${esc(g.who)}</div>` : ""}${side != null ? `<span>${html}</span>` : html}</div>`;
+  const box = (html, plate) => `<div class="win ${cls}${menu}${look}${plate && g.who ? " w-named" : ""}${fixed ? (soft ? " fixed soft" : " fixed") : ""}${z.lines && !ds ? " full" : ""}${z.kind === "port" ? " w-port" : ""}${over ? " over" : ""}" style="${size}">${plate && g.who ? `<div class="plate">${esc(g.who)}</div>` : ""}${side != null ? `<span>${html}</span>` : html}</div>`;
+  const soft = g.pages.some((p) => p.includes("\u00ad"));
   const text = (x) => keysHtml(esc(x).replace(/\r?\n/g, "<br>"));
-  if (base != null) return box(keysHtml(diff(gameText(base, r, lang).pages.join("\n"), g.pages.join("\n"))), true);
+  if (base != null) return box((r.file === "port" ? String : glued)(keysHtml(diff(gameText(base, r, lang, base === r.official || base === r.official_en).pages.join("\n"), g.pages.join("\n")))), true);
   return `<div class="pages">${g.pages.map((p, i) => box(text(p), i === 0)).join("")}</div>`;
 }
 
@@ -482,20 +503,21 @@ async function loadValues() {
 // words added on a yellow ground, those removed struck), "Not saved" beside its title, until it is saved.
 function cardCells(r, live) {
   const aligned = S.summary.method === "official-alignment", L = S.summary.language_name;
-  const mine = live ?? r.text, typed = live != null && !same(live, r.text || "");
+  const mine = live ?? r.given ?? r.text, typed = live != null && !same(live, r.text || "");
   const cell = (cap, html, cls) => `<div class="cell${cls || ""}"><div class="cap">${esc(cap)}${/unsaved/.test(cls || "") ? `<span class="unsaved-tag">${esc(t("unsaved"))}</span>` : ""}</div>${html}</div>`;
   const yours = (base, ring) => typed ? cell(t("your.text"), winHtml(r, mine, r.text || "", true, "fr"), " mine unsaved")
     : cell(t("your.text"), winHtml(r, mine, base, true, "fr"), " mine" + (ring ? " ring" : ""));
   if (aligned) {
     const changed = r.plain_en && !same(r.plain_en, r.plain_source);
     const marked = r.official && (live != null ? !same(r.official, mine) : r.origin === "own" && !same(r.official, r.text));
-    return `<div class="cells aligned">` + cell(t("col.en_official"), winHtml(r, r.official_en, null, false, "en"), " muted") +
-      cell(t("col.en_source"), winHtml(r, r.source, changed ? r.official_en : null, false, "en"), changed ? " ring" : "") +
-      cell(t("col.official", { lang: L }), winHtml(r, r.official, null, false, "fr"), " muted") +
+    const ds = [winHtml(r, r.official_en, null, false, "en", true), winHtml(r, r.official, null, false, "fr", true)], none = !ds[0] && !ds[1];      // (a text the DS does not have: the phone's two alone)
+    return `<div class="cells aligned${none ? " alone" : ""}" style="--u:${cellUnit(r)}px">` + (none ? "" : cell(t("col.en_official"), ds[0], " muted")) +
+      cell(t(r.file === "port" ? "col.source" : "col.en_source"), winHtml(r, r.source, changed ? r.official_en : null, false, "en"), changed ? " ring" : "") +
+      (none ? "" : cell(t("col.official", { lang: L }), ds[1], " muted")) +
       yours(marked ? r.official : null, marked) + `</div>`;
   }
   const dw = S.game.startsWith("nes/");                     // (the English above the translation)
-  return `<div class="cells${dw ? " dw" : " plain"}">` + cell(t("col.source"), winHtml(r, r.source, null, false, "en")) + yours(null, false) + `</div>`;
+  return `<div class="cells${dw ? " dw" : " plain"}"${dw ? ` style="--u:${8 * nesPixel()}px"` : ""}>` + cell(t("col.source"), winHtml(r, r.source, null, false, "en")) + yours(null, false) + `</div>`;
 }
 // The strip: every text of the file side by side, a card each (only those near the view are drawn), the one in the
 // middle the text in the editor, the others dimmed (a click on one brings it there); it slides to the next or previous
@@ -505,7 +527,10 @@ function cardCells(r, live) {
 const CARD_GAP = 24, GROUP_TOP = 30;
 const isAligned = (game) => (S.summary && !game ? S.summary.method === "official-alignment" : (game ?? S.game ?? "").startsWith("mobile/"));
 const cardUnit = () => { const w = ($("strip") || {}).clientWidth || 1216; return Math.min(.95, Math.max(.55, (w - 360) / 940)); };   // (DQ IV-VI: as big as the room lets, its neighbours in sight)
-const cardWidth = (game) => (isAligned(game) ? Math.round(940 * cardUnit() + 130) : (game ?? S.game ?? "").startsWith("nes/") ? 440 : 620);     // (as wide as its windows)
+// A unit of the game in a card, in pixels: a menu's small places larger than the messages, as long as two of them stand side by side.
+const cellUnit = (r) => { const u = cardUnit(), w = (r.zone || {}).width; return r.file.startsWith("b0") || !w ? u : Math.max(u, Math.min(1.3, (cardWidth() - 130) / 2 / (w + 16))); };
+const cardWidth = (game) => (isAligned(game) ? Math.round(940 * cardUnit() + 130) : (game ?? S.game ?? "").startsWith("nes/") ? Math.round(240 * nesPixel() + 90) : 620);     // (as wide as its windows: Dragon Warrior's longest, 30 letters)
+const nesPixel = () => { const d = window.devicePixelRatio || 1; return Math.max(1, Math.round(2 * d)) / d; };          // (a pixel of the NES in the page's: a whole number of the screen's, near two)
 const keyNum = (k) => { const m = String(k).match(/(\d+)$/); return m ? +m[1] : NaN; };
 // The groups, from the texts' IDs: Dragon Warrior a name in parts (item.04.1 and .2, enemy.01.1, .2 and its article), a
 // window's labels (window.status.NN), a place's texts that follow each other (dialog.01.06 to .10, the inn); DQ IV-VI a
@@ -520,14 +545,14 @@ function textGroups(rows) {                 // [{from, to, label}]
     const p = rows[i - 1], gap = p && p.file === r.file ? keyNum(r.key) - keyNum(p.key) : NaN;
     if (aligned) {
       const who = line(r);
-      if (cur && ((who === cur.who && gap >= 1 && gap <= 2) || (who === "@who.narration" && gap === 1))) { cur.to = i; return; }
+      if (cur && ((who === cur.who && gap >= 1 && gap <= 2) || (who === "{@who.narration}" && gap === 1))) { cur.to = i; return; }
       close();
-      if (who && !who.startsWith("@")) cur = { from: i, to: i, who, label: ctxWord(who, r) };
+      if (who && !who.startsWith("{@")) cur = { from: i, to: i, who, label: ctxWord(who, r) };
       return;
     }
     const part = r.key.match(/^((?:item|item_b|enemy)\.\d+)\.(\d|article)$/), win = r.key.match(/^(window\.[a-z_0-9]+)\.\d+$/), id = part ? part[1] : win ? win[1] : null;
     if (id) {
-      if (!cur || cur.id !== id) { close(); cur = { id, from: i, to: i, en: [], fr: [], label: win ? ctxWord(title(r), r) : "" }; }
+      if (!cur || cur.id !== id) { close(); cur = { id, from: i, to: i, en: [], fr: [], label: win ? ctxTitle(title(r), r) : "" }; }
       cur.to = i;
       if (part && part[2] !== "article") { if (r.source) cur.en.push(r.source); if (r.translation !== "to do" && unEmpty(r.text).trim()) cur.fr.push(unEmpty(r.text).trim()); }
       const whole = (ps) => ps.reduce((a, x) => (a.endsWith("-") ? a.slice(0, -1) + x : a ? a + " " + x : x), "");   // (as the port: a first part ending with "-", one word)
@@ -536,7 +561,7 @@ function textGroups(rows) {                 // [{from, to, label}]
     }
     if (cur && !cur.id && title(r) && title(r) === cur.title && gap === 1) { cur.to = i; return; }
     close();
-    cur = { from: i, to: i, title: title(r), label: ctxWord(title(r), r) };
+    cur = { from: i, to: i, title: title(r), label: ctxTitle(title(r), r) };
   });
   close();
   return out;
@@ -584,7 +609,7 @@ function ctxHtml(r) {
   const gs = r.where || [];
   return `<div class="ctx">${gs.map((g, i) => {
     const more = g.lines.length > 0, open = more && S.ctxOpen.has(r.key + "|" + i), tip = esc(t(open ? "ctx.less" : "ctx.more"));
-    return `<div class="cg${open ? " open" : ""}"><div class="ct">${more ? `<button type="button" class="ctog" data-g="${i}" aria-expanded="${open}" title="${tip}" aria-label="${tip}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>` : ""}<span>${esc(ctxWord(g.title || "", r))}</span>${
+    return `<div class="cg${open ? " open" : ""}"><div class="ct">${more ? `<button type="button" class="ctog" data-g="${i}" aria-expanded="${open}" title="${tip}" aria-label="${tip}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>` : ""}<span>${esc(ctxTitle(g.title, r))}</span>${
       more ? `<button type="button" class="ctog n" data-g="${i}" tabindex="-1" aria-hidden="true">${g.lines.length}</button>` : ""}</div>${g.lines.map((l) => `<div class="cl">${esc(ctxWord(l, r))}</div>`).join("")}</div>`;
   }).join("")}</div>`;
 }
@@ -883,13 +908,13 @@ function posShow() {
   const strip = $("strip");
   if (!S.rows.length || !strip) { el.textContent = ""; return; }
   const g = geometry(), i = Math.max(0, Math.min(S.rows.length - 1, Math.round((strip.scrollLeft + strip.clientWidth / 2 - g.pad - g.w / 2) / g.pitch)));
-  const txt = t("deck.pos", { n: (i + 1).toLocaleString(), count: S.count.toLocaleString() });
+  const txt = t("deck.pos", { n: (i + 1).toLocaleString(LANG), count: S.count.toLocaleString(LANG) });
   if (el.textContent !== txt) el.textContent = txt;
 }
 function posEdit() {
   const el = $("deck-pos");
   if (!S.rows.length || el.querySelector("input")) return;
-  const cur = S.rows.findIndex((r) => r.key === S.selected) + 1, [before, after] = t("deck.pos", { n: "\u0001", count: S.count.toLocaleString() }).split("\u0001");
+  const cur = S.rows.findIndex((r) => r.key === S.selected) + 1, [before, after] = t("deck.pos", { n: "\u0001", count: S.count.toLocaleString(LANG) }).split("\u0001");
   el.innerHTML = `${esc(before)}<input type="number" min="1" max="${S.count}" value="${cur}" aria-label="${esc(t("deck.go"))}">${esc(after || "")}`;
   const x = el.querySelector("input");
   let done = false;
@@ -1028,7 +1053,7 @@ function scrollBack() {                     // the card in the middle scrolled w
 // What the source holds that the translation must keep: names, pauses, bubbles, special characters, codes in braces.
 // What the keyboard offers: the marks the game takes in this text (marks: Project.marks), then what its source holds.
 const MARK_KEYS = {
-  newline: () => ["\n", "↵ " + t("chip.break")], bubble: () => [" ㈡ ", t("chip.bubble")], pause: () => ["㈢ ", t("chip.pause")],
+  newline: () => ["\n", "↵ " + t("chip.break")], cut: () => ["‧", "‧ " + t("chip.cut")], bubble: () => [" ㈡ ", t("chip.bubble")], pause: () => ["㈢ ", t("chip.pause")],
   wait: () => ["{wait}", "{wait}"], hero: () => ["{hero}", "{hero}"], indent: () => ["{indent}", "{indent}"], blank: () => ["{blank}", "{blank}"],
 };
 function insertables(source, form, marks) {
@@ -1041,19 +1066,22 @@ function insertables(source, form, marks) {
   if (/%[A-Z]\d*%X/.test(source)) { add("⟨", "⟨"); if (source.includes("%Y")) add("|", "|"); add("⟩", "⟩"); }   // (variants)
   for (const c of "♪♫★Ⓓ⑷") if (source.includes(c)) add(c, c);
   (source.match(/\{[a-z_]+\}/g) || []).forEach((c) => add(c, c));
-  if (/^@\d|@\d/.test(source) && source.includes(";")) add(" ;", t("chip.break"));
   return out;
 }
 
-function formHtml(form, src) {
+function formHtml(form, src, view) {      // view: the English's form
   if (form.kind === "dialog") {
     const who = form.who || (src.kind === "dialog" && src.who);
     return (who ? `<label class="blk"><span class="lbl">${esc(t("form.who"))}</span><input type="text" data-part="who" value="${esc(form.who)}"></label>` : "") +
       `<label class="blk"><span class="lbl yours">${esc(t("your.text"))}<span class="count" id="count-chars"></span></span><textarea data-part="body" rows="4">${esc(form.body)}</textarea></label>`;
   }
   if (form.kind === "fields") {
-    return `<div class="blk"><span class="lbl yours">${esc(t("your.text"))}<span class="count" id="count-chars"></span></span><div class="fields">` + form.fields.map(([n, v], i) =>
-      `<label class="field-row"><span class="muted small">${esc(FIELD_LABELS[n] ? t(FIELD_LABELS[n]) : t("field.n", { n }))}</span><input type="text" data-field="${i}" value="${esc(v)}"></label>`).join("") + `</div></div>`;
+    const count = `<span class="count" id="count-chars"></span>`, box = (v, i, name) => `<textarea data-field="${i}" rows="1" aria-label="${esc(name)}">${esc(v)}</textarea>`;
+    if (form.fields.length === 1)                            // (a label: its box alone, as wide as a message's)
+      return `<div class="blk"><span class="lbl yours">${esc(t("your.text"))}${count}</span><div class="fields">${box(form.fields[0][1], 0, t("your.text"))}</div></div>`;
+    const en = Object.fromEntries((view && view.kind === "fields" ? view.fields : []).map(([n, v]) => [n, v]));      // (a name: a line a field, its English beside it)
+    return `<div class="blk"><div class="ftable"><span></span><span class="lbl">${esc(t("col.en_source"))}</span><span class="lbl yours">${esc(t("your.text"))}</span>` + form.fields.map(([n, v], i) =>
+      `<span class="muted small">${esc(fieldName(n))}</span><span class="ro-line">${esc(en[n] ?? "")}</span>${box(v, i, fieldName(n))}`).join("") + `</div><div class="fcount">${count}</div></div>`;
   }
   if (form.kind === "parts") {                                // the words between the codes, one box per place
     return `<div class="blk"><span class="lbl yours">${esc(t("your.text"))}<span class="count" id="count-chars"></span></span><div class="fields">` +
@@ -1066,7 +1094,7 @@ function formHtml(form, src) {
 function formView(form) {
   const line = (v) => `<div class="ro-line">${esc(v)}</div>`;
   if (form.kind === "dialog") return (form.who ? `<div class="ro-who">${esc(form.who)}</div>` : "") + line(form.body);
-  if (form.kind === "fields") return form.fields.map(([n, v]) => `<div class="field-row"><span class="muted small">${esc(FIELD_LABELS[n] ? t(FIELD_LABELS[n]) : t("field.n", { n }))}</span>${line(v)}</div>`).join("");
+  if (form.kind === "fields") return line((form.fields[0] || ["", ""])[1]);
   if (form.kind === "parts") return form.shown.map((i) => line(form.parts[i])).join("");
   return line(form.text);
 }
@@ -1090,7 +1118,7 @@ function readForm() {
   const f = JSON.parse(JSON.stringify(S.detail.form));
   const box = $("editside");
   if (f.kind === "dialog") { const w = box.querySelector("[data-part=who]"); if (w) f.who = w.value; f.body = box.querySelector("[data-part=body]").value.replace(/\r\n/g, "\n"); }
-  else if (f.kind === "fields") box.querySelectorAll("[data-field]").forEach((i) => (f.fields[+i.dataset.field][1] = i.value));
+  else if (f.kind === "fields") box.querySelectorAll("[data-field]").forEach((i) => (f.fields[+i.dataset.field][1] = i.value.replace(/\r\n/g, "\n")));
   else if (f.kind === "parts") box.querySelectorAll("[data-piece]").forEach((i) => (f.parts[+i.dataset.piece] = i.value.replace(/\r\n/g, "\n")));
   else {
     f.text = box.querySelector("[data-part=text]").value;
@@ -1115,16 +1143,17 @@ function renderDetail() {
   const d = S.detail, e = d.entry || {}, r = S.rows.find((x) => x.key === d.key);
   if (!r) return;
   const aligned = isAligned();
-  const ins = insertables(d.source, d.form, d.marks), sp = d.specials || [];      // (the special characters the place's font has)
+  const ins = insertables(d.source, d.form, d.marks), sp = (d.specials || []).filter((of) => of.length);      // (the special characters the place's font has: the language's letters, the signs, the game's own)
   const said = d.source_view && formText(d.source_view).trim();      // (no English: nothing to copy)
-  const english = d.source_view ? `<div class="blk"><span class="lbl">${esc(t(aligned ? "col.en_source" : "col.source"))}</span><div class="ro${said ? "" : " empty"}">${said ? `<button type="button" class="copy" id="copy-en" title="${esc(t("copy"))}" aria-label="${esc(t("copy"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.5"/><path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></button>` : ""}${formView(d.source_view)}</div></div>` : "<div></div>";
-  let h = `<div class="editor"><div class="edsplit">${english}<div class="mineform">${formHtml(d.form.kind === "raw" ? { ...d.form, text: unEmpty(d.form.text) } : d.form, d.source_form)}</div></div>
-    ${ins.length || sp.length ? `<div class="keyboard">${ins.length ? `<div class="krow"><span class="klbl">${esc(t("insert"))}</span><div class="keys">${ins.map(([c, l], i) => `<button type="button" class="kkey" data-ins="${i}">${esc(l)}</button>`).join("")}</div></div>` : ""}
-      ${sp.length ? `<div class="krow"><span class="klbl">${esc(t("chars.special"))}</span><div class="keys">${sp.map((c, i) => `<button type="button" class="kkey" data-sp="${i}" title="${esc(c)}">${esc(c)}</button>`).join("")}</div></div>` : ""}</div>` : ""}
+  const table = d.form.kind === "fields" && d.form.fields.length > 1;            // (a name's fields: the English beside each)
+  const english = table ? "" : d.source_view ? `<div class="blk"><span class="lbl">${esc(t(aligned && r.file !== "port" ? "col.en_source" : "col.source"))}</span><div class="ro${said ? "" : " empty"}">${said ? `<button type="button" class="copy" id="copy-en" title="${esc(t("copy"))}" aria-label="${esc(t("copy"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.5"/><path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></button>` : ""}${formView(d.source_view)}</div></div>` : "<div></div>";
+  let h = `<div class="editor"><div class="edsplit">${english}<div class="mineform">${formHtml(d.form.kind === "raw" ? { ...d.form, text: unEmpty(d.form.text) } : d.form, d.source_form, d.source_view)}</div></div>
     <div class="acts end"><button type="button" class="btn small icon" id="revert" disabled title="${esc(t("revert"))}" aria-label="${esc(t("revert"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 8.5A5.2 5.2 0 1 0 4.4 4.3"/><path d="M2.6 2.2v3.3h3.3"/></svg></button>
     <button type="button" class="btn btn-a small" id="savetext" data-pad="X">${key("X")}${esc(t("save.text"))}</button>
-    ${Object.keys(e).length ? `<button type="button" class="btn small ghost" id="clear">${esc(t("clear"))}</button>` : ""}</div></div>`;
-  h += `<div class="blk chkblk"><div class="lbl">${esc(t("checks"))}</div>${d.checks.length ? d.checks.map((c) => `<div class="chk ${c.level}"><span class="tag">${esc(t("lvl." + c.level))}</span> ${esc(checkText(c))}</div>`).join("") : `<div class="muted small">${esc(t("no.problem"))}</div>`}</div>`;
+    ${Object.keys(e).length ? `<button type="button" class="btn small ghost" id="clear">${esc(t("clear"))}</button>` : ""}</div>
+    ${ins.length || sp.length ? `<div class="keyboard">${ins.length ? `<div class="krow"><span class="klbl">${esc(t("insert"))}</span><div class="keys">${ins.map(([c, l], i) => `<button type="button" class="kkey" data-ins="${i}">${esc(l)}</button>`).join("")}</div></div>` : ""}
+      ${sp.length ? `<div class="krow"><span class="klbl">${esc(t("chars.special"))}</span>${sp.map((of) => `<div class="keys">${of.map((c) => `<button type="button" class="kkey" data-sp="${esc(c)}">${esc(c)}</button>`).join("")}</div>`).join("")}</div>` : ""}</div>` : ""}</div>`;
+  h += `<div class="blk chkblk"><div class="lbl">${esc(t("checks"))}</div><div id="chklist" aria-live="polite">${checksHtml(d.checks)}</div></div>`;
   h += `<label class="blk notes"><span class="lbl">${esc(t("note"))}</span><input type="text" id="note" value="${esc(e.note || "")}"></label>`;      // (under the checks)
   morph($("editside"), () => ($("editside").innerHTML = h), ".editor, .ro, .mineform, textarea, .keyboard, .acts, .notes, .chkblk, .skel");      // (from one text's editor to the next: it glides)
   $("note").onchange = () => change({ note: $("note").value });
@@ -1149,18 +1178,22 @@ function renderDetail() {
   let timer = null;
   inputs.forEach((x) => {
     x.onfocus = () => (S.lastInput = x);
-    x.onkeydown = (ev) => { if (ev.key === "Enter" && ev.ctrlKey) { ev.preventDefault(); change({ text: readForm() }, 1); } };    // saved, then the next text
-    x.addEventListener("input", () => {             // the counter and the translation's window as it is typed
+    x.onkeydown = (ev) => {
+      if (ev.key !== "Enter" || ev.isComposing) return;
+      if (ev.ctrlKey) { ev.preventDefault(); change({ text: readForm() }, 1); }                                     // saved, then the next text
+      else if (x.dataset.field != null && !(d.marks || []).includes("newline")) ev.preventDefault();                // (a label the game shows on one line)
+    };
+    x.addEventListener("input", () => {             // the counter, the checks and the translation's window as it is typed
       dirty();
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const f = readForm();
         if (f.kind === "raw") d.live = f.text;
-        if (!(d.info && d.info.limit)) {
-          const m = await api("measure", { game: S.game, language: S.language, key: d.key, text: f });
-          if (S.detail !== d) return;
-          d.measure = m; if (m && m.text != null) d.live = m.text;
-        }
+        const m = await api("measure", { game: S.game, language: S.language, key: d.key, text: f });
+        if (S.detail !== d) return;
+        if (!(d.info && d.info.limit)) d.measure = m;
+        if (m.text != null) d.live = m.given ?? m.text;
+        if (m.checks) $("chklist").innerHTML = checksHtml(m.checks);
         counter(); renderCells();
       }, 150);
     });
@@ -1177,9 +1210,11 @@ function renderDetail() {
     x.dispatchEvent(new Event("input"));
   };
   $("editside").querySelectorAll("[data-ins]").forEach((b) => (b.onclick = () => insert(ins[+b.dataset.ins][0])));
-  $("editside").querySelectorAll("[data-sp]").forEach((b) => (b.onclick = () => insert(sp[+b.dataset.sp])));
+  $("editside").querySelectorAll("[data-sp]").forEach((b) => (b.onclick = () => insert(b.dataset.sp)));
   counter();
 }
+
+const checksHtml = (list) => (list.length ? list.map((c) => `<div class="chk ${c.level}"><span class="tag">${esc(t("lvl." + c.level))}</span> ${esc(checkText(c))}</div>`).join("") : `<div class="muted small">${esc(t("no.problem"))}</div>`);
 
 // Beside "Your translation": what is typed / the room of its place in the game, then whether it fits there (Dragon Warrior: letters; DQ IV-VI: the width in the game's font, the lines
 // when there are too many; a message the game breaks itself always does; a place not known: measured against the English beside it, and said).
@@ -1192,7 +1227,7 @@ function counter() {
     const n = readForm().text != null ? unEmpty(readForm().text).length : 0;
     over = n > limit;
     said.push(t("count.chars", { n, max: limit }));
-  } else if (m.width != null) said.push(m.over === "room_lines" ? t("count.lines", { n: m.lines, max: m.max_lines }) : t("count.width", { n: m.width, max: Math.floor(m.max) }));
+  } else if (m.width != null) said.push(m.over === "room_lines" ? t("count.lines", { n: m.lines, max: m.max_lines }) : t("count.width", { n: m.width, max: Math.round(m.max) }));
   if (m.auto) said.push(t("fit.auto"));
   else if (said.length) said.push(t(over ? "fit.no" : "fit.yes"));
   if (m.exact === false) said.push(t("fit.guess"));
@@ -1278,7 +1313,7 @@ async function guide() {
     const hero = t("chip.hero"), name = t("chip.name");
     h += sec("guide.codes", rows([["↵", "guide.dq456.newline"], [chip("㈡", t("chip.bubble")), "guide.dq456.bubble"], [chip("㈢", t("chip.pause")), "guide.dq456.pause"],
       [chip(`{${hero}} {${t("chip.number")}} {${name}} {${name} 2}`), "guide.dq456.name"], [chip(`{${nameWord("", true, { "": "{" + hero + "}" })}} ^`), "guide.dq456.capital"],
-      [chip("⟨…⟩⟨…⟩"), "guide.dq456.gender"], [chip("⟨…|…⟩"), "guide.dq456.number"], [chip("♪ ♫ ★ Ⓓ ⑷"), "guide.dq456.special"], [chip(" ;", t("chip.break")), "guide.dq456.break"]]) +
+      [chip("⟨…⟩⟨…⟩"), "guide.dq456.gender"], [chip("⟨…|…⟩"), "guide.dq456.number"], [chip("♪ ♫ ★ Ⓓ"), "guide.dq456.special"], [chip("‧", t("chip.cut")), "guide.dq456.cut"]]) +
       para("guide.dq456.auto", "muted") + para("guide.keyboard", "muted"));
   } else if (part === "dw") {
     h += sec("guide.codes", rows([["↵", "guide.dw.newline"], [chip("{hero}"), "guide.dw.hero"], [chip("{enemy} {a_enemy}"), "guide.dw.enemy"], [chip("{item} {a_item} {spell}"), "guide.dw.item"],

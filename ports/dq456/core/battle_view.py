@@ -22,12 +22,13 @@ import numpy as np
 
 from ports.dq456 import paths as PATHS
 from ports.dq456.core import engine as ENGINE
-from ports.dq456.window.constants import CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_SCENERY_SCALE, CB_YOFFSET
+from ports.dq456.window.constants import CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_SCENERY_SCALE
 from ports.dq456.window.helpers import rot_unity
 from ports.dq456.world import data as DATA
 from ports.dq456.world import fbx as FBX
 
 SCREEN = (256, 192)                                          # the DS's
+RAISED = 0.04                                                # DQ IV's vertical offset of the picture, for the three games: the hub's sceneries have it (hub/gallery4.py)
 PIXEL = 0.048828125                                          # a pixel of a monster's texture in the world
 ROW, SCENERY = 1, b'btl_pl_d'                                # an encounters' row and a scenery that every game has (neither shows)
 STEP = 1                                                     # a step of the story: the party it gives
@@ -50,7 +51,7 @@ def camera(state):
     aspect = SCREEN[0] / SCREEN[1]; high = math.tan(math.radians((state.cam_fov or CB_FOV_NOMINAL) * 4 / 3) / 2) / aspect
     m = np.zeros((4, 4))
     m[0, :3], m[0, 3] = side / (high * aspect), -place @ side / (high * aspect)
-    m[1, :3], m[1, 3] = up / high + CB_YOFFSET * ahead, -place @ up / high - CB_YOFFSET * (place @ ahead)
+    m[1, :3], m[1, 3] = up / high + RAISED * ahead, -place @ up / high - RAISED * (place @ ahead)
     m[2, :3], m[2, 3] = ahead * (CB_FAR + CB_NEAR) / (CB_FAR - CB_NEAR), -place @ ahead * (CB_FAR + CB_NEAR) / (CB_FAR - CB_NEAR) - 2 * CB_FAR * CB_NEAR / (CB_FAR - CB_NEAR)
     m[3, :3], m[3, 3] = ahead, -place @ ahead
     return m, m @ np.diag([CB_SCENERY_SCALE] * 3 + [1.0]), turn @ rot_unity(0.0, 180.0, 0.0)

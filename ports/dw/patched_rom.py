@@ -265,7 +265,7 @@ class Patcher:
         out = parts[0]
         for part in parts[1:]:
             out += "{%02x}" % (ART_CAPITAL if translation.article_capital(out) else ART_LOWER) + part
-        return texts.encode(out, translation.LETTERS)
+        return translation.dialog_bytes(out)
 
     def build(self):
         banks = self.banks

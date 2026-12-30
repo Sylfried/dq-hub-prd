@@ -8,6 +8,7 @@ takes it (a pause, a bubble, a name, a sign) is the translator's choice, never a
 game cannot fill there is one.
 """
 import re
+from collections import Counter
 
 _FIELD = re.compile(r"@[0-9abc]?")                      # message fields of DQ IV-VI: @a speaker @b text @c0@ end, @1 label...
 _BRACES = re.compile(r"\{[a-z_]+\}")                    # codes of the Dragon Warrior texts ({hero}, {wait}...)
@@ -36,10 +37,11 @@ MESSAGES = {
     "wider": "wider than the English texts beside it ({width} for {max}), its place in the game is not known: it may not fit",
     "room": "wider than its place in the game ({width} for {max}): it overflows",
     "room_lines": "more lines than its place in the game has ({lines} for {max_lines}): it overflows",
-    "wide_line": "a line with variants is wider than the window ({width} for {max}): the patch does not break it",
     "same_as_source": "the same as the source text: not translated?",
     "official_empty": "the official text says nothing where the English does: nothing will show",
     "chars": "characters the game cannot show here: {chars}",
+    "marks": "{codes} missing: the port writes a value there",
+    "marks_extra": "{codes}: the port has no value to write there",
 }
 
 
@@ -53,8 +55,9 @@ def _dq456(source, text, measure):
         out.append(("problem", "variants", {}))
     if "\xa0;" in text:
         out.append(("problem", "nbsp_break", {}))
-    missing = sorted(set(_FIELD.findall(source)) - set(_FIELD.findall(text)) - {"@a", "@b", "@c"})
-    if missing:
+    of, own = ([f for f in _FIELD.findall(t) if f[1:].isdigit()] for t in (source, text))
+    missing = sorted(set(of) - set(own))
+    if missing and not len(of) == len(own) == 1:          # (one field, whatever its number: the game shows it)
         out.append(("problem", "fields", {"fields": " ".join(missing)}))          # (the fields the game reads: required)
     left = _ANY_BRACES.findall(text)                    # (a name the workshop did not turn into the game's code)
     if left:
@@ -90,9 +93,23 @@ def _nes(source, text, info):
     return out
 
 
+def _port(source, text):
+    """A port's own text: the places it fills (%s, %d, {name}) are those of its English, no more no less (the port stops there otherwise)."""
+    marks = [sorted(re.findall(r"%(?:\d+\$)?[-+ 0-9.]*[sdfr]|\{[a-z_]*\}", t)) for t in (source, text)] if not re.search("%[YmHMB]", source) else [[], []]
+    lost, extra = (list((Counter(a) - Counter(b)).elements()) for a, b in (marks, marks[::-1]))
+    out = [("problem", "marks", {"codes": " ".join(lost)})] if lost else []
+    if extra:
+        out.append(("problem", "marks_extra", {"codes": " ".join(extra)}))
+    if re.search(r"(?<=\S)  +(?=\S)| +\r?\n", text) and not re.search(r"\S  +\S| +\r?\n", source):
+        out.append(("potential", "spaces", {}))
+    return out
+
+
 def check(method, source, text, info=None, measure=None):
     if not text:
         return []
+    if method == "port":
+        return _port(source or "", text)
     out = _dq456(source or "", text, measure) if method == "official-alignment" else _nes(source or "", text, info or {})
     if method == "from-scratch" and text == source and re.search(r"[A-Za-z]{3}", text):
         out.append(("potential", "same_as_source", {}))

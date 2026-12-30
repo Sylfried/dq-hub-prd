@@ -70,22 +70,24 @@ LIST = (
     ("hard_encounters", 15, ("end", "hard_encounters")),
     ("dragon_god", 50, ("end", "dragon_god")),
     # --- the challenges, kept from the start to the end ---
-    ("ch_no_armor", 25, ("end", "no_armor")),
-    ("ch_no_weapons", 30, ("end", "no_weapons")),
-    ("ch_no_magic", 25, ("end", "no_magic")),
-    ("ch_no_items", 20, ("end", "no_items")),
-    ("ch_permadeath", 40, ("end", "permadeath")),
     ("ch_no_purchases", 30, ("end", "no_purchases")),
+    ("ch_no_weapons", 30, ("end", "no_weapons")),
+    ("ch_no_armor", 25, ("end", "no_armor")),
+    ("ch_no_items", 20, ("end", "no_items")),
+    ("ch_no_magic", 25, ("end", "no_magic")),
+    ("ch_permadeath", 40, ("end", "permadeath")),
+    ("ch_speedrun", 10, ("end", "speedrun")),
     # --- the randomizer: each mode to the end ---
-    ("rd_enemies", 20, ("end", "rd_enemies")),
-    ("rd_bosses", 15, ("end", "rd_bosses")),
     ("rd_items", 20, ("end", "rd_items")),
     ("rd_shops", 15, ("end", "rd_shops")),
     ("rd_spells", 15, ("end", "rd_spells")),
+    ("rd_enemies", 20, ("end", "rd_enemies")),
+    ("rd_bosses", 15, ("end", "rd_bosses")),
+    ("rd_musics", 5, ("end", "rd_musics")),
 )
 # the sections of the list shown: the achievement each one begins with
 SECTIONS = {"leave_throne": "story", "first_victory": "battles", "level_10": "levels", "collector": "collection", "dragonlord_gwaelin": "feats",
-            "hard_exp": "difficulty", "ch_no_armor": "challenges", "rd_enemies": "randomizer"}
+            "hard_exp": "difficulty", "ch_no_purchases": "challenges", "rd_items": "randomizer"}
 POINTS = {a: p for a, p, _ in LIST}
 TOTAL = sum(POINTS.values())
 LOW_LEVEL = 20                       # "low_level": the Dragonlord defeated at this level or below
@@ -126,9 +128,9 @@ def reached(kind, facts):
 ERDRICK_SWORD = 7
 
 
-def ends(rules, weapon=None):
+def ends(rules, weapon=None, speedrun=None):
     """The "end" conditions an adventure meets when its Dragonlord is defeated (`rules`: game_rules.Rules of the adventure;
-    `weapon`: the hero's, EqippedItems' top 3 bits)."""
+    `weapon`: the hero's, EqippedItems' top 3 bits; `speedrun`: its Speedrun challenge, Speedrun.state)."""
     met = set()
     if weapon is not None and weapon != ERDRICK_SWORD:
         met.add("no_erdrick_sword")
@@ -147,6 +149,8 @@ def ends(rules, weapon=None):
         if d.get("encounter_rate") == 1.5:
             met.add("hard_encounters")
     met |= {name for name, state in rules.challenges().items() if state == "on"}
+    if speedrun == "on" and not rules.cheated():
+        met.add("speedrun")
     met |= {f"rd_{mode}" for mode in rules.randomizer_modes()}
     if not rules.deaths():
         met.add("no_death")

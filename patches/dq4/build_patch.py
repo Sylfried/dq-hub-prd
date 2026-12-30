@@ -13,7 +13,6 @@ from YOUR European multilingual DS ROM and YOUR installation of the game (run by
                     the ROM), its corrections, or the translation
   --export-origins  writes the origin of each text (rom, patch, english) to this JSON file
 
-The title screen functions (title_compose, patch_title_bundle) are called by the tool itself (step 3).
 No game text is distributed with this patch: everything is read from YOUR files, on YOUR computer.
 """
 import argparse, json, os, re, shutil, struct, sys, zipfile
@@ -113,16 +112,18 @@ def fr_to_mobile(t, keep_nl=False):
 
 # ------------------------------------------------------------------ text width and line breaks
 def make_adv(font_bytes):
-    """Width (in pixels of the game font) of each character, read from English.font."""
+    """Width (in pixels of the game font) of each character, read from English.font, as the engine counts it (TextCanvas::PutChar): 6 for a space, 2 less for a glyph marked 0x80."""
     tab = struct.unpack_from("<65536I", font_bytes, 28)
     def adv(ch):
         o = ord(ch)
+        if o == 0x20:
+            return 6
         if o == 0xA0:
-            o = 0x20                                   # the non-breaking space is fixed (same width as a space)
+            o = 0x20                                   # the non-breaking space is fixed (the space's glyph)
         if o < 0x20 or o >= 65536:
             return 0
         v = tab[o] >> 24
-        return (v & 0x7F) if v else 12
+        return (v & 0x7F) - (2 if v & 0x80 else 0) if v else 12
     return adv
 
 _CODE = re.compile(r"%[A-Za-z]\d*|@[a-z0-9]@?|㈡|㈢")
@@ -217,7 +218,7 @@ def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
     """Splits the French the way the mobile version does for the English.
       - The English has no line break: the engine breaks it by itself, the French is flattened.
       - The English has line breaks (the engine does not break this text itself):
-          * NARROW box (~205 units; an English line wider than 215 units cannot fit in it) or
+          * NARROW box (~210 units; an English line wider than 215 units cannot fit in it) or
             DESCRIPTION text (flow=True, bottom bar ~385 units): flattened then broken again as close
             as possible to the width (trying slightly larger widths if that avoids one more line
             than the English);
@@ -241,8 +242,8 @@ def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
         subs = [wrap_like(head + q.strip() + foot, mob, adv, own, wide_cap, flow) for q in fbody.split(BRK)]
         return head + nl.join(split_msg(x)[1] for x in subs) + foot
     if narrow or flow:
-        cap = min(max(en_max * 1.12 + 6, 180), 205) if narrow else wide_cap
-        extra = [205, 290, 365, 378, 385] if flow else [205]      # (290: the item's description in battle)
+        cap = min(max(en_max * 1.12 + 6, 180), 210) if narrow else wide_cap
+        extra = [205, 290, 365, 378, 385] if flow else [210]      # (290: the item's description in battle)
         para = re.sub(r"\s*\r?\n\s*", " ", fbody).strip()
         best = None
         for c in [cap] + [x for x in extra if x > cap]:
@@ -260,15 +261,21 @@ def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
     else:
         paras = [fbody.strip()]
     out = []
-    for para in paras:
+    for i, para in enumerate(paras):
         if text_width(para, adv) <= cap or re.search(r"%[XYZ]", para):
             out.append(para)                       # line that fits (or conditional): left untouched
+            continue
+        *whole, rest = greedy_wrap(para, adv, cap)
+        out.extend(whole)
+        after = paras[i + 1] if i + 1 < len(paras) else ""
+        if after and not re.search(r"[.!?:…»\"][\xa0 »\"]*$|㈡", rest) and not re.match(r"㈡", after) and not re.search(r"%[XYZ]", after):
+            paras[i + 1] = rest + " " + after      # (a sentence that goes on: its last words begin the next line, not a line of their own)
         else:
-            out.extend(greedy_wrap(para, adv, cap))
+            out.append(rest)
     return head + nl.join(out) + foot
 
 DESC_FILE_RE = re.compile(r"^b083[015]000\.mpt$")   # descriptions of items / spells: bottom bar (~385 units)
-DESC_CAP = 365
+DESC_CAP = 370
 DIALOG_CAP = 409       # the message window: lines shorter than 410 units (libdqNcore.so, CTextAutoReturn)
 
 TOK = re.compile(r"%a(\d{2})(\d{4})")
@@ -585,79 +592,6 @@ def patch_metadata(data, mapping):
         done.append((old, new))
     return bytes(b), done
 
-# ------------------------------------------------------------------ title screen (called by the tool, "translated logo and title screen" option)
-SUBTITLE_BOX = (5, 453, 316, 512)        # area of the English subtitle (Chapters of the Chosen, halo included) in the logo atlas (m8901, 512x512)
-ATLAS_SIZE = (512, 512)
-TAP_SIZE = (512, 64)
-
-def title_compose(atlas, tap_tex, sub_img, tap_img):
-    """atlas / tap_tex: PIL RGBA images of the game. Returns (modified atlas, modified taptostart image)."""
-    if atlas.size != ATLAS_SIZE or tap_tex.size != TAP_SIZE:
-        raise ValueError(f"unexpected sizes: atlas {atlas.size}, taptostart {tap_tex.size}")
-    band = (0, 440, 512, 512)
-    bb = atlas.getchannel("A").crop(band).point(lambda v: 255 if v > 8 else 0).getbbox()
-    expected = (SUBTITLE_BOX[0], SUBTITLE_BOX[1] - band[1], SUBTITLE_BOX[2] - 1, SUBTITLE_BOX[3] - 1 - band[1] + 1)
-    if bb is None or any(abs(bb[i] - expected[i]) > 3 for i in (0, 1)) or any(abs(bb[i] - expected[i]) > 4 for i in (2, 3)):
-        raise ValueError(f"the logo does not look like the expected one (area {bb}, expected about {expected})")
-    if sub_img.size != (SUBTITLE_BOX[2] - SUBTITLE_BOX[0], SUBTITLE_BOX[3] - SUBTITLE_BOX[1]) or tap_img.size != TAP_SIZE:
-        raise ValueError("images of the title_art/ folder with the wrong dimensions")
-    a2 = atlas.copy()
-    a2.paste((0, 0, 0, 0), SUBTITLE_BOX)
-    a2.alpha_composite(sub_img, (SUBTITLE_BOX[0], SUBTITLE_BOX[1]))
-    return a2, tap_img.copy()
-
-
-def patch_title_bundle(bundle_bytes, art_dir):
-    """Returns (new_bytes, message). new_bytes is None if anything goes wrong:
-    in that case the original bundle is kept as it is."""
-    try:
-        import UnityPy
-        from PIL import Image, ImageChops
-    except ImportError:
-        return None, "UnityPy / Pillow missing. Install them with:  py -m pip install UnityPy pillow"
-    try:
-        sub = Image.open(Path(art_dir) / "subtitle_fr-fr.png").convert("RGBA")
-        tap = Image.open(Path(art_dir) / "tap_to_start_fr-fr.png").convert("RGBA")
-    except Exception as e:
-        return None, f"images of the title_art/ folder unreadable ({e})"
-    try:
-        env = UnityPy.load(bundle_bytes)
-        n_objects = len(list(env.objects))
-        found = {}
-        for o in env.objects:
-            if o.type.name == "Texture2D":
-                t = o.read()
-                if t.m_Name in ("m8901", "taptostart"):
-                    found.setdefault(t.m_Name, []).append(t)
-        if any(len(found.get(k, [])) != 1 for k in ("m8901", "taptostart")):
-            return None, "logo textures not found (different game version?)"
-        t_atlas, t_tap = found["m8901"][0], found["taptostart"][0]
-        new_atlas, new_tap = title_compose(t_atlas.image.convert("RGBA"), t_tap.image.convert("RGBA"), sub, tap)
-        for t, img in ((t_atlas, new_atlas), (t_tap, new_tap)):
-            try:
-                t.image = img
-            except Exception:
-                t.set_image(img)
-            t.save()
-        new_bytes = env.file.save(packer="original")
-        # --- check: the result is read again before it is accepted
-        env2 = UnityPy.load(new_bytes)
-        if len(list(env2.objects)) != n_objects:
-            return None, "check failed (different number of objects)"
-        ok = {}
-        for o in env2.objects:
-            if o.type.name == "Texture2D":
-                t = o.read()
-                if t.m_Name in ("m8901", "taptostart"):
-                    want = new_atlas if t.m_Name == "m8901" else new_tap
-                    got = t.image.convert("RGBA")
-                    ok[t.m_Name] = got.size == want.size and ImageChops.difference(got, want).getbbox() is None
-        if ok != {"m8901": True, "taptostart": True}:
-            return None, f"check failed (textures read back: {ok})"
-        return new_bytes, "logo and title screen replaced"
-    except Exception as e:
-        return None, f"failed ({type(e).__name__}: {e})"
-
 # ------------------------------------------------------------------ engine adjustments (native library)
 # Small code changes in libdq4core.so (ARM 64 bits). Each one is only applied if the expected byte
 # pattern is found EXACTLY ONCE; otherwise nothing is changed.
@@ -713,23 +647,6 @@ def rewrite_zip(src, dst, replacements):
             zi.external_attr = info.external_attr
             zo.writestr(zi, replacements.get(info.filename, zb.read(info)))
 
-# ------------------------------------------------------------------ modules of the title screen functions
-TITLE_DEPS = (("UnityPy", "UnityPy"), ("PIL", "pillow"), ("numpy", "numpy"))
-
-def check_title_deps():
-    missing = []
-    for mod, pkg in TITLE_DEPS:
-        try:
-            __import__(mod)
-        except ImportError:
-            missing.append(pkg)
-    if missing:
-        sys.exit("Python modules are missing for the title screen: " + ", ".join(missing) + "\n"
-                 "Install them with:   py -m pip install " + " ".join(p for _, p in TITLE_DEPS) + "\n"
-                 "The rest of the patch does not need them.")
-
-# ------------------------------------------------------------------
-# mobile files whose ids are shifted compared to the ROM (mobile id + shift = ROM id)
 # ------------------------------------------------------------------ the language pack
 PACK_FORMAT = "dq-language-pack/2"
 

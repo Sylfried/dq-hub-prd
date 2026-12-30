@@ -1,7 +1,8 @@
 """Loading screen of the startup: the engine, the save, the game's resources and the first map load before anything is shown (several seconds; much longer on a first launch of a game or
 a language, when the title images, the portraits, the menu resources and the data pack are read from the APK files). On a black screen, the game's launch banner (the picture the phone shows
 as the game starts), and at the bottom right a small slime of the game at rest, as in its battles (a slime, a she-slime or a metal slime, drawn at each launch), above "Loading", whose three
-dots come one by one, then go. The normal game: the phone's launch picture alone. Not drawn over the entry logos.
+dots come one by one, then go. The normal game: the phone's launch picture alone. Not drawn over the entry logos. A game started by the hub: the hub's own loading screen, this window
+hidden meanwhile.
 
 The long steps that draw nothing run in a thread while the screen goes on (`in_background`); the others show it again when they can (`show_loading`: drawn only when it changes)."""
 import io, os, random, struct, sys, threading, time, zipfile
@@ -120,6 +121,7 @@ class LoadingScreenMixin:
 
     def show_loading(self):
         """The loading screen as it is now, shown at once if it changed; the window stays alive between two loads of the startup."""
+        if not self.window_shown: self.dispatch_events(); return          # (the hub's loading screen goes on: full_screen.show_window)
         t = time.perf_counter()
         try:
             pictures = self._slime_frames(); picture = pictures[int(t * FRAME_RATE) % len(pictures)] if pictures else None

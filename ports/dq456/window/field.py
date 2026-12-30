@@ -519,15 +519,16 @@ class FieldMixin:
         dist = np.linalg.norm(cache['centers'] - np.asarray(eye, float), axis=1)
         return [(float(dist[i]), k, d, n) for i, (whole, mine) in enumerate(cache['objects']) for (k, d, n), on in zip(mine, cache['shown'][i]) if on]
 
-    def _paint_scenery(self, sharp=False, part='all', queue=0, only=None):
+    def _paint_scenery(self, sharp=False, part='all', queue=0, only=None, models=None):
         """Town or battle scenery. The scenery textures are paintings of 8 to 256 px stretched in 3D: in "Originaux" and in pixel perfect (settings for the SPRITES) it keeps the original rendering,
         smoothed (mipmaps + anisotropic, F3 = linear enlargement or nearest neighbor); the enlarged mode (EPX) applies the chosen HD algorithm to it.
         `part`: 'all'; 'early' = all but the transparent groups of priority > `queue`; 'late' = only those; 'before' = like 'early' without the groups of priority == `queue`, which 'same' draws
         one object at a time between the characters (`only` = [(key, first, count)] in drawing order, see _same_queue_objects). FldObject.set_priority gives a transparent material (Custom/fld_trans*, queue 3000)
         the render queue 3000 + priority; the characters (Custom/Chara, ZWrite on) are in queue 3000 + `queue` (0, except DQ V: Chara.SetPriorityShader), so the scenery of a higher priority is drawn
-        after them: in front of a character it covers it (mist, light shafts), behind it the character's depth hides it. Same priority: left before the characters."""
+        after them: in front of a character it covers it (mist, light shafts), behind it the character's depth hides it. Same priority: left before the characters.
+        `models`: called once the opaque scenery is drawn, before its transparent part (the opaque 3D models: Geometry queue)."""
         e = self.engine.state
-        if e.part == ENGINE.PART_TOWN and not e.game_map: return          # (no map in the engine: DQ V's opening credits on black, the title's map loaded in advance is not drawn under them with no camera of its own)
+        if e.part == ENGINE.PART_TOWN and not e.game_map: return models() if models else None          # (no map in the engine: DQ V's opening credits on black, the title's map loaded in advance is not drawn under them with no camera of its own)
         r = self._hd_scenery() if self.mode not in (0, MODE_PP) else None
         sharp_o = 1.0 if (sharp and r is None and self.smoothing and not os.environ.get('DQ_SCENERY_BLUR')) else 0.0           # towns and dungeons in "Originaux" / pixel perfect: sharp texels, only the boundary between two texels is softened (like the sprites); in battle, stretched paintings: normal smoothing
         is_tr = lambda k: isinstance(k, tuple) and k[0] == 'tr'
@@ -589,6 +590,10 @@ class FieldMixin:
                     if is_tr(key): continue                                  # (drawn with their group, in the transparent pass)
                     self.prog['crisp'] = sharp_o; self.prog['tsize'] = (float(tex.width), float(tex.height)); self.prog['tshift'] = self._texel_center_shift(key, tex); self._paint(tex, vl)
                 if self.ext_sky is not None: self._paint_sky(r, sharp_o)
+                if models is not None:
+                    if a2c: self.prog['a2c'] = 0.0; gl.glDisable(PF.SAMPLE_ALPHA_TO_COVERAGE); gl.glEnable(gl.GL_BLEND)
+                    if tint is not None: self._set_tint(neutral)
+                    self.prog['sepia'] = 0.0; self.prog['tshift'] = (0.0, 0.0); models(); self.prog['sepia'] = 1.0 if sepia else 0.0
         if a2c: self.prog['a2c'] = 0.0; gl.glDisable(PF.SAMPLE_ALPHA_TO_COVERAGE); gl.glEnable(gl.GL_BLEND)
         if tint is not None: self._set_tint(neutral)
         if sepia: self.prog['sepia'] = 0.0
@@ -636,7 +641,9 @@ class FieldMixin:
     def _paint_fbx(self, e, effects=False):
         """`effects` False: the opaque models (Custom/ImdChara); True: those with the Custom/Effect0 shader (rings and waves of battle attacks: queue Transparent+300, ZWrite off, ZTest LEqual, Cull Off, same alpha blending;
         the caller turns off depth writing, as for monster meshes). 3D models of the scene (e.fbx): pose = engine position / rotation / scale (packet 32), animation played since its launch (engine frames: 30 Hz, fractional step included), color = Material.color.
-        Custom/ImdChara shader: vertex color x _Color x texture, alpha blending, ZWrite, ZTest LEqual, Cull Back, Geometry queue (with the opaque scenery, before the characters and the mesh effects)."""
+        Custom/ImdChara shader: vertex color x _Color x texture, alpha blending, ZWrite, ZTest LEqual, Cull Back, Geometry queue (with the opaque scenery, before the characters and the mesh effects);
+        Custom/ImdShadeChara: the same, lit by its material's light (FbxModel.colors). shortcut: its transparent parts (Custom/ImdShadeChara2, a queue of 3000) are drawn with the others, not sorted with
+        the characters by distance: to do the day one stands behind such a part."""
         tf = max(0.0, self.engine.frames - 2.0 + self.alpha)           # engine frame displayed: that of the previous step + alpha (see _interpolate)
         for k in [k for k in self.fbx_player if k not in e.fbx]: del self.fbx_player[k]
         for slot, mod in sorted(e.fbx.items()):
@@ -652,7 +659,7 @@ class FieldMixin:
             lc['n'] = len(mod['anim'])
             ui_scale = 0.4 if mod['id'] == 10 else 1.0                      # FbxObject.m_defScale (.ctor: 0.4 for model 10, 1 otherwise)
             sc = tuple(float(x) * ui_scale for x in mod['scl'])
-            poses = lc['a'].poses(tf); V = m.vertices(FX.object_matrix(mod['pos'], mod['rot'], sc), poses)
+            poses = lc['a'].poses(tf); V, turned = m.posed(FX.object_matrix(mod['pos'], mod['rot'], sc), poses)
             mats = m.materials(poses, mod['col'] if mod.get('col_set') else None)          # each material's color and texture placement: the material's own, the engine's color, then what the clip animates
             self.prog['cutoff'] = 0.0; self.prog['crisp'] = 1.0 if self.smoothing else 0.0
             cull = os.environ.get('DQ_FBX_CULL', '1')                   # Custom/ImdChara: Cull Back (read in the shader); DQ_FBX_CULL=0: no culling, 2: reverse direction (the former one, wrong: the inside of the dragon showed) for comparison
@@ -662,7 +669,7 @@ class FieldMixin:
             for gi, g in enumerate(r['groups']):                                 # one pass per material slot (group order = submesh order)
                 col, st = mats[min(gi, len(mats) - 1)]
                 if col[3] <= 0.0: continue                                     # (a slot faded out by the clip: nothing to draw)
-                vl = g['vl']; vl.position[:] = V[g['idx']].ravel(); vl.colors[:] = np.tile(np.array(col, np.float32), g['n'])
+                vl = g['vl']; vl.position[:] = V[g['idx']].ravel(); vl.colors[:] = m.colors(gi, g['idx'], col, turned).ravel()
                 if st != g.get('st'): vl.tex_coords[:] = (m.uv0[g['idx']] * np.array(st[:2], np.float32) + np.array(st[2:], np.float32)).ravel(); g['st'] = st          # (texture placement: Unity uv x scale + offset, scrolled by some clips)
                 self.prog['tsize'] = (float(g['raw'].shape[1]), float(g['raw'].shape[0]))
                 self._linked_domain = None                                     # vertices written AFTER the previous draw (the previous group, or a monster mesh): without a rebind + commit they go out with those of the previous frame (the 2nd Glace group, on the 1st draw of a recast spell: its last pose from the previous cast)

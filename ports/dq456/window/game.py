@@ -10,7 +10,7 @@ import pyglet
 from pyglet import gl
 from pyglet.graphics.shader import Shader
 from pyglet.graphics.shader import ShaderProgram
-from ports.dq456.render.pixel_layer import PixelLayer, whole_scale
+from ports.dq456.render.pixel_layer import PixelLayer, WholeSize, whole_scale
 from ports.dq456.render import fast_vertices as FV
 FV.install()          # (vertex data copied into pyglet's buffers in one block: before the first vertex list)
 from ports.dq456 import paths as CH
@@ -132,14 +132,14 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self.field_followers = FieldFollowers()                                 # world map: the characters walking with the camera at a steady distance from it (field_followers.py)
         self.anchor_effect = {}; self._shadow_steps = {}; self._view_border = None          # town mesh effects: slot -> (character, depth ratio, angular offset); (position, right, up, forward) of the viewer's camera
         self.n_battle = 0; self.cb_tex = {}; self.cb_vl = {}
-        self.ui_tf = {}; self.ui_k = 1.0; self.cur_local = {}; self.cursor_step = {}; self.press_state = None; self.press_node = None; self.hovered = None; self.hover_node = None; self.click_a = self.click_b = False; self.ui_dz = 0.0; self.ui_dzp = {}; self.ui_followers = set()       # mouse: button pressed (port, number, gamepad), clicks pending
+        self.ui_tf = {}; self.cur_local = {}; self.cursor_step = {}; self.press_state = None; self.press_node = None; self.hovered = None; self.hover_node = None; self.click_a = self.click_b = False; self.ui_dz = 0.0; self.ui_dzp = {}; self.ui_followers = set()       # mouse: button pressed (port, number, gamepad), clicks pending
         self.cb_mx = CB_MIRROR_X; self.cb_order = int(os.environ.get('DQ_ORDER', '0'))                 # battle: monster textures (m<id>) and meshes
         self.undo_state = None; self.toasts = []; self.quick_save = None; self.combo = [False, False]
         self.helptext = bool(self.reg['info']); self.helptext_width = 0.0; self.helptext_key = None; self.helptext_border = pyglet.shapes.Rectangle(0, 0, 1, 1, color=(0, 0, 0, 150))      # F1: information lines at the top right + translucent black frame
         self.t_startup = time.time()
         self.stats = True; self.spacings = collections.deque(maxlen=120); self.t_prev = None; self.dt_drawing = 0.0
         self.prog = ShaderProgram(Shader(VERTEX, 'vertex'), Shader(GEOMETRY, 'geometry'), Shader(FRAG, 'fragment'))
-        self.pixel_layer = PixelLayer()
+        self.pixel_layer = PixelLayer(); self.whole_battle, self.whole_town, self.whole_own = WholeSize(), WholeSize(), {}; self.town_size = None; self._town_ones = []
         self.program_effect = ShaderProgram(Shader(VERTEX_EFFECT, 'vertex'), Shader(FRAG_EFFECT, 'fragment'))
         self.program_gradient = None; self.gradient_vl = None       # gradient background of towns: program and full-screen quad, created on first need
         self.effect_tex = None; self.sim_effect = None; self.effect_vl = None; self.ref_effect = None; self.effect_tex_ready = False      # battle start effect: screen capture, simulation, vertices
@@ -168,10 +168,13 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         if args.slot:
             ok = self.engine.load_save(args.slot)
             print('save %d loaded: yes' % args.slot if ok else 'save %d loaded: NO (file data%d.dat not found or invalid in %s)' % (args.slot, args.slot, args.saves_read), flush=True)
-            if ok:      # the engine is left to start the saved map before the first display
-                for _ in range(6): self.engine.step(0, 0)
+            if ok:
+                e = self.engine.state; title = (e.part, e.game_map)
+                for k in range(200):          # (the engine goes on until the saved place has come: nothing shown of the title it starts from)
+                    if (e.part, e.game_map) != title and (e.field is not None if e.part == ENGINE.PART_FIELD else e.cam_pos is not None): break
+                    self.engine.step(0, 0)
+                    if k % 3 == 0: self.show_loading()
                 self._wait('Loading the map...')
-                e = self.engine.state
                 if e.game_map: self._load_map(e.game_map)      # heavy loading happens here, not during the game
                 for sp in list(e.sprites.values()): self._sheet(sheet_id(sp, e.part == ENGINE.PART_FIELD), self.mode)
                 e.sounds = [x for x in e.sounds if x[0] == 37][-1:]      # the loading sound effects are lost, the map music stays
@@ -181,7 +184,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self.ui_render = None; self.ui_g = None; self.ui_msg = None; self.canvas_key = None
         self._init_ui()          # (simple menus only as a fallback, when the original layout is missing or unusable:; the test option --ui-simple was removed)
         self._preload_first_scene()
-        self.loading = False
+        self.loading = False; self.show_window()
         self._play_logos()                                                        # (the entry logos, once everything is loaded)
         # fixed-step loop: the engine advances exactly at 30 Hz (like FixedUpdate in the original) whatever the display rate, and the displayed frame is computed between two steps
         self.acc = 0.0; self.t_loop = None; self.alpha = 1.0; self.prev = None; self.step_times = collections.deque(maxlen=60)
@@ -215,7 +218,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
                 if 'hyodai1' in self.pre_game_files: sheets['hyodai1'] = np.array(Image.open(self.pre_game_files['hyodai1']).convert('RGBA'))      # chapter title banner (type 12)
                 return UI.PageLayout(lay, os.path.join(a.cache, 'ui_frameData.bin')), {k: HD._dilate(s, 3) for k, s in sheets.items()}
             ml, sheets = self.in_background(read)()
-            self.ui_render = UI.Render(ml, sheets, os.path.join(a.cache, 'ui_font.otf'), language); self._history_font(); self.ui_g = UI.Manager(ml); self.engine.ui.obs = self.ui_g; self.ui_g.proj = self._ui_monster_x; self.ui_render.picture_source = self.data.texture; self.ui_render.face_source = UI.face_loader(a.cache); self.ui_g.replay(self.engine.ui)
+            self.ui_render = UI.Render(ml, sheets, os.path.join(a.cache, 'ui_font.otf'), language); self._history_font(); self.ui_g = UI.Manager(ml); self.ui_g.picture = None if self.phone else self._battle_picture; self.engine.ui.obs = self.ui_g; self.ui_g.proj = self._ui_monster_x; self.ui_render.picture_source = self.data.texture; self.ui_render.face_source = UI.face_loader(a.cache); self.ui_g.replay(self.engine.ui)
             if ml.message: self.ui_msg = UI.MessageWindow(ml)
             print(('Menus: original layout loaded (%d types, message window).' if self.ui_msg else 'Menus: original layout loaded (%d types).') % len(ml.types), flush=True)
         except Exception as e:
@@ -459,16 +462,17 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         print('Game: language played: %s' % code, flush=True)
 
     def _title_pictures(self):
-        """The title screen's pictures of the language played (the logo with its subtitle, "Tap to Start"): read from its files, not from the cache (it may hold another language's)."""
+        """The title screen of the language played (its pictures, where they are): the logo with its subtitle, "Tap to Start", the rights: read from its files, not from the cache (it may hold another
+        language's), then its own ones or those made in the hub's Studio (language_files.title_screen)."""
         from ports.dq456.core import language_files as LF
         a = self.args; files = getattr(a, 'files', None)
         try: pics = files.title_pictures(a.cache) if files is not None else LF.title_pictures(os.path.join(a.apk, LF.PACK), a.cache)
         except Exception as ex: print('Title pictures not read: %r' % (ex,), flush=True); pics = {}
-        if getattr(a, 'studio', None): pics = LF.studio_title(a.studio, self.game_language, pics, a.cache)
+        pics, self.title_places = LF.title_screen(getattr(a, 'studio', None), self.game_language, pics, a.cache)
         self.title_pics = pics
-        if 'taptostart' in pics: self.pre_game_files['taptostart'] = pics['taptostart']
+        self.pre_game_files = {**AP.paths(a.cache), **{k: pics[k] for k in ('taptostart', 'copyright') if k in pics}}
         ts = getattr(self, 'title_screen', None)
-        if ts is not None: ts.files = self.pre_game_files; ts.sprites.pop('taptostart', None)
+        if ts is not None: ts.files = self.pre_game_files; ts.places = self.title_places; ts.sprites.clear()
         for k in [k for k in getattr(self, 'cb_tex', {}) if k[0] in AP.LOGO_MODELS]: self.cb_tex.pop(k)          # (the logo's texture made again from the language's picture)
 
     def _window_texts(self, language):
@@ -1078,7 +1082,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         if retained or (e.black_screen is not None and ef_c is None) or (e.part == ENGINE.PART_FIELD and e.field is None) or (not field and not is_battle and e.part != ENGINE.PART_BATTLE and (e.game_map or '').startswith('btl_')):
             # world map not yet sent, or battle over and next scene not yet arrived: the previous scene is not shown with another one's camera (battle backdrop image on return
             # from a flee); or map loading not yet complete (held): the engine has sent only the scenery, the camera and the characters arrive on the next frame
-            if (self.overlay_tr or {}).get('phase') == 'close' or (e.game_map or '').startswith('btl_') and not retained: self._drawing_kind = 'place (coming back)'; self._battle_place(); return          # (a battle, a screen laid over the game that closes: backdrop.py)
+            if not (self.overlay_tr or {}).get('black') and ((self.overlay_tr or {}).get('phase') == 'close' or (e.game_map or '').startswith('btl_') and not retained): self._drawing_kind = 'place (coming back)'; self._battle_place(); return          # (a battle, a screen laid over the game that closes: backdrop.py)
             self._drawing_kind = 'black (loading held)' if retained else 'black (scene not there yet)'; gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear()
             if retained: self.post.begin((0.0, 0.0, 0.0)); self.post.end()                   # (prepares the off-screen rendering under the black: creating it does not delay the 1st visible frame)
             gl.glViewport(0, 0, *self.get_framebuffer_size()); self._draw_fade(True)
@@ -1095,8 +1099,8 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         aspect = self.width / max(1, self.height)
         if field: M, dh, w, h = self._field_camera(e, aspect); self._update_field(e)
         elif is_battle:
-            M, M_scenery = self._battle_camera(e, aspect); dh = np.array([1.0, 0, 0]); w, h = SPRITE_L * SPRITE_SCALE, SPRITE_H * SPRITE_SCALE
-            if self.mode == MODE_PP: M, k_pp, at_pp = whole_scale(M, self._scene_viewport)          # (the monsters at a whole scale)
+            M, M_scenery = self._battle_camera(e, self._scene_viewport); dh = np.array([1.0, 0, 0]); w, h = SPRITE_L * SPRITE_SCALE, SPRITE_H * SPRITE_SCALE
+            if self.mode == MODE_PP: M, k_pp, at_pp = whole_scale(M, self._scene_viewport, self.whole_battle)          # (the monsters at a whole scale)
             self._M_battle = M
         else:
             M, cam3d = self._town_camera(e, aspect)
@@ -1109,6 +1113,9 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         to_draw = []; shadows = []; pp = self.mode == MODE_PP; grids = {}
         corr = self._edge_correction(); C_view = self._view_border[0] if self._view_border is not None else None          # edge correction: intensity (0 to 1) and position of the viewer's camera
         tilt = self._sprite_tilt()                                         # trial: share of the tilt of the world's verticals taken by the sprites
+        if pp and cam3d is not None:
+            zb, zt = (z / 0.48 * w for z in ((0.2, 0.44677734) if ENGINE.ENGINE_V2 else (0.185, 0.65)))          # (as each character's, below)
+            self._town_pixel(M, lambda p: self._town_panel(p, *self._sprite_reference(cam3d, corr), w, h, zb, zt, corr, C_view, tilt, True), SPRITE_H)
         rank = {}
         if field: rank = field_depth_rank(e.sprites)      # world map: flat sprites, all at the same height, stacked according to field_depth_rank
         for slot, s in sorted(e.sprites.items()):
@@ -1144,7 +1151,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
                     pb = p
                     if s.get('billboard2') and C_view is not None: pb = p - cam3d[2] * ENGINE.billboard2_pull(float(np.linalg.norm(np.array(C_view, float) - p)))          # DQ VI, Chara.normalBillboard2 (the long flight of e01din2): the panel comes toward the camera, its shadow stays
                     a, b, c, d = self._town_panel(pb, r_, u_, f_, wk, hk, zb, zb + zh, corr, C_view, tilt, True)          # (the top no longer slides outward at the left and right edges, always)
-                    whole = self._pixel_quad(M, (a, b, c, d), f['cl'], f['ch']) if pp else None
+                    whole = self._pixel_quad(M, (a, b, c, d), f['cl'], f['ch'], slot, k) if pp else None
                     if whole: (a, b, c, d), grid = whole; grids[slot] = grid, (u0 * f['tw'], v0 * f['th'])
                 q = np.array([a, b, c, a, c, d], np.float32).ravel().tolist()
             else:
@@ -1178,14 +1185,12 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         if field: self._paint_field(e)
         elif is_battle:
             self.prog['mvp'] = tuple(float(x) for x in M_scenery.T.ravel())
-            column = self.battle_column(self._scene_viewport)          # (the phone's screen: the only part of the window drawn)
-            if column is not None: gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*column)
+            region = self.battle_frame(self._scene_viewport); gl.glEnable(gl.GL_SCISSOR_TEST); gl.glScissor(*region)          # (the battle's picture: the only part of the window drawn)
             self._paint_scenery()
             self.prog['mvp'] = tuple(float(x) for x in M.T.ravel()); self.prog['cutoff'] = 0.05; self.prog['crisp'] = 1.0
             gl.glDisable(gl.GL_CULL_FACE); gl.glDepthMask(gl.GL_FALSE)         # DssaMonster* shaders: ZWrite Off, Cull Off, ZTest LEqual
             monster_meshes = self._battle_meshes(e)             # rewrites the vertices of the monsters/effects ("dirty" buffers: not yet sent to the GPU)
             self._linked_domain = None                         # forces the rebind + commit() on the 1st draw: otherwise the monsters come out with the previous frame's data
-            region = column or (0, 0) + tuple(self._scene_viewport)
             def paint(meshes):                                  # ("Pixel perfect": on the monsters' own pixels, render/pixel_layer.py)
                 if not meshes: return
                 if pp: self.prog['mvp'] = tuple(float(x) for x in self.pixel_layer.begin(M, self._scene_viewport, k_pp, at_pp, region).T.ravel())
@@ -1196,7 +1201,6 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
                     if shader == 3: gl.glEnable(gl.GL_DEPTH_TEST)
                 if pp:
                     self.prog.stop(); self.pixel_layer.end(region); self._linked_domain = None; self.prog.use(); self.prog['mvp'] = tuple(float(x) for x in M.T.ravel())
-                    if column is None: gl.glDisable(gl.GL_SCISSOR_TEST)
             cut = next((i for i, m in enumerate(monster_meshes) if m[4] == 3), len(monster_meshes)) if e.fbx else len(monster_meshes)
             paint(monster_meshes[:cut])
             if e.fbx: self._paint_fbx(e, True); paint(monster_meshes[cut:])          # 3D models with the Effect0 shader (Transparent+300 = 3300): after the monsters (2100 to 2200), before DssaCharaTransparent (3850)
@@ -1207,8 +1211,9 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
             late = e.part != ENGINE.PART_BESTIARY and not staff and not os.environ.get('DQ_TR_EARLY')          # the transparent scenery of a higher render queue than the characters' goes after them (see _paint_scenery); DQ_TR_EARLY: (test) all of it before
             chara_queue = int(getattr(e, 'chara_queue', 0))
             between = late and chara_queue > 0 and C_view is not None and self.objects is not None and self.map_name == e.game_map and self.map_name != TITLE_MAP          # DQ V: the transparent scenery of the characters' own queue is sorted with them, by distance (field._same_queue_objects)
-            if e.part != ENGINE.PART_BESTIARY and not staff: self._paint_scenery(True, ('before' if between else 'early') if late else 'all', chara_queue)          # bestiary: the town map stays loaded (no packet 0) but the book's camera, at 83 units, sees only a slice of it (the church, at the edge of the far plane) behind the list and the sheet: the book shows only the monster (packets 21 / 22)
-            if e.fbx and not staff: self._paint_fbx(e)               # animated 3D models (the title dragon): same queue as the opaque scenery
+            models = (lambda: self._paint_fbx(e)) if e.fbx and not staff else None          # animated 3D models (the title dragon, the rocks to push): same queue as the opaque scenery, before its transparent part
+            if e.part != ENGINE.PART_BESTIARY and not staff: self._paint_scenery(True, ('before' if between else 'early') if late else 'all', chara_queue, models=models)          # bestiary: the town map stays loaded (no packet 0) but the book's camera, at 83 units, sees only a slice of it (the church, at the edge of the far plane) behind the list and the sheet: the book shows only the monster (packets 21 / 22)
+            elif models: models()
             if e.meshes and cam3d is not None and ENGINE.ENGINE_V2 and not staff: self._paint_ground_meshes(e, cam3d)          # DQ V's T'n'T board: its squares (Custom/DssaNormal, queue Geometry)
             if cam3d is not None and ENGINE.ENGINE_V2 and not staff: self._paint_sugoroku_arrows(e)          # DQ V's T'n'T board: the direction arrows (window Make_Sugoroku_Arrow, in the scene)
         self.prog['cutoff'] = 0.05
@@ -1281,7 +1286,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self._motion_blur(M)                                                      # ("Motion blur": the previous frame over this one, as much as the camera moved)
         if e.part != ENGINE.PART_BATTLE and not field and not staff: self._blur_edges()          # ("Edge blur": same places as the vignette)
         self._blur_sides(e)                                                       # (DQ VI's slime curling: the sides of the phone's column blurred, backdrop.py)
-        if is_battle: self._battle_sides(); self._draw_fade(True)                # (a battle: the place it began in beside its column, behind its fades)
+        if is_battle: self._battle_sides(); self._draw_fade(True)                # (a battle: the place it began in around its picture, behind its fades)
         self._backdrop_keep(e)                                                    # (town, world map: reduced copy of the scene, the blurred background of the mini-games)
         if ef_c is not None and not self.capture_ready:                         # Capture effect starting: the scene (without interface) is copied, then the normal frames continue (the black of a travel in progress covers everything)
             self._capture_grab(ef_c)

@@ -8,7 +8,11 @@ from ports.dq456.menus import hud_mobile as HM
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.window.constants import (ASPECT_PORTRAIT, ORTHO_HALF_WIDTH, LOOK_DOWN_DEFAULT, CAM_DRAG_MAX, CAM_DRAG_STEP, TITLE_MAP, CB_DEC_Z, CB_SCENERY_SCALE,
     CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_YOFFSET, CH_SCALE, CH_PX, CH_PHONE_SHORT, FIELD_SCALE_BALLOON, EDGE_CORRECTION_DEFAULT, DIST_ADJ_TOWN, TOWN_FOV_DEFAULT, MODE_PP, TOWN_FAR, TOWN_NEAR, ENDING_CHAPTER, ENDING_FRAMING)
+from ports.dq456.render.pixel_layer import WholeSize
 from ports.dq456.window.helpers import camera_free, matrix, portrait_base_height, rot_unity, whole_pixels
+
+
+FAR_CHARACTER, NEAR_CHARACTER = 0.6, 1.6          # ("Pixel perfect") a character this much smaller or larger than those where the camera looks no longer keeps their size
 
 
 class CameraMixin:
@@ -246,15 +250,13 @@ class CameraMixin:
         right = np.cross(topmost, fw); right /= np.linalg.norm(right)
         return pos, right, np.cross(fw, right), fw
 
-    def _battle_camera(self, e, aspect):
-        """Battle camera as in Unity: its field, x 4/3, is that of the phone's portrait screen across (SceneCamera.Update); the window shows the phone's whole height, its screen a column in the
-        middle of a wider one (battle_column: the only part of the window the battle is drawn in)."""
-        R = self._rot_camera(e)
+    def _battle_camera(self, e, size):
+        """Battle camera as in Unity: its field, x 4/3, is that of the battle's picture across (SceneCamera.Update), which stands in the drawing area of `size` (W, H) where battle_frame says."""
+        R = self._rot_camera(e); W, H = size; x, y, w, h = self.battle_frame(size)
         cam = np.array(e.cam_pos, float); fw = R @ np.array([0.0, 0.0, 1.0]); topmost = R @ np.array([0.0, 1.0, 0.0])
         fov_h = math.radians((e.cam_fov if e.cam_fov is not None else CB_FOV_NOMINAL) * 4.0 / 3.0)
-        fov_v = math.degrees(2 * math.atan(math.tan(fov_h / 2) / min(aspect, ASPECT_PORTRAIT)))
-        M, _ = matrix(cam, cam + fw * 10, fov_v, aspect, n=CB_NEAR, f=CB_FAR, topmost=topmost)
-        Ty = np.eye(4); Ty[1, 3] = CB_YOFFSET; M = Ty @ M                                              # SceneCamera.s_yOffset: vertical offset of the image
+        M, _ = matrix(cam, cam + fw * 10, math.degrees(2 * math.atan(math.tan(fov_h / 2) * h / w)), w / h, n=CB_NEAR, f=CB_FAR, topmost=topmost)
+        P = np.diag([w / W, h / H, 1.0, 1.0]); P[0, 3] = (2 * x + w) / W - 1; P[1, 3] = (2 * y + h) / H - 1 + CB_YOFFSET * h / H; M = P @ M          # (the picture's place; SceneCamera.s_yOffset: vertical offset of the image)
         if self.cb_mx: M = M @ np.diag([-1.0, 1.0, 1.0, 1.0])
         T = np.diag([CB_SCENERY_SCALE] * 3 + [1.0]); T[2, 3] = CB_DEC_Z                              # NativeManager.cmd_fld_load in battle mode: FldObject.SetDispScale(6, 6, 6), applied to the root of the scenery (FldObject.Update)
         return M, M @ T
@@ -282,18 +284,32 @@ class CameraMixin:
             except ValueError: v = None
         return EDGE_CORRECTION_DEFAULT if v is None else min(1.0, max(0.0, float(v) / 100.0))
 
-    def _pixel_quad(self, M, corners, cols, rows):
-        """("Pixel perfect") A panel of a town facing the screen (its 4 world corners, bottom left first, then around; a picture of cols x rows pixels) brought to where each of its pixels is k pixels
-        of the scene, k whole, on them: its middle and its bottom edge where they were, its depths kept -> (its corners, (x, y, k): the scene's pixel of its bottom left corner and k), or None
-        (too small, or behind the camera). Every character at the scale of where the camera looks, near or far (as on the DS), unless it is much nearer or farther."""
+    def _town_pixel(self, M, panel, rows):
+        """("Pixel perfect") The size of the characters of a town, kept in town_size: how many pixels of the screen one of their pixels takes where the camera looks, and the whole number shown in its
+        place (WholeSize). `panel(p)`: the corners of a character standing at p, of `rows` pixels; with a camera that looks at no place of its own: the middle one of the characters shown."""
+        e = self.engine.state; real = None; H = self._scene_viewport[1]; seen, self._town_ones = self._town_ones, []
+        if e.cam_target is not None and not camera_free(e) and self._event_view(e) is None:
+            q = [M @ np.array([*map(float, c), 1.0]) for c in panel(np.array(e.cam_target, float))]
+            if min(c[3] for c in q) > 1e-3: y = [c[1] / c[3] * H / 2 for c in q]; real = (y[2] + y[3] - y[0] - y[1]) / 2 / rows
+        if real is None and seen: real = sorted(seen)[len(seen) // 2]
+        self.town_size = (real, self.whole_town.at(real)) if real and real > 0 else None
+
+    def _pixel_quad(self, M, corners, cols, rows, slot, scale):
+        """("Pixel perfect") A panel of a town facing the screen (its 4 world corners, bottom left first, then around; a picture of cols x rows pixels; the size the game gives it, 1 almost
+        always) brought to where each of its pixels is k pixels of the scene, k whole, on them: its middle and its bottom edge where they were, its depths kept -> (its corners, (x, y, k): the
+        scene's pixel of its bottom left corner and k), or None (too small, or behind the camera). Every character at the size of where the camera looks (_town_pixel), near or far, as on the DS:
+        it never changes while it walks; one much nearer or farther follows its distance from there."""
         if self._view_border is None: return None
         C, r_, u_, f_ = self._view_border; W, H = self._scene_viewport
         q = [M @ np.array([*map(float, c), 1.0]) for c in corners]
         if min(c[3] for c in q) <= 1e-3: return None
         x, y = [(c[0] / c[3] * 0.5 + 0.5) * W for c in q], [(c[1] / c[3] * 0.5 + 0.5) * H for c in q]
-        one = (y[2] + y[3] - y[0] - y[1]) / 2 / rows; e = self.engine.state; seen = one
-        if e.cam_target is not None: seen = one * (q[0][3] + q[2][3]) / 2 / max(1e-3, float((np.array(e.cam_target, float) - C) @ f_))
-        k = round(seen if abs(one / max(seen, 1e-6) - 1) < 0.3 else one)
+        one = (y[2] + y[3] - y[0] - y[1]) / 2 / rows
+        if one <= 0 or scale <= 0: return None
+        if 0 <= y[0] < H and 0 <= x[0] < W: self._town_ones.append(one / scale)
+        real, k = self.town_size or (one / scale, max(1, round(one / scale)))
+        if scale != 1 and abs(one / real - 1) > 0.2: k = self.whole_own.setdefault(slot, WholeSize()).at(real * scale)          # (one who falls from a tower: larger as he goes away, the same on the screen)
+        near = one / (real * scale); k *= min(1.0, near / FAR_CHARACTER) * max(1.0, near / NEAR_CHARACTER)
         if k < 1: return None
         x0, y0 = round((x[0] + x[1]) / 2 - k * cols / 2), round((y[0] + y[1]) / 2)
         out = []

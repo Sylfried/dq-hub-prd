@@ -50,7 +50,7 @@ def place(game, kind):
         m = sources.mobile_files(int(game.rsplit("dq", 1)[1]))
         files = [m["apk"], m["base"]] if kind == "menu" else [m["apk"]]
     files = [f for f in files if f]
-    stamp = hashlib.sha1(repr([(str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files]).encode()).hexdigest()[:10]
+    stamp = hashlib.sha1(repr([3] + [(str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files]).encode()).hexdigest()[:10]
     return sources.DATA / "cache" / "fonts" / f"{game.replace('/', '-')}-{kind}-{stamp}.ttf" if files else None
 
 
@@ -71,12 +71,13 @@ def font_file(project, kind):
     if not g:
         return None
     em = EM[kind]
-    order, cmap, glyf, metrics = [".notdef", "space"], {0x20: "space", 0xA0: "space"}, {}, {}
+    order, cmap, glyf, metrics = [".notdef", "space", "nbsp"], {0x20: "space", 0xA0: "nbsp"}, {}, {}
     empty = TTGlyphPen(None).glyph()
     glyf[".notdef"], metrics[".notdef"] = empty, (em // 2 * U, 0)
     widths = {} if kind in ("nes", "famicom") else (project.fonts().get(kind) or {})
-    space = widths.get(" ") or {"message": 5, "menu": 6, "nes": 8, "famicom": 8}[kind]
+    space = widths.get(" ") or {"message": 6, "menu": 6, "nes": 8, "famicom": 8}[kind]
     glyf["space"], metrics["space"] = empty, (space * U, 0)
+    glyf["nbsp"], metrics["nbsp"] = empty, ((widths.get("\u00a0") or space) * U, 0)
     for c, (img, dx, dy, adv) in sorted(g.items()):
         if ord(c) in cmap:
             continue

@@ -100,13 +100,13 @@ function updatePad() {
 }
 
 // --- long tasks (patch, downloads, phone): a window with their progress and messages; resolves with their result ---
-function runJob(task, args, title, autoClose, quiet, inline) {
+function runJob(task, args, title, autoClose, inline) {
   const counted = task !== "play";                     // (a task closing the page would stop: the browser asks first; not a game's launch)
   if (counted) APP.busy = (APP.busy || 0) + 1;
   const done = () => { if (counted) APP.busy = Math.max(0, APP.busy - 1); };
   const job = new Promise(async (resolve, reject) => {
     const id = await api("job", { task, title: title || task, ...(args || {}) });
-    if (inline) {                     // (no window: the caller shows it going: the Play button's ring)
+    if (inline) {                     // (no window: the caller shows it going)
       for (let since = 0; ;) {
         const j = await api("job_status", { id, since });
         since += j.lines.length;
@@ -118,7 +118,7 @@ function runJob(task, args, title, autoClose, quiet, inline) {
     const box = document.createElement("div");
     box.className = "jobwin modal";
     box.innerHTML = `<div class="jobbox panel" role="dialog" aria-modal="true"><div class="t h2">${esc(title || task)}</div>
-      ${loading()}<div class="jobbar" hidden><span></span></div><div class="muted jobtext"${counted ? "" : " hidden"}></div><div class="joblog"${quiet ? " hidden" : ""}></div>
+      ${loading()}<div class="jobbar" hidden><span></span></div><div class="muted jobtext"></div><div class="joblog"></div>
       <div class="acts"><button type="button" class="btn" data-act="cancel">${key("B")}${esc(t("cancel"))}</button></div></div>`;
     $("app").appendChild(box);
     const bar = box.querySelector(".jobbar span"), text = box.querySelector(".jobtext"), log = box.querySelector(".joblog"), btn = box.querySelector("[data-act]");
@@ -134,7 +134,7 @@ function runJob(task, args, title, autoClose, quiet, inline) {
       }
       log.scrollTop = log.scrollHeight;
       bar.style.width = Math.round(100 * (j.fraction || 0)) + "%";
-      bar.parentNode.hidden = !counted || j.fraction == null;              // (a game's launch: the slime alone)
+      bar.parentNode.hidden = j.fraction == null;
       text.textContent = j.text && j.text[0] === "@" ? t("job." + j.text.slice(1)) : j.text || "";
       if (j.state !== "running") {
         done = true;
@@ -142,7 +142,7 @@ function runJob(task, args, title, autoClose, quiet, inline) {
         const div = document.createElement("div");
         div.className = "jl " + (j.state === "done" ? "ok" : "err");
         div.textContent = j.state === "done" ? t("job.done") : j.state === "cancelled" ? t("job.cancelled") : t("job.error", { e: j.error });
-        log.appendChild(div); log.hidden = false; log.scrollTop = log.scrollHeight;
+        log.appendChild(div); log.scrollTop = log.scrollHeight;
         btn.innerHTML = key("B") + esc(t("close")); btn.focus();
         if (j.state === "done") { if (autoClose) setTimeout(() => box.remove(), 1200); resolve(j.result); } else reject(new Error(j.error));
         return;
@@ -289,7 +289,7 @@ function modal(html, cls) {
 const INTROS = {
   studio: ['<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.4-1-1.6-1-2.8 0-.9.7-1.3 1.6-1.3H17a4 4 0 0 0 4-4c0-4.6-4-8-9-8z"/><path d="M7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01"/>', '<path d="M4 5h16v12H4zM9 21h6M12 17v4"/>',
     '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>', '<path d="M4 5h16v14H4zM4 9h16M4 15h16M9 5v4M15 5v4M9 15v4M15 15v4"/>', '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>'],
-  titles: ['<path d="M7 3h10v18H7zM10 18h4M9.5 7h5M10.5 10h3"/>', '<path d="M7 4l13 8-13 8z"/>'],
+  titles: ['<path d="M7 3h10v18H7zM10 18h4M9.5 7h5M10.5 10h3"/>', '<path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4M9 12h6M12 9v6"/>', '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>', '<path d="M7 4l13 8-13 8z"/>'],
   translation: ['<path d="M3 5h10M8 3v2M11 5c-1 4-4 7-7 8M5 8c1.5 3 4 4.5 6 5M12 21l4.5-10L21 21M13.5 18h6"/>', '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     '<path d="M4 20l1-4L16 5l3 3L8 19zM13 20h7"/>', '<path d="M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/>', '<path d="M12 15V4M7.5 8L12 3.5 16.5 8M5 14v6h14v-6"/>'],
 };
@@ -300,7 +300,7 @@ function intro(name) {
   if (!seen.includes(name)) { introShow(name); saveSettings({ intros: [...seen, name] }).catch(() => {}); }
 }
 function introShow(name) {
-  const steps = INTROS[name], words = { save: t(name === "studio" ? "st.save" : "save.text"), restart: t("st.restart"), switch: t("play.studio"), play: t("gl.play"), export: t("gl.ed.export"), more: t("more"), guide: t("guide.title") };
+  const steps = INTROS[name], words = { save: t(name === "studio" ? "st.save" : "save.text"), restart: t("st.restart"), switch: t("play.studio"), play: t("gl.play"), export: t("gl.ed.export"), draw: t("ti.draw"), more: t("more"), guide: t("guide.title") };
   const box = modal(`<div class="introstep" aria-live="polite"></div><div class="acts end introacts"><span class="muted small"></span><button type="button" class="btn" data-go="-1">${esc(t("carousel.prev"))}</button><button type="button" class="btn btn-a" data-go="1" data-first></button></div>`, "introbox");
   const acts = box.querySelector(".introacts"), [prev, next] = acts.querySelectorAll("[data-go]"), last = box.querySelector("[data-close]").closest(".acts");
   acts.prepend(box.querySelector("[data-close]")); last.remove();
@@ -875,12 +875,12 @@ function findHub(again) {
     if (!page.includes(`window.TOKEN = "${window.TOKEN}"`)) { APP.busy = 0; location.reload(); } else again();
   }).catch(() => setTimeout(() => findHub(again), 1000));
 }
-// The hub reloading, or gone to its other place: a screen of its own over the page, as its window
+// The hub reloading or gone to its other place, a game being launched: a screen of its own over the page, as its window
 // shows while it starts (hub/__main__.py)
-function hubScreen(key) {
+function hubScreen(key, words) {
   let el = $("hub-screen");
   if (!el) { el = document.createElement("div"); el.id = "hub-screen"; el.className = "hubscreen"; $("app").appendChild(el); }   // (in the theme's colours)
-  el.innerHTML = key === "switch.left" ? `${$("side").querySelector(".slogo").outerHTML}<div>${esc(t(key))}</div>` : (APP.bands || "") + loading(t(key));      // (its bands of covers, as the first one's)
+  el.innerHTML = key === "switch.left" ? `${$("side").querySelector(".slogo").outerHTML}<div>${esc(t(key))}</div>` : (APP.bands || "") + loading(t(key, words));      // (its bands of covers, as the first one's)
 }
 // The hub in the browser, or back in its window: started again there, where the page was; the page
 // left behind closes (its window: hidden by the hub; a tab, or Edge's window: closed if the browser lets it, else it says so)

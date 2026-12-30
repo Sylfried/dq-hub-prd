@@ -100,3 +100,8 @@ def tr(key):
 def text(value):
     """A text given as its key, or as a function that makes it (a title with a number in it)."""
     return value() if callable(value) else tr(value)
+
+
+def words(text):
+    """The words of a text, to break its lines (French: a sign after its space stays with its word)."""
+    return re.split(r" (?<!« )(?![:;!?»]+(?: |$))", text)

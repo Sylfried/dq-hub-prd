@@ -23,7 +23,7 @@ class FullScreenMixin:
 
     def _create_window(self, args, cfg, requested):
         """Creates the window directly in the stored mode (0 window, 1 full screen), with a fallback on any error, reported in the console: full screen -> window.
-        It stays hidden until a first black frame (no white flash). -> mode obtained."""
+        It stays hidden until a first black frame (no white flash), or, started by the hub, until the game is there (show_window). -> mode obtained."""
         try:
             screen_page = pyglet.display.get_display().get_default_screen(); self.desktop = (int(screen_page.width), int(screen_page.height))      # (the desktop size)
         except Exception as ex: print('Main screen unreadable (%r)' % (ex,), flush=True)
@@ -51,14 +51,21 @@ class FullScreenMixin:
             except Exception: pass
             SV.note('black frame presented (window hidden)')
             self._game_icon(getattr(args, 'apk', None))
-            self.dwm_cut = transitions_dwm(self, False)    # Windows: no window manager opening animation (re-enabled by on_draw, 2 s after the game's 1st frame)
-            self.set_visible(True)
-            if maximized: self.maximize()
-            self.activate()          # (what Window.__init__ does for a visible window: here after the black frame)
-            try: self.switch_to(); gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear(); self.flip()      # Windows: the black frame presented while the window is hidden is not necessarily displayed; a 2nd one, with the window shown, avoids the class background (white) during loading
-            except Exception: pass
-            SV.note('window shown', size_value='%dx%d' % (self.width, self.height), dwm_cut=self.dwm_cut)
+            self.dwm_cut = transitions_dwm(self, False); self._to_maximize = maximized    # Windows: no window manager opening animation (re-enabled by on_draw, 2 s after the game's 1st frame)
+            if args.shot or getattr(args, 'reload_location', None) or not HW.waits(): self.show_window()
             return mode
+
+    window_shown = False
+
+    def show_window(self):
+        """The window shown, once."""
+        if self.window_shown: return
+        self.window_shown = True; self.set_visible(True)
+        if self._to_maximize: self.maximize()
+        self.activate()          # (what Window.__init__ does for a visible window: here after the black frame)
+        try: self.switch_to(); gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear(); self.flip()      # Windows: the black frame presented while the window is hidden is not necessarily displayed; a 2nd one, with the window shown, avoids the class background (white) during loading
+        except Exception: pass
+        SV.note('window shown', size_value='%dx%d' % (self.width, self.height), dwm_cut=self.dwm_cut)
 
     def _game_icon(self, apk):
         """The game's own icon (its APK's) on the window and in the taskbar, its own there (Windows groups the windows by AppUserModelID: Python's otherwise)."""

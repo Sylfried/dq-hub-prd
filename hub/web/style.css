@@ -215,7 +215,7 @@ input[type=range] { accent-color: var(--accent); width: 220px; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field input, .field select, .blk textarea, .blk input { min-height: 40px; box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: var(--radius);
-  border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(15px * var(--k, 1)) var(--font); }
+  border: var(--bw) solid var(--line); background-color: var(--bg); color: var(--text); font: calc(15px * var(--k, 1)) var(--font); } .field select { padding-right: 34px; }
 .blk textarea { font: calc(15px * var(--k, 1))/1.5 var(--font); resize: vertical; }
 
 /* --- a page's header (a game in the library or the translator, the settings): its title (and the game's points),
@@ -718,7 +718,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 /* its windows: DQ IV-VI two by two (DS and mobile side by side, English above), Dragon Warrior side by side */
 .cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .cells.aligned { --u: .65px; --fs: calc(24 * var(--u)); --lh: calc(34 * var(--u)); --pad: 8px; grid-template-columns: repeat(2, minmax(0, calc(470 * var(--u) + 2 * var(--pad) + 20px))); }      /* (a language's two versions side by side, the English above: DS and mobile) */
-.cells.dw { --u: 16px; --fs: 16px; --lh: 32px; --pad: 12px; grid-template-columns: calc(22 * var(--u) + 2 * var(--pad) + 20px); }      /* (the English above the translation) */
+.cells.dw { --u: 16px; --fs: var(--u); --lh: calc(2 * var(--u)); --pad: calc(.75 * var(--u)); grid-template-columns: max-content; justify-content: center; }      /* (the English above the translation) */
 .cells.plain { width: min(900px, 70vw); }
 .cell { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; min-width: 0; }
 .cell .cap { font-size: calc(12px * var(--k, 1)); font-weight: 600; color: var(--muted); }
@@ -761,13 +761,15 @@ del { color: var(--dim); }
 .editor .ro .copy.done { color: #2FBF7A; }
 .editor .ro .ro-line { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .editor .ro .ro-who { font-size: calc(12px * var(--k, 1)); color: var(--muted); margin-bottom: 4px; }
-.editor .ro .field-row { min-height: 0; }
 .editor textarea { field-sizing: content; width: 100%; box-sizing: border-box; min-height: calc(3lh + 22px); }      /* (as tall as its text) */
 .editor textarea:focus, .editor input[type=text]:focus { outline: none;
   box-shadow: inset 0 3px 8px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .5), 0 0 0 2px var(--accent); }
 .fields { display: flex; flex-direction: column; gap: 6px; }
-.field-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; }
-.field-row input { min-height: 36px; box-sizing: border-box; width: 100%; padding: 6px 10px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(15px * var(--k, 1)) var(--font); }
+.ftable { display: grid; grid-template-columns: minmax(74px, max-content) minmax(0, 2fr) minmax(0, 3fr); gap: 5px 10px; align-items: center; }      /* (a name's fields: what each is, its English, the translation) */
+.ftable > .small { max-width: 96px; }
+.ftable .ro-line { white-space: pre-wrap; overflow-wrap: anywhere; font: calc(15px * var(--k, 1))/1.4 var(--font); }
+.fcount { min-height: 1em; text-align: right; }
+.editor :is(.fields, .ftable) textarea { min-height: calc(1lh + 18px); padding-block: 8px; }      /* (a name's part, a label: a line, more as it has more) */
 /* the editor's keyboard: what the source holds (names, bubbles...), then the special characters of the place */
 .keyboard { display: flex; flex-direction: column; gap: 10px; }
 .keyboard .krow { display: flex; flex-direction: column; gap: 6px; }
@@ -985,7 +987,7 @@ del { color: var(--dim); }
 .gllens { position: absolute; left: 0; top: 0; width: 180px; height: 180px; border-radius: 50%; pointer-events: none; z-index: 3;
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(0, 0, 0, .35), 0 6px 22px rgba(0, 0, 0, .45); }
 .gllenscv { pointer-events: none; }
-.win.glpop { --fs: 15px; --lh: 1.35; --pad: .7em .9em .6em; position: absolute; left: 0; top: 0; z-index: 3; width: auto; max-width: min(380px, calc(100% - 16px));
+.win.glpop { --u: 1px; --fs: 15px; --lh: 1.35; --pad: .7em .9em .6em; position: absolute; left: 0; top: 0; z-index: 3; width: auto; max-width: min(380px, calc(100% - 16px));
   pointer-events: auto; cursor: auto; user-select: text; }
 .glpop p { margin: 0 0 .35em; }
 .glpop > :last-child { margin-bottom: 0; }
@@ -1072,23 +1074,29 @@ del { color: var(--dim); }
    frame (a red frame: wider than its room). DQ IV-VI: 24-pixel fonts at .545 (the old column, the widest window: a
    battle's 470), a line 34 high, the black window of five strokes; Dragon Warrior: the ROM's letters at their size,
    one line in two, the black window with its white frame. The list scrolls sideways when the hub is narrower. */
-.win { box-sizing: border-box; width: 100%; max-width: 100%; position: relative; color: #FFF; background: #000; overflow-wrap: anywhere; }
-.win.w-dq { font: var(--fs)/var(--lh) "gf-message", var(--font); padding: var(--pad); border-radius: 7px;
-  box-shadow: inset 0 0 0 1px #8A8A8A, inset 0 0 0 2px #CDCDCD, inset 0 0 0 3px #FFF, inset 0 0 0 4px #848484, inset 0 0 0 5px #292929; }
-.win.w-dq.w-menu { font-family: "gf-menu", var(--font); line-height: calc(19 * var(--u)); padding-right: 0; }      /* (SE-GARRIR's line step in the menus: 23.5 x 0.8; the room ends at the frame) */
-/* The menus as the game draws them (its sheets, ui_Button / ui_MenuTexture): a button on its plate (a grey gradient in a light edge), a cell in its window (the frame above),
-   a label whose place is not known with no frame. Where the room counts (a menu, a description's two lines), only what the game shows: the words removed left out. */
+.win { box-sizing: border-box; width: 100%; max-width: 100%; position: relative; color: #FFF; background: #000; overflow-wrap: anywhere;
+  letter-spacing: normal; text-transform: none; text-shadow: none; text-align: left; text-wrap: wrap; text-rendering: geometricPrecision; --mark: #F0C64A; }      /* (the game's own look: nothing of the hub's theme) */
+.win.w-dq { --fpx: max(1px / var(--dpr, 1), round(1.33 * var(--u), 1px / var(--dpr, 1))); font: var(--fs)/var(--lh) var(--gf-message, "gf-message"), var(--font); padding: var(--pad); border: 0 solid transparent; border-radius: calc(5 * var(--fpx));
+  border-image: var(--gwin) 8 fill / calc(8 * var(--fpx)) stretch; image-rendering: pixelated; }      /* (its frame: the game's picture, workshop.js gameFonts, a pixel of it a whole number of the screen's) */
+.win.w-dq.w-menu { font-family: var(--gf-menu, "gf-menu"), var(--font); line-height: calc(19 * var(--u)); padding-right: 0; }      /* (SE-GARRIR's line step in the menus: 23.5 x 0.8; the room ends at the frame) */
+.win.w-port { white-space: pre-wrap; } .win.w-dq.w-port { padding: calc(1.2 * var(--pad)) calc(1.5 * var(--pad)); line-height: calc(24 * var(--u)); }      /* (a port's own text, its spaces kept, its lines further apart) */
+/* The menus as the game draws them (its sheets, ui_Button / ui_MenuTexture): a button on its plate (a grey gradient in a light edge), the others in a window (the frame above). Where the room counts (a menu, a description's two lines), only what the game shows: the words removed left out. */
 .win:is(.fixed, .full) del { display: none; }
-.win.w-dq.w-plate { border-radius: 3px; background: linear-gradient(#585858, #464646 25%, #2B2B2B 62%, #212121 80%, #2E2E2E 94%, #151515);
+.win ins { border-bottom-color: var(--mark); }
+.win del { color: #9A9A9A; }
+.win.w-dq.w-plate { border-radius: 3px; border-image: none; background: linear-gradient(#585858, #464646 25%, #2B2B2B 62%, #212121 80%, #2E2E2E 94%, #151515);
   box-shadow: inset 0 0 0 1px #A9A9A9, inset 0 1px 0 1px #B4B3B3; }
 .win.w-dq.w-in { display: flex; flex-direction: column; justify-content: center; }
-.win.w-dq.w-bare { box-shadow: none; background: transparent; border-radius: 0; }
 .win.w-nes { --px: calc(var(--fs) / 8); font: var(--fs)/var(--lh) "gf-nes", 'IBM Plex Mono', monospace; padding: var(--pad); border-radius: calc(3 * var(--px));
   box-shadow: inset 0 0 0 var(--px) #000, inset 0 0 0 calc(3 * var(--px)) #FCFCFC; }     /* (the game's frame: a line of 2 pixels a pixel inside, at the letters' scale) */
-.win.fixed { white-space: pre; overflow-wrap: normal; }        /* (a name, a label: one line as the game, its overflow seen) */
+.win.fixed { white-space: pre; overflow-wrap: normal; } .win.fixed.soft { white-space: pre-wrap; }        /* (a name, a label: one line as the game, its overflow seen) */
 .win.over { outline: 2px solid #E5484D; outline-offset: 1px; }
 .win .dkey { background: #4A4A4A; border-radius: 3px; box-shadow: 0 0 0 1px #4A4A4A; }      /* a key the game fills (a name, an item, a number) */
-.win .plate { font: 600 calc(11px * var(--k, 1))/1.4 var(--font); color: #B9B9B9; margin-bottom: 2px; }
+/* Who speaks: the tab of the game's message window (230 x 31 of its units, over the window's top edge), the name in the menus' font over a line. */
+.win.w-named { margin-top: calc(31 * var(--u)); }
+.win .plate { --hid: calc(8 * var(--fpx)); position: absolute; left: 0; bottom: calc(100% - 4 * var(--fpx) - var(--hid)); box-sizing: border-box; width: calc(230 * var(--u)); height: calc(31 * var(--u) + 4 * var(--fpx) + var(--hid)); clip-path: inset(0 0 var(--hid) 0);
+  background: #000; border: 0 solid transparent; border-radius: inherit; border-image: inherit; font: var(--fs)/calc(31 * var(--u)) var(--gf-menu, "gf-menu"), var(--font); color: #D8D8D8; text-align: center; white-space: nowrap; }
+.win .plate::after { content: ""; position: absolute; inset: calc(31 * var(--u) + var(--fpx)) calc(10 * var(--u)) auto; height: var(--fpx); background: #FFF; }
 .pages { display: flex; flex-direction: column; gap: 4px; }
 .ctx { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 22px; font-size: calc(12.5px * var(--k, 1)); line-height: 1.4; }      /* (its places side by side) */
 .ctx .cg { display: flex; flex-direction: column; gap: 2px; }
@@ -1701,13 +1709,64 @@ button.gsgood:not(:disabled) { cursor: pointer; } button.gsgood:not(:disabled):i
 .tistage { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .tiphone { position: relative; height: 100%; max-width: 100%; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: #000; box-shadow: 0 0 0 var(--bw) var(--line), 0 18px 48px rgb(0 0 0 / .35); }
 .tiphone canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tiside { flex: none; width: clamp(320px, 38%, 620px); overflow-y: auto; padding: 20px 28px; border-left: var(--bw) solid var(--line); display: flex; flex-direction: column; gap: 24px; }
-.tiside h2.lbl { margin: 0; }
-.tisubs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px; }
-.tisub { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 12px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
-.tisub img { width: 100%; height: 48px; object-fit: contain; border-radius: calc(var(--radius) / 2); background: #46587c; }
+.tiphone { touch-action: none; user-select: none; }
+/* the part chosen on the screen: its frame, its handles (eight to resize it, a round one to turn it), the line in the middle it holds to */
+.tibox { position: absolute; z-index: 2; outline: 1px dashed #FFF; outline-offset: 6px; cursor: move; }
+.tibox::before { content: ""; position: absolute; inset: -7px; border: 1px solid rgb(0 0 0 / .5); pointer-events: none; }
+.tibox:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+.tih { position: absolute; width: 11px; height: 11px; margin: -6px; background: #FFF; border: 1px solid #222; border-radius: 2px; pointer-events: auto; }
+.tih::after { content: ""; position: absolute; inset: -6px; }
+.tih-nw, .tih-n, .tih-ne { top: 0; } .tih-sw, .tih-s, .tih-se { top: 100%; } .tih-e, .tih-w { top: 50%; }
+.tih-nw, .tih-w, .tih-sw { left: 0; } .tih-ne, .tih-e, .tih-se { left: 100%; } .tih-n, .tih-s { left: 50%; }
+.tih-nw, .tih-se { cursor: nwse-resize; } .tih-ne, .tih-sw { cursor: nesw-resize; } .tih-n, .tih-s { cursor: ns-resize; } .tih-e, .tih-w { cursor: ew-resize; }
+.tibox .tih-nw, .tibox .tih-n, .tibox .tih-ne { top: -6px; } .tibox .tih-sw, .tibox .tih-s, .tibox .tih-se { top: calc(100% + 6px); }
+.tibox .tih-nw, .tibox .tih-w, .tibox .tih-sw { left: -6px; } .tibox .tih-ne, .tibox .tih-e, .tibox .tih-se { left: calc(100% + 6px); }
+.tih-turn { left: 50%; top: -28px; border-radius: 50%; cursor: grab; }
+.tih-turn::before { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 11px; background: #FFF; }
+.tiguide { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--accent); pointer-events: none; }
+.tiguide[hidden] { display: none; }
+.tiside { flex: none; width: clamp(340px, 48%, 860px); overflow-y: auto; padding: 20px 28px; border-left: var(--bw) solid var(--line); display: flex; flex-direction: column; gap: 18px; }
+.ticard { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.ticard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ticard h2, .ticard h3, .ticard p { margin: 0; }
+.ticard h3 { font-weight: 600; }
+.tihead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tihead .btn { display: inline-flex; align-items: center; gap: 6px; }
+.tisubs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 10px; }
+.tisub { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 10px; border: var(--bw) solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.tisub img { width: 100%; height: 40px; object-fit: contain; border-radius: calc(var(--radius) / 2); background: #46587c; }
 .tisub:not([aria-checked=true]):hover { border-color: var(--dim); }
 .tisub[aria-checked=true] { background: var(--surface2); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tiwritten { display: flex; flex-direction: column; gap: 10px; }
+.tiwritten[hidden] { display: none; }
+.ticard textarea.inp, .stsec textarea.inp { box-sizing: border-box; width: 100%; min-height: 88px; line-height: 1.45; resize: vertical; }
+.tisource { white-space: pre-line; padding: 8px 12px; border-radius: calc(var(--radius) / 2); background: var(--surface2); }
+.tilook { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; }
+.tilook .field { min-width: 130px; } .tilook .field input[type=range] { height: 40px; }
+.tieffect { display: inline-flex; align-items: center; gap: 8px; }
+.tieffect input[type=range] { width: 90px; }
+.ticol { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.ticol input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ticol .stsw { flex: none; width: 18px; height: 18px; }
+.tilacks { color: var(--bad, #E5484D); }
+.tilacks:empty { display: none; }
+.tinums { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.tinum { display: flex; flex-direction: column; gap: 3px; }
+.tinum .inp { width: 86px; }
+.tikeep { margin-left: 4px; }
+/* a smooth drawing (drawing.js): the title screen behind it, the brush's round */
+.stplane.smooth canvas { image-rendering: auto; }
+.stplane .stbehind { position: absolute; inset: 0; opacity: .75; }
+.stplane .stbehind[hidden] { display: none; }
+.stplane.smooth #st-view { position: relative; } .stplane .stbehind:not([hidden]) + #st-view { background: none; }
+.smacts { flex-direction: row; flex-wrap: wrap; }
+.stplane .stsel .tih { transform: scale(calc(1 / var(--z, 1))); }
+.smring { position: absolute; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 calc(1px / var(--z, 1)) #FFF, 0 0 0 calc(2px / var(--z, 1)) rgb(0 0 0 / .6); }
+.smring[hidden] { display: none; }
+.smval { display: flex; justify-content: space-between; gap: 8px; }
+.smval output { font-weight: 400; color: var(--muted); }
+.smels { grid-template-columns: 1fr; }
+.smels .tisub:hover { border-color: var(--accent); }
 @media (max-width: 900px) { .tiwork { flex-direction: column; overflow-y: auto; } .tiphone { height: 420px; } .tistage { flex: none; } .tiside { width: auto; border-left: 0; border-top: var(--bw) solid var(--line); overflow: visible; } }
 .stside { flex: none; width: 280px; overflow-y: auto; padding: 12px 16px; border-left: var(--bw) solid var(--line); display: flex; flex-direction: column; gap: 16px; }
 .stsec { display: flex; flex-direction: column; gap: 8px; }

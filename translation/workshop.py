@@ -40,10 +40,24 @@ _DIALOG = re.compile(r"@a([^@]*)@b(.*?)(\r?\n@c\d+@)", re.S)
 # Japanese one); its message windows break their lines themselves (CTextAutoReturn) at 410 units (field, shops) or 470
 # (battle). The menus and lists (files b1...) are drawn by Unity with the bitmap font SE-GARRIR (data.unity3d), whose
 # widths the game keeps in FONTINFO1.dat to size them.
-SPECIALS = "«»œŒæÆÉÈÊËÀÂÇÎÏÔÙÛÜŸ–—♪♫★☆яиЯИдД"     # what the editor offers, where the place's font has it
-_LINE = {"talk": 410, "battle": 470}                       # a line is shorter than this
+# What the editor offers beside the keyboard, where the font of the place has it: the language's letters that a keyboard hardly gives, the signs, the game's own.
+LETTERS = {"fr": "ÉÈÊËÀÂÇÎÏÔÙÛÜŸŒÆœæ", "de": "ÄÖÜß„“‚‘", "es": "ÁÉÍÓÚÜÑ¡¿", "it": "ÀÈÉÌÒÙ", "pt": "ÁÂÃÀÇÉÊÍÓÔÕÚ"}
+SIGNS, GAME_SIGNS = "«»“”‘’–—•°×½¼¾", "♪♫★☆♛▼ⒸⒹⓅяиЯИдД"
+# The DS's own signs, which its font draws and the phone writes otherwise: what they say (the figures: read at the same texts of the phone).
+DS_SIGNS = {"ⓚⓛ": "—", "ⓗ": "‘", "ⓘ": "’", "ⓙ": "'", "ⓕ": "“", "ⓖ": "”", "ⓓ": ";", "Ⓠ": "♪", "Ⓡ": "♫", "⒦": " ", "⑪": "G", "⑫": "HP", "⑬": "MP", "⑭": "LV", "⑮": "Exp.", "⑯": "E", "⑰": "+", "⑱": "P",
+            "⑴": "G", "⑵": "PV", "⑶": "PM", "⑷": "NV.", "⑸": "Exp.", "⑹": "E", "⑺": "+", "⑻": "P"}
+_DS_SIGN = re.compile("|".join(DS_SIGNS))
 _BATTLE = {4: ("b0801000",), 5: ("b0801000",), 6: ("b0801000", "b0802000")}
 _MENU_FONT = {}
+# The window a menu text shows in, in the hub's words: win.<its name>, but those the hub names already, or that go by one name.
+_WINDOWS = {"SlimeRace": "mg.race", "SlimeTouch": "mg.touch", "Sugoroku": "mg.tnt", "BattleSlime": "mg.slimopolis", "Contest": "mg.contest", "Curling": "mg.curling", "FightStadium": "mg.arena", "Dama": "tip.job",
+            "MonG": "gl.svc.keeper", "MonsG": "gl.svc.keeper", "Museum": "music.mobile.dq5.30", "BlackSmith": "sfx.mobile.dq6.111", "ChangeName": "win.ChangeName", "TargetCharaList": "win.TargetCharaList",
+            "NENE": "win.TorunekoMiseban", "Network": None}
+
+
+def window_word(name):
+    """What the hub calls a window of the game (a key of its texts), or None."""
+    return next((w for start, w in _WINDOWS.items() if name.startswith(start)), "win." + name)
 
 
 def _text_places(n):
@@ -65,6 +79,11 @@ def _rooms_file(n):
 
 
 _LABEL = re.compile(r"([^@]*)((?:@\d[^@]*)+)@", re.S)
+
+
+def ds_shown(text):
+    """A text of the DS as it is read there: its own signs as plain ones (DS_SIGNS)."""
+    return _DS_SIGN.sub(lambda m: DS_SIGNS[m.group()], text or "")
 
 
 def split_form(text, like=""):
@@ -95,12 +114,15 @@ def split_form(text, like=""):
 #   the hub's language; %0 before one (the game puts its first letter in capital): {Hero}, {Name}; the form keeps
 #   "names": {token: code}, those of the English too;
 # - %3 at the start and %4 at the end of a narration (a wider window; each bubble between them: "wrap"), %0 at the
-#   start with no name after it: kept aside ("lead", "tail"); another %0 not before a name: ^.
+#   start with no name after it: kept aside ("lead", "tail"); another %0 not before a name: ^;
+# - " ;", the line break of a label: a new line ("break": how the English writes it); "$", where a long name may be cut: ‧.
 _VAR = re.compile(r"%([A-Z]\d*)%X|%Y|%Z")
 _NAMES = re.compile(r"(%0)?(%a\d{5,6})")
 _TOKEN = re.compile(r"\{([^{}\n]+)\}")
 _LEAD = re.compile(r"^(?:\s*(?:%3|%0(?!%a)))+")
 _TAIL = re.compile(r"%4\s*$")
+CUT = "‧"
+_LABEL_BREAK = r"[ \t]*\r?\n?[ \t]*;|\r?\n"
 WORDS = {"name": "name", "hero": "hero", "number": "number"}
 NUMBERS = {"0430", "0770", "0810", "0820", "0821", "0822", "0823", "0824", "0825", "0826", "0827", "0828", "0829",
            "0840", "0850", "0860"}                       # (the patch's NUMERIC_VARS: names that are numbers)
@@ -215,6 +237,10 @@ def hide_codes(form, english="", words=None):
     en_conds = [m.group(1) for m in _VAR.finditer(english) if m.group(1)]
     if conds or en_conds:
         out["conds"], out["conds_en"] = conds or en_conds, en_conds
+    if out["kind"] == "fields":                         # (a label's line break, " ;" or a new line as its English has it: typed as a new line)
+        own = next((m for m in re.finditer(r"([^\s;])?(" + _LABEL_BREAK + ")", english) if m.group(1) != "-"), None)
+        out["break"] = " ;" if not own or own.group(2) == ";" and (own.group(1) or "").isalnum() else own.group(2)
+        out["fields"] = [[n, re.sub(_LABEL_BREAK, "\n", v).replace("$", CUT)] for n, v in out["fields"]]
     return out
 
 
@@ -261,6 +287,8 @@ def _show_variants(texts, form):
 
 def show_codes(form):
     """The form with the codes of its text again (the inverse of hide_codes)."""
+    if "break" in form:
+        form = {k: v for k, v in form.items() if k != "break"} | {"fields": [[n, re.sub(r"(-?)[ \t]*\r?\n[ \t]*", lambda m: "-;" if m[1] else form["break"], v.strip("\r\n")).replace(CUT, "$")] for n, v in form["fields"]]}      # (after a hyphen: no space)
     if not any(k in form for k in ("conds", "names", "lead", "tail", "wrap", "caret")):
         return form
     pieces = _pieces(form)
@@ -330,6 +358,31 @@ def _menu_font(base):
     return _MENU_FONT[stamp]
 
 
+# A text of the hub (its interface's packs) told by its key, in the language the page or the workbook is in: {@win.Equip}, {@dw.at.row|row=2|column=5}.
+HUB_WORD = re.compile(r"\{@([\w.]+)((?:\|\w+=[^|}]*)*)\}")
+
+
+def hub_words(text, texts):
+    """A text with its {@…} replaced by the hub's texts (`texts`: {key: text} of a language)."""
+    def one(m):
+        out = texts.get(m[1], m[1])
+        for k, v in re.findall(r"(\w+)=([^|}]*)", m[2]):
+            out = out.replace("{%s}" % k, v)
+        return out
+    return HUB_WORD.sub(one, text)
+
+
+def dw_word(text, **values):
+    """Where a text of Dragon Warrior shows, as the text of the hub that says it: its key is the English of ports/dw/text_contexts.json and texts.py (the places: the maps')."""
+    key = _DW_PLACES.get(text) or "dw.at." + re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+    return "{@%s}" % "|".join([key] + ["%s=%s" % v for v in values.items()])
+
+
+_DW_PLACES = {"Tantegel Castle": "gl.map.tantegel", "Tantegel throne room": "gl.map.tantegel_throne", "Tantegel cellar": "gl.map.tantegel_cellar", "Brecconary": "gl.map.brecconary",
+              "Garinham": "gl.map.garinham", "Kol": "gl.map.kol", "Rimuldar": "gl.map.rimuldar", "Cantlin": "gl.map.cantlin", "Staff of Rain shrine": "gl.map.rain_shrine",
+              "Rainbow Drop shrine": "gl.map.rainbow_shrine"}
+
+
 class Project:
     def __init__(self, game, language):
         self.game, self.language = game, language
@@ -365,34 +418,38 @@ class Project:
         self._final, self._rooms, self._fonts, self._levels, self._was = {}, {}, None, {}, None
         self.words = dict(WORDS)                            # the words of the hub's language for the names (hide_codes)
 
+    def file_label(self, f):
+        """What a file of texts holds: a text of the hub (hub_words), by the first letters of its name (games/catalog.json "files", the longest)."""
+        kind = "port" if f == "port" else next((self.file_names[f[:n]] for n in range(len(f), 1, -1) if f[:n] in self.file_names), None)
+        return "{@file.%s}" % kind if kind else ""
+
     def where(self, key):
-        """Where a text shows, to read at a glance: [{title, lines}]. DQ IV-VI: its file's kind, then who speaks
-        (@who.npc: an anonymous character, @who.narration: nobody; a name the game puts: its code). Dragon Warrior
-        (tools/text_contexts.json of the port, "what: place, who at x,y; ..." | ...): what, then one line per
-        character (place · who (x, y)); without a what, the place or who (before the first comma), then the rest; else its
-        window."""
+        """Where a text shows, to read at a glance: [{title, lines}], in texts of the hub (hub_words). DQ IV-VI: its file's kind, then who speaks
+        (who.npc: an anonymous character, who.narration: nobody; a name the game puts: its code) or the windows a menu text shows in (win.…). Dragon Warrior
+        (text_contexts.json of the port, "what: place, who at x,y; ..." | ...; the English of the dw.at.… texts): what, then one line per
+        character (place · who (x, y)); else its window."""
         if self.method == "official-alignment":
             m = re.match(r"@a([^@]*)@b(.*)", self.source[key], re.S)
-            who = (m.group(1) or ("@who.npc" if m.group(2).lstrip().startswith("*:") else "@who.narration")) if m else ""
-            return [{"title": self.file_names.get(self._file(key), ""), "lines": [who] if who else []}]
-        out = []
+            who = (m.group(1) or ("{@who.npc}" if m.group(2).lstrip().startswith("*:") else "{@who.narration}")) if m else ""
+            rooms = self._menu_rooms() if self.adv and key.startswith("b1") else {}
+            shown = dict.fromkeys(window_word(p["window"]) for p in rooms.get(key) or rooms.get(key.split("#")[0]) or ())
+            return [{"title": self.file_label(self._file(key)), "lines": [who] if who else ["{@%s}" % w for w in shown if w]}]
+        out, at = [], dw_word
         for part in [x.strip() for x in self.contexts.get(key, "").split(" | ") if x.strip()]:
             title, sep, rest = part.partition(": ")
             entries = [x.strip() for x in (rest if sep else part).split("; ") if x.strip()]
             found = [re.fullmatch(r"(.+?), (.+?) at (\d+),(\d+)", e) for e in entries]
-            if sep:
-                out.append({"title": title, "lines": ["%s · %s (%s, %s)" % m.groups() if m else e for e, m in zip(entries, found)]})
-                continue
-            for e, m in zip(entries, found):                # (no "what": who or where, then the rest below)
-                n = re.fullmatch(r"((?:[^(,]|\([^)]*\))+), (.+)", e)
-                title, line = (m.group(1), "%s (%s, %s)" % m.groups()[1:]) if m else n.groups() if n else (e, "")
-                if out and out[-1]["title"] == title:
-                    out[-1]["lines"] += [line] if line else []
+            for e, m in zip(entries, found):                # (without a "what": the place, then who)
+                who = "%s (%s, %s)" % (at(m[2]), m[3], m[4]) if m else ""
+                head, line = (at(title), [f"{at(m[1])} · {who}" if m else at(e)]) if sep else (at(m[1]), [who]) if m else (at(e), [])
+                if out and out[-1]["title"] == head:
+                    out[-1]["lines"] += line
                 else:
-                    out.append({"title": title, "lines": [line] if line else []})
+                    out.append({"title": head, "lines": line})
         where = self.info.get(key, {}).get("where") or ""
-        n = re.fullmatch(r"((?:[^(,]|\([^)]*\))+), (.+)", where)     # (a window: which, then where in it)
-        return out or ([{"title": n.group(1), "lines": [n.group(2)]} if n else {"title": where, "lines": []}] if where else [])
+        n = re.fullmatch(r"(.+?)(?:, row (\d+), column (\d+)|, ((?:line|part) \d .+))?", where)     # (a window: which, then where in it)
+        line = at("row {row}, column {column}", row=n[2], column=n[3]) if n and n[2] else at(n[4]) if n and n[4] else ""
+        return out or ([{"title": at(n[1]), "lines": [line] if line else []}] if n else [])
 
     def context(self, key):
         """Where a text shows, as a list of lines (where(), its titles and lines in order)."""
@@ -415,7 +472,7 @@ class Project:
                 tab = struct.unpack_from("<65536I", self.font, 28)
                 width = lambda v: (v & 0x7F) - 2 if v & 0x80 else v       # (TextCanvas::PutChar: a glyph marked 0x80 is 2 narrower)
                 msg = {chr(c): width(v >> 24) for c, v in enumerate(tab) if v >> 24}
-                msg["\u00a0"] = msg.get(" ", 5)                     # (the patch gives it the space's glyph)
+                msg["\u00a0"], msg[" "] = msg.get(" ", 5), 6         # (the patch gives it the space's glyph; the engine has a space of its own)
                 try:
                     patched, added = self.P["add_russian_letters"](self.font, b"")
                     ptab = struct.unpack_from("<65536I", patched, 28)
@@ -430,14 +487,14 @@ class Project:
         """The marks the game takes in a text besides those its source holds (the editor's keyboard offers both). DQ IV-VI,
         a message: a new bubble and a pause (not in the bar of a description), a line break where the patch keeps it
         (wrap_like: a message of a dialog window whose English breaks its lines; elsewhere the game breaks them itself);
-        a label: a line break where the English has one. Dragon Warrior, a dialog: a line break, the ▼ waiting for a
+        a label: a line break where the English has one; a name: where it may be cut. Dragon Warrior, a dialog: a line break, the ▼ waiting for a
         button, the hero's name, the other blank, the indent."""
         if self.method != "official-alignment":
             return ["newline", "wait", "hero", "indent", "blank"] if self.info.get(key, {}).get("kind") == "dialog" else []
         file, src = key.split("#")[0], self.source[key]
         if not file.startswith("b0"):
-            return ["newline"] if "\n" in re.sub(r"\r?\n@c\d+@$", "", src) else []
-        if self.P["DESC_FILE_RE"].match(file + ".mpt"):
+            return (["newline"] if re.search(r"[\n;]", src) else []) + (["cut"] if file in self.NAMES else [])
+        if self._described(key):
             return []
         out = ["bubble", "pause"]
         m = _DIALOG.fullmatch(src)
@@ -496,6 +553,8 @@ class Project:
         message (its window 410 wide, battle 470, narration 430), a description (the bar, 385 wide, 2 lines), a menu
         text (a button: its room and its height, "height"; a cell of a window: its room; "label", not exact: a place not
         known, the widest English beside it). Dragon Warrior: a dialog 22 letters a line, a window's text its letters."""
+        if key.startswith(sources.PORT):                    # (a port's own text: in its menus, as wide as they let it)
+            return {"kind": "port", "width": 22 if self.method == "from-scratch" else 410, "lines": None, "exact": False}
         if self.method != "official-alignment":
             info = self.info.get(key, {})
             if info.get("kind") == "dialog":
@@ -505,7 +564,7 @@ class Project:
                     "lines": (limit + per - 1) // per if per and limit else (1 if limit else None)}
         file, src = key.split("#")[0], self.source[key]
         if file.startswith("b0"):
-            if self.P["DESC_FILE_RE"].match(file + ".mpt"):
+            if self._described(key):
                 return {"kind": "desc", "width": 385, "lines": 2, "exact": True}
             if file in _BATTLE.get(self.n, ()):
                 return {"kind": "battle", "width": 470, "lines": None, "exact": True}
@@ -548,16 +607,20 @@ class Project:
         return self._charset
 
     def specials(self, key):
-        """The special characters the editor offers for a text: those the font of the place where it shows has
-        (messages: English.font; menus and lists: SE-GARRIR; a name, shown in both, both). Dragon Warrior: none."""
-        if self.method != "official-alignment":
+        """The special characters the editor offers for a text, [the language's letters, the signs, the game's own]: those the font of the place where it shows has
+        (messages: English.font; menus and lists: SE-GARRIR; a name, shown in both, both; Dragon Warrior: what the port draws)."""
+        if self.method == "official-alignment":
+            f = self.fonts()
+            msg = set(f["message"])
+            menu = set(f["menu"]) if f["menu"] is not None else {c for c in msg if ord(c) <= 0xFF}   # (the menus' widths: Latin-1)
+            file = key.split("#")[0]
+            ok = msg if file.startswith("b0") else (msg & menu if file in self.NAMES else menu)
+        elif self.game == "nes/dq1":
+            ok = _dw_letters()
+        else:
             return []
-        f = self.fonts()
-        msg = set(f["message"])
-        menu = set(f["menu"]) if f["menu"] is not None else {c for c in msg if ord(c) <= 0xFF}   # (the menus' widths: Latin-1)
-        file = key.split("#")[0]
-        ok = msg if file.startswith("b0") else (msg & menu if file in self.NAMES else menu)
-        return [c for c in SPECIALS if c in ok]
+        letters = LETTERS.get(self.language[:2], "")
+        return [[c for c in of if c in ok] for of in (letters, [c for c in SIGNS if c not in letters], GAME_SIGNS)]
 
     def _engine(self):
         """The patch's texts (build_patch.Texts) from the player's ROM and APK; None without them."""
@@ -577,10 +640,9 @@ class Project:
 
     def measure(self, key, text):
         """How wide what the text says is in the font of its place, as the game counts it, against the room of that
-        place (never against the text it translates): {width, max, over, lines, max_lines, exact}; DQ IV-VI only. A message
-        whose English has line breaks: its widest line, as the patch breaks it, against the line of its window (shorter than
-        410 units, battle 470; descriptions: 385, as the patch breaks them, and two lines); the game breaks the others
-        itself, as a port does its own texts ("auto": they always fit). A label, in the menus' font: against the room of its
+        place (never against the text it translates): {width, max, over, lines, max_lines, exact}; DQ IV-VI only. A message: the
+        game breaks its lines itself (CTextAutoReturn, whatever line breaks it has), as a port does its own texts ("auto": they
+        always fit; a description too when its English has no line break); a description: its lines of 385 units, as the patch breaks them, against the two of its bar. A label, in the menus' font: against the room of its
         place in the game ("room") and its lines ("room_lines"); its place not known, against the widest English beside it
         ("wider", not exact)."""
         if not self.adv or text is None:
@@ -589,33 +651,36 @@ class Project:
         f = self.fonts()
         m = _DIALOG.fullmatch(text)
         src = _DIALOG.fullmatch(self.source[key])
-        if key.startswith(sources.PORT) or m and src and not re.search(r"\r?\n", src.group(2)):
-            return {"auto": True, "over": None}
         file = key.split("#")[0]
+        if key.startswith(sources.PORT) or m and not (src and self._described(key) and re.search(r"\n.*\S", src.group(2))):
+            return {"auto": True, "over": None}
         if m:
             count = lambda t: P["text_width"](t, lambda c: f["message"].get(c, 0))
-            width = lambda t: count(widest_sides(t, count))
-            desc = bool(P["DESC_FILE_RE"].match(file + ".mpt"))
-            if self.source[key].startswith("@a"):           # the lines as the patch breaks them
-                try:
-                    m = _DIALOG.fullmatch(P["wrap_like"](text, self.source[key], self.adv, own=True, flow=desc,
-                                                         wide_cap=P["DESC_CAP"] if desc else P["DIALOG_CAP"])) or m
-                except Exception:
-                    pass
+            m = _DIALOG.fullmatch(self.given(key, text)) or m
             lines = re.split(r"\r?\n", m.group(2))
-            cap = 385 if desc else _LINE["battle" if file in _BATTLE.get(self.n, ()) else "talk"] - 1
-            most = max(2, len(re.split(r"\r?\n", src.group(2)))) if desc and src else None        # (a few of the English have three)
-            over = "wide_line" if any(width(x) > cap and re.search(r"%[XYZ]", x) for x in lines) else "room_lines" if most and len(lines) > most else None
-            return {"width": max(width(x) for x in lines), "max": cap, "over": over, "exact": True, **({"lines": len(lines), "max_lines": most} if most else {})}
+            most = max(2, len(re.split(r"\r?\n", src.group(2))))        # (a few of the English have three)
+            return {"width": max(count(widest_sides(x, count)) for x in lines), "max": 385, "over": "room_lines" if len(lines) > most else None, "exact": True, "lines": len(lines), "max_lines": most}
         if not file.startswith("b1"):
             return None
         place = self.place(key)
         w, lines = self._said(text, place and place["width"])
-        if place:                                           # its button or cell in the game: its room, and the lines a button has
-            over = "room" if w > place["width"] else "room_lines" if lines > place.get("lines", lines) else None
-            return {"width": w, "max": place["width"], "over": over, "lines": lines, "max_lines": place.get("lines"), "exact": True}
+        if place:                                           # its button or cell in the game: its room (to the pixel), and the lines a button has
+            room = round(place["width"])
+            over = "room" if w > room else "room_lines" if lines > place.get("lines", lines) else None
+            return {"width": w, "max": room, "over": over, "lines": lines, "max_lines": place.get("lines"), "exact": True}
         most = self._rooms["near"][key]
         return {"width": w, "max": most, "over": "wider" if w > most else None, "exact": False}
+
+    def given(self, key, text):
+        """A text as the patch gives it to the game (DQ IV-VI's messages: its own line breaks; the game then breaks what is too wide)."""
+        if self.method != "official-alignment" or not self.adv or not text or not key.startswith("b0"):
+            return text
+        desc = self._described(key)
+        return self.P["wrap_like"](text, self.source[key], self.adv, own=True, flow=desc, wide_cap=self.P["DESC_CAP" if desc else "DIALOG_CAP"])
+
+    def _described(self, key):
+        """A description, in the two lines of its bar (its file's: DESC_FILE_RE; what someone says there is a message)."""
+        return bool(self.P["DESC_FILE_RE"].match(key.split("#")[0] + ".mpt")) and not re.match(r"@a(?:[^@]+@b|@b\s*\*:)", self.source[key])
 
     def _said(self, text, room=None):
         """(the width of the widest line of what a menu shows of a text, in the menus' font; its lines). A "$" is never drawn: a line too long for its room is cut there, with a hyphen."""
@@ -717,7 +782,7 @@ class Project:
 
     def _form(self, key, text):
         """The form the translator fills for a text: its own codes when it says something in the shape of the English
-        (a message, a label, a name; a label or a name with as many fields takes the English's codes: @4 of the DS
+        (a message, a label, a name; a label takes the English's code: @4 of the DS
         becomes @1), else the English's codes with nothing in them but what the text says. The words typed never take
         the place of a code."""
         if self.method != "official-alignment":                # (the English's final line breaks: kept out of the box)
@@ -725,8 +790,8 @@ class Project:
             return {"kind": "raw", "text": text[:-len(end)] if end and text.endswith(end) else text, **({"end": end} if end else {})}
         src = split_form(self.source[key])
         f = split_form(text, self.source[key])
-        if content(text) and f["kind"] == src["kind"] == "fields" and len(f["fields"]) == len(src["fields"]):
-            return {**src, "fields": [[n, v] for (n, _), (_, v) in zip(src["fields"], f["fields"])]}   # the English's codes (@4 -> @1)
+        if content(text) and f["kind"] == src["kind"] == "fields" and len(f["fields"]) == len(src["fields"]) == 1:
+            return {**src, "fields": [[src["fields"][0][0], f["fields"][0][1]]]}   # the English's code (@4 -> @1)
         if content(text) and (f["kind"] == src["kind"] or src["kind"] not in ("dialog", "fields")):
             return f
         said = content(text)
@@ -775,27 +840,32 @@ class Project:
         said = [k for k in keys if content(self.official.get(k, ""))]
         return min(said, key=lambda k: (k.split("#")[0] != file, abs(int(k.split("#")[1]) - n), k), default=None)
 
-    def row(self, key):
-        origin, text = self.result(key)
-        e = fields(self.pack.texts.get(key))
-        ref = self._ref(key)
+    def found(self, key, text, origin="own", measure=None):
+        """The checks of a text at its place, saved or being typed: [(level, code, values)]."""
         mine = text if origin == "own" else None
-        measure = self.measure(key, text)
-        found = checks.check(self.method, self.source[key], mine, self.info.get(key), measure if mine else None)
+        found = checks.check("port" if key.startswith(sources.PORT) else self.method, self.source[key], mine, self.info.get(key), measure if mine else None)
         if key not in self.empty and origin == "official" and not content(text):   # the official says nothing, the English does
             found.append(("potential", "official_empty", {}))
         bad = self.unshown(key, text) if origin != "source" else []
         if bad:
             found.append(("problem", "chars", {"chars": " ".join(bad)}))
+        return found
+
+    def row(self, key):
+        origin, text = self.result(key)
+        e = fields(self.pack.texts.get(key))
+        ref = self._ref(key)
+        measure = self.measure(key, text)
+        found = self.found(key, text, origin, measure)
         who = re.match(r"@a([^@]*)@b", text) or re.match(r"@a([^@]*)@b", self.source[key])
         self._levels[key] = {lv for lv, _, _ in found} | ({"note"} if e.get("note") else set())     # (the checks filter)
         return {"key": key, "file": key.split("#")[0] if "#" in key else key.split(".")[0],
-                "english": self.english.get(key, ""), "translation": self.state[key], "source": self.source[key], "origin": origin, "text": text,
-                "official_key": ref, "official_en": self.official_en.get(ref, "") if ref else "",
-                "official": self.official_text(ref, key) if ref else "", "who": who.group(1) if who else "",
+                "english": self.english.get(key, ""), "translation": self.state[key], "source": self.source[key], "origin": origin, "text": text, "given": self.given(key, text),
+                "official_key": ref, "official_en": ds_shown(self.official_en.get(ref, "")) if ref else "",
+                "official": ds_shown(self.official_text(ref, key)) if ref else "", "who": who.group(1) if who else "",
                 "plain_en": _plain(self.canon(self.official_en.get(ref, ""))) if ref else "", "plain_source": _plain(self.canon(self.source[key])),
                 "note": e.get("note", ""), "edits": e.get("edits", []),
-                "checks": [{"level": lv, "code": c, "values": v, "message": checks.message(c, v)} for lv, c, v in found],
+                "checks": found_json(found),
                 "measure": measure, "zone": self.zone(key), "length": len(text) if self.method == "from-scratch" else None, "info": self.info.get(key, {}),
                 "context": self.context(key), "where": self.where(key),
                 "names": {c: t for t, c in name_tokens([self.source[key], text, self.official_text(ref, key) if ref else ""], self.words).items()}
@@ -804,7 +874,7 @@ class Project:
     # --- the screen's questions ---
     def files(self):
         count = Counter(self._file(k) for k in self.keys)
-        return [{"id": f, "label": self.file_names.get(f, ""), "count": n} for f, n in count.items()]
+        return [{"id": f, "label": self.file_label(f), "count": n} for f, n in count.items()]
 
     # the name files a key of a text can draw from, by kind (the previews show a name the translator picks)
     VALUE_FILES = {"official-alignment": {"character": "b1001000", "monster": "b1002000", "item": "b1000000", "spell": "b1003000", "place": "b1007000"},
@@ -827,7 +897,7 @@ class Project:
             f = split_form(text or "")
             if f["kind"] != "fields":
                 return {"4": content(text or "")}
-            return {n: re.sub(r"\s+", " ", re.sub(r" ?;|\$", " ", v)).strip() if n in "1467" else v for n, v in f["fields"]}
+            return {n: re.sub(r"\s+", " ", re.sub(r" ?;", " ", v.replace("$", ""))).strip() if n in "1467" else v for n, v in f["fields"]}
         out = {}
         for kind, file in files.items():
             seen, names = set(), []
@@ -908,11 +978,11 @@ class Project:
         return key.split("#")[0] if self.method == "official-alignment" else key.split(".")[0]
 
     def _hay(self, key):
-        """What a search looks in, as the list shows it: the key, its context, the English (DS and mobile), the official
+        """What a search looks in, as the list shows it: the key, the English (DS and mobile), the official
         text, the translation and its note (case and non-breaking spaces aside)."""
         e = fields(self.pack.texts.get(key))
         ref = self._ref(key)
-        parts = [key, " ".join(self.context(key)), self.official_en.get(ref, "") if ref else "", self.source[key],
+        parts = [key, self.official_en.get(ref, "") if ref else "", self.source[key],
                  self.official.get(ref, "") if ref else "", self.result(key)[1], e.get("note", "")]
         return " ".join(parts).replace("\u00a0", " ").lower()
 
@@ -1058,6 +1128,10 @@ class Project:
         return int(100 * sum(1 for s in self.state.values() if s != "to do") / max(1, len(self.keys)))
 
 
+def found_json(found):
+    return [{"level": lv, "code": c, "values": v, "message": checks.message(c, v)} for lv, c, v in found]
+
+
 def _checks_file(game, language):
     return sources.CACHE / game / f"{language}-checks.pickle"
 
@@ -1194,11 +1268,15 @@ class Workshop:
 
     # --- Excel (translation/excel.py) ---
     def measure(self, game, language, key, text):
-        """The width of a text being typed (a form or a text), against the room of its place, and that text in the
+        """The width of a text being typed (a form or a text), against the room of its place, its checks, and that text in the
         game's notation."""
         p = self.project(game, language)
-        text = join_form(text) if isinstance(text, dict) else text
-        return {**(p.measure(key, text) or {}), "text": text}            # (the text as the game takes it: the viewer's window shows it as typed)
+        try:
+            text = join_form(text) if isinstance(text, dict) else text
+        except ValueError:                                                # (variants not closed yet)
+            return {"text": None}
+        m = p.measure(key, text)
+        return {**(m or {}), "text": text, "given": p.given(key, text), "checks": found_json(p.found(key, text, measure=m))}            # (the text as the game takes it: the viewer's window shows it as typed)
 
     def excel_export(self, game, language, path, labels, progress=None):
         from . import excel

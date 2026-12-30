@@ -184,6 +184,7 @@ LIST = (
     # --- the difficulty: locked from the start of the adventure, at its hardest at the end ---
     ("hard_exp", 20, ("end", "hard_exp")),
     ("hard_gold", 15, ("end", "hard_gold")),
+    ("hard_casino", 10, ("end", "hard_casino")),
     ("hard_party", 25, ("end", "hard_party")),
     ("hard_enemies", 25, ("end", "hard_enemies")),
     ("hard_encounters", 15, ("end", "hard_encounters")),
@@ -194,17 +195,21 @@ LIST = (
     ("ch_no_armor", 25, ("end", "no_armor")),
     ("ch_no_items", 20, ("end", "no_items")),
     ("ch_no_magic", 25, ("end", "no_magic")),
-    ("ch_permadeath", 40, ("end", "permadeath")),
-    ("ch_leader_down", 30, ("end", "leader_down")),
     ("ch_no_church", 20, ("end", "no_church")),
     ("ch_no_bank", 10, ("end", "no_bank")),
+    ("ch_leader_down", 30, ("end", "leader_down")),
+    ("ch_permadeath", 40, ("end", "permadeath")),
+    ("ch_speedrun", 10, ("end", "speedrun")),
     # --- the randomizer: each mode to the end ---
     ("rd_items", 20, ("end", "rd_items")),
     ("rd_loot", 15, ("end", "rd_loot")),
-    ("rd_encounters", 20, ("end", "rd_encounters")),
-    ("rd_bosses", 15, ("end", "rd_bosses")),
     ("rd_shops", 15, ("end", "rd_shops")),
     ("rd_spells", 15, ("end", "rd_spells")),
+    ("rd_encounters", 20, ("end", "rd_encounters")),
+    ("rd_boss_encounters", 25, ("end", "rd_boss_encounters")),
+    ("rd_bosses", 15, ("end", "rd_bosses")),
+    ("rd_two_bosses", 30, ("end", "rd_two_bosses")),
+    ("rd_musics", 5, ("end", "rd_musics")),
 )
 # the sections of the list shown: the achievement each one begins with
 SECTIONS = {"prologue": "chapter_1", "castle_escape": "chapter_2", "old_man_finn": "chapter_3", "oojam": "chapter_4", "village": "chapter_5",
@@ -283,20 +288,21 @@ def reached(kind, facts):
     return False
 
 
-DIFFICULTY_HARD = {"hard_exp": ("exp_rate", 0.5), "hard_gold": ("gold_rate", 0.5), "hard_party": ("party_damage_rate", 1.5),
+DIFFICULTY_HARD = {"hard_exp": ("exp_rate", 0.5), "hard_gold": ("gold_rate", 0.5), "hard_casino": ("casino_rate", 0.5), "hard_party": ("party_damage_rate", 1.5),
                    "hard_enemies": ("enemy_damage_rate", 0.5), "hard_encounters": ("encounter_rate", 1.5)}
 DRAGON_GOD = 4
-RANDOMIZER_MODES = {"rd_items": "items", "rd_loot": "loot", "rd_encounters": "encounters", "rd_bosses": "bosses", "rd_shops": "shops", "rd_spells": ("spell_levels", "spell_order")}
-
+RANDOMIZER_MODES = {"rd_items": "items", "rd_loot": "loot", "rd_shops": "shops", "rd_spells": ("spell_levels", "spell_order"), "rd_encounters": "encounters",
+                    "rd_boss_encounters": "boss_encounters", "rd_bosses": "bosses", "rd_two_bosses": "two_bosses", "rd_musics": "musics"}
 
 
 def _mode_on(randomizer, mode):
     """A randomizer mode on in its settings (`mode`: a setting, or several: one of them)."""
     return any((randomizer or {}).get(m) for m in ((mode,) if isinstance(mode, str) else mode))
 
+
 def ends(locked_difficulty, challenges, randomizer, deaths, played, hero_level, zenith_sword):
     """The "end" conditions an adventure meets when Psaro is defeated: its difficulty kept locked (None otherwise), its challenges
-    {name: "on" / "abandoned"}, its randomizer's settings {mode: value} ({}: none), its wipe-outs, its play time (seconds; None: unknown), the
+    {name: "on" / "abandoned"} (its speedrun too), its randomizer's settings {mode: value} ({}: none), its wipe-outs, its play time (seconds; None: unknown), the
     hero's level, whether someone holds the Zenithian sword."""
     met = set()
     d = locked_difficulty

@@ -66,7 +66,8 @@ BUILTIN_QUAD = 10210                # path id of Unity's built-in "Quad" mesh (1
 QUAD_V = np.array([(-0.5, -0.5, 0.0), (0.5, -0.5, 0.0), (-0.5, 0.5, 0.0), (0.5, 0.5, 0.0)], np.float32)
 QUAD_UV = np.array([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)], np.float32)
 QUAD_TRI = np.array([(0, 3, 1), (3, 0, 2)], np.int64)
-FBX_SHADERS = ('Custom/ImdChara', 'Custom/Effect0')            # the shaders of the "fbx/c<number>" models
+SHADED = ('Custom/ImdShadeChara', 'Custom/ImdShadeChara2')          # lit by a light of their material's own (DQ V, VI: the rocks to push, the seals, the big dragon, Estark on his throne); the second one in the Transparent queue
+FBX_SHADERS = ('Custom/ImdChara', 'Custom/Effect0') + SHADED            # the shaders of the "fbx/c<number>" models
 PREFAB_SHADERS = FBX_SHADERS + ('Custom/DssaCharaTransparent',)          # prefabs of the orthographic layer (DQ V's Slime Touch)
 PREFAB_PREFIX = 'prefab1_'          # cache of the other prefabs (Data.prefab_model)
 BUILTIN_PLANE = 10209               # path id of Unity's built-in "Plane" mesh in "unity default resources" (10 x 10 units in XZ, 11 x 11 vertices): not in the game's data, c2000 uses it
@@ -502,13 +503,14 @@ class Data:
         # color and same alpha blending, but ZWrite off, Cull Off, Transparent+300 queue: the rings and waves of battle attacks; states read from the shader in the data pack);
         # one texture, one scale and one offset per material (Glace c10 to c12 and Gigalame c20 have two textures, c3 two offsets) = one triangle GROUP per submesh;
         # several renderers in one model (Gigaglace c13 to c15, Tornade c16): their bones are laid end to end; a non-skinned mesh follows its node (rigid bone, bind pose = identity)
-        tex = {}; tex_names = {}; tfmt = {}; shaders = set(); P, UVS, UV0, BIS, BWS, groups, binds, bones = [], [], [], [], [], [], [], []; nv = 0
+        tex = {}; tex_names = {}; tfmt = {}; shaders = set(); P, NS, UVS, UV0, BIS, BWS, groups, binds, bones = [], [], [], [], [], [], [], [], []; nv = 0
         for node, rend, mflt in rendered:
             if mflt is not None and mflt.m_FileID != 0 and mflt.m_PathID == BUILTIN_QUAD:          # Unity's built-in Quad (DQ V's Slime Touch "gameover_p"): 1 x 1 in XY, centered
                 v, uv0, tri_list = QUAD_V.copy(), QUAD_UV.copy(), [QUAD_TRI.ravel()]; n = len(v); mesh = None
             else:
                 mesh = (rend.m_Mesh if mflt is None else mflt).deref_parse_as_object(); h = MeshHandler(mesh); h.process()
                 v = np.array(h.m_Vertices, np.float32).reshape(-1, 3); n = len(v); uv0 = np.array(h.m_UV0, np.float32).reshape(n, -1)[:, :2]; tri_list = h.get_triangles()
+            normals = np.array(h.m_Normals, np.float32).reshape(n, -1)[:, :3] if mesh is not None and h.m_Normals is not None else np.zeros((n, 3), np.float32)
             bi = np.array(h.m_BoneIndices, np.int64).reshape(n, -1) if mesh is not None and h.m_BoneIndices is not None else np.zeros((n, 1), np.int64)
             bw = np.array(h.m_BoneWeights, np.float32).reshape(n, -1) if mesh is not None and h.m_BoneWeights is not None else np.ones((n, 1), np.float32)       # a single bone per vertex: weight 1 ("rigid" mesh, the dragon's case)
             if mflt is None:
@@ -518,22 +520,23 @@ class Data:
             off = len(bones); bones += bones_r; binds.append(bind_r)
             for si, tri in enumerate(tri_list):
                 mref = rend.m_Materials[min(si, len(rend.m_Materials) - 1)]
-                sh = mref.deref_parse_as_object().m_Shader.deref_parse_as_object().m_ParsedForm.m_Name
+                mat = mref.deref_parse_as_object(); sh = mat.m_Shader.deref_parse_as_object().m_ParsedForm.m_Name
                 if sh not in allowed: raise ValueError('unsupported shader: %s' % sh)
-                shaders.add(sh)
+                shaders.add(sh); own = {k: (c.r, c.g, c.b, c.a) for k, c in mat.m_SavedProperties.m_Colors}
                 key, scale, offset, col = self._texture(mref, tex, tex_names, tfmt)[:4]          # (Material.mainTextureScale / Offset: c103 shifts the light band by 0.16 in v)
                 if key is None or key == WHITE_TEX: raise ValueError('textures: %s' % key)          # (3D model without texture: refused as before, the white texture is only used for map scenery)
                 tri = np.array(tri, np.int64).reshape(-1, 3); used = np.unique(tri)          # (only the submesh's vertices: its UVs have their own scale / offset)
-                P.append(v[used]); UV0.append(uv0[used]); UVS.append(uv0[used] * np.array(scale, np.float32) + np.array(offset, np.float32))          # (Unity UV: uv * scale + offset; the texture repeats)
+                P.append(v[used]); NS.append(normals[used]); UV0.append(uv0[used]); UVS.append(uv0[used] * np.array(scale, np.float32) + np.array(offset, np.float32))          # (Unity UV: uv * scale + offset; the texture repeats)
                 BIS.append(bi[used] + off); BWS.append(bw[used]); gt = np.searchsorted(used, tri) + nv; nv += len(used)
-                groups.append({'tex': tex[key], 'tri': gt, 'node': node, 'mat': si, 'col': tuple(float(x) for x in col), 'st': (float(scale[0]), float(scale[1]), float(offset[0]), float(offset[1]))})          # one group per material slot: the clips animate each slot's color and texture placement
+                groups.append({'tex': tex[key], 'tri': gt, 'node': node, 'mat': si, 'col': tuple(float(x) for x in col), 'st': (float(scale[0]), float(scale[1]), float(offset[0]), float(offset[1])),
+                               'light': [own[k] for k in ('_LDir', '_LColor', '_Ambient', '_Emission')] if sh in SHADED else None})          # one group per material slot: the clips animate each slot's color and texture placement
         if len(shaders) != 1: raise ValueError('several shaders: %s' % sorted(shaders))
         w = max(x.shape[1] for x in BIS)
         pad = lambda a: np.pad(a, ((0, 0), (0, w - a.shape[1])))          # (rendered with 1 or 4 bones per vertex: weight 0 beyond)
         v = np.concatenate(P); uv = np.concatenate(UVS); uv_raw = np.concatenate(UV0); bi = np.concatenate([pad(x) for x in BIS]); bw = np.concatenate([pad(x) for x in BWS])
         bind = np.concatenate(binds); tri_indices = np.concatenate([g['tri'] for g in groups])
         clips = {}
-        for cref in comps['Animation'].read().m_Animations:
+        for cref in comps['Animation'].read().m_Animations if 'Animation' in comps else ():          # (a rock, a seal: no animation)
             if not getattr(cref, 'm_PathID', 0): continue                      # (an empty slot in the Animation component's list: c1003 has one)
             c = cref.deref_parse_as_object()
             if getattr(c, 'm_Compressed', False): raise ValueError('unsupported compressed animation (%s)' % c.m_Name)
@@ -553,7 +556,7 @@ class Data:
             ends = [k[2][-1] for k in cb if k[2]] + [k[4][-1] for k in mc]
             clips[c.m_Name] = {'dur': max(ends or [0.0]), 'wrap': int(c.m_WrapMode), 'curves': cb, 'mcurves': mc}          # (length = the last key of ALL its curves: Réflexion c103 has only material curves)
         res = {'names': names, 'parent': parent, 'pos': pos, 'rot': rot, 'scl': scl, 'v': v, 'uv': uv, 'uv0': uv_raw, 'bi': bi, 'bw': bw, 'tri': tri_indices, 'bind': bind, 'bones': bones,
-               'tex': groups[0]['tex'], 'groups': groups, 'clips': clips, 'shader': next(iter(shaders))}
+               'tex': groups[0]['tex'], 'groups': groups, 'clips': clips, 'shader': next(iter(shaders)), 'n': np.concatenate(NS)}
         with open(f + '.tmp', 'wb') as fh: pickle.dump(res, fh, protocol=4)
         os.replace(f + '.tmp', f)
         return res
@@ -622,7 +625,7 @@ class Data:
             if os.path.exists(fp):
                 try: entries = json.load(open(fp, encoding='utf-8'))
                 except Exception: entries = None
-                if entries is not None and ('maps' not in entries or 'plans' not in entries or 'effects' not in entries or 'fbx' not in entries): entries = None            # old list (French keys, or without the map window plans, the effect textures or the list of 3D models): rebuilt
+                if entries is not None and ('maps' not in entries or 'plans' not in entries or 'effects' not in entries or 'fbx' not in entries or 'shaded' not in entries): entries = None            # old list (French keys, or without the map window plans, the effect textures or the list of 3D models): rebuilt
             if entries is not None:
                 failures = set(entries.get('failures', []))
                 if all(os.path.exists(os.path.join(self.cache, f)) or n in failures for _, n, f in self._elements(entries)): self._purge_old(); return       # everything already ready
@@ -632,7 +635,7 @@ class Data:
                 entries = {'maps': sorted(n[:-4] for n in go if n.endswith('.fld')),
                          'sheets': sorted(str(int(n[1:])) for n in tx if re.fullmatch(r'h\d+', n)),
                          'monsters': sorted(n for n in tx if re.fullmatch(r'm\d{3}', n)), 'effects': sorted(n for n in tx if re.fullmatch(r'm\d{4}', n)), 'plans': sorted(n for n in tx if re.fullmatch(r'[a-z0-9]+_map\d|dsdq4wmap\d+|dq5ds_wmap\d+', n)),
-                         'fbx': sorted((str(int(n[1:])) for n in go if re.fullmatch(r'c\d{4}', n)), key=int), 'failures': []}
+                         'fbx': sorted((str(int(n[1:])) for n in go if re.fullmatch(r'c\d{4}', n)), key=int), 'shaded': True, 'failures': []}
             failures = set(entries.get('failures', []))
             t_start = time.time(); n_done = 0
             self.log('Preparing the cache in the background (once only, about a minute and a half; the game stays playable)...')

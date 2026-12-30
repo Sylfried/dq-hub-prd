@@ -10,7 +10,7 @@ This repository contains **no content from the games**: no ROM, no APK, no game 
 
 | Component | Where | License |
 |---|---|---|
-| Kenney "Input Prompts" 1.1 (key and gamepad button pictures, www.kenney.nl); four key pictures (Shift, Alt, Alt Gr, Ctrl) assembled from Kenney's own blank key and letters; the left stick's four directions made from the right stick's | `ports/dq456/assets/input_prompts/` | CC0 1.0 (public domain; `LICENSE.txt` in that folder) |
+| Kenney "Input Prompts" 1.1 (gamepad button pictures, www.kenney.nl); the left stick's four directions made from the right stick's | `ports/dq456/assets/input_prompts/` | CC0 1.0 (public domain; `LICENSE.txt` in that folder) |
 | Flags of the countries (PNG renders of the Wikipedia flags from the npm package [svg-country-flags](https://github.com/hjnilsson/country-flags) 1.2.10, reduced to 120 x 80 pixels) and their English names (`flags.txt`) | `ports/dq456/assets/flags/` | Public domain |
 | [Barlow](https://github.com/jpt/barlow) (Jeremy Tribby), font of the achievement cards | `ports/fonts/` | SIL Open Font License 1.1 (`OFL.txt` in that folder) |
 | Misaki Gothic (Num Kadoma), Japanese font of the menus of Dragon Quest (Famicom) | `ports/dw/fonts/` | its own free licence (`MISAKI.txt` in that folder) |

@@ -19,7 +19,7 @@ from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.formula import ArrayFormula
 
-from .workshop import join_form, split_form
+from .workshop import hub_words, join_form, split_form
 
 HEAD = PatternFill("solid", fgColor="1F3864")
 YOURS = PatternFill("solid", fgColor="FFF2CC")
@@ -138,7 +138,7 @@ def export(project, path, labels, progress=None):
         if progress:
             progress(i / len(files))
         keys = [k for k in project.keys if project._file(k) == f["id"]]
-        ws = wb.create_sheet(_sheet_name(f["id"], f["label"], used))
+        ws = wb.create_sheet(_sheet_name(f["id"], hub_words(f["label"], labels), used))
         ws.append(heads)
         for i, w in enumerate(widths):
             ws.column_dimensions[chr(65 + i)].width = w
@@ -146,7 +146,7 @@ def export(project, path, labels, progress=None):
             c.font, c.fill, c.alignment = Font(b=True, color="FFFFFF"), HEAD, Alignment(wrap_text=True, vertical="center")
         for r, k in enumerate(keys, start=2):
             row = project.row(k)
-            context = "\n".join(labels.get(x[1:], x) if x.startswith("@") else x for x in row["context"])
+            context = hub_words("\n".join(row["context"]), labels)
             mine = editable(project, k)
             mine = cell_text(form_of(project, mine, k)) if mine else ""
             if aligned:
@@ -197,6 +197,8 @@ def read(project, path):
             if like["kind"] == "dialog" and not current:
                 like = {**like, "body": ""}
             value = str(value).replace("\r\n", "\n")
+            if current and value == cell_text(form_of(project, current, key)).replace("\r\n", "\n"):      # (as it was exported)
+                continue
             if "\r\n" in cell_text(form_of(project, current or project.source[key], key)):    # the line ends of the game's text
                 value = value.replace("\n", "\r\n")
             try:

@@ -138,21 +138,16 @@ async function gameInfo(key, fresh) {
   return LIB.info[key];
 }
 
-// (the game set up and launched: a ring on its button until its window shows; no window over the page)
-async function playGame(key, language, btn, slot = 0) {
-  const v = $("vid"); if (v) v.pause();
-  const ring = btn && document.createElement("span");
-  if (btn) { ring.className = "jspin"; ring.setAttribute("aria-hidden", "true"); btn.append(ring); btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+// (a game set up and launched, whatever its mode: the loading screen the hub itself starts with, until the game's window shows, its first picture ready: ports/hub_window.py)
+async function playGame(key, language, slot = 0) {
+  if ($("hub-screen")) return;
+  const v = $("vid"), info = await gameInfo(key); if (v) v.pause();
+  hubScreen("launch.game", { game: versionOf(info, language).title || info.title });
   try {
-    await runJob("play", { game: key, code: language, ...(slot ? { slot } : {}) }, t("play.in", { lang: inSentence(langName(language)) }), true, true, !!btn);
+    await runJob("play", { game: key, code: language, ...(slot ? { slot } : {}) }, "", true, true);
     APP.settings = await api("settings");
-    toast(t("launched"));
-  } catch (e) {
-    if (!btn) throw e;
-    toast(e.message, true);
-  } finally {
-    if (btn) { ring.remove(); btn.disabled = false; btn.removeAttribute("aria-busy"); }
-  }
+    await new Promise((r) => setTimeout(r, 1500));          // (the hub's window hides behind the game's: its page back meanwhile)
+  } catch (e) { toast(e.message, true); } finally { $("hub-screen").remove(); }
 }
 
 async function provideFiles(g, version) {
@@ -405,10 +400,10 @@ const SHEET = {
     $("main-l").innerHTML = r ? `<span class="two"><span class="strong">${esc(t("play.continue"))}</span><span class="cap">${esc(resumeText(r))}</span></span>` : esc(m.label);
     $("main").onclick = async () => {
       if (m.act === "provide") { if (await provideFiles(info, m.version)) this.refresh(info); return; }
-      await playGame(info.key, code, $("main"), r ? r.slot : 0);
+      await playGame(info.key, code, r ? r.slot : 0);
     };
     $("main-title").hidden = !r;
-    $("main-title").onclick = () => playGame(info.key, code, $("main-title"));
+    $("main-title").onclick = () => playGame(info.key, code);
   },
   // The game's parts one click away, under its sheet: what each holds and how much of it is found
   tiles() {

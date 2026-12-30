@@ -43,7 +43,6 @@ CLEAR_DETAIL = N_('history.favorites_kept')
 CLEAR_CHOICES = ((N_('history.clear_dialogues'), 'dialogues'), (N_('history.clear_battles'), 'battles'), (N_('history.clear_all'), None))
 TRASH = (200, 70, 60)                                               # trash of an element when hovered
 TRASH_OFF = (70, 70, 70)                                            # grayed trash of a favorite (a favorite cannot be deleted: unstar it first)
-BOX_SCALE = 1.12                 # enlargement of the game windows relative to H / 800 (= window.UI_ZOOM): the history box has the size of a game dialogue box on screen
 TEXT_SCALE = 1.09                     # one pixel of the original font (SE-GARRIR) = 1.09 interface units in the game's message canvas (measured: a line of 371 font pixels = 407 screen pixels at scale 1.008; the layout header states 1.105, the engine rounds the advances)
 EMPTY_MESSAGES = {'dialogues': N_('history.no_dialogue_yet'), 'battles': N_('history.no_battle_yet')}
 EMPTY_FAVORITES = {'dialogues': N_('history.no_favorite_dialogue_uncheck_favorites'),
@@ -157,8 +156,8 @@ class Box:
     MARGINS = 120.0                              # (in units of k) margins of the history window around the box: left, star column, scrollbar
 
     def scale_factor(self, H, W, k):
-        """Pixels per unit: that of the game windows (H / 800 x BOX_SCALE), reduced so that the box, its star column and the margins fit in the viewer window."""
-        return max(0.3, min(H / 800.0 * BOX_SCALE, (W - 40 * k - self.MARGINS * k) / self.WIDTH))
+        """Pixels per unit: that of the game windows (H / 800), reduced so that the box, its star column and the margins fit in the viewer window."""
+        return max(0.3, min(H / 800.0, (W - 40 * k - self.MARGINS * k) / self.WIDTH))
 
     def base(self, rank):
         """Distance from the baseline of line `rank` (0, 1, 2...) to the top of the frame, units."""

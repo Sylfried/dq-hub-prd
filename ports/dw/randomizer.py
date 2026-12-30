@@ -41,7 +41,7 @@ EQUIPMENT, TOOLS = tuple(x for x in range(17) if x not in ERDRICK_EQUIPMENT), (0
 STATS, NEW_SPELL_LEVELS = (1, 0x20CD), (3, 0x2AE9)
 SPELL_LEVELS = (3, 4, 7, 9, 10, 12, 13, 15, 17, 19)
 ENEMIES = tuple(range(0x26))
-MODES = ("enemies", "bosses", "items", "shops", "spells")
+MODES = ("items", "shops", "spells", "enemies", "bosses", "musics")
 # the musics (InitMusicSFX's), by theme: the dungeons' eight levels are one, the fight's beginning and its return too
 THEMES = ((0x02,), (0x03,), (0x04,), (0x05,), tuple(range(0x06, 0x0E)), (0x0E, 0x18), (0x0F,))
 
@@ -206,4 +206,4 @@ def modes(settings):
     """The modes a randomizer's settings play (achievements)."""
     s = settings or {}
     return {m for m, on in (("enemies", s.get("enemies")), ("bosses", s.get("bosses")), ("items", s.get("items")),
-                            ("shops", s.get("shops")), ("spells", s.get("spell_levels") or s.get("spell_order"))) if on}
+                            ("shops", s.get("shops")), ("spells", s.get("spell_levels") or s.get("spell_order")), ("musics", s.get("musics"))) if on}

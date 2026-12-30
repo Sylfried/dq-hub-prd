@@ -106,10 +106,10 @@ def rotate(requested, dx, height_px, invert_gd=False, maximum=180.0):
 
 
 # ---- F1 info block
-def info_zone(width_px, height_px, column, ui_zoom, ui_pos='center'):
+def info_zone(width_px, height_px, column, ui_pos='center'):
     """F1 info block (location, settings, performance): (side, available width); the side is 'right' by default (top right of the screen), 'left' if the interface column occupies the right.
-    The width is the free margin next to the interface column (portrait 450 x 800, enlarged by ui_zoom; `column` false: no game windows, the whole screen), so as not to hide its windows; at least 260 pixels."""
-    col_width = 450 * height_px / 800.0 * ui_zoom
+    The width is the free margin next to the interface column (portrait 450 x 800; `column` false: no game windows, the whole screen), so as not to hide its windows; at least 260 pixels."""
+    col_width = 450 * height_px / 800.0
     if column and ui_pos == 'right': return 'left', int(max(260, width_px - col_width - 16))
     if column and ui_pos == 'left': return 'right', int(max(260, width_px - col_width - 16))
     if column: return 'right', int(max(260, (width_px - col_width) / 2 - 16))

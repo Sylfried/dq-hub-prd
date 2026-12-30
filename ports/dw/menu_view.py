@@ -18,7 +18,7 @@ from pyglet import gl
 from . import game, wide
 from .core.ppu import NES_COLOURS
 from .font import Font
-from .language import text as _text, tr
+from .language import text as _text, tr, words
 
 WHITE = (*NES_COLOURS[0x30], 255)
 GRAY = (128, 128, 128, 255)               # a line that cannot be used now
@@ -39,7 +39,7 @@ def _wrap(text, width, separator=" "):
             lines += _wrap(part, width) if len(part) > width else [part]
         return lines
     lines, line = [], ""
-    for word in text.split(separator):
+    for word in words(text) if separator == " " else text.split(separator):
         candidate = f"{line}{separator}{word}" if line else word
         if len(candidate) <= width or not line:
             line = candidate

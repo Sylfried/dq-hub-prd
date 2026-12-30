@@ -62,6 +62,21 @@ def ortho_logo(loc, half_width, game):
     return out
 
 
+def moved_piece(P, piece, place):
+    """Vertices P (n, 5: u, v, x, y, z) of the title's logo, its piece `piece` (where it is in the picture, from 0 to 1, then on the phone's screen) drawn at `place` on that screen, the others as they
+    are. (v: from the bottom, below 0, in DQ IV.)"""
+    import numpy as np
+    u0, v0, u1, v1, x0, y0, x1, y1 = piece; Q = np.array(P, np.float32, copy=True).reshape(-1, 6, 5)          # (two triangles a piece)
+    u, v = Q[:, :, 0], np.abs(Q[:, :, 1])
+    mine = (np.abs(u.min(1) - u0) < 0.004) & (np.abs(u.max(1) - u1) < 0.004) & (np.abs(v.min(1) - v0) < 0.004) & (np.abs(v.max(1) - v1) < 0.004)
+    for q in (Q[k] for k in np.nonzero(mine)[0]):
+        for of, at, (a, b), (s0, s1), (t0, t1) in ((q[:, 0], 2, (u0, u1), (x0, x1), (place[0], place[2])), (np.abs(q[:, 1]), 3, (v0, v1), (y0, y1), (place[1], place[3]))):
+            f = (of - a) / (b - a); was, want = s0 + f * (s1 - s0), t0 + f * (t1 - t0)          # (on the phone's screen)
+            i, j = int(np.argmin(f)), int(np.argmax(f))
+            q[:, at] = q[i, at] + (want - was[i]) / (was[j] - was[i]) * (q[j, at] - q[i, at])
+    return Q.reshape(-1, 5)
+
+
 def prepare(apk_folder, cache, log=print):
     """Extracts from the APKs (only once) the images and text specific to the pre-game. -> True if everything is in the cache. Without UnityPy or without an APK: False (the game does without)."""
     res = resources(); dest = {n: os.path.join(cache, n) for n in res}
@@ -141,7 +156,8 @@ class Logos:
 class TitleTouch:
     """TapToStart (window type 73): blinking "Touchez l'ecran" and copyright line. Counts game frames (30 Hz).
     Without the engine's CountReset message (code 0), the first display only happens after c_firstWait frames (TT_WAITS); with it, it starts right away and the copyright stays fully opaque."""
-    def __init__(self, image0, files):
+    def __init__(self, image0, files, places=None):
+        self.places = places or {}                                # {picture: where it is on the phone's screen (450 x 800)}, those moved or of another size (language_files.title_screen)
         self.first_wait, self.cp_first, self.cp_second = TT_WAITS.get(GM.profile().key, TT_WAITS['dq4'])
         self.begin = image0; self.acc = TT_ACC; self.alpha = 0.0; self.first = True; self.waiting = self.first_wait
         self.alpha_c = 0.0; self.state_c = 0; self.sprites = {}; self.files = files
@@ -173,9 +189,18 @@ class TitleTouch:
         import pyglet
         for name_str, alpha, w, h, x, y in (('taptostart', self.alpha, TT_L, TT_H, cx, cy - TT_BOTTOM * ui_scale), ('copyright', self.alpha_c, CP_L, CP_H, cx, CP_TOP * ui_scale)):
             if alpha <= 0.001 or name_str not in self.files: continue
-            sp = self.sprites.get(name_str)
-            if sp is None: sp = self.sprites[name_str] = pyglet.sprite.Sprite(pyglet.image.load(self.files[name_str]))
-            sp.update(x=x - w * ui_scale / 2, y=y - h * ui_scale / 2, scale_x=w * ui_scale / sp.image.width, scale_y=h * ui_scale / sp.image.height)
+            if name_str in self.places:          # (from the screen's middle, from its bottom edge: as the game's own)
+                x0, y0, x1, y1 = self.places[name_str]; w, h = x1 - x0, y1 - y0
+                x = cx + ((x0 + x1) / 2 - 225) * ui_scale; y = cy - ((y0 + y1) / 2 - 400) * ui_scale if name_str == 'taptostart' else (800 - (y0 + y1) / 2) * ui_scale
+            size, sp = (max(1, round(w * ui_scale)), max(1, round(h * ui_scale))), self.sprites.get(name_str)
+            if sp is None or sp.shown_at != size:          # (a picture finer than the screen: reduced by Pillow, the sprite would leave pixels out; an empty pixel around it: nothing of an edge comes back at the other)
+                from PIL import Image, ImageOps
+                with Image.open(self.files[name_str]) as im: im = im.convert('RGBA')
+                if size[0] < im.width: im = im.resize(size, Image.LANCZOS)
+                around = ImageOps.expand(im, 1, (0, 0, 0, 0)).transpose(Image.FLIP_TOP_BOTTOM)
+                sp = self.sprites[name_str] = pyglet.sprite.Sprite(pyglet.image.ImageData(around.width, around.height, 'RGBA', around.tobytes(), pitch=around.width * 4)); sp.shown_at = size; sp.ink = im.size
+            kx, ky = size[0] / sp.ink[0], size[1] / sp.ink[1]
+            sp.update(x=round(x - size[0] / 2) - kx, y=round(y - size[1] / 2) - ky, scale_x=kx, scale_y=ky)
             sp.opacity = int(round(255 * min(1.0, alpha))); sp.draw()
 
 

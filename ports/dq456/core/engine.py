@@ -922,6 +922,7 @@ class Engine:
     cheats = challenges = None               # Dragon Quest IV's cheats and challenges (core/cheats.py, core/challenges.py), made with the engine
     battle_heal = False                      # option "HP and MP restored at the end of a battle" (false = like the game): see _battle_end_heal
     battle_revive = 0                        # option "Allies revived at the end of a battle" (0 = like the game, 1 with 1 HP, 2 with all their HP): see _battle_end_revive
+    told_fight = False                       # the last battle was started by a script (a boss, the story's fights; the mimics too), not met at random: a scene follows it (Encount::brew's caller)
     battle_lost = False                      # the last battle ended with the party wiped out (Global::endBattle's argument: _battle_end_hooks)
     excellent_moves = 0                      # excellent moves landed since the engine started (_battle_end_hooks; core/progress.py)
     casino_events = None                     # what the casino did for the achievements, in order (_casino_watch_hooks; core/progress.py takes them)
@@ -1974,6 +1975,7 @@ class Engine:
                 self._brew = None
                 lr = uc.reg_read(c.XREG[30]); forced = lr in self.forced_brews
                 if not forced and lr not in self.random_brews: return
+                self.told_fight = forced
                 p = self._encounters_plan()
                 if not p: return
                 e = uc.reg_read(c.XREG[0]); state, = struct.unpack('<I', c.mem(L + RNG_STATE, 4)); zone, = struct.unpack('<i', c.mem(e + ENCOUNT_ZONE, 4))
@@ -2012,6 +2014,7 @@ class Engine:
                 self._brew = None
                 lr = uc.reg_read(c.XREG[30]); is_forced = lr in self.forced_brews
                 if not is_forced and lr not in self.random_brews: return
+                self.told_fight = is_forced
                 if self.force_next is not None: self._brew = {'asked': _groups_asked(self.force_next), 'e': uc.reg_read(c.XREG[0])}; self.force_next = None; return
                 p = self._encounters_plan()
                 if not p: return
@@ -2685,6 +2688,11 @@ class Engine:
         else: self._read_world()
         self.frames += 1
         return pkt
+
+    def party_fallen(self):
+        """In a battle: is nobody of the party left standing outside the wagon (the battle is lost)?"""
+        c = self.core; f = c.export('_ZN6status18PartyStatusUtility28getAliveCountOutsideCarriageEv') or c.export('_ZN6status11PartyStatus28getAliveCountOutsideCarriageEv')
+        return bool(f) and not c.call(f, c.export('_ZN6status7g_PartyE'), label='getAliveCountOutsideCarriage') & 0xffffffff
 
     def _battle_end_heal(self):
         """Option "HP and MP restored at the end of a battle" (`battle_heal`, false = like the game). When the battle part ends (battle won, fled or lost: the game has already given its experience and its

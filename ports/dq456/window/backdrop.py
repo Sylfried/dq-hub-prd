@@ -5,16 +5,17 @@ portrait screen: beside the phone's column (the edges of their world, often blac
 
 How: after each frame of a town or of the world map, the scene (without the interface) is copied at a quarter of the window size (a blit, cheap); the last copy is the place the player has just
 left. On the first frame of a mini-game it is blurred once (Gaussian, on the CPU) and drawn over the whole window in place of the black, under the mini-game's picture, the windows and the fades.
-Only when the background of the screen is black (clear color black, no `BackColor` gradient). No copy yet (a savestate loaded straight into the casino): black, as before.
-A battle is drawn as the phone shows it, in the phone's column (battle_column), over the place it began in, blurred; its black fades and its first effect uncover that place too, never black."""
+Only when the background of the screen is black (clear color black, no `BackColor` gradient). A savestate made there keeps it (backdrop_saved); no copy: black.
+A battle is drawn in the picture the phone gives it (battle_frame), over the place it began in, blurred; its black fades and its first effect uncover that place too, never black."""
 import ctypes
+import io
 import numpy as np
 import pyglet
 from pyglet import gl
 from ports.dq456.render import gl_errors as GE
 from PIL import Image, ImageFilter
 from ports.dq456.core import engine as ENGINE
-from ports.dq456.window.constants import TITLE_MAP, ASPECT_PORTRAIT
+from ports.dq456.window.constants import TITLE_MAP, ASPECT_PORTRAIT, CB_ASPECT, CB_VIEW_H, CB_VIEW_Y
 from ports.dq456.render.screen_blur import ScreenBlur
 from ports.dq456.core import phone_scenes as PS
 
@@ -54,7 +55,7 @@ def blurred(rgb, radius=BACKDROP_BLUR):
 
 class BackdropMixin:
     phone = False                              # the normal game (window/game.py): nothing of this, the phone's black
-    backdrop_fbo = None; backdrop_copy = None; backdrop_size = None; backdrop_serial = 0; backdrop_tex = None; backdrop_built = 0; backdrop_vl = None; screen_blur = None; backdrop_off = False; overlay_tr = None
+    backdrop_fbo = None; backdrop_copy = None; backdrop_size = None; backdrop_serial = 0; backdrop_tex = None; backdrop_rgb = None; backdrop_built = 0; backdrop_vl = None; screen_blur = None; backdrop_off = False; overlay_tr = None
     parchment_tex = None; parchment_vl = None; parchment_missing = False
 
     def _blur_window(self):
@@ -90,12 +91,13 @@ class BackdropMixin:
 
     def _overlay_update(self, e):
         """The transition of a screen laid over the game, updated once a frame: {'phase': 'open' / 'close', 'seen', 'f0'} or None. Open: from the Global::start* that
-        opens it until its own fade-in is over; close: from the black fade-out that starts in it until the place's fade-in is over."""
+        opens it until its own fade-in is over; close: from the black fade-out that starts in it until the place's fade-in is over. 'battle': one that ends, 'black' when what follows is not the
+        place it began in (the party has fallen, a script goes on): the game's own black, nothing blurred."""
         try: self._overlay_hooks()
         except Exception as ex: self._overlay_hooked = getattr(self.engine, 'core', None); print('overlay screens: %s' % ex, flush=True)
         over = e.part in OVERLAY_PARTS or e.part == ENGINE.PART_BATTLE or bool(self._slime_touch_up()); fd = e.fade; st = self.overlay_tr; frames = self.engine.frames
         if getattr(self, 'overlay_opening', False): self.overlay_opening = False; st = {'phase': 'open', 'seen': over, 'f0': frames}
-        elif st is None and over and fade_black(fd) and fd['end'] >= 0.99 and fd['a'] < 0.99: st = {'phase': 'close', 'seen': False, 'f0': frames}
+        elif st is None and over and fade_black(fd) and fd['end'] >= 0.99 and fd['a'] < 0.99: st = {'phase': 'close', 'seen': False, 'f0': frames, 'battle': e.part == ENGINE.PART_BATTLE, 'black': e.part == ENGINE.PART_BATTLE and (self.engine.told_fight or self.engine.party_fallen())}
         if st is not None:
             if (st['phase'] == 'open') == over: st['seen'] = True
             if (st['seen'] and fd['a'] <= 0.004 and fd['end'] <= 0.01) or frames - st['f0'] > TRANSITION_STEPS: st = None
@@ -104,10 +106,13 @@ class BackdropMixin:
 
     def _overlay_fade(self, e, fd, background):
         """A black fade of such a transition drawn as a blur instead: what is drawn blurred `a` much, darkened to the backdrop's light on the place's side.
-        True when it replaced the fade (nothing else to draw)."""
+        True when it replaced the fade (nothing else to draw). Back from a battle: the blurred place, then at once the place."""
         st = self._overlay_update(e) if not background else self.overlay_tr
-        if self.phone or st is None or not fade_black(fd) or e.part == ENGINE.PART_BATTLE: return False          # (a battle's own: _paint_fade)
+        if self.phone or st is None or not fade_black(fd) or e.part == ENGINE.PART_BATTLE or st.get('black'): return False          # (a battle's own: _paint_fade)
         if background or fd['a'] <= 0.004: return True
+        if st.get('battle'):
+            if fd['a'] > 0.999: self._paint_backdrop()
+            return True
         over = e.part in OVERLAY_PARTS or bool(self._slime_touch_up()); a = min(float(fd['a']), 1.0)
         if self.screen_blur is None: self.screen_blur = ScreenBlur()
         self.screen_blur.apply(*self.get_framebuffer_size(), lum=1.0 if over else 1.0 - (1.0 - BACKDROP_LUM) * a, mix=a)
@@ -143,24 +148,25 @@ class BackdropMixin:
         if self.screen_blur is None: self.screen_blur = ScreenBlur()
         self.screen_blur.apply(*self.get_framebuffer_size(), edges=v)
 
-    def battle_column(self, size=None):
-        """(x, y, w, h), in pixels of a drawing area W x H (the window by default), of the phone's portrait screen in the window: the column a battle is drawn in, None when the window is no wider."""
+    def battle_frame(self, size=None):
+        """(x, y, w, h), in pixels of a drawing area W x H (the window by default), of the picture a battle is drawn in: about 4:3, as large as the window allows; the normal game, at the phone's
+        place and size (SceneCamera.SetViewAndCenterY)."""
         W, H = size or self.get_framebuffer_size()
-        w = int(round(ASPECT_PORTRAIT * H))
-        return None if w >= W else ((W - w) // 2, 0, w, H)
+        if self.phone: a = W / H / ASPECT_PORTRAIT; return 0, round(H * (1 - (1 - CB_VIEW_Y) * a)), W, round(H * CB_VIEW_H * a)
+        w = min(W, round(H * CB_ASPECT)); h = min(H, round(w / CB_ASPECT))
+        return (W - w) // 2, (H - h) // 2, w, h
 
     def _battle_place(self):
-        """The place a battle began in, blurred, over the whole drawing area: beside the battle's column, behind its first effect, between the place and the battle (black without a copy of it)."""
+        """The place a battle began in, blurred, over the whole drawing area: around the battle's picture, behind its first effect, between the place and the battle (black without a copy of it)."""
         gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear()
         gl.glViewport(0, 0, *self.get_framebuffer_size()); self._paint_backdrop()
 
     def _battle_sides(self):
-        """Beside the battle's column, once it is drawn: the place it began in, blurred (without a copy of it: _blur_sides)."""
-        column = self.battle_column()
-        if column is None or self._backdrop_texture() is None: return
-        x, _, w, H = column; W = self.get_framebuffer_size()[0]
-        gl.glEnable(gl.GL_SCISSOR_TEST)
-        for x0, x1 in ((0, x), (x + w, W)): gl.glScissor(x0, 0, x1 - x0, H); self._paint_backdrop()
+        """Around the battle's picture, once it is drawn: the place it began in, blurred (black without a copy of it)."""
+        x, y, w, h = self.battle_frame(); W, H = self.get_framebuffer_size()
+        gl.glClearColor(0.0, 0.0, 0.0, 1.0); gl.glEnable(gl.GL_SCISSOR_TEST)
+        for band in ((0, 0, x, H), (x + w, 0, W - x - w, H), (x, 0, w, y), (x, y + h, w, H - y - h)):
+            if band[2] > 0 and band[3] > 0: gl.glScissor(*band); gl.glClear(gl.GL_COLOR_BUFFER_BIT); self._paint_backdrop()
         gl.glDisable(gl.GL_SCISSOR_TEST)
 
     def _blur_sides(self, e):
@@ -175,34 +181,44 @@ class BackdropMixin:
             if inner >= 1.0: return
             if self.screen_blur is None: self.screen_blur = ScreenBlur()
             self.screen_blur.apply(W, H, lum=PS.SIDES_LUM, sides=(inner, PS.SIDES_FEATHER), stretch=False); return
-        if e.part not in ENGINE.PHONE_SCENE_PARTS and not (e.part == ENGINE.PART_BATTLE and self._backdrop_texture() is None): return          # (a battle: only without a copy of the place it began in)
+        if e.part not in ENGINE.PHONE_SCENE_PARTS: return
         W, H = self.get_framebuffer_size()
         inner = ASPECT_PORTRAIT * H / max(1.0, float(W))
         if inner >= 1.0: return
         if self.screen_blur is None: self.screen_blur = ScreenBlur()
         self.screen_blur.apply(W, H, lum=BACKDROP_LUM, sides=(inner, SIDES_FEATHER))
 
-    def _backdrop_forget(self):
-        """Savestate loaded: the copy belonged to the game before the load."""
-        self.backdrop_serial = 0
+    def _backdrop_forget(self, saved=None):
+        """Savestate loaded: the copy belonged to the game before the load; the one it was made with (`saved`: backdrop_saved) takes its place."""
+        self.backdrop_serial = self.backdrop_built = 0
+        if saved: self.backdrop_serial = 1; self._backdrop_show(np.asarray(Image.open(io.BytesIO(saved)).convert('RGB')))
+
+    def backdrop_saved(self):
+        """For a savestate made in a battle or a mini-game: the blurred place behind it (JPEG); None elsewhere, or without a copy."""
+        if self.engine.state.part in (ENGINE.PART_TOWN, ENGINE.PART_FIELD) or self._backdrop_texture() is None: return None
+        f = io.BytesIO(); Image.fromarray(self.backdrop_rgb).save(f, 'JPEG', quality=92); return f.getvalue()
 
     def _backdrop_texture(self):
         """The blurred scenery (texture), built once per copy; None if there is no copy."""
-        if not self.backdrop_serial or self.backdrop_fbo is None: return None
+        if not self.backdrop_serial: return None
         if self.backdrop_built != self.backdrop_serial or self.backdrop_tex is None:
+            if self.backdrop_fbo is None: return None
             w, h = self.backdrop_size; buf = (ctypes.c_ubyte * (w * h * 4))()
             drawn, read = gl.GLint(), gl.GLint()                       # (called while the scene is being drawn: the off-screen target stays bound afterwards)
             gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING, ctypes.byref(drawn)); gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING, ctypes.byref(read))
             gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, self.backdrop_fbo); gl.glReadPixels(0, 0, w, h, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, buf)
             gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, read.value); gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, drawn.value)
-            rgb = blurred(np.frombuffer(buf, np.uint8).reshape(h, w, 4)[:, :, :3])
-            if self.backdrop_tex is not None: self.backdrop_tex.delete()
-            t = pyglet.image.ImageData(w, h, 'RGB', rgb.tobytes()).get_texture()
-            gl.glBindTexture(t.target, t.id)
-            gl.glTexParameteri(t.target, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR); gl.glTexParameteri(t.target, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
-            gl.glTexParameteri(t.target, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE); gl.glTexParameteri(t.target, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
-            self.backdrop_tex, self.backdrop_built = t, self.backdrop_serial
+            self._backdrop_show(blurred(np.frombuffer(buf, np.uint8).reshape(h, w, 4)[:, :, :3]))
         return self.backdrop_tex
+
+    def _backdrop_show(self, rgb):
+        """The blurred copy (h x w x 3, bottom row first), as the texture drawn."""
+        if self.backdrop_tex is not None: self.backdrop_tex.delete()
+        t = pyglet.image.ImageData(rgb.shape[1], rgb.shape[0], 'RGB', rgb.tobytes()).get_texture()
+        gl.glBindTexture(t.target, t.id)
+        gl.glTexParameteri(t.target, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR); gl.glTexParameteri(t.target, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
+        gl.glTexParameteri(t.target, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE); gl.glTexParameteri(t.target, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
+        self.backdrop_rgb, self.backdrop_tex, self.backdrop_built = rgb, t, self.backdrop_serial
 
     def _draw_backdrop(self, e, background, gradient):
         """Mini-game on a black background: the blurred scenery over the whole drawing area, before the mini-game's picture (depth neither read nor written). The bestiary: always, then its

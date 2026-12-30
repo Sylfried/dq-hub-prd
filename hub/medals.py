@@ -115,6 +115,7 @@ low_level c100 t30@br
 swift c49.1
 hard_exp m244
 hard_gold x43
+hard_casino pm8500:48.0.40.62*1
 hard_party f0 pm5033
 hard_enemies m110
 hard_encounters x116
@@ -128,12 +129,16 @@ ch_permadeath c83
 ch_leader_down c100@t c83*1@bl c83*1@br
 ch_no_church c21 i159
 ch_no_bank i189 i159
+ch_speedrun c100 x151*1@br
 rd_items ochest i191*1@tr
 rd_loot i215 i191*1@tr
 rd_encounters s0 i191*1@tr
 rd_bosses s174 i191*1@tr
 rd_shops c9 i191*1@tr
 rd_spells x17 i191*1@tr
+rd_boss_encounters s174 m0*1@bl m0*1@br i191*1@tr
+rd_two_bosses s178*1@l s184*1@r i191*1@tr
+rd_musics x155 i191*1@tr
 """,
     "mobile/dq5": """
 generation_2 f2
@@ -182,6 +187,7 @@ low_level f1 t30@br
 swift x192
 hard_exp m55
 hard_gold x67
+hard_casino pm8500:48.0.40.62*1
 hard_party f2 pm5030
 hard_enemies m117
 hard_encounters x170
@@ -195,6 +201,7 @@ ch_permadeath c89
 ch_leader_down c200@t c89*1@bl c89*1@br
 ch_no_church c28 i333
 ch_no_bank i349 i333
+ch_speedrun c200 x257*1@br
 ch_no_recruit c80 i333
 ch_monster_death c80@t c89@b
 ch_recruit_limit c80@-22_-14 c80@22_-14 c80@0_16
@@ -204,6 +211,9 @@ rd_encounters s222 i351*1@tr
 rd_bosses s231 i351*1@tr
 rd_shops c12 i351*1@tr
 rd_spells x33 i351*1@tr
+rd_boss_encounters s231 m222*1@bl m222*1@br i351*1@tr
+rd_two_bosses s226*1@l s245*1@r i351*1@tr
+rd_musics x198 i351*1@tr
 """,
     "mobile/dq6": """
 murdaw m210
@@ -268,6 +278,7 @@ low_level c200 t30@br
 swift c74.1
 hard_exp m155
 hard_gold x82
+hard_casino pm8500:48.0.40.62*1
 hard_party f1 pm5032
 hard_enemies m167
 hard_encounters m15/m21/m47/m14
@@ -281,6 +292,7 @@ ch_permadeath c89
 ch_leader_down c200@t c89*1@bl c89*1@br
 ch_no_church c28 x243
 ch_no_bank i348 x243
+ch_speedrun c200 x217*1@br
 ch_vocations c57@l c196@r
 rd_items ochest i350*1@tr
 rd_loot i348 i350*1@tr
@@ -288,6 +300,9 @@ rd_encounters s15 i350*1@tr
 rd_bosses s238 i350*1@tr
 rd_shops c12 i350*1@tr
 rd_spells x36 i350*1@tr
+rd_boss_encounters s238 m15*1@bl m15*1@br i350*1@tr
+rd_two_bosses s204*1@l s218*1@r i350*1@tr
+rd_musics x241 i350*1@tr
 """,
     "nes/dq1": """
 leave_throne ^tile.town.04 nking
@@ -336,12 +351,14 @@ ch_no_weapons nhero x*4@br
 ch_no_magic nwizard x*4@br
 ch_no_items ntile.town.0c x*4@br
 ch_permadeath m36
+ch_speedrun nhero t0@bl t0@br
 ch_no_purchases ntile.town.13 x*4@br
 rd_enemies s0 t?@tr
 rd_bosses s39 t?@tr
 rd_items ntile.town.0c t?@tr
 rd_shops ntile.town.13 t?@tr
 rd_spells nwizard t?@tr
+rd_musics s24 t?@tr
 """,
 }.items()}
 _LOCKS = {}

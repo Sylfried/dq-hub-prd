@@ -1,8 +1,8 @@
-"""Pictures of the keys and gamepad buttons in the "Controls" menu: Kenney "Input Prompts" (CC0, www.kenney.nl), 128 x 128 PNG files in
+"""Pictures of the gamepad buttons in the "Controls" menu (the keys are written there, each its name in a small window of the game's): Kenney "Input Prompts" (CC0, www.kenney.nl), 128 x 128 PNG files in
 ports/dq456/assets/input_prompts (only the ones used here; licence: LICENSE.txt in that folder, THIRD_PARTY_NOTICES.md).
 
 The gamepad inputs are positional (`PAD_A` = the bottom face button of any controller, see persistence/pad_inputs.py): the family of the connected controller decides the picture
-('XB' Xbox, 'PS' PlayStation, 'NS' Nintendo Switch: its bottom button is printed "B"). A key or an input with no picture keeps its text (left / right modifiers, numeric keypad digits...)."""
+('XB' Xbox, 'PS' PlayStation, 'NS' Nintendo Switch: its bottom button is printed "B"). An input with no picture keeps its text."""
 import os
 
 FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'input_prompts')
@@ -30,18 +30,6 @@ PAD_FILES = {
                    'PAD_L3': 'switch_stick_l_press', 'PAD_R3': 'switch_stick_r_press'}),
 }
 
-KEY_FILES = {**{c: 'keyboard_' + c.lower() for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'}, **{'_%d' % i: 'keyboard_%d' % i for i in range(10)}, **{'F%d' % i: 'keyboard_f%d' % i for i in range(1, 13)},
-             'UP': 'keyboard_arrow_up', 'DOWN': 'keyboard_arrow_down', 'LEFT': 'keyboard_arrow_left', 'RIGHT': 'keyboard_arrow_right', 'SPACE': 'keyboard_space', 'RETURN': 'keyboard_enter',
-             'ENTER': 'keyboard_enter', 'NUM_ENTER': 'keyboard_numpad_enter', 'TAB': 'keyboard_tab', 'BACKSPACE': 'keyboard_backspace', 'ESCAPE': 'keyboard_escape', 'DELETE': 'keyboard_delete', 'INSERT': 'keyboard_insert',
-             'HOME': 'keyboard_home', 'END': 'keyboard_end', 'PAGEUP': 'keyboard_page_up', 'PAGEDOWN': 'keyboard_page_down', 'CAPSLOCK': 'keyboard_capslock', 'COMMA': 'keyboard_comma',
-             'PERIOD': 'keyboard_period', 'SEMICOLON': 'keyboard_semicolon', 'COLON': 'keyboard_colon', 'EXCLAMATION': 'keyboard_exclamation', 'MINUS': 'keyboard_minus', 'PLUS': 'keyboard_plus',
-             'EQUAL': 'keyboard_equals', 'SLASH': 'keyboard_slash_forward', 'BACKSLASH': 'keyboard_slash_back', 'NUM_ADD': 'keyboard_numpad_plus', 'APOSTROPHE': 'keyboard_apostrophe',
-             'BRACKETLEFT': 'keyboard_bracket_open', 'BRACKETRIGHT': 'keyboard_bracket_close', 'ASTERISK': 'keyboard_asterisk', 'NUM_MULTIPLY': 'keyboard_asterisk',
-             'LSHIFT': 'keyboard_shift', 'RSHIFT': 'keyboard_shift', 'LALT': 'keyboard_alt', 'RALT': 'keyboard_altgr',
-             'LCTRL': 'keyboard_ctrl', 'RCTRL': 'keyboard_ctrl'}
-# (pyglet names the main Enter key 'ENTER' as well as 'RETURN' (same code): both are the main key; the keypad's is 'NUM_ENTER'. both Shift keys show the hollow arrow printed on keyboards, the left Alt
-# "ALT", the right one "ALT GR" (French keyboards): pictures drawn by tools/make_key_pictures.py from Kenney's keys; both Ctrl keys "CTRL", same tool)
-
 
 def path(file):
     """Full path of a picture of the folder, or None if it is not there."""
@@ -52,12 +40,6 @@ def path(file):
 def pad_file(family, name):
     """Picture of gamepad input `name` on a controller of `family` (Xbox if the family is unknown), or None."""
     f = PAD_FILES.get(family, PAD_FILES['XB']).get(name)
-    return path(f) if f else None
-
-
-def key_file(name):
-    """Picture of keyboard key `name` (pyglet key name, as stored in the settings), or None."""
-    f = KEY_FILES.get(name) if name else None
     return path(f) if f else None
 
 

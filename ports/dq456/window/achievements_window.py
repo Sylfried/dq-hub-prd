@@ -47,13 +47,14 @@ TITLES = {
     'all_defeated': N_('achievements.all_defeated'), 'all_loot': N_('achievements.all_loot'), 'collector': N_('achievements.collector'), 'zoom_all': N_('achievements.zoom_all'),
     'level_99_all': N_('achievements.level_99_all'), 'first_victory': N_('achievements.first_victory'), 'level_20': N_('achievements.level_20'), 'level_40': N_('achievements.level_40'),
     'level_99': N_('achievements.level_99'), 'all_spells': N_('achievements.all_spells'), 'rich': N_('achievements.rich'), 'excellent': N_('achievements.excellent'), 'metal_slime': N_('achievements.metal_slime'),
-    'metal_king': N_('achievements.metal_king'), 'by_a_thread': N_('achievements.by_a_thread'), 'hard_exp': N_('achievements.hard_exp'), 'hard_gold': N_('achievements.hard_gold'),
+    'metal_king': N_('achievements.metal_king'), 'by_a_thread': N_('achievements.by_a_thread'), 'hard_exp': N_('achievements.hard_exp'), 'hard_gold': N_('achievements.hard_gold'), 'hard_casino': N_('achievements.hard_casino'),
     'hard_party': N_('achievements.hard_party'), 'hard_enemies': N_('achievements.hard_enemies'), 'hard_encounters': N_('achievements.hard_encounters'),
     'dragon_god': N_('achievements.dragon_god'), 'ch_no_purchases': N_('achievements.ch_no_purchases'), 'ch_no_weapons': N_('achievements.ch_no_weapons'),
     'ch_no_armor': N_('achievements.ch_no_armor'), 'ch_no_items': N_('achievements.ch_no_items'), 'ch_no_magic': N_('achievements.ch_no_magic'),
     'ch_permadeath': N_('achievements.ch_permadeath'), 'ch_leader_down': N_('achievements.ch_leader_down'), 'ch_no_church': N_('achievements.ch_no_church'),
-    'ch_no_bank': N_('achievements.ch_no_bank'), 'rd_items': N_('achievements.rd_items'), 'rd_loot': N_('achievements.rd_loot'), 'rd_encounters': N_('achievements.rd_encounters'),
-    'rd_bosses': N_('achievements.rd_bosses'), 'rd_shops': N_('achievements.rd_shops'), 'rd_spells': N_('achievements.rd_spells'), 'no_death': N_('achievements.no_death'), 'low_level': N_('achievements.low_level'), 'swift': N_('achievements.swift'),
+    'ch_no_bank': N_('achievements.ch_no_bank'), 'ch_speedrun': N_('achievements.ch_speedrun'), 'rd_items': N_('achievements.rd_items'), 'rd_loot': N_('achievements.rd_loot'), 'rd_encounters': N_('achievements.rd_encounters'),
+    'rd_bosses': N_('achievements.rd_bosses'), 'rd_shops': N_('achievements.rd_shops'), 'rd_spells': N_('achievements.rd_spells'), 'rd_boss_encounters': N_('achievements.rd_boss_encounters'),
+    'rd_two_bosses': N_('achievements.rd_two_bosses'), 'rd_musics': N_('achievements.rd_musics'), 'no_death': N_('achievements.no_death'), 'low_level': N_('achievements.low_level'), 'swift': N_('achievements.swift'),
     'no_zenith_sword': N_('achievements.no_zenith_sword'),
     'angus': N_('achievements.angus'), 'talaria': N_('achievements.talaria'), 'castle_escape': N_('achievements.castle_escape'), 'armlet': N_('achievements.armlet'),
     'nectar': N_('achievements.nectar'), 'finn_junior': N_('achievements.finn_junior'), 'fox': N_('achievements.fox'), 'war': N_('achievements.war'),
@@ -118,11 +119,12 @@ DESCRIPTIONS = {'jackpot': N_('achievements.jackpot_desc'), 'long_shot': N_('ach
     'all_loot': N_('achievements.all_loot_desc'), 'collector': N_('achievements.collector_desc'), 'zoom_all': N_('achievements.zoom_all_desc'),
     'level_99_all': N_('achievements.level_99_all_desc'), 'first_victory': N_('achievements.first_victory_desc'), 'all_spells': N_('achievements.all_spells_desc'), 'rich': N_('achievements.rich_desc'),
     'excellent': N_('achievements.excellent_desc'), 'by_a_thread': N_('achievements.by_a_thread_desc'), 'hard_exp': N_('achievements.hard_exp_desc'),
-    'hard_gold': N_('achievements.hard_gold_desc'), 'hard_party': N_('achievements.hard_party_desc'), 'hard_enemies': N_('achievements.hard_enemies_desc'),
+    'hard_gold': N_('achievements.hard_gold_desc'), 'hard_casino': N_('achievements.hard_casino_desc'), 'hard_party': N_('achievements.hard_party_desc'), 'hard_enemies': N_('achievements.hard_enemies_desc'),
     'hard_encounters': N_('achievements.hard_encounters_desc'), 'dragon_god': N_('achievements.dragon_god_desc'), 'ch_no_purchases': N_('achievements.ch_no_purchases_desc'),
     'ch_no_weapons': N_('achievements.ch_no_weapons_desc'), 'ch_no_armor': N_('achievements.ch_no_armor_desc'), 'ch_no_items': N_('achievements.ch_no_items_desc'),
     'ch_no_magic': N_('achievements.ch_no_magic_desc'), 'ch_permadeath': N_('achievements.ch_permadeath_desc'), 'ch_leader_down': N_('achievements.ch_leader_down_desc'),
-    'ch_no_church': N_('achievements.ch_no_church_desc'), 'ch_no_bank': N_('achievements.ch_no_bank_desc'), 'rd_items': N_('achievements.rd_items_desc'), 'rd_shops': N_('achievements.rd_shops_desc'), 'rd_spells': N_('achievements.rd_spells_desc'),
+    'ch_no_church': N_('achievements.ch_no_church_desc'), 'ch_no_bank': N_('achievements.ch_no_bank_desc'), 'ch_speedrun': N_('achievements.ch_speedrun_desc'), 'rd_items': N_('achievements.rd_items_desc'), 'rd_shops': N_('achievements.rd_shops_desc'), 'rd_spells': N_('achievements.rd_spells_desc'),
+    'rd_boss_encounters': N_('achievements.rd_boss_encounters_desc'), 'rd_two_bosses': N_('achievements.rd_two_bosses_desc'), 'rd_musics': N_('achievements.rd_musics_desc'),
     'rd_loot': N_('achievements.rd_loot_desc'), 'rd_encounters': N_('achievements.rd_encounters_desc'), 'rd_bosses': N_('achievements.rd_bosses_desc'),
     'no_death': N_('achievements.no_death_desc'), 'low_level': N_('achievements.low_level_desc'), 'swift': N_('achievements.swift_desc'),
     'no_zenith_sword': N_('achievements.no_zenith_sword_desc'),
@@ -238,10 +240,14 @@ class AchievementsMixin:
         core = getattr(getattr(self, 'engine', None), 'core', None)
         self.cards.push(tr('achievements.toast'), title(name), description(name, core), points, [a for a, _, _ in self.progress.list].index(name))
 
+    def _challenges_taken(self):
+        """The adventure's challenges, {name: 'on' / 'abandoned'}, its speedrun with them."""
+        return dict(self.game_rules.challenges(), speedrun=self.speedrun.state())
+
     def _end_conditions(self, eng):
         gr = self.game_rules
         if self.progress is None: return set()
-        return A.ends(gr.locked_difficulty(), gr.challenges(), gr.randomizer_options(), gr.deaths(), PR.play_seconds(eng), self.progress.hero_level(eng), self.progress.zenith_sword_held(eng))
+        return A.ends(gr.locked_difficulty(), self._challenges_taken(), gr.randomizer_options(), gr.deaths(), PR.play_seconds(eng), self.progress.hero_level(eng), self.progress.zenith_sword_held(eng))
 
     def _progress_step(self, eng):
         pr = getattr(self, 'tracker', None)

@@ -28,6 +28,7 @@ MAX_FRAMES_PER_TICK = 8              # a late tick catches up at most this many 
 HEARD_FAST = 2                       # with the accelerator, the sound of the last frames of each tick only (the rest would be dropped)
 MIN_PERIOD = 1 / 250                 # without vsync, the window does not draw more often than this
 SAVE_EVERY = 2.0                     # seconds between two checks of the battery RAM
+DARK_AT_MOST = 4.0                   # seconds the window of a game started by the hub waits for a picture before it shows anyway
 WIDTH = 256
 DIGITS = {getattr(key, f"_{n}"): n for n in range(1, 10)} | {getattr(key, f"NUM_{n}"): n for n in range(1, 10)}
 PAD_REPEAT = (0.4, 0.12)             # gamepad in the menu: delay before a held direction repeats, then its period
@@ -43,13 +44,12 @@ class GameWindow(pyglet.window.Window):
         size = settings["window"]
         self.japanese = versions.japanese(machine)
         super().__init__(size["width"], size["height"], caption="Dragon Quest" if self.japanese else "Dragon Warrior", resizable=True,
-                         vsync=True)
+                         vsync=True, visible=not hub_window.waits())
         self.set_minimum_size(WIDTH, wide.HEIGHT)
         at = hub_window.place()
         if at is None:
             fullscreen.place_on_screen(self, size.get("place"))      # (where it was: its monitor for the full screen too)
-        elif hub_window.take(self, at) and not settings["display"]["fullscreen"]:          # (in the hub's place)
-            self.maximize()
+        self.to_maximize = hub_window.take(self, at) and not settings["display"]["fullscreen"]          # (in the hub's place)
         self.machine, self.writer, self.audio = machine, writer, audio
         self.logs = logs                 # the adventure of each adventure log (adventures.Adventures): the savestates follow them
         self.rom_path, self.rom_crc, self.settings = rom_path, rom_crc, settings
@@ -114,7 +114,7 @@ class GameWindow(pyglet.window.Window):
         self.want_picture = False
         machine.on_vblank = self._on_vblank
         self.pacer = pacing.Pacer()      # frames owed to each refresh of the screen
-        self.last_tick = time.perf_counter()
+        self.last_tick, self.dark = time.perf_counter(), 0.0
         self.last_save_check = time.monotonic()
         self.controllers = []
         self.focused = True
@@ -614,7 +614,7 @@ class GameWindow(pyglet.window.Window):
     def _adventure_end(self):
         """The Dragonlord defeated: the "end" conditions the adventure met (its achievements)."""
         self.game_rules.finished(self.machine.ram[cheats.LEVEL])
-        return achievements.ends(self.game_rules, self.machine.ram[progress.EQUIPMENT] >> 5)
+        return achievements.ends(self.game_rules, self.machine.ram[progress.EQUIPMENT] >> 5, self.speedrun.state())
 
     def _permadeath(self):
         """The hero died with the permadeath challenge: the adventure is over, its logs and savestates erased."""
@@ -824,6 +824,12 @@ class GameWindow(pyglet.window.Window):
         self.speedrun.follow(self.settings, game_rules.cheating(self.settings) or self.game_rules.cheated())
         self.speedrun.reach(self.progress.mine)
         self.draw(dt)
+        self.dark += dt
+        if not self.visible and (self.dark > DARK_AT_MOST or (self.picture != self.picture[0, 0]).any()):       # (started by the hub, whose loading screen went on until this first picture)
+            self.set_visible(True)
+            if self.to_maximize:
+                self.maximize()
+            self.activate()
         now = time.perf_counter()
         if now - self.last_tick < MIN_PERIOD:          # (no vsync: not more than 250 drawings per second)
             time.sleep(MIN_PERIOD - (now - self.last_tick))
