@@ -16,7 +16,8 @@
   "shadow",
   "anim",
   "select",
-  "invert"
+  "invert",
+  "zone"
  ],
  "options": {
   "mode": [
@@ -207,6 +208,14 @@
   "invert": [
    "off",
    "on"
+  ],
+  "zone": [
+   "hachures",
+   "points",
+   "grise",
+   "couleur",
+   "lumiere",
+   "contour"
   ]
  },
  "fonts": {
@@ -375,7 +384,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "fenetres-classiques": {
    "mode": "sombre",
@@ -394,7 +404,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "clignotement",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "bleu-royal": {
    "mode": "sombre",
@@ -413,7 +424,8 @@
    "shadow": "on",
    "anim": "aucune",
    "select": "clignotement",
-   "invert": "off"
+   "invert": "off",
+   "zone": "couleur"
   },
   "verre": {
    "mode": "sombre",
@@ -432,7 +444,8 @@
    "shadow": "off",
    "anim": "reflet",
    "select": "pulsation",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "or-et-nuit": {
    "mode": "sombre",
@@ -451,7 +464,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "reflet",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "parchemin": {
    "mode": "clair",
@@ -470,7 +484,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "slime": {
    "mode": "clair",
@@ -489,7 +504,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "rebond",
-   "invert": "off"
+   "invert": "off",
+   "zone": "points"
   },
   "braise": {
    "mode": "sombre",
@@ -508,7 +524,8 @@
    "shadow": "off",
    "anim": "pulsation",
    "select": "pulsation",
-   "invert": "off"
+   "invert": "off",
+   "zone": "couleur"
   },
   "arbre-monde": {
    "mode": "sombre",
@@ -527,7 +544,8 @@
    "shadow": "off",
    "anim": "derive",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "couleur"
   },
   "crepuscule": {
    "mode": "sombre",
@@ -546,7 +564,8 @@
    "shadow": "off",
    "anim": "derive",
    "select": "reflet",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "ecran-vert": {
    "mode": "clair",
@@ -565,7 +584,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "clignotement",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "neige": {
    "mode": "clair",
@@ -584,7 +604,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "rebond",
-   "invert": "off"
+   "invert": "off",
+   "zone": "grise"
   },
   "donjon": {
    "mode": "sombre",
@@ -603,7 +624,8 @@
    "shadow": "on",
    "anim": "aucune",
    "select": "clignotement",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "abysses": {
    "mode": "sombre",
@@ -622,7 +644,8 @@
    "shadow": "off",
    "anim": "derive",
    "select": "pulsation",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "desert": {
    "mode": "clair",
@@ -641,7 +664,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "volcan": {
    "mode": "sombre",
@@ -660,7 +684,8 @@
    "shadow": "off",
    "anim": "pulsation",
    "select": "pulsation",
-   "invert": "off"
+   "invert": "off",
+   "zone": "couleur"
   },
   "glacier": {
    "mode": "clair",
@@ -679,7 +704,8 @@
    "shadow": "off",
    "anim": "chute",
    "select": "rebond",
-   "invert": "off"
+   "invert": "off",
+   "zone": "points"
   },
   "terminal": {
    "mode": "sombre",
@@ -698,7 +724,8 @@
    "shadow": "off",
    "anim": "chute",
    "select": "clignotement",
-   "invert": "off"
+   "invert": "off",
+   "zone": "contour"
   },
   "sepia": {
    "mode": "clair",
@@ -717,7 +744,8 @@
    "shadow": "off",
    "anim": "aucune",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "celeste": {
    "mode": "clair",
@@ -736,7 +764,8 @@
    "shadow": "off",
    "anim": "derive",
    "select": "reflet",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "bonbon": {
    "mode": "clair",
@@ -755,7 +784,8 @@
    "shadow": "off",
    "anim": "chute",
    "select": "rebond",
-   "invert": "off"
+   "invert": "off",
+   "zone": "points"
   },
   "marais": {
    "mode": "sombre",
@@ -774,7 +804,8 @@
    "shadow": "off",
    "anim": "derive",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "couleur"
   },
   "forge": {
    "mode": "sombre",
@@ -793,7 +824,8 @@
    "shadow": "on",
    "anim": "reflet",
    "select": "aucune",
-   "invert": "off"
+   "invert": "off",
+   "zone": "hachures"
   },
   "nuit-etoilee": {
    "mode": "sombre",
@@ -812,7 +844,8 @@
    "shadow": "off",
    "anim": "scintillement",
    "select": "pulsation",
-   "invert": "off"
+   "invert": "off",
+   "zone": "lumiere"
   },
   "arcade": {
    "mode": "sombre",
@@ -831,7 +864,8 @@
    "shadow": "off",
    "anim": "chute",
    "select": "clignotement",
-   "invert": "off"
+   "invert": "off",
+   "zone": "points"
   }
  }
 }

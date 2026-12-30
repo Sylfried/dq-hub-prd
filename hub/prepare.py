@@ -61,21 +61,23 @@ def steps(language):
     out = [(120, say("menus", game=NAMES[n]), lambda n=n: menus(n, sys.stderr)) for n, st in mine.items() if st["play"] and os.name == "nt"]
     out += [(25, say("patch", game=NAMES[n], language=language_name(code)), lambda g=st["game"], c=code: games.build(g, c, games.patched_dir(g, c)))
             for n, st in mine.items() for code in st["patch_languages"]]
-    out += [(2, say("texts"), lambda g=g: sources.build(g)) for g in sorted(sources.translatable()) if g != "hub/ui"]
+    out += [(2, say("texts"), lambda g=g: sources.build_new(g)) for g in sorted(sources.translatable()) if g != "hub/ui"]
     pages = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"), *((f"mobile/dq{n}", "message") for n in NAMES))]
-    pages += [lambda g=g: gallery._read(g["platform"], g["game"]) for g in gallery.games() if g["ready"]]
     pages += [media.loading_covers]                        # (the loading screen's bands of covers, then its slimes)
     pages += [lambda g=g, n=n: gallery.slime(g, n) for g, family in SLIMES.items() for n in family]
     out += [(1, say("pages"), f) for f in pages]
     for n, st in mine.items():
         if gallery4._dq456_ready(st["game"]):
-            out += [(70, say("maps", game=NAMES[n]), lambda k=st["game"]: maps(k)), (5, say("maps", game=NAMES[n]), lambda n=n: gallery.models("mobile", f"dq{n}", language))]
+            out.append((70, say("maps", game=NAMES[n]), lambda k=st["game"]: maps(k)))
+    out += [(5, say("pages"), lambda g=g, a=a: gallery.answer(a, g["platform"], g["game"], language)) for g in gallery.games() if g["ready"] for a in gallery.ANSWERS]
     return out + [(5, say("pages"), lambda k=k: medals.sheet(k)) for k in bonus.MODULES]         # (the achievements' pictures)
 
 
 def main():
-    from . import library, system_language
-    (install.ROOT / "install_hub.bat").unlink(missing_ok=True)      # (left by a version before 0.10.1: launch_hub.bat does it all)
+    from . import gallery4, library, system_language
+    for old in ("install_hub.bat", "launch_hub.bat"):          # (left by an older version: dq_hub.bat does it all)
+        (install.ROOT / old).unlink(missing_ok=True)
+    _quietly(gallery4.tidy)
     if not library.settings().get("language"):                  # (the hub's language settled now, as it would choose it: what is made in it is ready)
         library.set_settings(language=system_language())
     todo, done = steps(library.settings()["language"]), 0

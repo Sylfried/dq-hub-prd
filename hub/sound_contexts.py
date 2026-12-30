@@ -23,6 +23,7 @@ Nothing is written anywhere; nothing of the game is in the repository.
 """
 import re, struct, zipfile
 
+from ports.dq456.randomizer.items import script_commands
 from translation import sources
 from translation.pack import Pack, apply_edits, fields, official_key, pack_path
 
@@ -60,7 +61,6 @@ KINDS = (("backup", r"calls for backup|shouts for|calls for \w+ servants"),
          ("slash", r"slash|stabs|flails|thrusts|sword dance"),
          ("tackle", r"slams?\b|launches \w+self|smothers|charges|pounces|lowers \w+ head|grabs|tail|spikes"),
          ("attack", r"(?<!panic )attack"))
-_CACHE = {}
 
 
 def _files(game):
@@ -91,20 +91,8 @@ def _dq4_table(lib, name):
 
 
 def _script_commands(data, length=8):
-    """The commands of a script file: [(command number, its first `length` bytes)] (the port's reader, ports/dq456/randomizer/items.py)."""
-    out, names = [], (b"initialize\x00", b"execute\x00", b"terminate\x00")
-    for c in range(0, len(data) - 0x40, 16):
-        if not any(data.startswith(x, c) for x in names):
-            continue
-        head, = struct.unpack_from("<I", data, c + 0x14)
-        n, offsets, _, commands, size = struct.unpack_from("<5I", data, c + 0x24)
-        if n > 5000 or c + head + (commands & ~3) + size > len(data) or c + head + (offsets & ~3) + 4 * n > len(data):
-            continue
-        base = c + head + (commands & ~3)
-        for o in struct.unpack_from("<%dI" % n, data, c + head + (offsets & ~3)):
-            if base + o + length <= len(data):
-                out.append((struct.unpack_from("<H", data, base + o)[0], data[base + o: base + o + length]))
-    return out
+    """The commands of a script file: [(command number, its first `length` bytes)], twenty at most."""
+    return [(op, raw[:length]) for _, op, raw in script_commands(data) if len(raw) >= length]
 
 
 # the musics the scripts ask for (cmd_set_music, cmd_play_music); the sound effects the engines play themselves out of the tables below, by the function that does
@@ -123,16 +111,17 @@ def action_sounds(n, action, row):
 def contexts(game):
     """{sound effect number: [context]} of a game: ("monster", monster, action), ("action", action), ("weapon", item),
     ("bare",), ("event", script file), ("effect", a battle's effect no action has); with {action: its message id} (DQ IV-VI's own numbers, nothing of their texts)."""
+    return sources.latest(("contexts", game), _stamp(*_files(game)), lambda: _contexts(game))
+
+
+def _contexts(game):
     n = GAMES[game]
     apk, lib = _files(game)
-    stamp = ("contexts", game) + _stamp(apk, lib)
-    if stamp in _CACHE:
-        return _CACHE[stamp]
     out, messages = {}, {}
     add = lambda se, c: se and out.setdefault(se, []).append(c)
-    with zipfile.ZipFile(apk) as z:
+    with sources.Zip(apk) as z:
         if n == 4:
-            with zipfile.ZipFile(lib) as zl:
+            with sources.Zip(lib) as zl:
                 so = zl.read("lib/arm64-v8a/libdq4core.so")
             anim, effects, actions, items = (_dq4_table(so, x) for x in ("anim", "effect", "action", "item"))
         else:
@@ -173,9 +162,6 @@ def contexts(game):
                 for op, raw in _script_commands(z.read(name)):
                     if op == SE_COMMAND[n]:
                         add(struct.unpack_from("<I", raw, 4)[0], ("event", name[14:-4]))
-    if len(_CACHE) > 12:
-        _CACHE.clear()
-    _CACHE[stamp] = (out, messages)
     return out, messages
 
 
@@ -185,15 +171,14 @@ def _mpt(n):
 
 
 def _apk_texts(game, folder, files):
-    n = GAMES[game]
-    apk, _ = _files(game)
-    out = {}
-    with zipfile.ZipFile(apk) as z:
-        for f in files:
-            name = f"assets/msg/{folder}/{f}.mpt"
-            if name in z.namelist():
-                for mid, data, _ in _mpt(n)(z.read(name))["msgs"]:
-                    out[f"{f}#{mid}"] = data.decode("utf-8", "replace")
+    n, apk, out = GAMES[game], _files(game)[0], {}
+
+    def read(f):
+        name = f"assets/msg/{folder}/{f}.mpt"
+        with sources.Zip(apk) as z:
+            return {f"{f}#{mid}": data.decode("utf-8", "replace") for mid, data, _ in _mpt(n)(z.read(name))["msgs"]} if name in z.NameToInfo else {}
+    for f in files:
+        out.update(sources.latest(("messages", game, folder, f), _stamp(apk), lambda f=f: read(f)))
     return out
 
 
@@ -203,17 +188,23 @@ def _ds_key(game, key):
     return f"{file}#{int(n) + 1}" if game == "mobile/dq6" and file in (ITEMS, MAPS) else key
 
 
+def _official(game, code):
+    """(The official texts of a game in a language, its language pack's entries), read once until they change; none without the translation's cache."""
+    path = pack_path(game, code)
+    try:
+        texts = sources.kept(f"translation/{game}/official-{code}", sources.texts_stamp(game), lambda: sources.load(game).get("official", {}).get("texts", {}).get(code, {}))
+    except (OSError, ValueError):
+        return None
+    return texts, sources.latest(("pack", game, code), _stamp(path), lambda: Pack.load(path).texts if path.exists() else {})
+
+
 def _official_texts(game, code, keys):
     """{key: text} in a language of the European DS ROM, as the language pack takes it (its own texts, the official text
     of the key it names, with its corrections; a name it leaves out: the DS ROM's); {} without the translation's cache (the hub's "Read my files")."""
-    try:
-        cache = sources.load(game)
-    except (OSError, ValueError):
-        return {}
-    official = cache.get("official", {}).get("texts", {}).get(code, {})
-    path = pack_path(game, code)
-    pack = Pack.load(path).texts if path.exists() else {}
-    out = {}
+    read, out = _official(game, code), {}
+    if not read:
+        return out
+    official, pack = read
     for k in keys:
         e = pack.get(k, {"official": True})
         f = fields(e)
@@ -232,17 +223,12 @@ def _official_texts(game, code, keys):
 def names(game, code):
     """{key: text} of the game's names (monsters, actions, items) in a language, English where it has none; and the
     English messages of the actions (to find the kind of those without a name)."""
-    apk, _ = _files(game)
-    stamp = ("names", game, code) + _stamp(apk, sources.cache_path(game), pack_path(game, code))
-    if stamp in _CACHE:
-        return _CACHE[stamp]
     en = _apk_texts(game, "en", (MONSTERS, SPELLS, ITEMS, "b0801000", "b0802000"))
     mine = dict(en)
     if code in MSG_FOLDERS and code != "en-us":
         mine.update(_apk_texts(game, MSG_FOLDERS[code], (MONSTERS, SPELLS, ITEMS)))
     elif code not in MSG_FOLDERS:
         mine.update(_official_texts(game, code, [k for k in en if k.startswith((MONSTERS, SPELLS, ITEMS))]))
-    _CACHE[stamp] = (mine, en)
     return mine, en
 
 
@@ -263,10 +249,6 @@ def game_texts(game, code, keys):
     """{key: text, its codes in it} of some of the game's texts (bXXXXXXX#N) in a language, English where it has none; {} without
     the game's files."""
     keys = sorted(set(keys))
-    apk, _ = _files(game)
-    stamp = ("game_texts", game, code, tuple(keys)) + _stamp(apk, sources.cache_path(game), pack_path(game, code))
-    if stamp in _CACHE:
-        return _CACHE[stamp]
     files = sorted({k.split("#")[0] for k in keys})
     try:
         mine = _apk_texts(game, "en", files)
@@ -276,8 +258,7 @@ def game_texts(game, code, keys):
             mine.update(_official_texts(game, code, keys))       # (not read yet, or no DS ROM to read them in: the English)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return {}
-    _CACHE[stamp] = out = {k: mine[k] for k in keys if mine.get(k)}
-    return out
+    return {k: mine[k] for k in keys if mine.get(k)}
 
 
 def game_names(game, code, keys):
@@ -330,16 +311,17 @@ def songs(game, code, words):
     for name, f in maps4.floors(game).items():
         for song in set(f["music"]) - {0}:
             at.setdefault(song, []).append(name)
-    if ("songs", game) not in _CACHE:
-        told = {}
-        with zipfile.ZipFile(apk) as z:
+
+    def told():
+        out = {}
+        with sources.Zip(apk) as z:
             for name in z.namelist():
                 for op, raw in _script_commands(z.read(name), 16) if name.startswith("assets/script/") and name.endswith(".bin") and name[14] != "z" else ():
                     if op in SONG_COMMANDS[n]:
                         song = next((v for v in struct.unpack("<4i", raw.ljust(16, b"\0")) if 0 < v < 100), None)
-                        told.setdefault(song, []).append(name[14:-4])
-        _CACHE["songs", game] = told
-    for song, names_ in _CACHE["songs", game].items():
+                        out.setdefault(song, []).append(name[14:-4])
+        return out
+    for song, names_ in sources.latest(("songs", game), _stamp(apk), told).items():
         at.setdefault(song, names_)
     places = _places(game, code, words)
     return {song: place for song, maps in at.items() for place in [_most(maps, places)] if place}

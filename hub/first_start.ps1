@@ -1,4 +1,4 @@
-# The first start of DQ HUB on a PC (launch_hub.bat: no .venv yet, or one copied from another PC): its own Python (nuget.org's, in data\programs: nothing is
+# The first start of DQ HUB on a PC (dq_hub.bat: no .venv yet, or one copied from another PC): its own Python (nuget.org's, in data\programs: nothing is
 # installed on the PC), its modules, Microsoft Edge WebView2 when Windows has none, its shortcuts; then the hub. Its window is the hub's loading screen
 # without a game (hub\__main__.py, screen), its texts the hub's, in Windows' language. Windows PowerShell 5.1, ASCII only.
 $ErrorActionPreference = 'Stop'

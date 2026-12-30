@@ -5,7 +5,6 @@ engine it was read in."""
 import functools
 import re
 import struct
-import zipfile
 
 from translation import sources
 
@@ -44,7 +43,7 @@ def _apk(key):
 
 @functools.lru_cache(maxsize=96)
 def _rows_at(path, mtime, n, name):
-    with zipfile.ZipFile(path) as z:
+    with sources.Zip(path) as z:
         d = z.read(f"assets/leveldata/dq{n}ds_{name}.dat")
     _, count, size = struct.unpack_from("<3I", d)
     return [d[20 + size * i:20 + size * (i + 1)] for i in range(count)]
@@ -114,7 +113,7 @@ def bosses(key):
     """Its bosses: out of the book, fought in the story (the maps' scripts start their fight), in the story's order (their fights' rows)."""
     from . import encounters
     had, first = set(book(key)), {}
-    with zipfile.ZipFile(_apk(key)) as z:
+    with sources.Zip(_apk(key)) as z:
         for row, *_ in encounters.told(key, z, len(rows(key, "encount_data"))):
             for m in _party(key, row) - had:
                 first[m] = min(row, first.get(m, row))
@@ -241,7 +240,7 @@ WEARERS = {5: ((1, 3, 4, 7, 9, 10, 11, 12, 13, 14, *range(17, 91)), 78, 56, {g: 
 
 @functools.lru_cache(maxsize=16)
 def _first(path, mtime, file):
-    with zipfile.ZipFile(path) as z:
+    with sources.Zip(path) as z:
         return struct.unpack_from("<I", z.read(f"assets/msg/en/{file}.mpt"), 8)[0]
 
 

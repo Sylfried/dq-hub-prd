@@ -6,7 +6,7 @@
 
 const JB = { games: [], key: null, kind: "music", tracks: [], loading: 0, wait: false, rate: 1,
              ctx: null, master: null, own: null, src: null, fade: null, buf: null, cur: null, curKey: null, queue: [], started: 0, base: 0, playing: false,
-             cache: new Map(), raf: 0, vol: +(store("hub.jukebox.volume") ?? 1), muted: false, miniOpen: false };
+             cache: new Map(), coming: new Map(), raf: 0, vol: +(store("hub.jukebox.volume") ?? 1), muted: false, miniOpen: false };
 const KINDS = ["music", "jingles", "ambience", "effects"];
 const CACHE_SECONDS = 600;                                 // decoded sounds kept (their total length), the last ones played
 const PLAYERS = ["jb", "jbm"];                             // the page's player and the mini player: the same buttons (ids jb-..., jbm-...)
@@ -57,6 +57,10 @@ function jbAudio() {
 async function jbBuffer(k, tr) {
   const id = k + "|" + tr.id;
   if (JB.cache.has(id)) { const b = JB.cache.get(id); JB.cache.delete(id); JB.cache.set(id, b); return b; }
+  if (!JB.coming.has(id)) JB.coming.set(id, jbFetch(k, tr, id).finally(() => JB.coming.delete(id)));      // (on its way: asked once)
+  return JB.coming.get(id);
+}
+async function jbFetch(k, tr, id) {
   const r = await fetch(`/sound/${k}/${tr.id}`);
   if (!r.ok) throw new Error(await r.text());
   const buf = await jbAudio().decodeAudioData(await r.arrayBuffer());
@@ -250,7 +254,7 @@ function jbControls(p) {
 function jbBind(p) {
   $(p + "-prev").onclick = () => jbStep(-1);
   $(p + "-next").onclick = () => jbStep(1);
-  $(p + "-play").onclick = () => (p === "jbm" && jbMapPage() ? glMapToggle() : jbToggle());
+  $(p + "-play").onclick = () => (p === "jbm" && jbOwn() ? glMapToggle() : jbToggle());
   $(p + "-mode").onclick = jbMode;
   $(p + "-speed").onclick = () => jbSpeedMenu($(p + "-speed"));
   $(p + "-mute").onclick = () => { JB.muted = !JB.muted; jbAudio(); jbShow(); };
@@ -394,7 +398,7 @@ function jbShow() {
     if (!$(p + "-play")) continue;
     const mapOff = p === "jbm" && jbMapOff();                  // (the maps, none playing: the map's music to play)
     $(p + "-title").textContent = tr ? jbName(tr, JB.curKey) : mapOff ? glMapTrackName() : t("jb.pick");
-    if (p === "jbm") $(p + "-sub").textContent = mapOff ? jbGame(GL.key).title || "" : sub;
+    if (p === "jbm") { $(p + "-sub").textContent = mapOff ? jbGame(GL.key).title || "" : sub; if (jbHeardOnly()) $(p + "-title").textContent = t("video.volume"); }
     const pp = $(p + "-play");
     pp.innerHTML = JB.wait ? JB_SPIN : JB.playing ? JB_ICON.pause : JB_ICON.play;
     pp.title = t(JB.wait ? "jb.loading" : JB.playing ? "video.pause" : "video.play"); pp.setAttribute("aria-label", pp.title); pp.dataset.hint = pp.title;
@@ -458,15 +462,16 @@ function jbProgress() {
   jbArm();
 }
 
-// The mini player, wherever the jukebox is not shown while a sound is chosen: a tab at the bottom right, which opens.
-// On the maps: always there, at the foot of their panel (maps.js glStage), their music without previous and next, its play / pause on the tab too
-// (glMapToggle); none playing: the map's music named.
-const jbMapPage = () => typeof GL !== "undefined" && GL.kind === "maps" && !!document.querySelector("#gl-stage .mpbar");
-const jbMapOff = () => jbMapPage() && !JB.cur;
+// The mini player, wherever the jukebox is not shown while a sound is chosen: a tab at the bottom right, which opens. Every setting of a music is there (2026-12-30, his rule).
+// On the maps, at the foot of their panel (maps.js glStage), and in the bestiary, under a monster's figures: always there, their music without previous and next, its play / pause on the tab too
+// (glMapToggle); none playing: the map's, the battle's music named. A question of a quiz that is heard: the volume alone.
+const jbOwn = () => (typeof GL === "undefined" ? null : GL.kind === "maps" ? document.querySelector("#gl-stage .mpbar") && $("gl-mapmusic") : GL.kind === "monsters" ? document.querySelector(".gisheet:not(.going) .jdock") : null);      // (where it goes there)
+const jbMapOff = () => !!jbOwn() && !JB.cur;
+const jbHeardOnly = () => typeof GL !== "undefined" && GL.kind === "quiz" && !JB.cur && !!GL.quiz && !GL.quiz.over && ["sound", "cast"].includes(GL.quiz.qs[GL.quiz.i].stage.kind);
 function jbMini() {
   let m = $("jb-mini");
-  const map = jbMapPage(), off = map && !JB.cur;
-  const show = (!!JB.cur || map) && !jbOnPage();
+  const dock = jbOwn(), map = !!dock, off = map && !JB.cur, heard = jbHeardOnly();
+  const show = (!!JB.cur || map || heard) && !jbOnPage();
   if (!m && show) {
     const c = jbControls("jbm");
     m = document.createElement("div");
@@ -483,20 +488,26 @@ function jbMini() {
     $("app").appendChild(m);
     jbBind("jbm");
     $("jbm-tab").onclick = () => { JB.miniOpen = true; jbShow(); $("jbm-play").focus(); };
-    $("jbm-tabplay").onclick = () => $("jbm-play").click();
+    $("jbm-tabplay").onclick = () => $(jbHeardOnly() ? "jbm-mute" : "jbm-play").click();
     $("jbm-fold").onclick = () => { JB.miniOpen = false; jbMini(); $("jbm-tab").focus(); };
     $("jbm-stop").onclick = jbStop;
     return jbShow();                                               // (its buttons as the sound is: jbShow comes back here)
   }
   if (!m) return;
-  const at = (map && $("gl-mapmusic")) || $("app");
+  const at = dock || $("app");
   if (m.parentNode !== at) at.append(m);
   m.hidden = !show;
   m.classList.toggle("open", JB.miniOpen);
-  m.classList.toggle("map", map);
+  m.classList.toggle("map", map); m.classList.toggle("heard", heard);
   m.classList.toggle("playing", JB.playing); m.classList.toggle("loading", JB.wait);
   if (!show) return;
-  const name = off ? glMapTrackName() : jbName(JB.cur, JB.curKey), tp = $("jbm-tabplay");
+  const tp = $("jbm-tabplay");
+  if (heard) {
+    $("jbm-tabname").textContent = t("video.volume");
+    tp.innerHTML = JB.muted ? JB_ICON.off : JB_ICON.on; tp.title = t(JB.muted ? "video.sound.on" : "video.sound.off"); tp.setAttribute("aria-label", tp.title);
+    return;
+  }
+  const name = off ? glMapTrackName() : jbName(JB.cur, JB.curKey);
   $("jbm-tabname").textContent = name;
   $("jbm-tabsub").textContent = off || (JB.curKey === GL.key && JB.cur.id === GL.music) ? t(GL.kind === "monsters" ? "gl.view.music" : "gl.music") : jbGame(JB.curKey).title || "";
   tp.innerHTML = JB.playing ? JB_ICON.pause : JB_ICON.play;

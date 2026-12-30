@@ -326,6 +326,7 @@ def _part(hub, kind):
 QUIZ_MODULES = ("mix", "silhouette", "zoom", "pixels", "duel", "sound", "cast", "place", "monsters", "items", "allies", "truth")
 QUIZ_STEP, QUIZ_MOST, QUIZ_GAIN, QUIZ_PERFECT = 5, 100, 5, 150
 QUIZ_CHOICES = {2: 75, 3: 100, 6: 125, 9: 150}
+QUIZ_LEVELS = {1: 100, 2: 150, 3: 200}
 QUIZ_TIMER = range(5, 31)
 
 
@@ -334,8 +335,8 @@ def quiz_timed(timer):
     return 100 if timer is None else 125 + 5 * (QUIZ_TIMER[-1] - timer)
 
 
-def quiz_score(questions, good, choices=3, timer=None):
-    points = QUIZ_GAIN * good * QUIZ_CHOICES[choices] * quiz_timed(timer) // 100
+def quiz_score(questions, good, choices=3, timer=None, level=1):
+    points = QUIZ_GAIN * good * QUIZ_CHOICES[choices] * quiz_timed(timer) * QUIZ_LEVELS[level] // 10000
     return (points * QUIZ_PERFECT // 100 if good == questions else points) // 100
 
 
@@ -343,19 +344,19 @@ QUIZ_KEPT = 10                               # (each quiz's best scores)
 
 
 def _quiz_scores(hub):
-    """{module: [[score, when, right answers, questions, choices, timer]...]}: each quiz's best scores, the best first."""
+    """{module: [[score, when, right answers, questions, choices, timer, level (none: made before there were any)]...]}: each quiz's best scores, the best first."""
     kept = hub.get("quiz_scores") if isinstance(hub.get("quiz_scores"), dict) else {}
-    return {m: [x for x in kept[m] if isinstance(x, list) and len(x) == 6][:QUIZ_KEPT] for m in QUIZ_MODULES if isinstance(kept.get(m), list)}
+    return {m: [x for x in kept[m] if isinstance(x, list) and len(x) in (6, 7)][:QUIZ_KEPT] for m in QUIZ_MODULES if isinstance(kept.get(m), list)}
 
 
-def quiz_end(platform, game, questions, good, choices=3, timer=None, module=QUIZ_MODULES[0]):
+def quiz_end(platform, game, questions, good, choices=3, timer=None, module=QUIZ_MODULES[0], level=1):
     """A quiz's set answered: `good` right answers of `questions`, `choices` answers offered each, `timer` seconds a question
-    or none, `module` which quiz. -> state(), "gained": its score."""
+    or none, `module` which quiz, `level` how hard. -> state(), "gained": its score."""
     if f"{platform}/{game}" not in MODULES or type(questions) is not int or questions not in range(QUIZ_STEP, QUIZ_MOST + 1, QUIZ_STEP) or choices not in QUIZ_CHOICES \
-            or type(good) is not int or not 0 <= good <= questions or not (timer is None or (type(timer) is int and timer in QUIZ_TIMER)) or module not in QUIZ_MODULES:
+            or type(good) is not int or not 0 <= good <= questions or not (timer is None or (type(timer) is int and timer in QUIZ_TIMER)) or module not in QUIZ_MODULES or type(level) is not int or level not in QUIZ_LEVELS:
         raise LookupError(good)
     data = progress._hub(platform, game)
-    best, mine = _quiz_scores(data), [quiz_score(questions, good, choices, timer), round(time.time(), 3), good, questions, choices, timer]
+    best, mine = _quiz_scores(data), [quiz_score(questions, good, choices, timer, level), round(time.time(), 3), good, questions, choices, timer, level]
     best[module] = sorted([*best.get(module, []), mine], key=lambda x: (-x[0], x[1]))[:QUIZ_KEPT]
     data["quiz_scores"] = best
     progress._hub_write(platform, game, data)

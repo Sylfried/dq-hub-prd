@@ -5,8 +5,8 @@ rem Its arguments are the hub's (--browser: in the browser).
 cd /d "%~dp0"
 title DQ HUB
 if not exist "hub\first_start.ps1" (
-  echo Extract the whole folder first, then open its launch_hub.bat.
-  echo Extrayez d'abord tout le dossier, puis ouvrez son launch_hub.bat.
+  echo Extract the whole folder first, then open its dq_hub.bat.
+  echo Extrayez d'abord tout le dossier, puis ouvrez son dq_hub.bat.
   pause
   exit /b 1
 )

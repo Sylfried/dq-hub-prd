@@ -70,22 +70,6 @@ def lib_fingerprint(core):
     return hashlib.sha256(bytes(core.elf.img)).hexdigest()[:16]
 
 
-def apk_fingerprint(apk_folder):
-    """The same fingerprint, computed from the APK files of a folder without starting the engine: the library is only loaded and relocated, which takes about 50 ms. It tells which game version (language) a state
-    belongs to. None if the folder has no readable library."""
-    import zipfile
-    from ports.dq456.core import engine
-    class Mute:
-        def __call__(self, *a, **k): pass
-        def __getattr__(self, name): return lambda *a, **k: None
-    try:
-        pack = os.path.join(apk_folder, 'split_UnityDataAssetPack.apk')
-        lib = zipfile.ZipFile(os.path.join(apk_folder, 'split_config.arm64_v8a.apk')).read(engine.LIB_APK)
-        return lib_fingerprint(engine.GameCore(lib, engine.T.ApkFs([pack]), Mute(), real_files={'/dq/assets.apk': pack}))
-    except Exception:
-        return None
-
-
 class NoLoad(Exception):
     """A savestate refused (the "Permadeath" challenge): its text is a key."""
 

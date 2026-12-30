@@ -110,12 +110,6 @@ def screen_sky(aspect, phi_tiles, gradient=None, tile=None, lines=None):
 BACKGROUND_Z = 0.9999                          # depth (normalized) of the flat sky: at the back, in front of the far plane (the GL_LESS depth test lets it through), behind everything else
 
 
-def zone_portrait(width_px, height_px):
-    """9:16 portrait column in the middle of the window, in pixels: (x of the left edge, width). The whole window when it is narrower than (or equal to) the portrait."""
-    wz = min(float(width_px), float(height_px) * ASPECT_PORTRAIT)
-    return (width_px - wz) / 2.0, wz
-
-
 def half_zone_ndc(aspect):
     """Half-width of the portrait area in normalized screen coordinates (-1..1) for a window of width / height ratio `aspect`."""
     return min(1.0, ASPECT_PORTRAIT / float(aspect))

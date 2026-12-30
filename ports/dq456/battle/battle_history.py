@@ -176,8 +176,6 @@ class Tracking:
     def assign_names(self, names):
         for num, name_str in names.items(): self.names.setdefault(num, name_str)
 
-    def present_count(self): return len(self.places)
-
     def outcome(self, defeat=False):
         """Outcome of the battle at its end: the game's victory routine ran ('victoire'); otherwise the party is wiped out ('defaite'); otherwise all monsters seen are defeated ('victoire'); otherwise the party left ('fuite')."""
         if self.victory: return 'victory'

@@ -65,10 +65,6 @@ class Folders:
         self.logfiles = os.path.join(self.data, 'logs')
         self.window_logfile = os.path.join(self.logfiles, 'window_errors.log')
 
-    def for_game(self, game):
-        """The same folders (same data, same environment) for another game."""
-        return self if game == self.game else Folders(*self._args, game=game)
-
     # ---- game language ----------------------------------------------------------------------------------------------------
     def published(self):
         """The engine languages the original files have texts for (MESSAGE_FOLDERS present in their data pack); all five when they cannot be read."""

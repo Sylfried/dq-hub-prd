@@ -25,12 +25,27 @@ ANY, SCROLLS = {16: (10, 13, 14, 15)}, {17: 0xFE, 18: 0xFF}  # (the hero's: one 
 # in the order they join (DQ V's monsters after them, in the order of the bestiary)
 ORDER = {4: (1, 3, 12, 4, 5, 6, 7, 16, 17, 8, 9, 19, 20, 21, 22, 23, 25), 5: (1, 2, 3, 16, 5, 6, 7, 17, 4, 9, 10, 11, 12, 13, 14, 58, 59, 82), 6: (1, 2, 3, 4, 5, 7, 8, 6, 9, *range(23, 30))}
 YOUNG = {5: (3, 6, 16)}                                      # (those one meets again grown up)
+# the looks the maps give a member: (its name, a text of the hub or the member it is the child of, its sheet, its icon in the menus, none: the member's own); DQ VI: those its engine draws see-through (StageAttribute::isClearPlayer)
+LOOKS = {4: {1: (("gl.map4.hero", 100, 192), ("gl.map4.heroine", 103, 193)), 9: (("gl.look.usual", 124, None), ("gl.look.stage", 126, None))},
+         5: {1: (("gl.look.child", 200, 353), ("gl.look.slave", 202, 354), ("gl.look.adult", 201, 354), ("gl.look.king", 203, 354), ("gl.look.statue", 204, 354)),
+             2: (("gl.look.usual", 205, None), ("gl.look.young", 208, None), ("gl.look.king", 206, None)),
+             4: (("gl.look.usual", 210, None), ("gl.look.dress", 211, None), ("gl.look.bride", 212, None), ("gl.look.statue", 213, None)),
+             7: (("gl.look.usual", 222, None), ("gl.look.slave", 221, None), ("gl.look.prince", 220, None)),
+             9: (("gl.look.usual", 224, None), ("gl.look.child", 223, None), ("gl.look.bride", 225, None), ("gl.look.statue", 226, None)),
+             10: (("gl.look.usual", 230, None), ("gl.look.child", 229, None), ("gl.look.bride", 231, None), ("gl.look.statue", 232, None)),
+             13: ((4, 214, 365), (9, 215, 366), (10, 233, 367)), 14: ((4, 216, 368), (9, 217, 369), (10, 234, 370))},
+         6: {1: (("gl.look.usual", 200, None), ("gl.look.clear", 201, None)), 2: (("gl.look.usual", 204, None), ("gl.look.clear", 205, None)), 5: (("gl.look.usual", 212, None), ("gl.look.clear", 213, None))}}
+# where they are shown: (its name, a map, x, z, how high its ground is; a world: x, y), a place with room for the four ways one faces side by side
+PLACES = {4: (("gl.view.bg.outside", "world0", 612, 1205), ("gl.at.town", "mlout1", -1, 4), ("gl.map4.palace", "cbf2", 0, 2), ("gl.block.cave", "dcb1", 0, 2.7), ("gl.at.desert", "meout", 1, -2)),
+          5: (("gl.view.bg.outside", "world0", 2232, 862), ("gl.at.town", "maout1", 4.6, 3.9, 1.75), ("gl.map4.palace", "cbf1a", -2, -5.2), ("gl.block.cave", "dab1", -3.2, -1.2), ("gl.at.desert", "ccout", 2.6, -14.5), ("gl.at.snow", "dcout", 0, -4.6, 3.5)),
+          6: (("gl.view.bg.outside", "world1", 1741, 1710), ("gl.at.town", "m01uout", 0, -7.5), ("gl.map4.palace", "c01uf3", 0, 0), ("gl.block.cave", "d03db1", 1, 2), ("gl.at.desert", "world0", 3528, 1178), ("gl.at.snow", "m14dout", 0, -3))}
 UNNAMED = {202: 64}                                          # (DQ IV: a spell without a name out of battle, the one of battle it is)
 # what the party's actions show in a battle (cast): the monster they are shown on, the nearest to a dummy; the action's kind in its row; the kinds that hurt, that knock down, that send away
 # (DQ IV's: its number); the monster's move then (ports/dq456/core/battle_view.py HURT, FALLEN, GONE); a monster hurt: its sound (BattleActorAnimation::setResultAnimation)
 DUMMY, KIND = {4: 29, 5: 80, 6: 25}, {4: 0x38, 5: 0x36, 6: 0x44}
 HURTS, KILLS, SENDS, ZAP4, CURES = 1, 3, {5: 11, 6: 11}, 23, (2, 4, 7)
 HURT, FALLEN, GONE, HIT = 35, 34, 31, 402
+BATTLE, NO_USE = {4: 0x12, 5: 0x1A, 6: 0x12}, {4: 0, 5: 0xDC, 6: 0x112}      # (what an item does used in a battle, in its row: an action's number; the one that does nothing)
 WEAPON, FISTS = 300, {4: 343, 5: 366, 6: 382}                # (an effect that is the weapon's: 300 + it; none held)
 
 
@@ -131,7 +146,7 @@ def face_of(key, icon):
 
 
 def listing(key, lang):
-    """What the Companions and Skills tabs show of a game, in a language: {allies: members() in the order they join, skills: skills(), jobs: jobs(), arms: [the weapons whose blow shows], dummy}."""
+    """What the Companions and Skills tabs show of a game, in a language: {allies: members() in the order they join, skills: skills(), jobs: jobs(), arms: [[a weapon whose blow shows (0: bare hands), 1: it may hit critically, 1: its use in a battle shows something]], dummy}."""
     v, up = _v(key), lambda s: s[:1].upper() + s[1:] if s else None      # noqa: E731
     all_, book = members(key), gallery56.book(key) if v == 5 else []
     rank = {n: i for i, n in enumerate(ORDER[v])}
@@ -139,11 +154,13 @@ def listing(key, lang):
     can, work = skills(key), jobs(key)
     names = sound_contexts.game_names(key, lang, [k for m in all_ for k in (m["name"], *m["names"]) if k] + [s["name"] for s in can] + [k for j in work for k in (j["name"], *(r[0] for r in j["ranks"]))])
     about = sound_contexts.game_texts(key, lang, [s["about"] for s in can if s["about"]])
-    faces = lambda m: (lambda n: None if n is None else face_at(key, n))(face_of(key, m["icon"]))      # noqa: E731
-    look = lambda m: {"face": faces(m), **{k: m[k] for k in ("n", "icon", "sheet", "monster", "first", "last", "guest", "rows")}, "name": up(names.get(m["name"])), "names": [names[k] for k in m["names"] if names.get(k)],      # noqa: E731
+    face = lambda icon: (lambda n: None if n is None else face_at(key, n))(face_of(key, icon))      # noqa: E731
+    called = {m["n"]: names.get(m["name"]) for m in all_}
+    looks = lambda m: [[x if isinstance(x, str) else called.get(x), sheet, icon or m["icon"], face(icon or m["icon"])] for x, sheet, icon in LOOKS[v].get(m["n"], ((None, m["sheet"], None),))]      # noqa: E731
+    look = lambda m: {"looks": looks(m), **{k: m[k] for k in ("n", "icon", "monster", "first", "last", "guest", "rows")}, "name": up(names.get(m["name"])), "names": [names[k] for k in m["names"] if names.get(k)],      # noqa: E731
                       "young": m["n"] in YOUNG.get(v, ()), "joins": gallery56.joins(key, m["monster"]) if m["names"] else None}
-    return {"allies": [look(m) for m in all_], "arms": list(arms(key)), "dummy": dummy(key),
-            "skills": [{**s, "shows": (cast(key, f"s{s['n']}") or (0, 0))[1], "name": up(names.get(s["name"])), "about": gallery4._dq4_words(about.get(s["about"]))} for s in can],
+    return {"allies": [look(m) for m in all_], "places": PLACES[v], "arms": [[n, *(int(bool(cast(key, f"{how}{n}"))) for how in "cu")] for n in arms(key)], "dummy": dummy(key),
+            "skills": [{**s, "shows": c[1] if c else 0, "acts": 0 if not c else 2 if c[1] or c[2] else 1, "name": up(names.get(s["name"])), "about": gallery4._dq4_words(about.get(s["about"]))} for s in can for c in [cast(key, f"s{s['n']}")]],      # (shows: its effect; acts: 2 something is seen, 1 only heard, 0 nothing)
             "jobs": [{**j, "name": up(names.get(j["name"])), "ranks": [[names.get(k), won, fight, out] for k, won, fight, out in j["ranks"]]} for j in work]}
 
 
@@ -198,7 +215,7 @@ def skills(key):
     for a in sorted({*by, *taught}):
         r = table[a]
         o = table[outside[a]] if a in outside else r
-        who, many = (r[0x43] >> 5, r[0x44] & 7) if v == 4 else (r[0x3D] & 7, r[0x3D] >> 3 & 7) if v == 5 else (r[0x4E] >> 3 & 7, r[0x4F] & 7)
+        who, many = _aimed(v, r)
         said = struct.unpack_from("<I", r, about)[0] or struct.unpack_from("<I", o, about)[0]
         kind = r[KIND[v]]
         sort = "away" if not of(r, fight) else "feat" if not (of(r, spell) | of(o, spell)) else "attack" if who > 2 and (kind in (HURTS, KILLS, SENDS.get(v)) or v == 4 and a == ZAP4) else "heal" if who < 3 and kind in CURES else "aid"
@@ -209,26 +226,38 @@ def skills(key):
 
 
 def arms(key):
-    """{a weapon: the effect of its blow}."""
+    """{a weapon (0: bare hands): the effect of its blow}."""
     v = _v(key)
     own = {item: effect for effect, item in sound_contexts.DQ5_WEAPONS.items()} if v == 5 else {}
     effects = {struct.unpack_from("<H", r, 4)[0] for r in _table(key, "effect" if v == 4 else "effect_param")}
     at = sound_contexts.ITEM_KIND[v]
-    return {n: e for n, r in enumerate(_table(key, "item")) if n and r[at] == 1 for e in [own.get(n, WEAPON + n)] if e in effects}
+    return {0: FISTS[v]} | {n: e for n, r in enumerate(_table(key, "item")) if n and r[at] == 1 for e in [own.get(n, WEAPON + n)] if e in effects}
+
+
+def _aimed(v, r):
+    """Who an action is for (1 oneself, 2 the party, 3 the monsters), how many (1 one, 2 a group, 3 and 4 all)."""
+    return (r[0x43] >> 5, r[0x44] & 7) if v == 4 else (r[0x3D] & 7, r[0x3D] >> 3 & 7) if v == 5 else (r[0x4E] >> 3 & 7, r[0x4F] & 7)
 
 
 def cast(key, what):
-    """What an action of the party's ("s<its number>") or a weapon's blow ("w<item>") is, for the engine to play it on the dummy (ports/dq456/core/battle_view.py): [the action, its effect, the
-    monster's own move once hit, the sound then]; None: nothing to see, nor to hear."""
+    """What an action of the party's ("s<its number>"), a weapon's blow ("w<item>", 0: bare hands; "c<item>": a critical hit) or its use in a battle ("u<item>") is, for the engine to play it on the
+    dummies (ports/dq456/core/battle_view.py): [the action, its effect, the monster's own move once hit, the sound then, how many it reaches: 1 one, 2 a group, 3 all, how many blows, 1: a critical
+    hit]; None: nothing to see, nor to hear (a use: nothing to see)."""
     v, n = _v(key), int(what[1:])
-    if what[0] == "w":
-        effect = arms(key).get(n)
-        return effect and [0, effect, HURT, HIT]
+    if what[0] in "wc":
+        effect, does = arms(key).get(n), {x[0] for i in gallery4.dq4_items(key) if i["n"] == n for x in i["fx"]}
+        reach = 3 if "all" in does else 2 if "group" in does else 1
+        return None if not effect or what[0] == "c" and reach > 1 else [0, effect, HURT, HIT, reach, 1 + ("twice" in does), int(what[0] == "c")]      # (BaseAction::checkActorKaishin: none against several)
+    if what[0] == "u":
+        n = struct.unpack_from("<H", _table(key, "item")[n], BATTLE[v])[0]
+        does = cast(key, f"s{n}") if n and n != NO_USE[v] else None
+        return does and (does[1] or does[2]) and does or None
     r = _table(key, "action")[n]
+    who, many = _aimed(v, r)
     begins, takes = sound_contexts.action_sounds(v, n, r)
     effect = next((e for e in (struct.unpack_from("<H", r, at)[0] for at in sound_contexts.ACTION_EFFECTS[v][:1 if v == 4 else 2]) if e), 0)
     move = HURT if r[KIND[v]] == HURTS else FALLEN if r[KIND[v]] == KILLS else GONE if r[KIND[v]] == SENDS.get(v) or v == 4 and n == ZAP4 else 0
-    return [n, FISTS[v] if effect == WEAPON else effect, move, HIT if move in (HURT, FALLEN) else 0 if effect else takes] if effect or move or takes or begins else None
+    return [n, FISTS[v] if effect == WEAPON else effect, move, HIT if move in (HURT, FALLEN) else 0 if effect else takes, max(1, min(many, 3)) if who > 2 else 1, 1, 0] if effect or move or takes or begins else None
 
 
 # --- Dragon Warrior, Dragon Quest: the hero alone. LevelUpTbl, BaseStatsTbl, ChkNewSpell's levels: a bank and a place in it (ports/dw/versions.py: where Dragon Quest has them); by the version, from the
@@ -257,4 +286,4 @@ def nes(rom, japanese, colours):
             "allies": [{"n": 1, "name": None, "names": [], "icon": None, "sheet": None, "monster": 0, "first": 1, "last": NES_HIGHEST, "guest": False, "young": False, "joins": None,
                         "rows": [[i + 1, needs[i], *base[6 * i:6 * i + 4]] for i in range(NES_HIGHEST)]}],
             "skills": [{"n": n, "sort": sort, "out": 0, "name": name(n), "about": None, "mp": costs[n], "spell": 1, "fight": int(sort != "away"), "field": int(sort in ("away", "heal")), "to": 3 if n in (1, 2, 4, 9) else 1, "many": 1,
-                        "hits": drawn.get(n, [0, 0]) if sort == "attack" else [0, 0], "cures": drawn.get(n, [0, 0]) if sort == "heal" else [0, 0], "odds": [], "by": [[1, learnt[n]]], "jobs": []} for n, sort in enumerate(NES_SORTS)]}
+                        "hits": drawn.get(n, [0, 0]) if sort == "attack" else [0, 0], "cures": drawn.get(n, [0, 0]) if sort == "heal" else [0, 0], "odds": [], "by": [[1, learnt[n]]], "jobs": [], "acts": 2} for n, sort in enumerate(NES_SORTS)]}

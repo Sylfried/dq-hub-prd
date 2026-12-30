@@ -4,8 +4,8 @@ camera's moves, its sounds) and a boss's changes of form. Nothing is fought, not
   {view: a monster, stances: [the numbers whose actions it plays (its own by default)], changes: [[the form it changes from, the one it changes into]],
    sizes: {a texture m<n>: [its width, its height]}}
   -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds}], changes: [{to: the form, frames, sounds, music: the one it begins, if any}]}
-  {view: a monster, casts: [[an action of the party's (0: a blow), its effect, the monster's own move once hit (HURT, FALLEN, GONE; 0: none), the sound then (0: none)]], sizes}: what the
-   party does to a monster -> {cells, acts: [{action, effect, frames, sounds}]}
+  {view: a monster, casts: [[an action of the party's (0: a blow), its effect, the monster's own move once hit (HURT, FALLEN, GONE; 0: none), the sound then (0: none), how many it reaches (1 one, 2 a group, 3 all),
+   how many blows, a critical hit]], sizes}: what the party does to two groups of two of a monster -> {cells, acts: [{action, effect, frames, sounds}], troop, all: 1 (its pictures hold the four of them)}
   {view: which of its monsters, fight: a row of the encounters, sizes}: a fight of the story as its script starts it, the actions of one of the monsters met together
   -> {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}
 
@@ -38,6 +38,7 @@ PARAM = 'assets/param/param_monster_monster.dat'             # DQ IV: 60 bytes a
 BARRIER = 103                                                # DQ V: the effect of Kon the Knight's barrier going
 HIT_SOUND, HIT_AFTER = 403, 19                               # a hit's sound (AfterMessageTask), so many steps after an attack began
 MOVED = 14                                                   # steps a monster hurt blinks for, one knocked down is there
+HARD_SOUND, HARD_AFTER, HARD = 407, 4, 12                    # a critical hit's sound (SpecialMessageTask), so many steps after the blow; those until the monster is hurt
 CHANGED = 6                                                  # BattleExecEvent02::execChange: its last state
 
 
@@ -61,10 +62,11 @@ class View:
     MONSTERS, DRAW = '_ZN18BattleMonsterDraw211m_singletonE', '_ZN18BattleMonsterDraw2'      # (BattleMonsterDraw2: its BattleMonsters)
     BECOME, MOVE = ('7cleanupEi', '5setupEii', '5setupEv'), '_ZN13BattleMonster14startAnimationEii'
     SIZE, GROUP, MONSTER = 0xa90, 0xa68, 0x444               # (one's size, its group in it; the monster in a CharacterStatus)
-    DOWN = -1                                                # (a texture's rows, from its v)
+    DOWN, DRAWN = -1, 1.0                                    # (a texture's rows, from its v; how big a monster's pieces are drawn, those the game does not make larger or smaller)
     CAMERA, EFFECTS, UNIT, UNITS = '_ZN12BattleCamera', '_ZN19BattleEffectManager', '_ZN16BattleEffectUnit', (0x1848, 0x130)      # (BattleEffectManager's units, one's size)
     USE, AIMED, MEMBER = (0x1d8, 0x1e4), 'b', ('_ZN6status7g_PartyE', '_ZN6status11PartyStatus15getPlayerStatusEi')      # (a UseActionParam: its action, how many it is for; the party's first)
     MAGIC, BLOW, HURT, FALLEN, GONE, PAUSE = 306, 400, 35, 34, 31, 8      # (the sounds an action of the party begins with; a monster's moves: hurt, knocked down, gone; BattleAutoFeed's shortest wait)
+    CRITICAL, PLACE = 344, (0x12, 0x87, 0x15, 1, 0x78)       # (the effect of a critical hit; an effect's place in its row, what is kept there, where a MonsterAnim row has it, how far it is moved, what is taken)
 
     def __init__(self, engine, catalog):
         self.e, self.catalog, self.sizes = engine, catalog, {}          # sizes: {a texture: [its width, its height]}
@@ -84,15 +86,15 @@ class View:
         self.e.step_calls = calls
 
     # --- the battle ---
-    def start(self, first, row=None):
-        """Against one monster alone, set up by the game itself (where it stands, how high it flies), or the fight of the story of a row."""
+    def start(self, first, row=None, groups=None):
+        """Against one monster alone, set up by the game itself (where it stands, how high it flies), groups of them ([(a monster, how many)]), or the fight of the story of a row."""
         e = self.e; c = e.core; self.first, self.fight = first, row
         self.call(self.catalog.SET_EVENT_FLAG, STEP); self.call(self.catalog.SET_EVENT_PARTY, STEP)
         stage, name = c.export(self.catalog.BATTLE_MAP[self.key][0]), c.scratch('battle map', 32)
         c.mem_w(name, SCENERY + b'\0'); self.call(self.catalog.BATTLE_MAP[self.key][1 if row is None else 2], stage, name)
         if self.key == 'dq4': c.mem_w(stage, b'\0')          # (StageStatus: its place's kind, out of a dungeon)
         single, event, brew = self.catalog.ENCOUNT[self.key]
-        if row is None: e.force_next = first
+        if row is None: e.force_next = groups or first
         self.later(lambda: self.call(brew if row is None else event, self.call(single), ROW if row is None else row))
         for n in range(STARTED):
             k = ENGINE.A if e.msg_visible and n % 8 == 0 else 0
@@ -105,8 +107,7 @@ class View:
 
         m, scenery, facing = camera(e.state); feet = np.array(next(e.state.meshes[k]['pos'] for k in sorted(e.state.meshes_seen & set(e.state.meshes))), float); feet[0] = 0.0
         at = lambda p: (lambda v: np.array([(v[0] / v[3] * 0.5 + 0.5) * SCREEN[0], (0.5 - v[1] / v[3] * 0.5) * SCREEN[1]]))(m @ np.array([*p, 1.0]))      # noqa: E731
-        self.feet = at(feet); self.scale = float(np.linalg.norm(at(feet + facing @ (PIXEL, 0, 0)) - self.feet))
-        rows, self.rest = self.pieces(); self.scale *= float(np.median([math.hypot(p[1], p[2]) for p in rows])); self.cells = {}      # (DQ V, VI: a pixel a little smaller)
+        self.feet = at(feet); self.scale = float(np.linalg.norm(at(feet + facing @ (PIXEL, 0, 0)) - self.feet)) * self.DRAWN; self.rest = self.pieces()[1]; self.cells = {}
         self.troop, slot, party = [], {}, c.export('_ZN6status9g_MonsterE')
         for i in range(self.call('_ZN6status12MonsterParty8getCountEv', party) & 0xff):
             slot[i] = k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, i) & 0xffffffff; x = (at(np.array(e.state.meshes[k]['pos'], float)) - self.feet) / self.scale
@@ -126,20 +127,22 @@ class View:
         return any(self.call(self.UNIT + '8isEnableEv', units + self.UNITS[1] * i) & 1 for i in range(EFFECTS_AT_ONCE))
 
     def busy(self):
-        if self.effects(): return True
-        monster = self.monster()[0]
-        if self.call('_ZN12BattleCamera17isCameraAnimationEv', self.call('_ZN12BattleCamera12getSingletonEv')) & 1: return True
-        return monster is not None and struct.unpack('<i', self.e.core.mem(monster + MONSTER_ANIM, 4))[0] != 0
+        return self.effects() or self.call('_ZN12BattleCamera17isCameraAnimationEv', self.call('_ZN12BattleCamera12getSingletonEv')) & 1 or self.moves()
+
+    def moves(self):
+        """Whether one of the monsters does something."""
+        all_ = [self.monster(i)[0] for i in range(len(self.troop))]
+        return any(m is not None and struct.unpack('<i', self.e.core.mem(m + MONSTER_ANIM, 4))[0] != 0 for m in all_)
 
     def become(self, form):
         """(in a step) The monster is `form` at once, set up as a battle sets up its monsters, its moves at rest with it."""
         c = self.e.core; draw, party = c.export(self.MONSTERS), c.export('_ZN6status9g_MonsterE')
         monster, status, _ = self.monster(); c.mem_w(status + self.MONSTER, struct.pack('<i', form))
-        k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, 0) & 0xffffffff
+        k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, self.actor) & 0xffffffff
         group = struct.unpack('<i', c.mem(monster + self.GROUP, 4))[0] if monster else 0
         cleanup, setup, line_up, *more = self.BECOME
         self.call(self.DRAW + cleanup, draw, k, *more)
-        self.call('_ZN6status12MonsterParty9setCtrlIdEii', party, 0, self.call(self.DRAW + setup, draw, max(group, 0), form, 0) & 0xffffffff)
+        self.call('_ZN6status12MonsterParty9setCtrlIdEii', party, self.actor, self.call(self.DRAW + setup, draw, max(group, 0), form, 0) & 0xffffffff)
         self.call(self.DRAW + line_up, draw)
 
     # --- its actions (MonsterAnim: 24 bytes a row: + 0 its effect's scale, + 8 its sound, + 0xa, + 0xc twice its effect's delay, + 0x11 its effect, + 0x12 its animation, + 0x15 its effect's place) ---
@@ -164,13 +167,17 @@ class View:
         self.call(self.MOVE, monster, action, kind)
         r = self.row(number, action, kind)
         if r is None or not r[0x11]: return
-        effects = c.export('_ZN19BattleEffectManager11m_singletonE'); p = self.call('_ZN19BattleEffectManager14getEffectParamEi', effects, r[0x11])
-        c.mem_w(p, r[0:4]); c.mem_w(p + 6, r[0xa:0xc]); c.mem_w(p + 0x12, bytes([(c.mem(p + 0x12, 1)[0] & 0x87) | ((r[0x15] << 1) & 0x78)]))
+        effects = c.export('_ZN19BattleEffectManager11m_singletonE'); p = self.effect_row(r[0x11]); at, kept, of, by, taken = self.PLACE
+        c.mem_w(p, r[0:4]); c.mem_w(p + 6, r[0xa:0xc]); c.mem_w(p + at, bytes([c.mem(p + at, 1)[0] & kept | r[of] << by & taken]))
         i = self.call('_ZN19BattleEffectManager11setupEffectEi', effects, r[0x11]) & 0xffffffff
         if i & 0x80000000: return
         unit = effects + self.UNITS[0] + self.UNITS[1] * i
         self.call('_ZN16BattleEffectUnit9setTargetEPN6status15CharacterStatusEi', unit, status, r[0x12])
         self.call('_ZN16BattleEffectUnit11setWaitTimeEi', unit, struct.unpack_from('<H', r, 0xc)[0])
+
+    def effect_row(self, effect):
+        """Where an effect's row is (+ 6: how late it comes)."""
+        return self.call(self.EFFECTS + '14getEffectParamEi', self.e.core.export(self.EFFECTS + '11m_singletonE'), effect)
 
     def hit(self, monster, action, kind):
         """The steps from the start of an attack to its hit."""
@@ -181,19 +188,27 @@ class View:
         magic = action and self.call('_ZN6status9UseAction9isMahotonEi', action) & 1
         self.call('_ZN12SoundManager6playSeEi', self.MAGIC if magic else self.BLOW)
 
-    def cast(self, action, effect):
-        """(in a step) What the party's first does to the monster: BattleActorEffect::setPlayerEffect's steps. -> the steps until it is hit."""
-        c = self.e.core; _, status, _ = self.monster(); param = c.scratch('viewer action', 0x300); c.mem_w(param, bytes(0x300)); party, member = self.MEMBER
-        actor = self.call(member, c.export(party), 0)
-        c.mem_w(param, struct.pack('<QQ', actor, status)); c.mem_w(param + self.USE[0], struct.pack('<i', action)); c.mem_w(param + self.USE[1], struct.pack('<i', 1))
+    def critical(self, effect):
+        """(in a step) The effect of a critical hit made to come where and when the blow's does. -> how long it waits more."""
+        c = self.e.core; blow, hard = self.effect_row(effect), self.effect_row(self.CRITICAL)
+        c.mem_w(hard + 6, c.mem(blow + 6, 2)); c.mem_w(hard + 0x12, bytes([c.mem(hard + 0x12, 1)[0] & 0x87 | max(c.mem(blow + 0x12, 1)[0] & 0x78, 2 << 3)]))
+        return 0
+
+    def cast(self, action, effect, targets, hard):
+        """(in a step) What the party's first does to these monsters: BattleActorEffect::setPlayerEffect's steps. -> the steps until they are hit."""
+        c = self.e.core; param = c.scratch('viewer action', 0x300); c.mem_w(param, bytes(0x300)); party, member = self.MEMBER; hit = 0
+        c.mem_w(param, struct.pack('<%dQ' % (1 + len(targets)), self.call(member, c.export(party), 0), *(self.monster(i)[1] for i in targets)))
+        c.mem_w(param + self.USE[0], struct.pack('<i', action)); c.mem_w(param + self.USE[1], struct.pack('<i', len(targets)))
         self.begins(action, param)
-        if not effect: return 0
-        effects = c.export(self.EFFECTS + '11m_singletonE'); i = self.call(self.EFFECTS + '11setupEffectEi', effects, effect) & 0xffffffff
-        if i & 0x80000000: return 0
-        unit = effects + self.UNITS[0] + self.UNITS[1] * i
-        self.call(self.UNIT + '11setWaitTimeEi', unit, self.PAUSE)
-        self.call(self.UNIT + '9setTargetERN6status14UseActionParamE' + self.AIMED, unit, param, 0)
-        return ((self.call(self.UNIT + '11getHitFrameEv', unit) & 0xffff) + self.PAUSE) // 2
+        effects = c.export(self.EFFECTS + '11m_singletonE')
+        for one, late in ((effect, 0), *([(self.CRITICAL, self.critical(effect))] if hard else [])) if effect else ():
+            i = self.call(self.EFFECTS + '11setupEffectEi', effects, one) & 0xffffffff
+            if i & 0x80000000: break
+            unit = effects + self.UNITS[0] + self.UNITS[1] * i
+            self.call(self.UNIT + '11setWaitTimeEi', unit, self.PAUSE + late)
+            self.call(self.UNIT + '9setTargetERN6status14UseActionParamE' + self.AIMED, unit, param, 0)
+            hit = ((self.call(self.UNIT + '11getHitFrameEv', unit) & 0xffff) + self.PAUSE) // 2
+        return hit
 
     def change(self, event, form):
         """(in a step) One step of the game's own change of form (BattleExecEvent02::execChange: its camera, the old form leaving, the new one). -> over."""
@@ -325,20 +340,28 @@ class View:
     def answer_casts(self, casts, sizes):
         """(the module's question on the party's actions)"""
         self.cells, self.solids, self.sizes, acts, dummy = {}, {}, {int(n): size for n, size in sizes.items()}, [], self.monster()[2]
-        for action, effect, move, sound in casts:
-            hit, over = [], []
-            self.later(lambda: hit.append(self.cast(action, effect)))
+        for action, effect, move, sound, reach, times, hard in casts:
+            targets, frames, sounds = range(len(self.troop) if reach > 2 else reach), [], []
+            for _ in range(times):
+                hit = []
+                self.later(lambda: hit.append(self.cast(action, effect, targets, hard)))
 
-            def struck(n):
-                """Once it is hit: its own move, its sound."""
-                if not over and hit and n >= hit[0]:
-                    over.append(n + (MOVED if move else 1))
-                    self.later(lambda: (move and self.call(self.MOVE, self.monster()[0], 0, move), sound and self.call('_ZN12SoundManager6playSeEi', sound)))
-                return bool(over) and n >= over[0]
-            acts.append({'action': action, 'effect': effect, **self.record(struck)})
+                def struck(n):
+                    """Once they are hit: each one's own move in its turn, its sound (AfterMessageTask)."""
+                    if hard and hit and n == hit[0] + HARD_AFTER: self.later(lambda: self.call('_ZN12SoundManager6playSeEi', HARD_SOUND))
+                    first = hit[0] + HARD * hard if hit else n + 1
+                    if n < first: return False
+                    turn, step = divmod(n - first, MOVED)
+                    if step == 0 and turn < (len(targets) if move else 1):
+                        self.later(lambda: (move and self.call(self.MOVE, self.monster(targets[turn])[0], 0, move), sound and self.call('_ZN12SoundManager6playSeEi', sound)))
+                    return n >= first + (MOVED * len(targets) if move else 1)
+                got = self.record(struck)
+                sounds += [[len(frames) + n, s] for n, s in got['sounds']]; frames += got['frames']
+            acts.append({'action': action, 'effect': effect, 'frames': frames, 'sounds': sounds})
             if move and move != self.HURT:                    # (gone: there again)
-                self.later(lambda: self.become(dummy)); self.e.step(0, 0); self.e.step(0, 0); self.e.state.sounds = []
-        return {**self.told(), 'acts': acts}
+                for self.actor in targets: self.later(lambda: self.become(dummy)); self.e.step(0, 0); self.e.step(0, 0)
+                self.actor = 0; self.e.state.sounds = []
+        return {**self.told(), 'acts': acts, 'troop': self.troop, 'all': 1}
 
     def answer_fight(self, i, sizes):
         """(the module's other question)"""
@@ -348,14 +371,14 @@ class View:
 
 class View5(View):
     """DQ V's: the same battle, its tables rows of files of its own (assets/leveldata: args::ExcelBinaryData)."""
-    key, FIRST, TURN_SOUND, DOWN = 'dq5', 1, 400, 1
+    key, FIRST, TURN_SOUND, DOWN, DRAWN = 'dq5', 1, 400, 1, 0.99
     MONSTERS, DRAW, BECOME = '_ZN3btl18BattleMonsterDraw211m_singletonE', '_ZN3btl18BattleMonsterDraw2', ('7cleanupEi', '5setupEiib', '16setupBattleArrayEv')
     SIZE, GROUP, MONSTER = 0xcd0, 0xc90, 0x454
     CAMERA, EFFECTS, UNIT, UNITS = '_ZN3btl12BattleCamera', '_ZN3btl19BattleEffectManager', '_ZN3btl16BattleEffectUnit', (0x1730, 0x128)
     USE, AIMED, MOVE = (0xb8, 0xcc), '', '_ZN3btl13BattleMonster14startAnimationEii'
     ACTIONS, KINDS = 0xe, 0x22                               # (a monster's row: its six actions, their kinds)
     START, SPOKEN = 0x2e, 0x1e                               # (an action's row: the sound it starts with, 1 and 2 two common ones; where it has a message of its own, none)
-    PLACE = 0x14, 0x87, 0x17, 3, 0x78                        # (an effect's place in its row, what is kept there, where a MonsterAnim row has it, how far it is moved, what is taken)
+    CRITICAL, PLACE = 367, (0x14, 0x87, 0x17, 3, 0x78)
 
     def table(self, name):
         """Its rows."""
@@ -363,14 +386,22 @@ class View5(View):
         d = fs.names[file].read(file); _, count, size = struct.unpack_from('<3I', d)
         return [d[20 + size * i:20 + size * (i + 1)] for i in range(count)]
 
-    def start(self, first, row=None):
-        self.monsters, self.moves, self.own_actions = self.table('monster'), self.table('monster_anim'), self.table('action')
-        super().start(first, row)
+    def start(self, *what):
+        self.monsters, self.rows, self.own_actions = self.table('monster'), self.table('monster_anim'), self.table('action')
+        super().start(*what)
 
     def busy(self):
-        if self.effects(): return True
-        monster = self.monster()[0]
-        return monster is not None and struct.unpack('<i', self.e.core.mem(monster + MONSTER_ANIM, 4))[0] != 0 or self.pieces()[1] != self.rest
+        return self.effects() or self.moves() or self.pieces()[1] != self.rest
+
+    def effect_row(self, effect):
+        c = self.e.core; param = '_ZN3%s5level11EffectParam' % self.key; u64 = lambda name: struct.unpack('<Q', c.mem(c.export(param + name), 8))[0]      # noqa: E731
+        return self.call('_ZN4args15ExcelBinaryData9getRecordEiPvPKcN2ar4File10LoadSwitchE', c.export(param + '7binary_E'), super().effect_row(effect) & 0xffffffff, u64('5addr_E'), u64('9filename_E'),
+                         struct.unpack('<I', c.mem(c.export(param + '11loadSwitch_E'), 4))[0])
+
+    def critical(self, effect):
+        c = self.e.core; blow, hard = self.effect_row(effect), self.effect_row(self.CRITICAL); at, kept, _, _, taken = self.PLACE; late = c.mem(blow + 6, 2)
+        c.mem_w(hard + 6, late); c.mem_w(hard + at, bytes([c.mem(hard + at, 1)[0] & kept | c.mem(blow + at, 1)[0] & taken]))
+        return struct.unpack('<H', late)[0]
 
     def begins(self, action, param):
         sound = struct.unpack_from('<H', self.own_actions[action], self.START)[0] if action else 2
@@ -379,7 +410,7 @@ class View5(View):
     # (MonsterAnim: + 0 its effect's scale, + 8 its sound, + 0xa its effect's delay, + 0xe its effect, + 0x15 its animation, + 0x16 the effect's wait: in 1/60 s)
     def row(self, monster, action, kind):
         n = self.call('_ZN3btl19getMonsterAnimIndexEttt', monster, action, kind) & 0xffffffff
-        return self.moves[n] if 0 < n < len(self.moves) else None
+        return self.rows[n] if 0 < n < len(self.rows) else None
 
     def actions(self, monster):
         r, out, seen = self.monsters[monster], [], set()
@@ -401,11 +432,7 @@ class View5(View):
         self.call(self.MOVE, monster, action, kind)
         r = self.row(number, action, kind); effect = struct.unpack_from('<H', r, 0xe)[0] if r else 0
         if not effect: return
-        effects, param = c.export(self.EFFECTS + '11m_singletonE'), '_ZN3%s5level11EffectParam' % self.key
-        n = self.call(self.EFFECTS + '14getEffectParamEi', effects, effect) & 0xffffffff; u64 = lambda name: struct.unpack('<Q', c.mem(c.export(param + name), 8))[0]      # noqa: E731
-        p = self.call('_ZN4args15ExcelBinaryData9getRecordEiPvPKcN2ar4File10LoadSwitchE', c.export(param + '7binary_E'), n, u64('5addr_E'), u64('9filename_E'),
-                      struct.unpack('<I', c.mem(c.export(param + '11loadSwitch_E'), 4))[0])
-        at, kept, of, by, taken = self.PLACE
+        effects, p = c.export(self.EFFECTS + '11m_singletonE'), self.effect_row(effect); at, kept, of, by, taken = self.PLACE
         c.mem_w(p, r[0:4]); c.mem_w(p + 6, r[0xa:0xc]); c.mem_w(p + at, bytes([c.mem(p + at, 1)[0] & kept | r[of] << by & taken]))
         i = self.call(self.EFFECTS + '11setupEffectEi', effects, effect) & 0xffffffff
         if i & 0x80000000: return
@@ -435,7 +462,7 @@ class View6(View5):
     FORMS = {240: (274, 275, 300), 242: (275, 276, 301)}     # (assets/script/battle.bin, its commands 426: the look it changes from, to, its pictures)
     MONSTERS, DRAW, BECOME = '_ZN3btl17BattleMonsterDraw11m_singletonE', '_ZN3btl17BattleMonsterDraw', ('7cleanupEib', '5setupEiib', '16setupBattleArrayEv', 1)
     SIZE, GROUP, MONSTER, UNITS = 0xe28, 0xdf8, 0x530, (0x1308, 0x128)
-    ACTIONS, KINDS, START, SPOKEN, PLACE, USE = 0xc, 0x21, 0x3c, 0x28, (0x15, 0x0f, 0x18, 4, 0xf0), (0x168, 0x180)
+    ACTIONS, KINDS, START, SPOKEN, PLACE, USE, CRITICAL = 0xc, 0x21, 0x3c, 0x28, (0x15, 0x0f, 0x18, 4, 0xf0), (0x168, 0x180), 383
 
     def turn(self, form):
         """Mortamor's, played by the game itself (script::CmdSetMetamorphoseAnim)."""

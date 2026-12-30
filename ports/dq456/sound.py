@@ -381,15 +381,6 @@ class Sound:
         if self.e_req is None or self.bgm is None or self.bgm_end is None or self.bgm_category != 'jingles' or self.bgm_t0 is None: return False
         return now < min(self.bgm_end, self.bgm_t0 + (e - self.e_req) / ENGINE_FRAMES_PER_S)
 
-    def is_jingle(self, v):
-        """Is the music order v a jingle (a track requested with resume, or a short track without loop: the level-up BGM 47...)? Read from the decoded track, otherwise from BGM_JINGLES. False for a stop."""
-        if v >= BGM_STOP: return False
-        if v & BGM_RESTART if MUSIC_V2 else v >= BGM_RESTART: return True
-        if MUSIC_V2: v &= 0xff
-        r = self.dec.get('BGM%02d' % v)
-        if r is None: return v in BGM_JINGLES
-        return category_bgm(False, r['loop'], len(r['pcm']) / r['frequency']) == 'jingles'
-
     def _release_orders(self, now):
         """Held-back music orders: applied in order as soon as the jingle no longer has a reason to hold them back. Jingle finished and next order = another jingle (with resume): the previous music resumes first, as it would without the delay (Sound.SystemUpdate)."""
         if self.t_pause is not None: return
@@ -606,10 +597,6 @@ class Sound:
         for x in self.sfx:
             try: x.p.volume = self.mix.gain(x.category, x.own)
             except Exception as e: self._note_once('sound effects volume', e)
-
-    def set_volumes(self, music=None, sound_effects=None):
-        """Compatibility: music and sound effects volume (0 to 1)."""
-        self.set_mix(volumes={k: v for k, v in (('music', music), ('effects', sound_effects)) if v is not None})
 
     def _must_pause(self):
         """Should the audio players be paused? Yes if the menu is suspended outside of listening on the Son page (losing focus no longer pauses: see lose_focus)."""

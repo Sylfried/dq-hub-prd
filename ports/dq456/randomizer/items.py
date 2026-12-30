@@ -115,9 +115,13 @@ def content_of(item, gold, form, mon):
 
 def script_commands(data):
     """Commands of a script file -> [(file offset, command number, bytes of the command and what follows)]."""
-    out = []; names = (b'initialize\x00', b'execute\x00', b'terminate\x00')
-    for c in range(0, len(data) - 0x40, 16):
-        if not any(data.startswith(n, c) for n in names): continue
+    out = []; at = []
+    for name in (b'initialize\x00', b'execute\x00', b'terminate\x00'):          # (its routines: each at 16 bytes from the start)
+        c = data.find(name)
+        while c >= 0:
+            if not c % 16 and c < len(data) - 0x40: at.append(c)
+            c = data.find(name, c + 1)
+    for c in sorted(at):
         X, = struct.unpack_from('<I', data, c + 0x14); N, B, _, C, size = struct.unpack_from('<5I', data, c + 0x24)
         if N > 5000 or c + X + (C & ~3) + size > len(data) or c + X + (B & ~3) + 4 * N > len(data): continue
         base = c + X + (C & ~3)

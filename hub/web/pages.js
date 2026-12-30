@@ -107,7 +107,7 @@ APP.views.settings = {
         + group(t("look.screen"), row(t("look.pattern"), swatches("pattern", "pat.", " pat")) + row(t("look.anim"), chips("anim", "anim.")))
         + group(t("look.windows"), row(t("look.frame"), chips("frame", "fr.")) + row(t("look.corners"), chips("corners", "co."))
           + row(t("look.lines"), chips("lines", "li.")) + row(t("look.shadow"), onOff("shadow", t("look.shadow"))))
-        + group(t("look.controls"), row(t("look.button"), chips("button", "bt.")) + row(t("look.select"), chips("select", "sel."))
+        + group(t("look.controls"), row(t("look.button"), chips("button", "bt.")) + row(t("look.select"), chips("select", "sel.")) + row(t("look.zone"), swatches("zone", "zn.", " zn"))
           + row(t("look.cursor"), onOff("cursor", t("look.cursor"))))
         + group(t("look.fonts"), row(t("font"), fontOpts("font", "fonts")) + row(t("look.title"), fontOpts("title", "titles"))
           + row(t("look.case"), seg("case", [["normale", t("case.normale")], ["capitales", t("case.capitales")]], t("look.case")))

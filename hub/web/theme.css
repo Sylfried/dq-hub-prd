@@ -4,7 +4,8 @@
    each in both modes), data-accent, data-pattern (the background's pattern), data-frame (the windows' style), data-corners,
    data-lines, data-button (the main button), data-font, data-title (the titles' font), data-case (the titles in capitals),
    data-ui (the tabs' and buttons' font), data-cursor (the windows' ▶), data-shadow (the texts' shadow), data-anim (the
-   background's motion), data-select (the selection's motion); on every look
+   background's motion), data-select (the selection's motion), data-zone (what covers the zone chosen on a map: --zone, and
+   what is around it: --zone-rest); on every look
    data-scale (the texts' size: --k), data-contrast, data-focus. A look's own rules for the elements inside are in @scope blocks
    that stop at another .dq: a preview in Settings keeps its own look whatever the hub's. The achievement cards of the ports
    read the root rules' --bg, --surface, --line, --text, --muted, --accent and --radius (hex, px, var() or
@@ -255,6 +256,13 @@
 @scope (.dq[data-button=lueur]) to (.dq) { .btn-a{box-shadow:0 0 18px color-mix(in srgb,var(--accent) 45%,transparent)} }
 @scope (.dq[data-button=degrade]) to (.dq) { .btn-a{background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent),#8a6cff 55%));border-color:transparent} }
 @scope (.dq[data-button=relief]) to (.dq) { .btn-a{box-shadow:0 3px 0 color-mix(in srgb,var(--accent),#000 30%)} }
+/* --- the zone chosen on a map (style.css .gpfill, its outline always drawn; .swatch.zn in Settings) --- */
+.dq{--zone:none;--zone-rest:none}
+.dq[data-zone=hachures]{--zone:repeating-linear-gradient(135deg,#101828 0 2px,rgba(255,255,255,.75) 2px 4px,transparent 4px 9px)}
+.dq[data-zone=points]{--zone:radial-gradient(circle at 50% 50%,#101828 0 1.7px,rgba(255,255,255,.8) 1.9px 2.7px,transparent 3px) 0 0/8px 8px}
+.dq[data-zone=grise]{--zone:rgba(98,106,120,.78)}
+.dq[data-zone=couleur]{--zone:color-mix(in srgb,var(--accent) 62%,transparent)}
+.dq[data-zone=lumiere]{--zone-rest:rgba(8,12,20,.6)}
 /* --- the titles' own rules, the tabs and buttons in the titles' font, the windows' cursor, the texts' shadow --- */
 @scope (.dq[data-title=nunito]) to (.dq) { .t{font-weight:800} }
 @scope (.dq[data-title=rubik]) to (.dq) { .t{font-weight:700} }
@@ -289,7 +297,6 @@
 @keyframes dq-blink{50%{opacity:0}}
 @keyframes dq-blink-ring{50%{outline-color:transparent}}
 @keyframes dq-ring{from{outline:2px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:0}to{outline:2px solid transparent;outline-offset:7px}}
-@keyframes dq-bounce{0%,100%{transform:none}50%{transform:translateY(-3px)}}
 @keyframes dq-bounce-once{0%,100%{transform:none}40%{transform:translateY(-4px)}70%{transform:translateY(1px)}}
 @keyframes dq-sheen-btn{0%{background-position:160% 0}45%,100%{background-position:-60% 0}}
 @scope (.dq[data-select=clignotement]) to (.dq) {

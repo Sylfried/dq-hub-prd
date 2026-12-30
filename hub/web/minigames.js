@@ -73,5 +73,5 @@ function mgShow(fresh) {
       if (scene) m4Scene(scene, at.map, at.ch[0], at, r.g.id === "tnt");
       card.querySelectorAll(".mglink").forEach((b) => (b.onclick = () => { GL.item = { key: GL.key, n: +b.dataset.n }; glGo("items"); }));
     } });
-  box.classList.add("mgs"); box.classList.toggle("alone", rows.length < 2);
+  box.classList.add("mgs");
 }

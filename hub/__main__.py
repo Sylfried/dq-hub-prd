@@ -8,7 +8,7 @@ window (its screen: the hub reloading) and loads the page again where it was. In
 hub_switch): the window hidden, shown again when the hub comes back in it (made then if there was none). Without
 pywebview, hub/server.py opens the page its own way (Edge in app mode, else the browser).
 
-launch_hub.bat and the shortcuts start it with pythonw, without a console. However it ends (its window closed, its page
+dq_hub.bat and the shortcuts start it with pythonw, without a console. However it ends (its window closed, its page
 closed, an error, the process ended by Windows or the Task Manager), every process it started ends with it: on Windows they
 are all in a job that closes with this process (the games it launches, and the browser it opens, leave it: hub/games.py,
 hub/server.py). Where the hub is (its address, port, mode...) is written in data/logs/hub-start.log."""

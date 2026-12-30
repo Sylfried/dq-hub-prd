@@ -13,6 +13,7 @@ import time
 import numpy as np
 
 import pyglet
+pyglet.options["debug_gl"] = False     # (before pyglet.gl: it checked every OpenGL call with glGetError, a cost on the CPU and a wait for the graphics card)
 from pyglet import gl
 from pyglet.window import key, mouse
 

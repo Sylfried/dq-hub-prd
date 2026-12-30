@@ -40,31 +40,29 @@ def _glyphs(project, kind):
     return g, height, baseline
 
 
-def _sources(project, kind):
-    """The files a font is made from (their sizes and dates: a new file, a new font)."""
+def place(game, kind):
+    """Where the font of a game is kept: its name tells the files it is made from (their sizes and dates: a new file, a new font); None without them."""
+    if kind not in KINDS:
+        return None
     if kind in ("nes", "famicom"):
         files = [sources.nes_rom() if kind == "nes" else sources.famicom_rom()]
     else:
-        m = sources.mobile_files(project.n)
+        m = sources.mobile_files(int(game.rsplit("dq", 1)[1]))
         files = [m["apk"], m["base"]] if kind == "menu" else [m["apk"]]
-    return [f for f in files if f]
+    files = [f for f in files if f]
+    stamp = hashlib.sha1(repr([(str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files]).encode()).hexdigest()[:10]
+    return sources.DATA / "cache" / "fonts" / f"{game.replace('/', '-')}-{kind}-{stamp}.ttf" if files else None
 
 
 def font_file(project, kind):
-    if kind not in KINDS:
-        return None
+    out = place(project.game, kind)
+    if not out or out.is_file():
+        return out
     try:
         from fontTools.fontBuilder import FontBuilder
         from fontTools.pens.ttGlyphPen import TTGlyphPen
     except ImportError:
         return None
-    files = _sources(project, kind)
-    if not files:
-        return None
-    stamp = hashlib.sha1(repr([(str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files]).encode()).hexdigest()[:10]
-    out = sources.DATA / "cache" / "fonts" / f"{project.game.replace('/', '-')}-{kind}-{stamp}.ttf"
-    if out.is_file():
-        return out
     try:
         g, height, baseline = _glyphs(project, kind)
     except Exception as e:                              # (a file that cannot be read: the list keeps the hub's font)

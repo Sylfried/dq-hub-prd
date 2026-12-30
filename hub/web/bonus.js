@@ -91,11 +91,12 @@ async function glHide(b) {
 }
 const GL_LOCK_ICON = "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z", GL_OPEN_ICON = "M7 10V7a5 5 0 0 1 9.6-2M5 10h14v11H5z";
 const GL_NOEYE_ICON = "M10.6 5.1A10.5 10.5 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-3.2 4M6.5 6.6A17.5 17.5 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.3-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18";
-// the achievements' points, named after the game and its platform (hub/bonus.py POINTS_NAMES), shown in the development edition alone; their icon (the game's own): its first monster, the slime, as the game draws it (DQ IV: the first
-// frame); a star until the game is read
+// the achievements' points, named after the game and its platform (hub/bonus.py POINTS_NAMES), shown in the development edition alone; their icon (the game's own): its Slime (GL_SLIME: its number, 0 elsewhere), as the game draws it
+// (DQ IV, V, VI: the first frame); a star until the game is read
+const GL_SLIME = { "mobile/dq5": 222, "mobile/dq6": 15 };
 const glPointsName = () => (GL.bonus && GL.bonus.points_name) || "";
 function glPointsIcon() {
-  const ms = (GL.data && GL.data.models) || [], m = ms.find((x) => x.id === "monster.00") || ms.find((x) => x.kind === "monsters" && x.n === 0);
+  const ms = (GL.data && GL.data.models) || [], m = ms.find((x) => x.id === "monster.00") || ms.find((x) => x.kind === "monsters" && x.n === (GL_SLIME[GL.key] || 0));
   if (m && m.atlas && !m._atlas) (m._asked ||= glAtlases({ models: [m] }).then(() => { glScore(); if (GL.kind === "achievements") glCards(false); }));     // (its picture: drawn again with it)
   if (!m || (m.atlas && !m._atlas)) return glIcon(GL_STAR, 15);
   if (!m._icon) {
@@ -187,17 +188,16 @@ function glAchievements(fresh) {
       ${glShare(t("gl.achievements"), done, all.length)}<button type="button" class="btn icon ghost small glachshut" title="${esc(t("close"))}" aria-label="${esc(t("close"))}">✕</button></article>`; };
   // by section (hub/bonus.py "section", the ports' SECTIONS), each with what is done of it
   const head = (s) => { const [k, n] = s.split("_"); return t("gl.ach.s." + k, { n }); };
-  box.innerHTML = `<div class="glachs" style="--s:${96 * Math.max(1, Math.round(0.8 * (devicePixelRatio || 1))) / (devicePixelRatio || 1)}px${B.medals ? `;--sheet:url('${B.medals}')` : ""}"><div class="glcols">${[...new Set(all.map((a) => a.section))].map((s) => {
+  box.innerHTML = `<div class="glachs" style="--s:${96 * Math.max(1, Math.round(0.8 * (devicePixelRatio || 1))) / (devicePixelRatio || 1)}px${B.medals ? `;--sheet:url('${B.medals}')` : ""}"><div class="glcol">${[...new Set(all.map((a) => a.section))].map((s) => {
     const of = all.filter((a) => a.section === s), shown = of.filter((a) => glShows(a.done || a.unearned)), done = of.filter((a) => a.done).length;
     return shown.length ? `<section class="glachsec panel"><h3 aria-level="2">${esc(head(s))}<span class="jcount">${done}/${of.length}</span>${glBar(done, of.length)}</h3><ul class="glmeds">${shown.map(medal).join("")}</ul></section>` : "";
   }).join("")}</div><div class="glachat"></div></div>`;
-  const cols = box.querySelector(".glcols"), at = box.querySelector(".glachat"), medals = [...cols.querySelectorAll(".glmed")];
-  glColumns(cols, 560);
+  const cols = box.querySelector(".glcol"), at = box.querySelector(".glachat"), medals = [...cols.querySelectorAll(".glmed")];
   const show = (a) => {
     const way = medals.findIndex((m) => m.dataset.v === key(a)) - medals.findIndex((m) => m.getAttribute("aria-pressed") === "true");
     GL.ach = { key: GL.key, id: a.id };
     medals.forEach((m) => m.setAttribute("aria-pressed", m.dataset.v === key(a)));
-    const one = swap(at, sheet(a), Math.sign(way));
+    const one = swap(at, sheet(a));
     one.onclick = (ev) => { if (ev.target.closest(".glachshut")) { at.innerHTML = ""; return; } if (look(a) === "hid") glUnveil(key(a)); else if (hand(a)) glHide(key(a)); };
   };
   medals.forEach((m) => (m.onclick = () => show(all.find((a) => key(a) === m.dataset.v))));
@@ -275,8 +275,7 @@ async function glJournal(fresh) {
   };
   box.innerHTML = `<div class="glj${chapters.length > 1 ? "" : " one"}">${chapters.length > 1 ? `<nav class="gljidx" aria-label="${esc(t("gl.journal"))}">${chapters.map((c) =>
     `<button type="button" data-ch="${c}"${c === now ? ' aria-current="true"' : ""}>${glShare(m4ChapterName(c), ...count(part(c)))}</button>`).join("")}</nav>` : ""}<div>${
-    J.next ? "" : `<p>${esc(t("gl.journal.end"))}</p>`}<div class="glcols">${chapters.reverse().map(section).join("")}</div></div></div>`;
-  glColumns(box.querySelector(".glcols"), 800, 2);
+    J.next ? "" : `<p>${esc(t("gl.journal.end"))}</p>`}<div class="glcol">${chapters.reverse().map(section).join("")}</div></div></div>`;
   box.querySelectorAll(".gljidx button").forEach((b) => (b.onclick = () => box.querySelector(`.gljsec[data-ch="${b.dataset.ch}"]`).scrollIntoView({ block: "start", behavior: noMotion() ? "auto" : "smooth" })));
   if (chapters.length > 1) arrowList(box.querySelector(".gljidx"), "button");
   box.querySelectorAll(".gljour .glpress").forEach((b) => { const v = b.closest("li").dataset.v; b.onclick = () => (v === C.next ? glUnveil(v) : glHide(v)); });

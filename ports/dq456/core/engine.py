@@ -347,6 +347,12 @@ ANIM_ENTRY = (0x20, 0x24)                     # size of an entry of FLDObject's 
 ORIGIN_AFTER = 3                            # frames after its creation after which an animated character without a position is placed at the origin (see State.apply, packet 13)
 
 
+def _groups_asked(groups):
+    """The four groups of a battle, their monsters then their counts, as Encount keeps them (force_next: a monster alone, or [(a monster, how many)])."""
+    rows = (([(groups, 1)] if isinstance(groups, int) else list(groups)) + [(0, 0)] * 4)[:4]
+    return struct.pack('<4i', *(m for m, _ in rows)), struct.pack('<4i', *(n for _, n in rows))
+
+
 def _lay(engine):
     """The engine_layout.Layout of an engine; DQ IV's fixed one for an engine built without its library (tests, fake engines)."""
     lay = getattr(engine, 'layout', None)
@@ -1132,7 +1138,7 @@ class Engine:
     def _forced_monster_hooks(self):
         """(test) `force_monster` (command line `--force-monster N`, 0 = off): every RANDOM encounter is a single monster N. `Encount::brew()` builds the group in `Encount + 0x34` (monster numbers) and `+ 0x44` (counts);
         a hook on the common tail (the group is complete there) replaces it. Scripted battles (bosses, events) do not go through `brew`, so they stay as they are."""
-        c = self.core; self.force_monster = 0; self.force_next = None          # (force_next: the Cheats page's "Next battle against", a monster number: the next random encounter only)
+        c = self.core; self.force_monster = 0; self.force_next = None          # (force_next: the next battle alone, against a monster (its number: the Cheats page's "Next battle against") or groups of them ([(a monster, how many)]: the hub's))
         if ENGINE_V2: return          # (a test option of Dragon Quest IV's engine: DQ V / VI build their groups elsewhere)
         try:
             a = c.export('_ZN7Encount4brewEv')
@@ -1142,8 +1148,8 @@ class Engine:
             def _force(uc, ad, sz, u):
                 m = self.force_next if self.force_next is not None else self.force_monster
                 if self.force_next is None and not m: return
-                p = uc.reg_read(c.XREG[19]) & 0xffffffffffff; self.force_next = None
-                c.mem_w(p + ENCOUNT_MONSTERS, struct.pack('<4I', m, 0, 0, 0)); c.mem_w(p + ENCOUNT_COUNTS, struct.pack('<4I', 1, 0, 0, 0))
+                p = uc.reg_read(c.XREG[19]) & 0xffffffffffff; self.force_next = None; monsters, counts = _groups_asked(m)
+                c.mem_w(p + ENCOUNT_MONSTERS, monsters); c.mem_w(p + ENCOUNT_COUNTS, counts)
             c.uc.hook_add(unicorn.UC_HOOK_CODE, _force, None, a + ENCOUNT_BREW_END, a + ENCOUNT_BREW_END)
             self._flush_tb('forced monster')
         except Exception as ex: self._record_missing('forced monster: hook not installed: %s' % (ex,))
@@ -2006,7 +2012,7 @@ class Engine:
                 self._brew = None
                 lr = uc.reg_read(c.XREG[30]); is_forced = lr in self.forced_brews
                 if not is_forced and lr not in self.random_brews: return
-                if self.force_next is not None: self._brew = {'alone': self.force_next, 'e': uc.reg_read(c.XREG[0])}; self.force_next = None; return          # (the Cheats page's "Next battle against", the hub's duels)
+                if self.force_next is not None: self._brew = {'asked': _groups_asked(self.force_next), 'e': uc.reg_read(c.XREG[0])}; self.force_next = None; return
                 p = self._encounters_plan()
                 if not p: return
                 e = uc.reg_read(c.XREG[0]); state, = struct.unpack('<I', c.mem(rng, 4)); zone, = struct.unpack('<i', c.mem(e + ENCOUNT_ZONE, 4))
@@ -2016,7 +2022,7 @@ class Engine:
                 b, self._brew = self._brew, None
                 if b is None: return
                 e = b['e']
-                if 'alone' in b: c.mem_w(e + B['mon'], struct.pack('<4i', b['alone'], 0, 0, 0)); c.mem_w(e + B['n'], struct.pack('<4i', 1, 0, 0, 0)); return
+                if 'asked' in b: c.mem_w(e + B['mon'], b['asked'][0]); c.mem_w(e + B['n'], b['asked'][1]); return
                 ms = struct.unpack('<4i', c.mem(e + B['mon'], 16)); ns = struct.unpack('<4i', c.mem(e + B['n'], 16))
                 old = list(zip(ms, ns))
                 new = RE_.boss_groups(b['plan'], b['zone'], b['state']) if b['forced'] else RE_.groups_for(b['plan'], b['zone'], old, b['state'])

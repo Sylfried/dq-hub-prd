@@ -18,7 +18,6 @@ PI = F32(math.pi)
 K_WAVE = F32(0.1)                # sinf(ca x 0.1), cosf(cb x 0.1)
 K_BIAS = F32(0.05)
 TRAIL_MAX = F32(0.6)
-TRAIL_Z = F32(0.1)               # the afterimage plane (z has no effect: ZTest Always)
 
 
 def div_y(aspect):

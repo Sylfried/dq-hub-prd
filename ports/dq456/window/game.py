@@ -130,7 +130,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self.mouse = (0, 0); self.mouse_freeze = None
         self.mouse_guard = EN.MouseGuard(); self.wheel = EN.WheelGesture(); self.bar_gesture = EN.WheelGesture(); self.bar_center = False; self.bar_end = 0          # inputs: who has control (keyboard or mouse, see inputs.py; replaces mouse_freeze); middle button gesture (click = recenter, drag = rotate the camera)
         self.field_followers = FieldFollowers()                                 # world map: the characters walking with the camera at a steady distance from it (field_followers.py)
-        self.anchor_effect = {}; self._shadow_steps = {}; self._view_border = None; self._sprites_border = None          # town mesh effects: slot -> (character, depth ratio, angular offset); (position, right, up, forward) of the viewer's camera
+        self.anchor_effect = {}; self._shadow_steps = {}; self._view_border = None          # town mesh effects: slot -> (character, depth ratio, angular offset); (position, right, up, forward) of the viewer's camera
         self.n_battle = 0; self.cb_tex = {}; self.cb_vl = {}
         self.ui_tf = {}; self.ui_k = 1.0; self.cur_local = {}; self.cursor_step = {}; self.press_state = None; self.press_node = None; self.hovered = None; self.hover_node = None; self.click_a = self.click_b = False; self.ui_dz = 0.0; self.ui_dzp = {}; self.ui_followers = set()       # mouse: button pressed (port, number, gamepad), clicks pending
         self.cb_mx = CB_MIRROR_X; self.cb_order = int(os.environ.get('DQ_ORDER', '0'))                 # battle: monster textures (m<id>) and meshes
@@ -487,9 +487,13 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         try: t.messages = self.engine.message_font()
         except Exception as ex: print('Message font of the language not read (%r)' % (ex,), flush=True)
 
+    _target = None                             # (the language displayed, when it was asked, the answer)
+
     def language_target(self):
-        """Language of the game version that the "Language" setting asks for (game_version_of the language displayed)."""
-        return self.game_version_of(LG.current_language())
+        """Language of the game version that the "Language" setting asks for (game_version_of the language displayed): its files looked for once a second (asked at every loop)."""
+        shown, now = LG.current_language(), time.monotonic()
+        if self._target is None or self._target[0] != shown or now - self._target[1] > 1: self._target = (shown, now, self.game_version_of(shown))
+        return self._target[2]
 
     def game_version_of(self, language):
         """Language of the game version that `language` runs: its own if its APK folder has the files, otherwise the one it falls back on, English then French (Folders.choose_apk); the

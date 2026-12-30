@@ -223,8 +223,8 @@ function glSites() {
   });
 }
 function glMapsSide(m) {
-  const sites = m ? glSites() : [], here = m && m.name.split("_")[0], on = sites.find((s) => s.id === here), go = (id) => { GL.mapId = id; GL.mapView = null; glShowMap(true); };
-  glMapSide({ menus: [[t("gl.site.adventure"), glFileMenu()], [t("gl.maps"), glMapMenu(m)]], sites, here, go, at: on || (m && { name: glMapName(m), have: glHold(sites.map((s) => s.have)) }) });
+  const sites = m ? glSites() : [], here = m && m.name.split("_")[0], on = sites.find((s) => s.id === here), Z = GL.data.maps.zones, go = (id) => GL.mapGo([...(m && Z[m.id]) || [], ...Object.values(Z).flat()].find((h) => h.to[0] === id) || { to: [id] });      // (as by the way that leads there, from here first)
+  glMapSide({ menus: [[t("gl.site.adventure"), glFileMenu()], [t("mg.col.place"), glMapMenu(m)]], sites, here, go, at: on || (m && { name: glMapName(m), have: glHold(sites.map((s) => s.have)) }) });
   const side = $("gl-side"), sel = side.querySelector(".glmsel"), file = side.querySelector(".glsave");
   sel.onchange = () => go(sel.value);
   if (file) file.onchange = () => {                          // (another file: its hero's map; Libre: the world)
@@ -384,18 +384,18 @@ function glGameFontReady() {
 // stopped when the maps are left; its own volume (an upright bar under the button, the pointer on
 // it; half by default, kept), times the jukebox's. GL.music: the one the gallery plays. (A battle
 // plays its own.)
-const glMusicOn = () => store(GL.kind === "monsters" ? "hub.gallery.fightmusic" : "hub.gallery.mapmusic") === "1";      // (the bestiary's: its battles', on with its own button)
+const glMusicKept = () => (GL.kind === "monsters" ? "hub.gallery.fightmusic" : "hub.gallery.mapmusic"), glMusicOn = () => store(glMusicKept()) === "1";      // (the bestiary's: its battles')
 const glMapVolume = () => { const v = parseFloat(store("hub.gallery.mapvolume")); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5; };
 // the map's music named (the mini player, the music off); played or paused from the mini player (no
-// button of its own on the map), paused: the next maps silent too
+// button of its own on the map nor in the bestiary), paused: the next ones silent too
 function glMapToggle() {
   const mine = JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
-  store("hub.gallery.mapmusic", mine && JB.playing ? "0" : "1");
+  store(glMusicKept(), mine && JB.playing ? "0" : "1");
   if (mine) jbToggle(); else glMusic(GL.musicWant);
 }
 const glMapTrackName = () => {
   const tr = GL.musicWant && GL.tracks && GL.tracks.key === GL.key && GL.tracks.list.find((x) => x.id === GL.musicWant);
-  return tr ? jbName(tr, GL.key) : t("gl.music");
+  return tr ? jbName(tr, GL.key) : t(GL.kind === "monsters" ? "gl.view.music" : "gl.music");
 };
 async function glMusic(id) {
   if (typeof JB === "undefined") return;
@@ -497,9 +497,8 @@ function glFlash(m, plane, f) {
   });
 }
 
-// Everything a map needs, loaded before it shows (nothing appears before it is loaded): the game's
-// font, the sounds of its places, chests, doors, characters and events (the server renders them once), its music
-// decoded; then the map at once, its characters drawn.
+// What a map needs before it shows: the game's font, the sounds of its places, chests, doors, characters and events, its music; those the server
+// makes the first time (several seconds each) are waited for a moment only: the map never stays black for them, they are heard as they come.
 GL.sfx = {}; GL.prepped = new Set();
 function glFetchSound(id) {
   const k = GL.key + "|" + id;
@@ -518,17 +517,15 @@ function glPrep(m) {
   if (GL.prepped.has(k)) return Promise.resolve();
   const ids = new Set([M.talk, ...(M.zones[m.id] || []).map((z) => z.sound), ...(m.chests || []).map((c) => c.sound), ...(m.doors || []).map((d) => d.sound),
                        ...(M.triggers || []).filter((x) => x.map === m.id).map((x) => x.sound)].filter(Boolean));
-  const jobs = [glGameFontReady(), ...[...ids].map(glFetchSound),
-                m.music && glMusicOn() ? glMusicBuffer(m.music).catch(() => {}) : null];
-  const wait = new Promise((ok) => setTimeout(ok, 15000));      // (a file that never comes: the map anyway)
-  return Promise.race([Promise.all(jobs), wait]).then(() => GL.prepped.add(k));
+  const heard = Promise.all([...[...ids].map(glFetchSound), m.music && glMusicOn() ? glMusicBuffer(m.music).catch(() => {}) : null]);
+  return Promise.all([glGameFontReady(), Promise.race([heard, new Promise((ok) => setTimeout(ok, 300))])]).then(() => GL.prepped.add(k));
 }
 // the map shown once ready (the one asked last); the first time, the page's placeholder meanwhile
 async function glShowMap(fresh, at, from) {
-  const box = glStage(), M = GL.data.maps, m = glMapOf(GL.mapId) || M.groups[0].maps[0], want = (GL.mapWant = {});
+  const box = glStage(), M = GL.data.maps, m = glMapOf(GL.mapId) || M.groups[0].maps[0], ask = (GL.mapAsk = {});
   if (!box.querySelector(".glplane")) { box.innerHTML = skeleton.block(); box.onwheel = box.onpointerdown = null; }
   await busy(box, glPrep(m));
-  if (GL.mapWant !== want || GL.kind !== "maps" || !box.isConnected) return;
+  if (GL.mapAsk !== ask || GL.kind !== "maps" || !box.isConnected) return;
   glMaps(fresh, at, from);
 }
 
@@ -572,7 +569,8 @@ function glMaps(fresh, at, from) {
   let opened = new Set(glOpened(m));
   const isOpen = (x, y) => opened.has(x + "," + y);
   const cover = m.cover ? atob(m.cover) : null, under = (x, y) => !!cover && x >= 0 && y >= 0 && x < m.w && y < m.h && cover.charCodeAt(y * m.w + x) === 1;
-  if (fresh || GL.insideOf !== m.id) GL.mapInside = !!(at && under(at[0], at[1]));            // (arrived under a roof: inside)
+  const spot = at || (GL.mapLook && [GL.mapLook.x, GL.mapLook.y]);                            // (where one arrives; a shop asked from its tab)
+  if (fresh || GL.insideOf !== m.id) GL.mapInside = !!(spot && under(spot[0], spot[1]));      // (under a roof: inside)
   GL.insideOf = m.id;
   const npcs = glNpcs({ ...m, npcs: (m.npcs || []).filter(glNow) }, plane);
   // (the same map drawn again: walking or not, a trigger... its characters where they were)
@@ -759,14 +757,14 @@ function glMaps(fresh, at, from) {
     };
     anim = requestAnimationFrame(step);
   };
-  // 100 % (a small map larger, up to 200 % as long as it all shows), a place of the map (in pixels of the game) in the middle of the sight; by default the hero,
+  // 100 %, a place of the map (in pixels of the game) in the middle of the sight; by default the hero,
   // on his map; the world map: Tantegel; else the map's middle
   const homeAt = () => {
     if (me) return [me.x * 16 + 8, me.y * 16 + 8];
     const castle = world && hots.find((h) => (glMapOf(h.to[0]) || {}).number === GL_TANTEGEL);
     return castle ? [(castle.x + castle.w / 2) * 16, (castle.y + castle.h / 2) * 16] : [mw / 2, mh / 2];
   };
-  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(Math.max(GL_MAP_Z, Math.min(2 * GL_MAP_Z, Math.floor(fitZ())))); go({ z, x: vw / 2 - z * px, y: vh / 2 - z * py }, smooth); };
+  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(GL_MAP_Z); go({ z, x: vw / 2 - z * px, y: vh / 2 - z * py }, smooth); };
   const zoomed = (z, px, py) => { const v = GL.mapView; return { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; };
   let still = 0, began = 0;                                 // (the zoom left alone: pixel perfect, glSettled)
   const zoomAt = (k, px, py) => {                           // (k times closer, toward a point: a wheel's notch smoothly, a pinch under the fingers)
@@ -838,18 +836,20 @@ function glMaps(fresh, at, from) {
   // a place that leads elsewhere: its sound (the game's, as the jukebox plays it, at its volume), the map it leads to,
   // the place where it leads in the middle of the sight
   // (the hero there, facing as the game makes him face; hub/gallery.py zones)
-  spots.forEach((s, i) => (s.onclick = async () => {
-    const h = hots[i], to = h.to;
+  const leave = async ({ to, sound, d }) => {
     if (fading) return;
-    if (h.sound) glSound(h.sound);
+    if (sound) glSound(sound);
+    GL.mapLook = null;
     await fade(M.fade.out);
     if (GL.mapId !== m.id || !plane.isConnected) return;
     // (a journal's hero stays where its save has him; Libre's goes there)
-    if (!file) Object.assign(W, { shown: true, held: null, map: to[0], x: to[1], y: to[2], d: h.d ?? 2 });
+    if (!file && to[1] != null) Object.assign(W, { shown: true, held: null, map: to[0], x: to[1], y: to[2], d: d ?? 2 });
     GL.mapId = to[0]; GL.mapView = null; GL.fadeIn = !reduced();
     await busy(box, glPrep(glMapOf(to[0])));                             // (in the black: the next map's files)
-    if (GL.mapId === to[0] && plane.isConnected) glMaps(true, [to[1], to[2]], m.id);
-  }));
+    if (GL.mapId === to[0] && plane.isConnected) glMaps(true, to[1] != null ? [to[1], to[2]] : null, m.id);
+  };
+  GL.mapGo = leave;                                         // (the list of the places at its left too)
+  spots.forEach((s, i) => (s.onclick = () => leave(hots[i])));
   box.onwheel = (ev) => {
     if (ev.target.closest(".mpbar, .mpkey")) return;
     const r = box.getBoundingClientRect();
@@ -900,7 +900,7 @@ function glMaps(fresh, at, from) {
   rv.onclick = () => { store("hub.gallery.reveal", glRevealOn() ? "0" : "1"); rv.setAttribute("aria-pressed", glRevealOn()); marks(); };
   marks();
   if (me && W.on) me.follow();
-  else if (at) home(false, at[0] * 16 + 8, at[1] * 16 + 8);
+  else if (spot) home(false, spot[0] * 16 + 8, spot[1] * 16 + 8);
   else if (fresh || !GL.mapView) home(false);
   else show();
   tick(performance.now());                                     // (its characters drawn at once)

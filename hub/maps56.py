@@ -228,6 +228,8 @@ def chapters(key, names):
 # (collect_PROFILE_PARTY: + 4 the switches, + 0x84 the containers taken, a bit each from the high one, + 0x108 its chapter, the time of day, the worlds' veils) ---
 LOG = {"mobile/dq5": {"way": 0x1E14, "at": 0x1E18, "map": 0x1E64, "world": 0x1E84, "party": 0x1F10, "time": 0x122, "veil": (0x134,), "first": 0},
        "mobile/dq6": {"way": 0x2114, "at": 0x2118, "map": 0x20F4, "world": 0x20DD, "outside": 0x20DC, "party": 0x222C, "time": None, "veil": (0x110, 0x130), "first": 1}}
+# DQ VI's vocations (status::HaveJob, in the PlayerData of each of its 17 members: from its name, what it is now, the rank of each, the battles won in each); just before the name, whose it is
+JOBS = {"members": (0x468, 0xF4, 17), "now": 0x80, "ranks": 0x84, "won": 0x98, "all": 19}
 
 
 def log(key, d):
@@ -244,4 +246,11 @@ def log(key, d):
     return {"map": maps4.world_ids(key)[d[L["world"]] % 4] if outside else name, "x": x, "y": y, "z": z if outside else -z, "a": (4 - way) % 8 / 8 if outside else way / 65536,
             "chapter": d[party + 0x108] - L["first"], "night": bool(L["time"]) and d[party + L["time"]] in maps4.NIGHT, "wagon": False, "party": [], "switches": bits(party + 4),
             "taken": bits(party + 0x84), "veil": [list(struct.unpack_from("<16H", d, party + at)) for at in L["veil"]],
-            "hero": text(progress.DQ456_HERO[game], 32).strip()}
+            "hero": text(progress.DQ456_HERO[game], 32).strip(), **({"jobs": jobs(d)} if key == "mobile/dq6" else {})}
+
+
+def jobs(d):
+    """{a member's number: [the vocation it has (0: none), [[the rank it reached in one, the battles won in it], from the first vocation on]]} of a log of DQ VI."""
+    first, size, many = JOBS["members"]
+    return {d[at - 1]: [struct.unpack_from("<I", d, at + JOBS["now"])[0], [list(x) for x in zip(d[at + JOBS["ranks"] + 1:at + JOBS["ranks"] + JOBS["all"]], struct.unpack_from(f"<{JOBS['all'] - 1}H", d, at + JOBS["won"] + 2))]]
+            for at in range(first, first + size * many, size)}

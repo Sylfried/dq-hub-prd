@@ -6,9 +6,10 @@ alone, in number; K, with a group of A to E; L, alone; M or N, the whole party. 
 import base64
 import functools
 import struct
-import zipfile
 from collections import Counter
 from itertools import product
+
+from translation import sources
 
 from . import gallery4, gallery56, maps4
 
@@ -256,7 +257,7 @@ def dq56(key):
     v = gallery56.V_GAMES[key]
     lib = gallery4._library(key, gallery4._dq456_files(key)[1])
     rows, special, zones = gallery56.rows(key, "encount_data"), gallery56.rows(key, "encount_special"), {}
-    with zipfile.ZipFile(gallery56._apk(key)) as z:
+    with sources.Zip(gallery56._apk(key)) as z:
         for n, how, table, square, grounds in gallery56.blocks(key, z, lib):
             for i, r in enumerate(table):
                 if r and grounds:
@@ -378,7 +379,7 @@ def story(key, width):
             return [m for i, m in enumerate(p[:4]) if m for _ in range(MANY[p[4 + i // 2] >> 3 * (i % 2) & 7][1])]
         p = struct.unpack_from("<H", rows[row], 26)[0]
         return [m for m, _, most in struct.iter_unpack("<3H", special[p][2:26]) if m not in (0, NONE) for _ in range(most)] if p else []
-    with zipfile.ZipFile(gallery56._apk(key) if v else gallery4._dq456_files(key)[0]) as z:
+    with sources.Zip(gallery56._apk(key) if v else gallery4._dq456_files(key)[0]) as z:
         for row, kind, name, sceneries in told(key, z, len(rows), gallery56.floor_sceneries(key) if v else gallery4._dq4_floors(lib)):
             at = name if name in links else first.get(maps4.place_code(key, name))
             f = out.setdefault(row, {"id": f"b{row}", "row": row, "event": kind, "maps": [], "line": line(row), "music": rows[row][0], "scenes": {}})
@@ -393,18 +394,58 @@ LAST_CHAPTER = 185                                            # (DQ IV: the row 
 
 def dated(key, found, groups):
     """The groups with the chapter of each fight of the story, told by its place's (hub/maps4.py _story: {a chapter: the step of the story that first goes there}) and by the order of the fights:
-    never before the one of the fight before it, but where its place is known to be of an earlier one alone. One that is no event: any time from there on."""
-    of, now = {m["id"]: g["story"] for g in groups for m in g["maps"]}, 1
-    for f in found["zones"]:
-        if "line" in f:
-            steps = {int(n): s for m in f["maps"] for n, s in of.get(m, {}).items()}
-            after = [n for n in steps if n >= now and (n == 6) == (key == gallery4.DQ4 and f["row"] > LAST_CHAPTER and f["event"] and 6 in steps)]
-            sure = [n for n, s in steps.items() if s == int(s)]
-            here = min(after) if after else max(sure) if sure else now
-            f["ch"] = [here] if f["event"] else sorted(n for n in steps if n >= min(now, 5))      # (6: DQ IV's fifth chapter too)
-            now = max(now, here) if f["event"] else now
-    found["zones"].sort(key=lambda f: ("line" in f, f["ch"][0] if "line" in f and f["ch"] else 0))
-    return found
+    never before the one of the fight before it, but where its place is known to be of an earlier one alone. One that is no event: any time from there on (no place known: since its monsters come
+    at random). All in the order of the story: the worlds' zones as they are, the dungeons' (_dungeons), the fights by their rows, the game's own order; those that are no event and whose rows are
+    not among those of their chapter's events: after the last one the story had come to at their place."""
+    every = [dict(z) for z in found["zones"]]                 # (what is found is kept: never changed)
+    zones, fights = [z for z in every if "line" not in z], sorted((z for z in every if "line" in z), key=lambda z: z["row"])
+    of, now, step = {m["id"]: {int(n): s for n, s in g["story"].items()} for g in groups for m in g["maps"]}, 1, 0
+    wild = {}
+    for z in zones:
+        for n in {n for by in z["by"].values() for _, group in by for n, _, _ in group} if z["ch"] else ():
+            wild[n] = min(wild.get(n, 99), z["ch"][0])
+    for f in fights:
+        steps = {n: s for m in f["maps"] for n, s in of.get(m, {}).items()}
+        after = [n for n in steps if n >= now and (n == 6) == (key == gallery4.DQ4 and f["row"] > LAST_CHAPTER and f["event"] and 6 in steps)]
+        sure = [n for n, s in steps.items() if s == int(s)]
+        here = min(after) if after else max(sure) if sure else now if f["event"] else max((wild.get(n, 0) for n in f["line"]), default=0) or now
+        f["ch"] = [here] if f["event"] or not steps else sorted(n for n in steps if n >= min(now, 5)) or [max(steps)]      # (6: DQ IV's fifth chapter too)
+        now = max(now, here) if f["event"] else now
+        step = f["step"] = steps.get(f["ch"][0], step if f["event"] else 999)
+    events = [f for f in fights if f["event"]]
+
+    def order(f):
+        around = [next((e for e in side if (e["row"] < f["row"]) == before), None) for side, before in ((reversed(events), True), (events, False))]
+        if f["event"] or all(e and e["ch"] == f["ch"][:1] for e in around):
+            return f["row"]
+        return max((e["row"] for e in events if e["ch"] == f["ch"][:1] and e["step"] <= f["step"]), default=0) + 0.5
+
+    fights.sort(key=lambda f: (f["ch"][0], order(f), f["row"]))
+    return {**found, "zones": [z for z in zones if "maps" not in z] + _dungeons([z for z in zones if "maps" in z], of, lambda m: maps4.place_code(key, m)) + fights}
+
+
+def _dungeons(zones, of, code):
+    """The dungeons' zones by the chapter one first goes there in (DQ VI, whose zones say none: their place's own when it has a single one, else by their level), those of a place together, from
+    the weakest; the places by the step of the story that goes there, or by their level: those without a step, and those far stronger than what comes next (their depths, for later)."""
+    steps = {z["id"]: of.get(z["maps"][0], {}) for z in zones}
+    sure = sorted((next(iter(s.values())), z["level"], next(iter(s))) for z in zones for s in [steps[z["id"]]] if len(s) == 1 and all(v == int(v) for v in s.values()))
+    for z in zones:
+        if not z["ch"] and sure:
+            mine = steps[z["id"]]
+            z["ch"] = [next(iter(mine)) if len(mine) == 1 and all(v == int(v) for v in mine.values()) else max((x for x in sure if x[1] <= z["level"]), default=sure[0])[2]]
+    out = []
+    for ch in sorted({z["ch"][0] if z["ch"] else 0 for z in zones}):
+        places = {}
+        for z in (z for z in zones if (z["ch"][0] if z["ch"] else 0) == ch):
+            places.setdefault(code(z["maps"][0]), []).append(z)
+        level, at = {p: min(z["level"] for z in own) for p, own in places.items()}, {p: steps[own[0]["id"]].get(ch) for p, own in places.items()}
+        order = sorted((p for p in places if at[p] == int(at[p] or 0) and at[p]), key=lambda p: at[p])
+        late = [p for i, p in enumerate(order) if (then := sorted(level[q] for q in order[i + 1:i + 4])) and level[p] > then[len(then) // 2] + 4]
+        order = [p for p in order if p not in late]
+        for p in sorted(late + [p for p in places if p not in order and p not in late], key=lambda p: level[p]):
+            order.insert(max((i + 1 for i, q in enumerate(order) if level[q] <= level[p]), default=0), p)
+        out += [z for p in order for z in sorted(places[p], key=lambda z: (z["level"], z["id"]))]
+    return out
 
 
 @functools.lru_cache(maxsize=3)

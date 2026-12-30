@@ -10,8 +10,6 @@ import struct
 import subprocess
 import sys
 import threading
-import zipfile
-import zlib
 
 from ports.dq456.core.progress import WORLD_SIZES
 from ports.dq456.world.place_icons import CH_ICONS_DQ4, CH_ICONS_V2
@@ -55,22 +53,10 @@ def _own(key):
     return None if key == DQ4 else maps56
 
 
-@functools.lru_cache(maxsize=2)
-def _entries(path, mtime):                                    # (its thousands of names read once: each time, it would hold the whole hub)
-    with zipfile.ZipFile(path) as z:
-        return {i.filename: i for i in z.infolist()}
-
-
 @functools.lru_cache(maxsize=64)
 def _asset_at(path, mtime, name):
-    entry = _entries(path, mtime).get(name)
-    if entry is None:
-        return None
-    with open(path, "rb") as f:
-        f.seek(entry.header_offset + 26)                      # (its own header: 30 bytes, its name, its extra field)
-        f.seek(sum(struct.unpack("<2H", f.read(4))), 1)
-        data = f.read(entry.compress_size)
-    return zlib.decompress(data, -15) if entry.compress_type == zipfile.ZIP_DEFLATED else data
+    with sources.Zip(path) as z:
+        return z.read(name) if name in z.NameToInfo else None
 
 
 def _asset(key, name):
@@ -79,8 +65,8 @@ def _asset(key, name):
 
 
 def _there(key, name):
-    f = _apk(key)
-    return "assets/" + name in _entries(str(f), f.stat().st_mtime)
+    with sources.Zip(_apk(key)) as z:
+        return "assets/" + name in z.NameToInfo
 
 
 # --- a map's floors, walls, exits (assets/map/<map>.stg) ---
@@ -240,16 +226,14 @@ SHOP_ROWS = (dict(zip("ma mb mc md me sb hc cc tb mf mg cd mh mi ce mj mk en".sp
 def _shops():
     """DQ IV's rows of prices (V's and VI's: hub/maps56.py)."""
     from . import sound_contexts
-    with zipfile.ZipFile(gallery4._dq456_files(DQ4)[1]) as z:
-        lib = z.read("lib/arm64-v8a/libdq4core.so")
+    lib = gallery4._library(DQ4, gallery4._dq456_files(DQ4)[1])
     return [[struct.unpack("<104H", r) for r in sound_contexts._dq4_table(lib, x)] for x in ("shop", "shop5")]
 
 
 @functools.lru_cache(maxsize=1)
 def medals():
     """[[an item of DQ IV, how many mini medals it takes]] (MaterielMenu_MEDAL_KING: its counts, then its items, 11 of each, the last ones -1)."""
-    with zipfile.ZipFile(gallery4._dq456_files(DQ4)[1]) as z:
-        lib = z.read("lib/arm64-v8a/libdq4core.so")
+    lib = gallery4._library(DQ4, gallery4._dq456_files(DQ4)[1])
     at = lib.find(struct.pack("<11i", 15, 20, 25, 30, 34, 38, 43, 47, 52, 60, -1))
     return [] if at < 0 else [[n, c] for c, n in zip(*(struct.unpack_from("<11i", lib, at + 44 * k) for k in (0, 1))) if n > 0]
 
@@ -411,16 +395,17 @@ def holds(key, names):
     return {name: have for name, have in out.items() if have}
 
 
-TAKE_SIZE, TAKE_LEAN = 48, 46.8                                # a container's picture; how much a town is seen from above (degrees)
+TAKE_FINE, TAKE_LEAN = 32, 46.8                                # the pixels of the containers' textures for a step of the map; how much a town is seen from above (degrees)
+TAKE_FROM = {("mobile/dq5", "drawer"): "cef2c"}                 # a kind whose first one is not as most of them are: the map to take it from
 
 
-def container(key, kind, size=TAKE_SIZE):
-    """A kind of container (THINGS), as its game draws it: the first one of its maps by itself, seen as in a town (PNG of that size, see-through around), drawn once; None without the port's maps."""
+def container(key, kind):
+    """A kind of container (THINGS), as its game draws it: the first one of its maps by itself, seen as in a town (PNG, a pixel of its texture each, see-through around), drawn once; None without the port's maps."""
     import io
     import math
     import numpy as np
     from PIL import Image
-    f = gallery4._kept_folder(key) / f"take{1 if size == TAKE_SIZE else size}-{kind}.png"
+    f = gallery4._kept_folder(key) / f"{gallery4.TAKES}-{kind}.png"
     if f.is_file():
         return f.read_bytes()
     if kind == "ground":                                      # (what shines there: the largest of its pictures)
@@ -432,14 +417,14 @@ def container(key, kind, size=TAKE_SIZE):
         return buf.getvalue() or None
     if kind not in ("chest", "jar", "drawer", "other"):
         return None
-    for name in links(key):
+    for name in [n] if (n := TAKE_FROM.get((key, kind))) else links(key):
         c = gallery4._dq4_map_cache(key, name, day_first=False) if _there(key, f"map/{name}.stg") else None
         every = next((t["i"] for t in things(key, _asset(key, f"map/{name}.stg"), c)[0] if t["kind"] == kind and t["i"] and all(math.dist(c["objects"][i]["pos"], c["objects"][t["i"][0]]["pos"]) < 1 for i in t["i"])), ()) if c else ()      # (its lid, its drawers with it)
         groups = {}
         for g, first, n in (s for i in every for s in c["spans"].get(i, ())):
             groups.setdefault(g, []).append([a[first:first + n] if a is not None else None for a in c["groups"][g]])
         groups = {g: [np.concatenate(x) if x[0] is not None else None for x in zip(*all_)] for g, all_ in groups.items()}
-        ct, st, k = math.cos(math.radians(TAKE_LEAN)), math.sin(math.radians(TAKE_LEAN)), size * 4
+        ct, st = math.cos(math.radians(TAKE_LEAN)), math.sin(math.radians(TAKE_LEAN))
         seen = lambda p: (p[:, 0], p[:, 1] * ct + p[:, 2] * st, p[:, 2] * ct - p[:, 1] * st)      # noqa: E731
         for g, (pos, *more) in groups.items():                # (its front alone, as the game shows it)
             x, y = (v[:len(v) // 3 * 3].reshape(-1, 3) for v in seen(pos)[:2])
@@ -449,43 +434,76 @@ def container(key, kind, size=TAKE_SIZE):
         if not groups:
             continue
         xs, ys = (np.concatenate(v) for v in zip(*(seen(pos)[:2] for pos, *_ in groups.values())))
-        room = max(np.ptp(xs), np.ptp(ys)) * 1.04
-        img = np.zeros((k, k, 3), np.float32)
-        far = gallery4._dq4_raster({**c, "groups": groups}, k, k, lambda p: (lambda x, y, z: ((x - (xs.min() + xs.max()) / 2) / room * k + k / 2, k / 2 - (y - (ys.min() + ys.max()) / 2) / room * k, np.ones(len(p)), z))(*seen(p)), img)
+        w, h = math.ceil(np.ptp(xs) * TAKE_FINE), math.ceil(np.ptp(ys) * TAKE_FINE)
+        img = np.zeros((h, w, 3), np.float32)
+        far = gallery4._dq4_raster({**c, "groups": groups}, w, h, lambda p: (lambda x, y, z: ((x - xs.min()) * TAKE_FINE, (ys.max() - y) * TAKE_FINE, np.ones(len(p)), z))(*seen(p)), img, sharp=True)
         if not np.isfinite(far).any():
             continue
         rgba = np.dstack([np.clip(img, 0, 1), np.isfinite(far)])
-        small = Image.fromarray((rgba * 255).astype(np.uint8)).resize((size, size), Image.LANCZOS)
         buf = io.BytesIO()
-        small.save(buf, "PNG")
+        Image.fromarray((rgba * 255).astype(np.uint8)).save(buf, "PNG")
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(buf.getvalue())
         return buf.getvalue()
     return None
 
 
+def _descent(c, points):
+    """The way stairs seen from above go down ([x, z], one of them 0), read in their picture where a way out is: from its light side to its dark one; none
+    where no stairs are drawn (c: the port's map)."""
+    import numpy as np
+    p, n = np.array(points), 8
+    (x0, _, z0), (x1, _, z1) = p.min(0), p.max(0)
+    if max(x1 - x0, z1 - z0) > 1.6:                          # (a pit)
+        return None
+    x, z = np.meshgrid(x0 + (np.arange(n) + 0.5) / n * (x1 - x0), z0 + (np.arange(n) + 0.5) / n * (z1 - z0))
+    top, light = np.full(x.shape, -1e9), np.full(x.shape, np.nan)
+    for k, (pos, uv, _) in c["groups"].items():
+        tex = c["textures"].get(k)
+        if tex is None or uv is None or not len(pos):
+            continue
+        t, u = np.asarray(pos).reshape(-1, 3, 3), np.asarray(uv).reshape(-1, 3, 2)
+        near = (t.min(1)[:, [0, 2]] <= (x1, z1)).all(1) & (t.max(1)[:, [0, 2]] >= (x0, z0)).all(1) & (np.abs(t[:, :, 1] - p[:, 1].mean()).max(1) < 0.3)
+        for (a, b, d), (ua, ub, ud) in zip(t[near], u[near]):
+            area = (b[2] - d[2]) * (a[0] - d[0]) + (d[0] - b[0]) * (a[2] - d[2])
+            if abs(area) < 1e-9:
+                continue
+            i = ((b[2] - d[2]) * (x - d[0]) + (d[0] - b[0]) * (z - d[2])) / area
+            j = ((d[2] - a[2]) * (x - d[0]) + (a[0] - d[0]) * (z - d[2])) / area
+            y = i * a[1] + j * b[1] + (1 - i - j) * d[1]
+            at = [np.floor((i * ua[m] + j * ub[m] + (1 - i - j) * ud[m]) * side).astype(int) for m, side in ((0, tex.shape[1]), (1, -tex.shape[0]))]
+            texel = tex[at[1] % tex.shape[0], at[0] % tex.shape[1]]
+            on = (i > -1e-6) & (j > -1e-6) & (i + j < 1 + 1e-6) & (y > top + 1e-6) & (texel[..., 3] > 127)
+            light[on], top[on] = (texel[..., :3].astype(float) @ (0.3, 0.59, 0.11))[on], y[on]
+    if np.isnan(light).mean() > 0.3:
+        return None
+    across, along = np.nanmean(light[:, n // 2:]) - np.nanmean(light[:, :n // 2]), np.nanmean(light[n // 2:]) - np.nanmean(light[:n // 2])
+    most, least = sorted((abs(across), abs(along)), reverse=True)
+    return None if most < 12 or least > most / 2 else [-int(np.sign(across)), 0] if abs(across) == most else [0, -int(np.sign(along))]
+
+
 def stage(key, name):
     """What a map has beside its picture (JSON): {floors: [[x, y, z, ...] a polygon], walls: [[x, z, x, z, lowest, highest,
-    its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat}],
+    its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat, down: the way its stairs go down (_descent)}],
     things, sounds: (things), people, shown: [the objects (uid) its script shows or hides], music, wagon}."""
     d, r3 = _asset(key, f"map/{name}.stg"), lambda v: round(v, 3)
     if d is None:
         raise LookupError(name)
     out = {"name": name, "floors": [], "walls": [], "exits": [], "things": [], "people": [], **floors(key).get(name, {"music": [0, 0], "wagon": False})}
-    to = links(key).get(name, {})
+    to, c = links(key).get(name, {}), gallery4._dq4_map_cache(key, name, day_first=False)
     for points, normal, kind, surface, obj in polygons(key, d):
         what = surface >> 12 if surface != 0xFFFF else 0
         flat = abs(normal[1]) > 0.3
         if what in EXITS:
             out["exits"].append({"id": surface, "to": list(to[surface]) if surface in to else None, "p": [[r3(c) for c in p] for p in points],
-                                 "n": [r3(c) for c in normal], "flat": flat})
+                                 "n": [r3(c) for c in normal], "flat": flat, "down": _descent(c, points) if flat and c and abs(normal[1]) > 0.98 else None})
         elif flat and kind == 0 and what not in NOT_FLOOR:
             out["floors"].append([r3(c) for p in points for c in p])
         elif not flat:
             (ax, _, az), (bx, _, bz) = max(((p, q) for p in points for q in points), key=lambda s: (s[0][0] - s[1][0]) ** 2 + (s[0][2] - s[1][2]) ** 2)
             ys = [p[1] for p in points]
             out["walls"].append([r3(ax), r3(az), r3(bx), r3(bz), r3(min(ys)), r3(max(ys)), obj if kind == 2 and obj != 0xFFFF else -1])
-    c, script = gallery4._dq4_map_cache(key, name, day_first=False), _asset(key, f"script/{name}.bin")
+    script = _asset(key, f"script/{name}.bin")
     out["things"], out["sounds"] = things(key, d, c, script)
     out["people"] = people(key, script, name) if script else []
     uids = {o["uid"] for o in (c or {}).get("objects", ()) if o["uid"]}
@@ -742,7 +760,6 @@ def listing(key, lang):
     names = [n for n in all_ if n in links(key) and not n.startswith("ev" if _own(key) else ("ev", "z")) and _there(key, f"map/{n}.stg")]      # (ev: the story's scenes, z: DQ IV's tests)
     if not names:
         return None
-    threading.Thread(target=ENGINES[key].warm, daemon=True).start()
     named = lambda keys: {**sound_contexts.game_names(key, "en-us", keys), **{k: v for k, v in sound_contexts.game_names(key, lang, keys).items() if v}}     # noqa: E731  (a language not read yet: in English)
     common = {"worlds": list(world_ids(key)), "wells": wells(key), "outside": outside(key), "shops": shops(key), "sheets": gallery4.sheets(key),
               "plans": [[stem, int(n or 1)] for stem, _, n in (p.partition(":") for p in PLANS[int(key[-1])].split())],

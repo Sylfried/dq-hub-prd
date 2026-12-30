@@ -9,8 +9,7 @@ from ports.dq456.language import tr
 from ports.dq456.window import screens as EK
 from ports.dq456.core import load_tracking as SV
 from ports.dq456.persistence import settings as RG
-from ports.dq456.window.constants import RESOLUTIONS
-from ports.dq456.window.helpers import adjust_size, keep_row_above, pause_transitions_dwm, row_above_screen, transitions_dwm, useful_zone
+from ports.dq456.window.helpers import adjust_size, keep_row_above, pause_transitions_dwm, row_above_screen, transitions_dwm
 
 
 # the message when a window <-> full screen switch fails: (requested mode is full screen, kept mode is full screen) -> whole sentence (English does not
@@ -83,24 +82,7 @@ class FullScreenMixin:
         """Full screen (borderless window at the desktop resolution)?"""
         return self.win_mode == 1
 
-    def resolutions(self):
-        """Proposed sizes (16/9, 720p to 4K), sorted by width then height: window = those that fit on the screen with its borders; full screen = those of the desktop (the row is grayed out: the window always takes
-        the desktop resolution, the choice is used for the next return to window mode). The current size is added to them if it is free."""
-        entries = list(RESOLUTIONS); cur = self.current_resolution()
-        lim = self.desktop if self.is_fullscreen else useful_zone()
-        if lim: entries = [r for r in entries if r[0] <= lim[0] and r[1] <= lim[1]]
-        if cur not in entries: entries.append(cur)
-        return sorted(entries)                # by width, then by height
-
     def current_resolution(self): return (int(self.width), int(self.height))
-
-    def set_resolution(self, v):
-        """Window: changes the size (brought back to the screen if it is too large). Full screen: no effect, the window keeps the desktop resolution; the choice is used for the next return to window mode."""
-        w, h = int(v[0]), int(v[1])
-        if self.is_fullscreen: self.window_size = adjust_size(w, h)
-        else:
-            w, h = adjust_size(w, h)
-            self.window_size = (w, h); self.set_size(w, h); self._check_real_size()
 
     def _check_real_size(self):
         """Windows: compares the drawing area given by the system with the one pyglet believes it has and gives it to pyglet again if they differ (window shrunk by Windows: otherwise the drawing is too large and the scene seems zoomed until the first resize)."""

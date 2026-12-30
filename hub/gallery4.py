@@ -40,7 +40,6 @@ DQ4_GRAPHICS = (0xC94F8, 326)
 DQ4_TABLES = {"encount": (0xEA198, 256, 40, 168480), "monster_map": (0xED834, 201, 12, 636), "floor": (0xE297C, 544, 42, 256728),
               "special": (0xECB30, 128, 32, 73332), "sea": (0xFD019, 1, 256, 396)}
 DQ4_FIGHT_OPS = (120, 136, 270, 356)
-DQ4_ANIM_FIRST = 0xC9CDC                                    # MonsterAnim::getDataIndex: a monster's first row (u16)
 DQ4_FPS = 30
 DQ4_NAMES = "b1002000"
 DQ4_SCENE, DQ4_SCENE_K = (256, 192), 4                       # (the DS's screen; the sceneries' pictures: so many times larger)
@@ -84,8 +83,6 @@ _STATE = {k: {} for k in FEET}                    # (what was read of each game)
 _DQ4_LOCK = __import__("threading").RLock()                 # (the models and the prices read at once: read once)
 _DQ4_TEXTURES = __import__("threading").RLock()             # (its textures: UnityPy reads one thing at a time)
 _DQ4_DRAWING = __import__("threading").Lock()
-_DQ4_KEPT = {}                                              # (what is kept on the disk: a lock each)
-_DQ4_KEPT_MEM = {}                                          # (and in memory once read: {name: (stamp, value)})
 
 
 def _dq456_files(key):
@@ -152,6 +149,55 @@ def _dq4_box(cells, frames):
 def _dq4_parts(frame, index, x0=0, y0=0):
     """A frame's pieces for the page: [cell, flags, x, y, scale x, scale y, rotation (radians, clockwise), opacity (0 to 1)]."""
     return [[index[c], fl, x - x0, y - y0, round(sx / 4096, 4), round(sy / 4096, 4), round(-rot / 4096, 4), round(a / 31, 3)] for c, fl, x, y, sx, sy, rot, a in frame]
+
+
+def _finer(cell):
+    """A piece's picture made 4 times bigger, its edges followed (Scale2x, twice): what it is drawn from turned or scaled, so that its outlines stay whole (hub/web/models.js glFiner)."""
+    import numpy as np
+    from PIL import Image
+    a = np.array(cell)
+    a[a[..., 3] == 0] = 0
+    a = a.reshape(-1, 4).view(np.uint32).reshape(a.shape[:2])
+    for _ in range(2):
+        p = np.pad(a, 1, "edge")
+        up, down, left, right, out = p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:], a.repeat(2, 0).repeat(2, 1)
+        for (i, j), side, near, far, other in (((0, 0), left, up, down, right), ((0, 1), right, up, down, left), ((1, 0), left, down, up, right), ((1, 1), right, down, up, left)):
+            out[i::2, j::2] = np.where((side == near) & (side != far) & (near != other), near, a)
+        a = out
+    return Image.fromarray(a.view(np.uint8).reshape(*a.shape, 4))
+
+
+def draw_parts(out, sheet, cells, parts):
+    """The pieces of a frame (_dq4_parts) drawn into a picture, on its own pixels, the gaps between them filled, as hub/web/models.js glParts and glJoined do."""
+    import math
+    import numpy as np
+    from PIL import Image
+    X, Y = np.meshgrid(np.arange(out.width) + 0.5, np.arange(out.height) + 0.5)
+    rim = np.zeros((out.height, out.width, 4), np.uint8)
+    for ci, fl, x, y, sx, sy, rot, alpha in parts:
+        u, v, w, h, mx, my = cells[ci]
+        kx, ky, co, si = sx * (-1 if fl & 0x10 else 1), sy * (-1 if fl & 0x20 else 1), math.cos(rot), math.sin(rot)
+        a, b, c, d = kx * co, kx * si, -ky * si, ky * co
+        e, f, area = x - mx * a - my * c, y - mx * b - my * d, a * d - b * c
+        if abs(area) < 1e-9 or not alpha:
+            continue
+        piece, n = sheet.crop((u, v, u + w, v + h)), 1
+        if abs(abs(a) - 1) + abs(abs(d) - 1) > 1e-3:
+            piece, n = _finer(piece), 4
+        across, down = ((X - e) * d - (Y - f) * c) / area, ((Y - f) * a - (X - e) * b) / area      # (from the picture's pixels to the piece's)
+        texel = np.array(piece)[np.clip(np.floor(down * n), 0, piece.height - 1).astype(int), np.clip(np.floor(across * n), 0, piece.width - 1).astype(int)]
+        more, less = (abs(c) + abs(d)) / 2 / abs(area), (abs(a) + abs(b)) / 2 / abs(area)
+        on = (across >= 0) & (down >= 0) & (across < w) & (down < h)
+        near = ~on & (across >= -more) & (down >= -less) & (across <= w + more) & (down <= h + less) & (texel[..., 3] > 200)
+        rim[near] = texel[near]
+        texel[~on] = 0
+        texel[..., 3] = np.round(texel[..., 3] * alpha)
+        out.alpha_composite(Image.fromarray(texel))
+    img = np.array(out)
+    full = np.pad(img[..., 3] > 200, 1)
+    gap = (img[..., 3] < 128) & (rim[..., 3] > 0) & ((full[:-2, 1:-1] & full[2:, 1:-1]) | (full[1:-1, :-2] & full[1:-1, 2:]))
+    img[gap] = rim[gap]
+    out.paste(Image.fromarray(img))
 
 
 def _table_at(lib, table):
@@ -285,9 +331,9 @@ def _dq4_camera(key, aspect):
     return M, M @ np.diag([6.0, 6.0, 6.0, 1.0])
 
 
-def _dq4_raster(c, W, H, project, img):
+def _dq4_raster(c, W, H, project, img, sharp=False):
     """A 3D map's triangles drawn into `img` (H x W x 3 floats): textured, their vertices' colours, their alpha cut at a half;
-    project(positions) -> (x, y on the picture, w: perspective, depth: nearer smaller). -> the depth of each pixel (inf: none)."""
+    project(positions) -> (x, y on the picture, w: perspective, depth: nearer smaller); sharp: each shows one pixel of a texture. -> the depth of each pixel (inf: none)."""
     import math
     import numpy as np
     depth = np.full((H, W), np.inf, np.float32)
@@ -323,6 +369,8 @@ def _dq4_raster(c, W, H, project, img):
             if not ok.any():
                 continue
             tx, ty = u[ok] * tw - 0.5, (1 - v[ok]) * th - 0.5   # (its texture smoothed between its points, as the game's)
+            if sharp:
+                tx, ty = np.floor(tx + 0.5), np.floor(ty + 0.5)
             ix, iy = np.floor(tx).astype(int), np.floor(ty).astype(int)
             fx, fy = (tx - ix)[:, None].astype(np.float32), (ty - iy)[:, None].astype(np.float32)
             whole = uv[t:t + 3].min() >= -1e-3 and uv[t:t + 3].max() <= 1 + 1e-3          # (not repeated: nothing of its other edge)
@@ -359,7 +407,7 @@ def _dq4_near(pos, uv, col, plane, near=0.25):
     return [np.concatenate(x) if x else a[:0] for x, a in zip(out, (pos, uv, col))]
 
 
-def _dq4_scene(key, c, k):
+def _dq4_scene(key, c, k, sharp=False):
     """A battle scenery drawn (_dq4_raster, at the battle camera; the sky its FETC colour) -> RGB picture of DQ4_SCENE, k times larger."""
     import numpy as np
     from PIL import Image
@@ -372,14 +420,25 @@ def _dq4_scene(key, c, k):
         w = P[:, 3]
         return (P[:, 0] / w * 0.5 + 0.5) * W, (0.5 - P[:, 1] / w * 0.5) * H, w, w
     groups = {g: _dq4_near(*a, MS[3]) for g, a in c["groups"].items() if a[1] is not None and a[2] is not None}
-    _dq4_raster({**c, "groups": {g: a for g, a in groups.items() if len(a[0])}}, W, H, project, img)
+    _dq4_raster({**c, "groups": {g: a for g, a in groups.items() if len(a[0])}}, W, H, project, img, sharp)
     return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
 
 
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
-DQ4_KEPT = {"monsters": 8, "sold": 2, "found": 1, "games": 2, "groups": 4, "holds": 2}
+TAKES, SCENES = "take2", ("scene4", "scene6s")               # (what a container shows, a scenery as large as the game's own, a small one: their files' names)
+DQ4_KEPT = {"monsters": 8, "sold": 2, "found": 1, "games": 3, "groups": 4, "holds": 2}
+
+
+def tidy():
+    """What an older version of the hub kept and nothing reads any more (drawn or recorded otherwise since: another number in its name), deleted."""
+    now, cache = (TAKES, *SCENES, f"view{VIEWS}"), sources.DATA / "cache"
+    for f in (cache / "gallery").glob("mobile-*/*"):
+        if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view)\d", f.name) and f.name.split("-")[0] not in now:
+            f.unlink()
+    for f in (*(cache / "gallery").glob("slime-*.png"), cache / "hub-battles.json"):
+        f.unlink(missing_ok=True)
 
 
 def _kept_folder(key):
@@ -390,30 +449,8 @@ def _dq4_kept(key, name, files, make):
     """What `make` reads of a game's files (many seconds), kept on the disk until they, or its version (DQ4_KEPT), change; and in
     memory once read (a monster's actions and the gallery's models were read from the disk again each time they were asked).
     Its value is shared: never changed by those who ask for it."""
-    import pickle
-    f, own = _kept_folder(key) / f"{name}.pickle", (key, name)
-    stamp = [(str(x), x.stat().st_size, x.stat().st_mtime) for x in files] + [("version", DQ4_KEPT[name.split("-")[0]])]
-    with _DQ4_KEPT.setdefault(own, __import__("threading").RLock()):              # (asked twice at once: read once)
-        if own in _DQ4_KEPT_MEM and _DQ4_KEPT_MEM[own][0] == stamp:
-            return _DQ4_KEPT_MEM[own][1]
-        try:
-            with f.open("rb") as h:
-                was, value = pickle.load(h)
-            if was == stamp:
-                _DQ4_KEPT_MEM[own] = (stamp, value)
-                return value
-        except (OSError, EOFError, ValueError, TypeError, pickle.UnpicklingError):
-            pass
-        value = make()
-        _DQ4_KEPT_MEM[own] = (stamp, value)
-        try:
-            f.parent.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps((stamp, value)))
-            tmp.replace(f)
-        except OSError:                                      # (the disk's: made again the next time)
-            pass
-        return value
+    now = [(str(x), x.stat().st_size, x.stat().st_mtime) for x in files] + [("version", DQ4_KEPT[name.split("-")[0]])]
+    return sources.kept(f"gallery/{key.replace('/', '-')}/{name}", now, make)
 
 
 def _dq4_read(key):
@@ -432,9 +469,10 @@ def _dq4_read_now(key):
 
 
 def _library(key, libs):
-    import zipfile
-    with zipfile.ZipFile(libs) as z:
-        return z.read(f"lib/arm64-v8a/lib{key.split('/')[1]}core.so")
+    def read():
+        with sources.Zip(libs) as z:
+            return z.read(f"lib/arm64-v8a/lib{key.split('/')[1]}core.so")
+    return sources.latest(("library", key), sources.stamp(libs), read)
 
 
 def _name(key, n):
@@ -465,7 +503,7 @@ def _resists(key, params, n):
 
 def _dq4_monsters(key, apk, libs):
     """A game's monsters: (models without their names, {texture: PNG bytes}, {an item sold: its price})."""
-    import io, zipfile
+    import io
     from . import gallery56, games as GAMES_, sound_contexts
     GAMES_._sound_stand_in()
     import UnityPy
@@ -473,7 +511,7 @@ def _dq4_monsters(key, apk, libs):
     at, rows = DQ4_GRAPHICS
     english = sound_contexts._apk_texts(key, "en", [DQ4_NAMES])
     pictures, out = {}, []
-    with zipfile.ZipFile(apk) as z:
+    with sources.Zip(apk) as z:
         names = z.namelist()
         graphics = [struct.unpack_from("<Hh", lib, at + 4 * n) for n in range(rows)] if key == DQ4 else gallery56.graphics(key, z, lib)
         says = lambda n: english.get(_name(key, n), "")       # noqa: E731
@@ -517,7 +555,7 @@ def _dq4_monsters(key, apk, libs):
 
 # --- what a monster does in its battle, as the game's own engine plays it (the port's core/battle_view.py, in the process of hub/maps4.py): its actions, a boss's changes of
 # form, a monster's of a fight of the story among those it is met with, each recorded once, kept (VIEWS: raised when what is recorded changes) ---
-VIEWS = 3
+VIEWS = 4
 
 
 def _action_row(key, n):
@@ -581,9 +619,6 @@ def _keep_view(f, got):
     import zlib
     out = zlib.compress(json.dumps(got, separators=(",", ":")).encode(), 6)
     f.parent.mkdir(parents=True, exist_ok=True)
-    for old in f.parent.glob("view[0-9]*-*.z"):               # (recorded otherwise before)
-        if not old.name.startswith(f"view{VIEWS}-"):
-            old.unlink(missing_ok=True)
     f.write_bytes(out)
     return out
 
@@ -660,7 +695,7 @@ def _dq4_picture_scene(key, name, small=False):
     if not re.fullmatch(r"btl\w{1,12}", name):
         return None
     folder = _kept_folder(key)
-    f = folder / f"scene{'6s' if small else '4'}-{name}.jpg"  # (scene4: as large as the game's own)
+    f = folder / f"{SCENES[small]}-{name}.jpg"
     if f.is_file():
         return f.read_bytes()
     c = _dq4_map_cache(key, name, day_first=False)
@@ -854,7 +889,6 @@ def _dq4_models(key, lang):
 def _dq4_textures(key):
     """{name: Texture2D object} of a game's 2D textures (its two Unity files), read once (again when its files change); read
     under _DQ4_TEXTURES."""
-    import zipfile
     files, kept = (sources.DATA / "games" / key / "base.apk", _dq456_files(key)[0]), _STATE[key]
     stamp = tuple((str(f), f.stat().st_size, f.stat().st_mtime) for f in files)
     if kept.get("tex_stamp") != stamp:
@@ -863,7 +897,7 @@ def _dq4_textures(key):
         import UnityPy
         out = {}
         for f, inner in zip(files, ("assets/bin/Data/data.unity3d", "assets/bin/Data/datapack.unity3d")):
-            with zipfile.ZipFile(f) as z:
+            with sources.Zip(f) as z:
                 env = UnityPy.load(z.read(inner))
             for o in env.objects:
                 if o.type.name == "Texture2D" and not re.search(r"\.(tim|tm2|\d+)$", o.peek_name()):
@@ -985,32 +1019,5 @@ def dq4_items(key):
                                 **({raises: value} if raises and value else {})})
             kept["items"] = (stamp, out)
         return kept["items"][1]
-    except Exception:
-        return []
-
-
-def dq4_monsters(key):
-    """A game's monsters the gallery shows: [(number, boss)] ([] without the game's files); DQ IV's read from its tables and names
-    alone when the gallery has not read them yet (its pictures not drawn: the prices at once)."""
-    import zipfile
-    from . import sound_contexts
-    try:
-        if not _dq456_ready(key):
-            return []
-        if key != DQ4 or _STATE[key].get("read"):
-            return [(m["n"], m["boss"]) for m in _dq4_read(key)[0]]
-        apk, libs = _dq456_files(key)
-        lib = _library(key, libs)
-        english = sound_contexts._apk_texts(key, "en", [DQ4_NAMES])
-        with zipfile.ZipFile(apk) as z:
-            names = set(z.namelist())
-        at, rows = DQ4_GRAPHICS
-        out, fights = [], DQ4_BOSSES
-        for n in range(rows):
-            tex, anim = struct.unpack_from("<Hh", lib, at + 4 * n)
-            raw = english.get(f"{DQ4_NAMES}#{n}", "")
-            if not ((tex, anim) == (0, 0) and n or "@4" not in raw or "DUMMY" in raw or f"assets/monster/m{anim:03d}.dssa" not in names or n in HIDDEN[key]):
-                out.append((n, "@3" not in raw or n in fights))
-        return out
     except Exception:
         return []

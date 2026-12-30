@@ -1,5 +1,5 @@
 """The modules of the hub (requirements.txt) in its Python environment (.venv), and whether this version of the hub has something to install or to prepare
-before it opens: hub/__main__.py does it on its loading screen (the environment itself: launch_hub.bat, hub/first_start.ps1)."""
+before it opens: hub/__main__.py does it on its loading screen (the environment itself: dq_hub.bat, hub/first_start.ps1)."""
 import importlib, subprocess, sys, threading
 from pathlib import Path
 

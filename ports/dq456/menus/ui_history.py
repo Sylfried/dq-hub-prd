@@ -126,9 +126,6 @@ def game_time(t):
     return '%d:%02d:%02d' % (s // 3600, s % 3600 // 60, s % 60)
 
 
-def next_tab(i, d=1): return (i + d) % len(TABS)
-
-
 class Box:
     """Field dialogue box (MenuMessage type 0) with 3 lines, in game interface units (800 high): the size of the frame (frameData 192), of the name tab (frameData 191) and the placement of the text
     lines. The dimensions come from the original layout when it is loaded (`from_ml`), otherwise from values measured on game screenshots. A single box for everything: 1, 2 or 3 lines, dialogue or battle."""

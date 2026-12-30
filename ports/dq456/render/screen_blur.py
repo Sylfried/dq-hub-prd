@@ -50,24 +50,6 @@ void main() {
     fragColor = vec4(texture(tex, uv).rgb * lum, smoothstep(inner, inner + feather, x)); }'''
 
 
-def side_source(x, inner):
-    """Where the blurred copy is read for x (0..1 of the picture's width): the column stretched across the whole width (the shader's formula)."""
-    return 0.5 + (x - 0.5) * inner
-
-
-def side_weight(x, inner, feather):
-    """Opacity of the blurred copy at x (0..1 of the picture's width) beside a sharp column of half width `inner` (0..1 of the half width): the shader's formula."""
-    t = min(max((abs(x * 2.0 - 1.0) - inner) / max(feather, 1e-6), 0.0), 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
-def edge_weight(x, y, amount=1.0):
-    """Opacity of the blurred copy at (x, y) in 0..1 of the picture (the shader's formula): 0 in the middle, `amount` in the corners."""
-    import math
-    r = math.hypot(x * 2 - 1, y * 2 - 1); k = min(max((r - 0.45) / (1.3 - 0.45), 0.0), 1.0)
-    return amount * k * k * (3 - 2 * k)
-
-
 def gaussian_weights(sigma=SIGMA, radius=RADIUS):
     """Weights of taps 0..radius (tap 0 counted once, the others twice): their total is 1."""
     import math

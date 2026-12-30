@@ -6,7 +6,7 @@
 # Python
 __pycache__/
 
-# Python environment of the hub (launch_hub.bat)
+# Python environment of the hub (dq_hub.bat)
 /.venv/
 
 # Code map built by graphify (rebuilt on demand)

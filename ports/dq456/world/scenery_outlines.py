@@ -115,7 +115,3 @@ def soften(arr, passes=PASSES_EPX, sigma=SIGMA):
     out[..., 3] = np.clip(al * 255.0 + 0.5, 0, 255).astype(np.uint8)
     return out
 
-
-def for_scenery(arr, lookup_key=None):
-    """Texture to give the GPU for a battle scenery group: softened if it is a cut-out to be processed, otherwise `arr` unchanged."""
-    return soften(arr) if is_sliced(arr, lookup_key) else arr

@@ -21,13 +21,13 @@ import urllib.request
 from pathlib import Path
 
 import pyglet
-from pyglet import shapes
+from pyglet import gl, shapes
 
 from translation import sources
 
 FONTS = Path(__file__).with_name("fonts")
 PICTURES = sources.DATA / "cache" / "gallery"              # (each game's achievements' pictures, one sheet: hub/medals.py)
-PICTURE, PICTURES_A_ROW = 96, 16
+PICTURE, PICTURE_STEP, PICTURES_A_ROW = 96, 100, 16
 ROOT = Path(__file__).resolve().parents[1]
 HUB_SETTINGS = sources.DATA / "settings" / "hub.json"
 THEME_CSS = ROOT / "hub" / "web" / "theme.css"
@@ -235,7 +235,7 @@ class Cards:
 
     def picture(self, number):
         """An achievement's picture; None before the hub made them."""
-        x, y = number % PICTURES_A_ROW * PICTURE, (number // PICTURES_A_ROW + 1) * PICTURE
+        x, y = number % PICTURES_A_ROW * PICTURE_STEP, number // PICTURES_A_ROW * PICTURE_STEP + PICTURE
         return self.sheet.get_region(x, self.sheet.height - y, PICTURE, PICTURE) if self.sheet and y <= self.sheet.height else None
 
     def _build(self, label, title, text, points, number):
@@ -255,22 +255,26 @@ class Cards:
             items = [(shapes.RoundedRectangle(x, y, w, h, corner(r), SEGMENTS, color=c["line"], batch=batch, group=back), 255),
                      (shapes.RoundedRectangle(x + u, y, w - u, h - u, corner(max(1, r - u)), SEGMENTS, color=c["surface"], batch=batch, group=back), 255)]
         picture = self.picture(number)
-        if picture:
-            sprite = pyglet.sprite.Sprite(picture, ix, iy, batch=batch, group=front)
-            sprite.scale = icon / PICTURE
+        if picture:                                            # (a pixel of the game a whole number of the screen's: it is two of the picture's)
+            icon = PICTURE * max(1, round(2 * icon / PICTURE)) / 2
+            sprite = pyglet.sprite.Sprite(picture, round(ix), round(y + (h - icon) / 2), batch=batch, group=front)
+            sprite.scale, t = icon / PICTURE, sprite.image.get_texture()
+            gl.glBindTexture(t.target, t.id)
+            for which in (gl.GL_TEXTURE_MIN_FILTER, gl.GL_TEXTURE_MAG_FILTER):
+                gl.glTexParameteri(t.target, which, gl.GL_NEAREST)
             items.append((sprite, 255))
         else:
             items += [(shapes.RoundedRectangle(ix, iy, icon, icon, min(r, icon / 4), color=c["accent"], batch=batch, group=front), 40),
                       (shapes.Star(ix + icon / 2, iy + icon / 2, icon * 0.32, icon * 0.14, 5, rotation=-90, color=c["accent"], batch=batch, group=front), 255)]
-        tx, right = ix + icon + 12 * u, x + w - pad
+        tx, right = round(ix + icon + 12 * u), round(x + w - pad)      # (texts on whole pixels: else a line of their letters is lost)
         bold, plain = fonts["semibold"], fonts["normal"]
         score = pyglet.text.Label(f"+{points} {self.points_name}" if points is not None else "", font_name=bold[0], weight=bold[1],
-                                  font_size=11 * u, x=right, y=y + h - pad, anchor_x="right", anchor_y="top", color=(*c["accent"], 255),
+                                  font_size=11 * u, x=right, y=round(y + h - pad), anchor_x="right", anchor_y="top", color=(*c["accent"], 255),
                                   batch=batch, group=front)
         room = right - tx
 
         def line(s, font, size, top, colour, width):
-            label = pyglet.text.Label(s, font_name=font[0], weight=font[1], font_size=size, x=tx, y=top, anchor_y="top", color=(*colour, 255), batch=batch, group=front)
+            label = pyglet.text.Label(s, font_name=font[0], weight=font[1], font_size=size, x=tx, y=round(top), anchor_y="top", color=(*colour, 255), batch=batch, group=front)
             while label.content_width > width and len(s) > 1:
                 s = s[:-2].rstrip() + "…"
                 label.text = s

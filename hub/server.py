@@ -21,11 +21,11 @@ hub between its window and the browser (hub_switch: started again there, the pag
 The page calls POST /api/<method> with a JSON object of arguments; the answer is {"ok": true, "result": ...} or
 {"ok": false, "error": "..."}. The server listens on 127.0.0.1 only, and every call carries the token of the page.
 """
-import argparse, gzip, importlib.util, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse, webbrowser
+import argparse, importlib.util, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from translation import sources
+from translation import gamefont, sources
 from translation.pack import pack_path
 from translation import workshop as workshop_module
 from translation.pack import fields
@@ -46,7 +46,6 @@ WEB = Path(__file__).resolve().with_name("web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 QUIET = ("ping", "pad_state", "progress_stamp", "here", "bye", "job_status")      # (the page's calls again and again: not a reason for the warm-up to wait)
-FONTS = {}                                              # the games' fonts already made: (game, kind) -> file
 
 
 def _tk_dialog(kind, title, types):
@@ -69,14 +68,6 @@ def _need_openpyxl():
         raise RuntimeError("openpyxl could not be installed (internet needed)")
 
 
-CODE = Path(__file__).resolve().parents[1]
-
-
-def _code_stamp():
-    """When the hub's code (its Python side, its page) or its catalogue last changed (an update while it runs: restart it)."""
-    return max((p.stat().st_mtime for p in [*CODE.glob("hub/*.py"), *CODE.glob("hub/web/*"), *CODE.glob("translation/*.py"), CODE / "games" / "catalog.json"] if p.is_file()), default=0)
-
-
 def _hub_text_changed(game, language, key, before, after):
     """A text of the hub changed in the workshop or where it shows: noted (hub/library.py note_ui_change)."""
     if game == "hub/ui":
@@ -96,7 +87,7 @@ class Api:
     def __init__(self):
         self.workshop, self.lock, self.last_ping, self.window = Workshop(), threading.Lock(), None, None
         self.work = threading.Lock()                             # (the workshop's own: its reading of the packs, seconds, holds back no page)
-        self.stamp = _code_stamp()
+        self.stamp = sources.code_stamp()
         self.here, self.resume = None, None                    # where the page is; where it was before a reload
         self.bye = None                                          # when the page last said goodbye (closed, or reloading)
         self.goto = None                                         # where a port asks the page to go (an achievement's card)
@@ -126,8 +117,8 @@ class Api:
 
     def _warm(self):
         """What the pages show read before they are opened (everything loaded from the start, every
-        count there at once): the font of the library's game windows, each game's sounds and Bonus, then the checks of every translation (a few seconds each the
-        first time; a few texts at a time, between the pages' own calls)."""
+        count there at once): the font of the library's game windows, each game's sounds and Bonus, then the checks of its translations in the hub's language
+        (seconds each; a few texts at a time, between the pages' own calls). Nothing of it but what changed since the last time."""
         def quietly(f, *args):
             try:
                 return f(*args)
@@ -138,26 +129,22 @@ class Api:
         for game, kind in (("nes/dq1", "nes"), ("famicom/dq1", "famicom")):     # (the games' fonts of the library's windows first: it shows them)
             self.idle()
             with self.work:
-                font = quietly(self.workshop.game_font, game, kind)
-            if font:
-                FONTS[(game, kind)] = font
-        for g in quietly(jukebox.games) or []:
-            if g["ready"]:
-                self.idle()
-                quietly(jukebox.tracks, g["platform"], g["game"])
-        for g in quietly(gallery.games) or []:
-            if g["ready"]:
-                self.idle()
-                quietly(gallery._read, g["platform"], g["game"])
-        for key in gallery4.DQ456_GALLERY:                       # (their maps, if the game never made them; their models, ready before they are asked)
+                quietly(self.workshop.game_font, game, kind)
+        mine = library.settings().get("language") or "en-us"
+        for key in gallery4.DQ456_GALLERY:                       # (their maps, if the game never made them; their names in the hub's language)
             if quietly(gallery4._dq456_ready, key):
-                platform, game = key.split("/")
-                if not sources.ready(key):                       # (its names in the hub's language)
-                    with self.work:
-                        quietly(sources.build, key)
+                with self.work:
+                    quietly(sources.build_new, key)
                 quietly(prepare.maps, key)
+        for g in [g for g in quietly(gallery.games) or [] if g["ready"]]:      # (what each game's page asks as it opens)
+            for name in gallery.ANSWERS:
                 self.idle()
-                quietly(gallery.models, platform, game, library.settings().get("language") or "en-us")
+                quietly(gallery.answer, name, g["platform"], g["game"], mine)
+        for g in quietly(jukebox.games) or []:
+            if g["ready"] and f"{g['platform']}/{g['game']}" in jukebox.NES_GAMES:      # (played once by the console's own chip, several seconds each: ready before a map asks for its music)
+                for x in (quietly(jukebox.tracks, g["platform"], g["game"]) or {"tracks": []})["tracks"]:
+                    self.idle()
+                    quietly(jukebox.sound, g["platform"], g["game"], x["id"])
         for key in bonus.MODULES:                               # (the achievements' pictures)
             self.idle()
             quietly(medals.sheet, key)
@@ -168,18 +155,18 @@ class Api:
         for n in (4, 5, 6):
             quietly(prepare.rooms, n)
         with self.work:
-            todo = [(p["game"], l["code"]) for p in quietly(self.workshop.projects) or [] if p["ready"] for l in p["languages"]]
-        mine = library.settings().get("language") or ""
-        todo.sort(key=lambda x: x[1] != mine)                   # (the hub's language first)
-        for game, language in todo:
+            todo = [p["game"] for p in quietly(self.workshop.projects) or [] if p["ready"] and mine in [x["code"] for x in p["languages"]] and not self.workshop.checked(p["game"], mine)]
+        for game in todo:
             with self.work:
-                keys = list(getattr(quietly(self.workshop.project, game, language), "keys", []))
+                keys = list(getattr(quietly(self.workshop.project, game, mine), "keys", []))
             for i in range(0, len(keys), 50):
                 self.idle()
                 with self.work:
-                    project = quietly(self.workshop.project, game, language)
+                    project = quietly(self.workshop.project, game, mine)
                     for k in keys[i:i + 50] if project else ():
                         quietly(project.levels, k)
+            with self.work:
+                quietly(self.workshop.check_counts, game, mine)
 
     def _add_files(self, job, **args):
         out = library.add_files(job, **args)
@@ -224,7 +211,7 @@ class Api:
         if name == "ping":                                       # (stale: the hub's code changed since it started)
             self.last_ping = time.time()
             self.here = args or self.here
-            out, self.goto = {"stale": _code_stamp() != self.stamp, "goto": self.goto, "pad": library.pad_state() is not None, "playing": games.playing()}, None
+            out, self.goto = {"stale": sources.code_stamp() != self.stamp, "goto": self.goto, "pad": library.pad_state() is not None, "playing": games.playing()}, None
             return out
         if name == "goto":                                       # (a port: the page to a place of the hub, its window in front)
             self.goto, self.front = str(args.get("hash", "")), True
@@ -484,22 +471,6 @@ def _bands():
     return '<div class="bands">' + "".join(out) + "</div>"
 
 
-_STAMP = [0.0, ""]
-
-
-def _games_stamp():
-    """The games' files as they are (data/games/<platform>/<game>/*): what the pictures and sounds the hub draws from them follow.
-    Read again at most every few seconds: a gallery asks for it with each of its pictures, and reading every game's folder took
-    about a tenth of a second each time."""
-    now = time.monotonic()
-    if now - _STAMP[0] > 3:
-        root = library.data() / "games"
-        marks = [(str(f), st.st_size, st.st_mtime_ns) for d in root.glob("*/*") if d.is_dir() for f in d.iterdir()
-                 if f.is_file() for st in (f.stat(),)] if root.is_dir() else []
-        _STAMP[:] = [now, format(hash(tuple(sorted(marks))) & 0xFFFFFFFF, "x")]
-    return _STAMP[1]
-
-
 def make_handler(api, token):
     class Handler(BaseHTTPRequestHandler):
         def parse_request(self):
@@ -526,10 +497,7 @@ def make_handler(api, token):
                 pass
             return True
 
-        def _send(self, code, data, ctype):
-            gz = ctype == "application/json" and len(data) > 65536 and "gzip" in (self.headers.get("Accept-Encoding") or "")
-            if gz:                                           # (a game's models: megabytes of JSON, a tenth of it gzipped)
-                data = gzip.compress(data, 3)
+        def _send(self, code, data, ctype, gz=False):
             try:
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
@@ -599,7 +567,7 @@ def make_handler(api, token):
             if path.startswith("/sound/"):                      # a sound of a game, for the jukebox (hub/jukebox.py)
                 try:
                     platform, game, name = path[7:].split("/")
-                    if self._kept(f"{api.stamp}-{_games_stamp()}"):
+                    if self._kept(f"{api.stamp}-{sources.games_stamp()}"):
                         return None
                     data, ctype = jukebox.sound(platform, game, name)
                 except Exception as e:
@@ -618,7 +586,7 @@ def make_handler(api, token):
             if path.startswith("/gallery/"):                    # a picture of a game the gallery draws from (hub/gallery.py)
                 try:
                     platform, game, name = path[9:].split("/")
-                    if self._kept(f"{api.stamp}-{_games_stamp()}"):
+                    if self._kept(f"{api.stamp}-{sources.games_stamp()}"):
                         return None
                     data, ctype = gallery.picture(platform, game, name)
                 except Exception as e:
@@ -626,21 +594,21 @@ def make_handler(api, token):
                 return self._send(200, data, ctype)
             if path.startswith("/gamefont/") and path.endswith(".ttf"):     # the font of a game (translation/gamefont.py)
                 game, _, kind = path[10:-4].rpartition("/")
-                font = FONTS.get((game, kind))                  # (made once: then never behind a long question, such as the checks)
-                if not (font and font.is_file()):
-                    try:
+                try:
+                    font = gamefont.place(game, kind)           # (made once: then never behind a long question, such as the checks)
+                    if font and not font.is_file():
                         with api.work:
                             font = api.workshop.game_font(game, kind)
-                    except Exception:
-                        font = None
-                    if font:
-                        FONTS[(game, kind)] = font
+                except Exception:
+                    font = None
                 if font and self._kept(f"{font.stat().st_size}-{font.stat().st_mtime_ns}"):
                     return None
                 return self._send(200, font.read_bytes(), "font/ttf") if font else self._send(404, b"no font", "text/plain")
             f = (WEB / (path.lstrip("/") or "index.html")).resolve()
             if WEB not in f.parents or not f.is_file():
                 return self._send(404, b"not found", "text/plain")
+            if f.name != "index.html" and self._kept(f"{f.stat().st_size}-{f.stat().st_mtime_ns}"):
+                return None
             data = f.read_bytes()
             if f.name == "index.html":
                 look = " ".join(f'data-{k}="{v}"' for k, v in library.first_look().items())    # (its first look: the theme it showed last)
@@ -658,11 +626,17 @@ def make_handler(api, token):
             if path == "/api/drop":
                 return self._dropped((urllib.parse.parse_qs(query).get("name") or [""])[0])
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            mine = path[5:] not in QUIET
+            name = path[5:]
+            mine = name not in QUIET
             if mine:
                 api.asked(1)
             try:
-                result = {"ok": True, "result": api.call(path[5:], json.loads(body or b"{}") if path != "/api/bye" else {})}
+                args = json.loads(body or b"{}") if name != "bye" else {}
+                if name in gallery.ANSWERS:
+                    if name == "gallery_models" and f"{args['platform']}/{args['game']}" in maps4.ENGINES:      # (what its maps ask: started ahead of the first one)
+                        threading.Thread(target=maps4.ENGINES[f"{args['platform']}/{args['game']}"].warm, daemon=True).start()
+                    return self._send(200, gallery.answer(name, **args), "application/json", True)
+                result = {"ok": True, "result": api.call(name, args)}
             except Exception as e:                       # shown by the page ("said"), but for one the hub did not foresee
                 foreseen = isinstance(e, (ValueError, RuntimeError, OSError)) or type(e) is LookupError
                 result = {"ok": False, "error": f"{type(e).__name__}: {e}", "said": str(e) if foreseen else ""}

@@ -9,12 +9,14 @@ import struct
 import zipfile
 from collections import Counter
 
+from translation import sources
+
 from . import encounters, gallery4, maps4, sound_contexts
 
 DQ4_ODDS, DQ4_PAYS, DQ4_CARDS = (0x246D00, 5, 9), 0x246E14, (0x24407E, 46)      # (libdq4core.so: Casino_Slot::avesTable_, Casino_SlotMachine::bingoBonusTable_, FightStadiumManager::cardDataList_)
 DQ4_OPEN = ((0, 18), ("ch5", 23), (15, 28), (25, 34), (30, 37), (35, 46))      # (FightStadiumManager::getCardCount: from the start, in chapter 5, then by the highest level of the party)
 # where to look and who stands there (a sheet of characters, its place, its side) when a game's scene is not its map as one enters it: the shop's work, Torneko at the counter
-SCENES = {"contest": {"x": 0, "y": 1, "z": -0.5}, "job": {"x": 0, "y": 0, "z": 1.35, "cast": [[118, 0, 0, 1.6, 0], [67, 0, 0, 0.1, 2]]}, "tourney": {"x": 0, "y": -1.5, "z": 1.5, "cast": [[109, 0, -1.5, -0.5, 2]]}}
+SCENES = {"contest": {"x": 0, "y": 1, "z": -0.5}, "slimopolis": {"x": 0, "z": 0.2}, "job": {"x": 0, "y": 0, "z": 1.35, "cast": [[118, 0, 0, 1.6, 0], [67, 0, 0, 0.1, 2]]}, "tourney": {"x": 0, "y": -1.5, "z": 1.5, "cast": [[109, 0, -1.5, -0.5, 2]]}}
 JOB_SOLD = (10, 9, 5, 4, 2, 2)                                # (of 32: what a seller brings, one visitor in 8: MaterielMenu_EXTRA_SIDEJOB_SELL::getSellItem)
 DQ4_FOES = (175, 176, 177, 178, 170)                          # (the Endor Tourney's: script cccf2)
 # the poker's hands, from the highest, as the game names them: the first one's text; what each pays, and what it gives back played at
@@ -39,15 +41,9 @@ def _files(key):
     return gallery4._dq456_files(key)
 
 
-@functools.lru_cache(maxsize=4)
-def _library(path, mtime):
-    with zipfile.ZipFile(path) as z:
-        return z.read(next(n for n in z.namelist() if n.endswith("libdq4core.so")))
-
-
 @functools.lru_cache(maxsize=64)
 def _rows_at(path, mtime, n, name):
-    with zipfile.ZipFile(path) as z:
+    with sources.Zip(path) as z:
         d = z.read(f"assets/leveldata/dq{n}ds_{name}.dat")
     _, count, size = struct.unpack_from("<3I", d)
     return [d[20 + size * i:20 + size * (i + 1)] for i in range(count)]
@@ -99,6 +95,19 @@ def _hands(key, n, lang):
     return [[(names.get(f"{file}#{first + i}") or "").lstrip("\ufffd"), pay] for i, pay in enumerate(HAND_PAYS[n])]
 
 
+def _amid(machines):
+    """The middle of machines side by side (four steps across from one to the next, three in depth at most), of the largest group of them; none: None."""
+    left, most = [tuple(m) for m in machines], []
+    while left:
+        group = [left.pop(0)]
+        for a in group:
+            near = [b for b in left if abs(a[0] - b[0]) < 4.1 and abs(a[2] - b[2]) < 3.1]
+            group += near
+            left = [b for b in left if b not in near]
+        most = max(most, group, key=len)
+    return tuple(round(sum(p[i] for p in most) / len(most), 2) for i in range(3)) if most else None
+
+
 def places4():
     """{a game of DQ IV: [{map, x, y, z, h: its character's sheet, ch: [the chapters], or for the slot machines: types]}]} (its scripts and maps)."""
     key, out = maps4.DQ4, {}
@@ -115,8 +124,7 @@ def places4():
         d = maps4._asset(key, f"map/{name}.stg") if chapters and maps4._there(key, f"map/{name}.stg") else None
         slots = {uid: r["type"] for uid, r in (maps4.furniture(key, d) if d else {}).items() if r["kind"] == maps4.SLOT}
         if slots:
-            objects = {o["uid"]: o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in slots}
-            pos = next(iter(objects.values()), (0, 0, 0))
+            pos = _amid(o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in slots) or (0, 0, 0)
             out.setdefault("slots", []).append({"map": name, "ch": [c for c, x in enumerate(chapters) if c and x], "x": pos[0], "y": pos[1], "z": pos[2], "types": sorted(slots.values())})
     return out
 
@@ -126,7 +134,7 @@ def dq4(key, lang):
     and what it has: plates (plate()), machines, hands, fights, foes, stock...}]."""
     import json
     files = _files(key)
-    lib = _library(str(files[1]), files[1].stat().st_mtime)
+    lib = gallery4._library(key, files[1])
     at = json.loads(json.dumps(gallery4._dq4_kept(key, "games", files, places4)))
     first, types, n = DQ4_ODDS
     odds = [struct.unpack_from(f"<{n}i", lib, first + 4 * n * t) for t in range(types)]
@@ -177,7 +185,7 @@ def _maps(key):
 def _places(key, stamp):
     n, maps, out = int(key[-1]), _maps(key), {}
     number = {name: i for i, name in maps.items()}
-    with zipfile.ZipFile(_files(key)[0]) as z:
+    with sources.Zip(_files(key)[0]) as z:
         for f in z.namelist():
             name = f[14:-4]
             if f.startswith("assets/script/") and f.endswith(".bin") and not name.startswith("z"):       # (z...: the games' own test maps)
@@ -227,13 +235,13 @@ def _names(key, lang, file, ids):
 
 
 def _where(key, name, game):
-    """Where a game of DQ V or VI is played on a map: {ch: the chapters it is, x, y, z: its character's place (h: its sheet), else its machine's}."""
+    """Where a game of DQ V or VI is played on a map: {ch: the chapters it is, x, y, z: its character's place (h: its sheet), else the middle of its machines}."""
     chapters = maps4.people(key, maps4._asset(key, f"script/{name}.bin"), name) if maps4._there(key, f"script/{name}.bin") else []
     who = [(c, p) for c, there in enumerate(chapters) if c for p in there if p.get("game") == game]
     if who:
-        return {"ch": sorted({c for c, _ in who}), **{k: who[0][1][k] for k in ("h", "x", "y", "z")}}
+        return {"ch": sorted({c for c, _ in who}), **{k: who[0][1][k] for k in ("h", "x", "y", "z")}, **SCENES.get(game, {})}
     machines = {uid for uid, r in maps4.furniture(key, maps4._asset(key, f"map/{name}.stg")).items() if V_FURNITURE[int(key[-1])].get(r["kind"]) == game}
-    at = next((o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in machines), None)
+    at = _amid(o["pos"] for o in (gallery4._dq4_map_cache(key, name, day_first=False) or {}).get("objects", ()) if o["uid"] in machines)
     if at is None and game not in SCENES:
         return None                                          # (a character the map never shows)
     x, y, z = at or (0, 0, 0)
@@ -326,7 +334,7 @@ def plate(key, name):
         games._sound_stand_in()
         import UnityPy
         from PIL import Image
-        with zipfile.ZipFile(_files(key)[0]) as z:
+        with sources.Zip(_files(key)[0]) as z:
             env = UnityPy.load(z.read("assets/bin/Data/datapack.unity3d"))
         o = next((o for o in env.objects if o.type.name == "Texture2D" and o.peek_name() == PLATES[name]), None)
         if o is None:

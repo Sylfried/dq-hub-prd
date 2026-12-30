@@ -13,11 +13,12 @@ version's (the DS):
     no text     the English says nothing (only codes)
 from-scratch (Dragon Warrior): the translation state, by kind of text.
 """
-import re, sys
+import copy, re, sys, zlib
 from collections import Counter
+from pathlib import Path
 
 from . import sources
-from .pack import Pack, content, pack_path, translates
+from .pack import PACKS, Pack, content, fields, pack_path, translates
 
 ENGLISH = ("unchanged", "moved", "changed", "added", "no text")
 TRANSLATION = ("done", "to do", "nothing")
@@ -76,6 +77,47 @@ def dq456_canon(n):
     return canon
 
 
+def dq456_english(game, doc):
+    """(english() of a DQ IV-VI game, its texts moved: {key: the other keys}), whatever the language: compared once until its texts change (seconds: kept on the disk).
+    The port's own texts: not the game's, never moved to one of its keys."""
+    def make():
+        moved = {}
+        out = english(doc["source"], doc["official"]["texts"]["en-us"], dq456_canon(int(game.rsplit("dq", 1)[1])), moved)
+        for k in [k for k in moved if k.startswith(sources.PORT)]:
+            moved.pop(k)
+            out[k] = "added"
+        return out, moved
+    return sources.kept(f"translation/{game}/english", sources.texts_stamp(game), make)
+
+
+def pack_stats(path):
+    """How far a pack is, counted once until it or its game's texts change (kept on the disk)."""
+    path = Path(path)
+    now = [sources.stamp(path), *sources.texts_stamp(f"{path.parent.parent.name}/{path.parent.name}")]
+    return copy.deepcopy(sources.kept(f"packs/{zlib.crc32(str(path).encode()):08x}", now, lambda: _pack_stats(path)))
+
+
+def _pack_stats(path):
+    p = Pack.load(path)
+    count = {"total": len(p.texts), "official": 0, "corrected": 0, "own": 0, "none": 0, "empty": 0}
+    known = p.game in sources.translatable()
+    empty = sources.empty_keys(p.game) if known else set()
+    silent = sources.silent_official(p.game, p.language) if known else set()
+    for k, e in p.texts.items():
+        f = fields(e)
+        if k in empty:                                      # the game's text says nothing: translated whatever is there
+            count["empty"] += 1
+        elif not translates(e, k, silent):                  # nothing, a proposal, a text that says nothing
+            count["none"] += 1
+        elif "official" in f:
+            count["corrected" if f.get("edits") else "official"] += 1
+        else:
+            count["own"] += 1
+    return {"game": p.game, "language": p.language, "path": str(path), "count": count,
+            "percent": int(100 * (count["total"] - count["none"]) / max(1, count["total"])),
+            "received": PACKS not in path.resolve().parents}
+
+
 def report(game, code="fr-fr"):
     t = sources.translatable()[game]["translation"]
     cache = sources.load(game)
@@ -83,8 +125,7 @@ def report(game, code="fr-fr"):
     empty, silent = sources.empty_keys(game), sources.silent_official(game, code)
     state = {k: translation(pack.texts.get(k), k, empty, silent) for k in cache["source"]}
     if t["method"] == "official-alignment":
-        n = int(game.rsplit("dq", 1)[1])
-        eng = english(cache["source"], cache["official"]["texts"]["en-us"], dq456_canon(n))
+        eng = dq456_english(game, cache)[0]
         return {"method": t["method"], "total": len(state), "table": Counter((eng[k], s) for k, s in state.items())}
     return {"method": t["method"], "total": len(state),
             "table": Counter((cache["info"].get(k, {}).get("kind", "?"), s) for k, s in state.items())}

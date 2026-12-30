@@ -416,25 +416,31 @@ function redraw(box, html) {
 // a part that opens or closes in its place: its height, from one to the other
 const roll = (el, from, to) => el.animate([[from, from && 1], [to, to && 1]].map(([h, o]) => ({ height: h + "px", opacity: o, overflow: "hidden" })), { duration: 220, easing: EASE });
 const EASE = "cubic-bezier(.3, .7, .2, 1)";
-// Another sheet in a place: the one that was there fades over it, what it holds coming from the side of the list it is on (way: 1, further; -1, before) -> it
-function swap(place, html, way) {
-  const old = noMotion() ? null : place.firstElementChild, scene = old && old.contains(M4.cv) && M4.cv, size = old && { width: old.offsetWidth + "px", height: old.offsetHeight + "px", left: old.offsetLeft + "px", top: old.offsetTop - place.scrollTop + "px" }, y = old && old.scrollTop;
+// Another sheet in a place: the one that was there fades over it; what both have (data-stays: a scene and its scenery) goes on as it is, nothing of it blinks -> it
+function swap(place, html) {
+  const old = place.firstElementChild, size = old && { width: old.offsetWidth + "px", height: old.offsetHeight + "px", left: old.offsetLeft + "px", top: old.offsetTop - place.scrollTop + "px" }, y = old && old.scrollTop;
   while (place.lastChild && place.lastChild !== old) place.lastChild.remove();
-  if (scene) {                                              // (the scenery's only canvas goes on to the new one: its picture stays)
-    const cv = Object.assign(document.createElement("canvas"), { className: scene.className, width: scene.width, height: scene.height });
-    cv.style.cssText = scene.style.cssText;
-    M4.again();
-    cv.getContext("2d").drawImage(scene, 0, 0);
-    scene.replaceWith(cv);
-  }
   place.insertAdjacentHTML("afterbegin", html);
   place.scrollTop = 0;
   const el = place.firstElementChild;
-  if (old) {
-    old.inert = true; delete old.dataset.v; old.classList.add("going"); Object.assign(old.style, size); old.scrollTop = y;
-    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => old.remove();
-    for (const x of el.children) x.animate([{ transform: `translateY(${12 * (way || 1)}px)` }, { transform: "none" }], { duration: 260, easing: EASE });
+  if (!old) return el;
+  for (const x of old.querySelectorAll("[data-stays]")) {
+    const to = el.querySelector(`[data-stays="${x.dataset.stays}"]`), hole = x.cloneNode(false);
+    if (!to) continue;
+    hole.removeAttribute("data-stays"); x.replaceWith(hole); to.replaceWith(x);
+    (hole.closest(".panel") || hole).style.visibility = "hidden";
   }
+  const scene = !!M4.cv && M4.cv.isConnected && place.contains(M4.cv);
+  if (scene) M4.again();
+  if (noMotion()) { old.remove(); return el; }
+  if (scene && old.contains(M4.cv)) {                         // (the scenery's only canvas goes on to the new one: its picture stays)
+    const cv = Object.assign(document.createElement("canvas"), { className: M4.cv.className, width: M4.cv.width, height: M4.cv.height });
+    cv.style.cssText = M4.cv.style.cssText;
+    cv.getContext("2d").drawImage(M4.cv, 0, 0);
+    M4.cv.replaceWith(cv);
+  }
+  old.inert = true; delete old.dataset.v; old.classList.add("going"); Object.assign(old.style, size); old.scrollTop = y;
+  old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => old.remove();
   return el;
 }
 // The mark of what is chosen in a list slides from the one chosen before to it: its own look, whatever the theme, drawn between the list and its texts

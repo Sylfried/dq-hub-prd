@@ -39,12 +39,12 @@ where `at` says, its CHR ROM as Dragon Warrior's four banks); what differs, belo
 has no shores, its Dragonlord's true form and its title screen are its own. Its names: Dragon Warrior's in the hub's language
 (the same game: the pack of nes/dq1, else the English of the player's Dragon Warrior ROM when it is there).
 """
-import base64, json, re, struct
+import base64, gzip, io, json, re, struct
 
 from translation import sources
 from translation.pack import Pack, fields, pack_path
 
-from . import allies, encounters, gallery4, tips
+from . import allies, encounters, gallery4, jukebox, tips
 
 GAMES = ("famicom/dq1", "nes/dq1")
 FPS = 60.0988                                            # the NES's frames a second (the durations are in frames)
@@ -1164,6 +1164,20 @@ def models(platform, game, lang="en-us"):
     return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said, "groups": zones, **party}
 
 
+ANSWERS = {"gallery_models": models, "jukebox_tracks": jukebox.tracks}
+
+
+def answer(name, platform, game, lang="en-us"):
+    """What the page asks of a game as it opens (ANSWERS), as the server sends it: JSON, gzipped. Up to ten megabytes, read in many places in a second or two: kept on the disk until
+    the games' files, their maps, the texts or the hub change."""
+    key = f"{platform}/{game}"
+    texts = [sources.cache_path(key), *(pack_path(g, c) for g in (key, sources.HUB) for c in ("en-us", lang))]
+    maps = (len(gallery4.dq4_map_names(key)), gallery4.sheets(key)) if key in gallery4.DQ456_GALLERY else None
+    make = lambda: gzip.compress(json.dumps({"ok": True, "result": ANSWERS[name](platform, game, lang)}, ensure_ascii=False).encode("utf-8"), 6)      # noqa: E731
+    code = sources.code_mark("hub/*.py", "translation/*.py", "ports/dw/*.py", "ports/dq456/core/progress.py", "ports/dq456/world/place_icons.py", "games/catalog.json")
+    return sources.kept(f"answers/{name}-{platform}-{game}-{lang}", [code, sources.games_stamp(), maps, *(sources.stamp(f) for f in texts)], make)
+
+
 def _read(platform, game):
     """(models, maps, the ROM's English) of a game, read once from its files (each game's kept: Bonus goes from one to
     another; read again when its files change)."""
@@ -1247,7 +1261,6 @@ IMAGE_FORMATS = {"png": "PNG", "jpg": "JPEG", "webp": "WEBP", "bmp": "BMP", "gif
 def save_image(name, data, fmt="png", folder=None):
     """-> {file, folder}: the picture `data` (a PNG, base64 or a data URL) saved as `fmt` (IMAGE_FORMATS); in a folder of its
     own under data/images when `folder` is given (the resources saved together)."""
-    import io
     from PIL import Image
     if fmt not in IMAGE_FORMATS:
         raise ValueError("unknown image format: " + str(fmt))
@@ -1369,7 +1382,6 @@ SLIME_FPS = 30
 def slime(game, n):
     """A slime of the loading screens at rest (hub/__init__.py SLIMES: monster `n` of `game`, moving as the monster of its animation) as the game
     draws it, an animated PNG's bytes, made once, kept in data/cache/gallery; None without the game."""
-    import io, zipfile
     from . import SLIMES, SLIME_SCALE, slime_file
     if n not in SLIMES.get(game, {}) or not ((sources.nes_rom() if game == "nes/dq1" else sources.famicom_rom()) if game in GAMES else gallery4._dq456_ready(game)):
         return None
@@ -1388,21 +1400,22 @@ def slime(game, n):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(buf.getvalue())
         return buf.getvalue()
-    with zipfile.ZipFile(gallery4._dq456_files(game)[0]) as z:
+    with sources.Zip(gallery4._dq456_files(game)[0]) as z:
         data = z.read(f"assets/monster/m{SLIMES[game][n][0]:03d}.dssa")
     sheet = _slime_sheet(game, n).convert("RGBA")
     block = sum(struct.unpack_from("<4xI8xI", data, 0x10))
     cells, frames, _ = gallery4._dssa(data, block)
-    placed = [[(int(x - cells[c][4]), int(y - cells[c][5]), [int(v) for v in cells[c]]) for c, _fl, x, y, *_ in fr if c in cells] for fr in frames]      # (its pieces, only placed: a slime's)
-    every = [p for fr in placed for p in fr]
-    left, top = min(x for x, _y, _c in every), min(y for _x, y, _c in every)
-    w, h = max(x + c[2] for x, _y, c in every) - left, max(y + c[3] for _x, y, c in every) - top
+    frames = [gallery4._dq4_pieces(cells, fr) for fr in frames]
+    x0, y0, x1, y1 = gallery4._dq4_box(cells, frames)
     pictures = []
-    for fr in placed:
-        im = Image.new("RGBA", (w, h))
-        for x, y, (u, v, cw, ch, *_) in fr:
-            piece = sheet.crop((u, v, u + cw, v + ch)); im.alpha_composite(piece, (x - left, y - top))
-        pictures.append(big(im))
+    for fr in frames:
+        im = Image.new("RGBA", (x1 - x0, y1 - y0))
+        gallery4.draw_parts(im, sheet, cells, gallery4._dq4_parts(fr, {c: c for c in cells}, x0, y0))
+        pictures.append(im)
+    seen = Image.new("RGBA", pictures[0].size)                 # (what shows of all of them: their empty edges aside)
+    for im in pictures:
+        seen.alpha_composite(im)
+    pictures = [big(im.crop(seen.getbbox())) for im in pictures]
     buf = io.BytesIO()                                         # (each picture whole: no part of the one before kept, none left out)
     pictures[0].save(buf, "PNG", save_all=True, append_images=pictures[1:], duration=1000 / SLIME_FPS, loop=0, disposal=1, blend=0)
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -1412,21 +1425,50 @@ def slime(game, n):
 
 def _slime_sheet(game, n):
     """The texture m<n> of `game` (its Unity data pack), a PIL image; DQ IV's read with its others."""
-    import zipfile, UnityPy
+    import UnityPy
     if game == "mobile/dq4":
         with gallery4._DQ4_TEXTURES:
             return gallery4._dq4_textures(game)[f"m{n:03d}"].read().image
     from . import games as GAMES_
     GAMES_._sound_stand_in()
-    with zipfile.ZipFile(gallery4._dq456_files(game)[0]) as z:
+    with sources.Zip(gallery4._dq456_files(game)[0]) as z:
         env = UnityPy.load(z.read("assets/bin/Data/datapack.unity3d"))
     return next(o for o in env.objects if o.type.name == "Texture2D" and o.peek_name() == f"m{n:03d}").read().image
 
 
+# (the tiles of a window's frame, of its CHR bank, line by line: Dragon Warrior's, Dragon Quest's; none in the middle)
+WINDOW_TILES = {"nes/dq1": (1, (0x64, 0x62, 0x67, 0x61, None, 0x66, 0x65, 0x68, 0x69)), "famicom/dq1": (0, (0x59, 0x3D, 0x5A, 0x3C, None, 0x5B, 0x5C, 0x5D, 0x5E))}
+
+
+def window(key):
+    """The frame of the game's own windows, 3 x 3 tiles of 8 pixels (DQ IV, V, VI: that of the enemies' names in a battle, Make_MonsterName), a PIL image; None without the game."""
+    from PIL import Image
+    if key in gallery4.DQ456_GALLERY:
+        data = gallery4._dq4_picture_res(key, "MenuTexture")
+        return data and Image.open(io.BytesIO(data)).convert("RGBA").crop((0, 480, 24, 504))
+    n, tiles = WINDOW_TILES[key]
+    sheet = next((m for m in _read(*key.split("/"))[0] if m["id"] == f"sheet.{n}"), None)
+    if sheet is None:
+        return None
+    px, out = base64.b64decode(sheet["frames"][0]["px"]), Image.new("RGBA", (24, 24), "#000")
+    for i, t in enumerate(tiles):
+        for y in range(8 if t is not None else 0):
+            for x in range(8):
+                if px[((t >> 4) * 8 + y) * 128 + (t & 15) * 8 + x]:
+                    out.putpixel((i % 3 * 8 + x, i // 3 * 8 + y), (255, 255, 255, 255))
+    return out
+
+
 def picture(platform, game, name):
     """(PNG bytes, type) of a picture of a game the gallery draws from (DQ IV: a monster's texture m<n>, a battle scenery
-    scene.<name>[.small], one of its textures res.<name>, its Studio's title.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>)."""
+    scene.<name>[.small], one of its textures res.<name>, its Studio's title.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>; its windows' frame, window)."""
     key = f"{platform}/{game}"
+    if name == "window.png":
+        frame, buf = window(key), io.BytesIO()
+        if frame is None:
+            raise LookupError(name)
+        frame.save(buf, "PNG")
+        return buf.getvalue(), "image/png"
     if name == "medals.png":                                  # (its achievements': hub/medals.py)
         from . import medals
         data = medals.sheet(key)
@@ -1453,7 +1495,7 @@ def picture(platform, game, name):
         return maps4.file(key, name[3:])
     if name.startswith("view."):                              # (what a monster does in its battle: hub/gallery4.py dq4_view)
         import zlib
-        party = re.fullmatch(r"view\.([sw]\d+)\.json", name)   # (what the party does)
+        party = re.fullmatch(r"view\.([swcu]\d+)\.json", name)   # (what the party does)
         *fight, n = party.groups() if party else re.fullmatch(r"view\.(?:b(\d+)\.)?([\d.]+)\.json", name).groups()
         data = gallery4.dq4_cast(key, n) if party else gallery4.dq4_view(key, *map(int, n.split(".")), fight=int(fight[0]) if fight[0] else None)
         if data is None:

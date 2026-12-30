@@ -97,7 +97,7 @@ function glPlatform(d) {
   return true;
 }
 // A game's tabs and what each one holds: an address each, #/library/<platform>/<game>/<part> (Play: none)
-const GL_SECTIONS = { adventure: ["journal", "maps", "achievements"], guide: ["tips", "allies", "skills"], collection: ["items", "shops", "monsters", "groups"], extras: ["jukebox", "quiz", "tiles"] };      // (the Follow tab's, at the left of the part shown)
+const GL_SECTIONS = { adventure: ["journal", "achievements", "tips"], guide: ["maps", "allies", "skills"], collection: ["items", "shops", "monsters", "groups"], extras: ["jukebox", "quiz", "tiles"] };      // (the Follow tab's, at the left of the part shown)
 const GL_GROUPS = { play: ["play"], follow: Object.values(GL_SECTIONS).flat(), settings: ["settings"] };
 const glGroupOf = (k) => Object.keys(GL_GROUPS).find((g) => GL_GROUPS[g].includes(k));
 const glTabName = (k) => t("gl." + k);
@@ -192,10 +192,11 @@ function glKind(d) {
 // chapters hidden; the jukebox on its first kind; the lists at their top (glCards(true)). What the
 // player made stays (a message written, a map of the Designer: its view fitted again).
 function glDefault() {
-  GL.mapId = GL.mapWant || null; GL.mapWant = GL.mapView = null;      // (the place the search found)
+  GL.mapId = GL.mapWant || null; GL.mapLook = GL.lookWant || null; GL.mapWant = GL.lookWant = GL.mapView = null;      // (the place asked from another tab: the search's, a shop's)
   if (GL.walk) { GL.walk.on = false; GL.walk.held = null; }
   for (const m of Object.values(GL.msgs || {})) m.page = 0;
   if (GL.eds && GL.eds[GL.key]) GL.eds[GL.key].view = null;
+  GL.items = null;                                          // (its first kind, none unfolded, but one asked from another tab: GL.item)
 }
 
 // the filter of what is unlocked: all, unlocked alone, locked alone; the musics and sounds, the
@@ -396,21 +397,6 @@ function glNear(box, cards, make, left) {
   };
   const near = new IntersectionObserver((all) => { all.forEach((e) => { todo[e.isIntersecting ? "add" : "delete"](e.target); if (left && !e.isIntersecting) left(e.target); }); if (!work.on) waitFor(work()); }, { root: box, rootMargin: "300px 0px" });
   cards.forEach((el) => near.observe(el));
-}
-// Blocks side by side in columns at least `min` wide (`most` of them), each one under the shortest column, laid out again when their number changes
-function glColumns(box, min, most = 99) {
-  const all = [...box.children], gap = 16;
-  let n = 0;
-  const lay = () => {
-    const now = Math.max(1, Math.min(most, all.length, Math.floor((box.clientWidth + gap) / (min + gap))));
-    if (now === n) return;
-    n = now;
-    const cols = Array.from({ length: n }, () => Object.assign(document.createElement("div"), { className: "glcol" }));
-    box.replaceChildren(...cols);
-    for (const e of all) cols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a)).append(e);
-  };
-  lay();
-  new ResizeObserver(lay).observe(box);
 }
 
 // --- what is played, followed at once (each new save, the hub changes): every 2 s while a game's Bonus

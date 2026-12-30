@@ -112,7 +112,7 @@ class Worker:
             for _ in range(5 if self.key == 'dq6' else 0):                                    # (no fight starts out of a map: the opening's scene, left)
                 if self.engine.state.game_map != ANY_MAP: self.run(SETTLED); self.go(ANY_MAP, None); self.run(SETTLED)
             self.battle = battle_view.OF[self.key](self.engine, self.CAT)
-            try: self.battle.start(one, row); break
+            try: self.battle.start(one, row, [(kept, 2), (kept, 2)] if kept is not None else None); break
             except ValueError: self.battle = None
         if self.battle is None: raise ValueError('battle')
         self.dummy = kept

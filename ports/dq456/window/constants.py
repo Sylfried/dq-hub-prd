@@ -17,7 +17,6 @@ MODE_PP = 4                   # last mode of the "Shader" menu (0 originals, 1 E
 # Town camera, read in SceneCamera.Update / Global.CameraInitParams[0]:
 ASPECT_PORTRAIT = 0.5625      # SceneCamera.ASPECT_DEF: the original is designed for a 450 x 800 portrait screen; Unity fixes the HORIZONTAL field of view (fov x 4/3) and derives the height from it
 ORTHO_HALF_WIDTH = 128.53125      # DQ V / VI, SceneCamera.SystemInit: s_DSSAOrthoCamera (orthographic, at (0, 0, 100), facing +Z) has orthographicSize = 128.53125 / aspect: the phone shows x from -128.5 to +128.5
-RESOLUTIONS = ((1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160))
 WINDOW_MARGIN = 100           # pixels at 100%: title bar, borders and taskbar around the drawing area
 TOWN_FOV_DEFAULT = 9.5           # nominal fov of mode 0 (field) as long as the engine sends none (packet 11)
 TOWN_NEAR, TOWN_FAR = 5.0, 100.0

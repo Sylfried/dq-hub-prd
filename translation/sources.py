@@ -11,7 +11,7 @@ A cache file, data/cache/translation/<platform>/<game>.json:
     {"game", "source_language", "files": {...}, "source": {key: text}, "info": {key: {...}},
      "official": {"game": "ds/dq5", "texts": {language code: {key: text}}}}
 """
-import json, os, re, runpy, sys, zipfile
+import collections, functools, json, os, pickle, re, runpy, sys, threading, time, zipfile, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +35,98 @@ def stamp(path):
     except OSError:
         return None
     return str(path), st.st_mtime_ns, st.st_size
+
+
+def code_stamp():
+    """When the hub's code (its Python side, its page) or its catalogue last changed (an update while it runs: restart it)."""
+    return max((p.stat().st_mtime for p in [*ROOT.glob("hub/*.py"), *ROOT.glob("hub/web/*"), *ROOT.glob("translation/*.py"), CATALOG] if p.is_file()), default=0)
+
+
+@functools.lru_cache(maxsize=None)
+def code_mark(*patterns):
+    """What tells the code of some files from what it was: its content (an update that does not touch it makes nothing again)."""
+    return zlib.crc32(b"".join(p.read_bytes() for pattern in patterns for p in sorted(ROOT.glob(pattern))))
+
+
+JUDGES = "translation/*.py", "patches/dq*/build_patch.py"    # (the code that reads the texts and tells their state)
+
+
+def texts_stamp(game):
+    """What the state of a game's texts follows: its texts as read from the player's files, those its port adds, the code that judges them."""
+    return [code_mark(*JUDGES), stamp(cache_path(game)), stamp(port_file(game) or CATALOG)]
+
+
+_games = [0.0, ""]
+
+
+def games_stamp():
+    """The games' files as they are (data/games/<platform>/<game>/*): what the pictures and sounds the hub draws from them follow.
+    Read again at most every few seconds: a gallery asks for it with each of its pictures, and reading every game's folder took
+    about a tenth of a second each time."""
+    now = time.monotonic()
+    if now - _games[0] > 3:
+        root = DATA / "games"
+        marks = sorted((str(f), st.st_size, st.st_mtime_ns) for d in root.glob("*/*") if d.is_dir() for f in d.iterdir()
+                       if f.is_file() for st in (f.stat(),)) if root.is_dir() else []
+        _games[:] = [now, f"{zlib.crc32(repr(marks).encode()):08x}"]
+    return _games[1]
+
+
+class Zip(zipfile.ZipFile):
+    """A game's file, opened again and again: its list (up to 20,000 names, 30 to 50 ms) read once, until the file changes."""
+    _lists = {}
+
+    def _RealGetContents(self):
+        st = os.fstat(self.fp.fileno())
+        was, now = self._lists.get(self.filename), (st.st_size, st.st_mtime_ns)
+        if not was or was[0] != now:
+            super()._RealGetContents()
+            was = self._lists[self.filename] = (now, self.filelist, self.NameToInfo, self.start_dir, self._comment)
+        _, self.filelist, self.NameToInfo, self.start_dir, self._comment = was
+
+
+_latest, _making = {}, collections.defaultdict(threading.RLock)
+
+
+def latest(name, now, make):
+    """What `make` gives, kept in memory until `now` (stamps) changes, one value a name; asked twice at once: made once. Shared: never changed by who asks."""
+    with _making[name]:
+        if name not in _latest or _latest[name][0] != now:
+            _latest[name] = (now, make())
+        return _latest[name][1]
+
+
+def unpickled(f, now):
+    """What pickled() kept in a file, if `now` has not changed since; else None."""
+    try:
+        with f.open("rb") as h:
+            was, value = pickle.load(h)
+        return value if was == now else None
+    except (OSError, EOFError, ValueError, TypeError, pickle.UnpicklingError):
+        return None
+
+
+def pickled(f, now, value):
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_bytes(pickle.dumps((now, value)))
+        tmp.replace(f)
+    except OSError:                                          # (the disk's: made again the next time)
+        pass
+
+
+def kept(name, now, make):
+    """latest, kept on the disk too (data/cache/<name>.pickle): what takes long to make, the hub's next start reads it."""
+    f = DATA / "cache" / f"{name}.pickle"
+
+    def read():
+        value = unpickled(f, now)
+        if value is None:
+            value = make()
+            pickled(f, now, value)
+        return value
+    return latest(name, now, read)
 
 
 _catalog = (None, None)
@@ -247,21 +339,21 @@ DQ456_LANGUAGES = PORTS / "dq456" / "languages"
 DQ456_ENGLISH_ONLY = "new_language."                 # (the port's screens that add a language: always in English, never translated)
 
 
+def port_file(game):
+    """The English of the texts a port adds to its game: Dragon Warrior's languages/en-us.json, DQ IV, V, VI's ports/dq456/languages/<game>/en-us.json (each game its own);
+    the hub's own English pack; None for the other games."""
+    if game == HUB:
+        return ROOT / "translation" / "packs" / HUB / "en-us.json"
+    return PORTS / "dw" / "languages" / "en-us.json" if game == "nes/dq1" else DQ456_LANGUAGES / game.split("/")[1] / "en-us.json" if game in PORT_GAMES else None
+
+
 def port_texts(game):
-    """{"port.<key>": English} of the texts a port adds to its game, read from the port's English file at each load:
-    Dragon Warrior's languages/en-us.json "menus"; DQ IV, V, VI's ports/dq456/languages/<game>/en-us.json "entries" (each
-    game its own); {} for the other games."""
-    if game == "nes/dq1":
-        path, part = PORTS / "dw" / "languages" / "en-us.json", "menus"
-    elif game in ("mobile/dq4", "mobile/dq5", "mobile/dq6"):
-        path, part = DQ456_LANGUAGES / game.split("/")[1] / "en-us.json", "entries"
-    else:
-        return {}
+    """{"port.<key>": English} of the texts a port adds to its game, read from the port's English file at each load ("menus" of Dragon Warrior's, "entries" of the others'); {} for the other games."""
     try:
-        doc = json.loads(path.read_text("utf-8"))
+        doc = json.loads(port_file(game).read_text("utf-8")) if game in PORT_GAMES else {}
     except (OSError, ValueError):
         return {}
-    return {PORT + e["key"]: e.get("text") or e.get("en") or "" for e in doc.get(part, []) if not e["key"].startswith(DQ456_ENGLISH_ONLY)}
+    return {PORT + e["key"]: e.get("text") or e.get("en") or "" for e in doc.get("menus" if game == "nes/dq1" else "entries", []) if not e["key"].startswith(DQ456_ENGLISH_ONLY)}
 
 
 # --- cache ---
@@ -291,9 +383,18 @@ def build(game):
         raise ValueError(f"{game}: no reader yet")
     path = cache_path(game)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(doc, f, ensure_ascii=False)
+    text = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+    if not path.is_file() or path.read_bytes() != text:     # (the same: its date too, what was made of it stays)
+        path.write_bytes(text)
     return doc
+
+
+def build_new(game):
+    """build, only when the player's files or the code that reads them changed since the last time."""
+    f, now = CACHE / game / "built.pickle", [code_mark(*JUDGES), games_stamp()]
+    if not ready(game) or not unpickled(f, now):
+        build(game)
+        pickled(f, now, True)
 
 
 def load(game):
@@ -306,29 +407,20 @@ def load(game):
     return doc
 
 
-_silent = {}
-
-
 def _says_nothing(game):
     """{"source": keys whose source text says nothing, language: keys whose official text says nothing}: only codes,
-    or nothing (pack.content). Read again when the cache changes."""
-    if game == HUB:
-        from .pack import pack_path
-        path = pack_path(HUB, "en-us")
-    else:
-        path = cache_path(game)
-    try:
-        stamp = path.stat().st_mtime
-    except OSError:
+    or nothing (pack.content). Read once until they change (kept on the disk)."""
+    if not ready(game):
         return {}
-    if _silent.get(game, (None, None))[:2] != (path, stamp):
+
+    def make():
         from .pack import content
         cache = load(game)
         out = {"source": {k for k, v in cache["source"].items() if not content(v)}}
         for code, texts in cache.get("official", {}).get("texts", {}).items():
             out[code] = {k for k, v in texts.items() if not content(v)}
-        _silent[game] = (path, stamp, out)
-    return _silent[game][2]
+        return out
+    return kept(f"translation/{game}/silent", texts_stamp(game), make)
 
 
 def empty_keys(game):

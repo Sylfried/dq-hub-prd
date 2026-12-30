@@ -4,11 +4,14 @@ imported under the right name), their pictures, saves and language packs, and th
 Everything the player owns is in data/ (README.txt in each folder); the hub only reads it, and writes there when the
 player imports a file, changes a setting or makes a patch.
 """
-import copy, json, os, re, shutil, subprocess, sys, time, zipfile
+import json, os, re, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
 
 from translation import sources
-from translation.pack import PACKS, Pack, fields, translates
+from translation.analysis import pack_stats
+from translation.pack import PACKS, Pack, fields
+
+from . import __version__
 
 ROOT = sources.ROOT
 IMAGES = (".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".avif", ".svg")     # the page shows them as they are (other pictures: hub/media.py)
@@ -498,38 +501,6 @@ def export_saves(platform, game, dest, mode=None):
 
 
 # --- language packs ---
-_stats = {}                                                     # (a pack counted once, until it or its game's texts change)
-
-
-def pack_stats(path):
-    path = Path(path)
-    now = (sources.stamp(path), sources.stamp(sources.cache_path(f"{path.parent.parent.name}/{path.parent.name}")))
-    if _stats.get(path, (None,))[0] != now:
-        _stats[path] = (now, _pack_stats(path))
-    return copy.deepcopy(_stats[path][1])
-
-
-def _pack_stats(path):
-    p = Pack.load(path)
-    count = {"total": len(p.texts), "official": 0, "corrected": 0, "own": 0, "none": 0, "empty": 0}
-    known = p.game in sources.translatable()
-    empty = sources.empty_keys(p.game) if known else set()
-    silent = sources.silent_official(p.game, p.language) if known else set()
-    for k, e in p.texts.items():
-        f = fields(e)
-        if k in empty:                                      # the game's text says nothing: translated whatever is there
-            count["empty"] += 1
-        elif not translates(e, k, silent):                  # nothing, a proposal, a text that says nothing
-            count["none"] += 1
-        elif "official" in f:
-            count["corrected" if f.get("edits") else "official"] += 1
-        else:
-            count["own"] += 1
-    return {"game": p.game, "language": p.language, "path": str(Path(path)), "count": count,
-            "percent": int(100 * (count["total"] - count["none"]) / max(1, count["total"])),
-            "received": PACKS not in Path(path).resolve().parents}
-
-
 def packs():
     out = []
     for folder in (PACKS, data() / "language-packs"):
@@ -745,7 +716,6 @@ def pc_mode():
 
 # --- the system ---
 def system():
-    from . import __version__
     try:
         import webview                                          # noqa: F401
         window = True

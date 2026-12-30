@@ -41,7 +41,7 @@ function ftWide(view, run) {
 function ftPlay(place, view, run, who = 0) {
   const F = place.fight, box = [place.clientWidth, place.clientHeight], cv = document.createElement("canvas"), g = cv.getContext("2d"), alone = !view.troop;
   const ox = Math.ceil(F.at[0] / F.k), oy = Math.ceil(F.at[1] / F.k), x0 = ox + (alone ? F.men[who].x : 0);
-  const hide = (all) => F.men.forEach((m, i) => (m.cv.style.visibility = all || i === who ? "hidden" : ""));
+  const hide = (all) => F.men.forEach((m, i) => (m.cv.style.visibility = all || view.all || i === who ? "hidden" : ""));      // (view.all: its pictures hold all of them)
   cv.className = "ftcv"; cv.width = ox + Math.ceil((box[0] - F.at[0]) / F.k); cv.height = oy + Math.ceil((box[1] - F.at[1]) / F.k);
   Object.assign(cv.style, { left: F.at[0] - ox * F.k + "px", top: F.at[1] - oy * F.k + "px", width: cv.width * F.k + "px", height: cv.height * F.k + "px" });
   F.stage.append(cv); hide();
@@ -65,7 +65,7 @@ function ftPlay(place, view, run, who = 0) {
         shown = i;
         const [pieces, camera, fade, solids = [], under] = run.frames[i];
         if (camera || moved_) { F.look(camera); moved_ = !!camera; hide(moved_ && !alone); }
-        img.data.fill(0);
+        img.data.fill(0); img.rim = [];
         const deep = () => solids.forEach(([n, color, placed, xy]) => glSolid(img, view.solids[n], color, placed, xy, x0, oy));
         pieces.forEach(([c, a, b, c2, d, e, f, alpha], at) => {
           const [n, ...cell] = view.cells[c], tex = view.img.get(n), as = wide.get(c), s = as ? more : 1;
@@ -75,13 +75,49 @@ function ftPlay(place, view, run, who = 0) {
           else glPiece(img, glTexels(tex), cell, a * s, b, c2 * s, d, e * s + x0, f + oy, alpha / 255);
         });
         if (!(under < pieces.length)) deep();
-        g.putImageData(img, 0, 0);
+        g.putImageData(glJoined(img), 0, 0);
         if (fade) { g.globalAlpha = fade[3]; g.fillStyle = `rgb(${fade.slice(0, 3).map((v) => Math.round(v * 255)).join()})`; g.fillRect(0, 0, cv.width, cv.height); }
       }
       place.ftraf = requestAnimationFrame(tick);
     };
     place.ftraf = requestAnimationFrame(tick);
   });
+}
+// The names of the monsters of a battle over them, in windows of the game's as while it asks what to do (all: [[a name, how many of them (none: not said), the middle of their group, how high they
+// reach], from left to right], in the game's pixels); a window's pixel: 0.8 of a monster's (Dragon Warrior, Dragon Quest: as big), a whole number of the screen's; they never cover each other
+async function ftNames(place, all) {
+  const F = place.fight, foot = F && F.at[1] - (Math.max(...all.map((o) => o[3])) + 4) * F.k;
+  if (F) await ftPlates(place, all.map(([name, many, mid]) => [esc(name) + (many ? `<small>×${many}</small>` : ""), F.at[0] + mid * F.k, foot]), Math.max(1, Math.round(F.k * (devicePixelRatio || 1) * .8)), false, () => F === place.fight);
+}
+// Windows of the game's over a picture: all: [[what it says, its middle, its foot, in the page's pixels]], from left to right; s: how many of the screen's pixels one of theirs takes; those that
+// would cover each other: side by side, or (up) one above the other; still: the picture is the one they are for
+async function ftPlates(place, all, s, up, still = () => true) {
+  const frame = await picture(`/gallery/${GL.key}/window.png`), d = devicePixelRatio || 1, r = place.getBoundingClientRect(), on = (v, from) => Math.round((from + v) * d) / d - from;      // (on the screen's own pixels: its tiles meet without a line between them)
+  if (!place.isConnected || !still()) return;
+  place.querySelectorAll(".ftnames").forEach((x) => x.remove());
+  const box = Object.assign(document.createElement("div"), { className: "ftnames" });
+  box.style.cssText = `--s: ${s / d}px; --f: ${alNes() ? 8 : 13}; font-family: "${glFamily()}", sans-serif`;      // (--f: how many of them a letter is high)
+  box.innerHTML = all.map(([html]) => `<span class="gwin"><canvas></canvas>${html}</span>`).join("");
+  place.append(box);
+  const els = [...box.children], W = place.clientWidth, w = els.map((x) => Math.ceil(x.getBoundingClientRect().width * d) / d), h = els.map((x) => x.offsetHeight), gap = 2.5 * s / d;
+  const at = all.map(([, mid], i) => mid - w[i] / 2), top = all.map(([, , foot], i) => foot - h[i]);
+  if (up) at.forEach((x, i) => {
+    at[i] = Math.max(gap, Math.min(W - gap - w[i], x));
+    for (let j = 0; j < i; j++) if (at[i] < at[j] + w[j] && at[j] < at[i] + w[i] && top[i] < top[j] + h[j] && top[j] < top[i] + h[i]) { top[i] = top[j] - h[i]; j = -1; }
+  });
+  else {
+    for (let i = 1; i < at.length; i++) at[i] = Math.max(at[i], at[i - 1] + w[i - 1] + gap);
+    const last = at.length - 1, off = all.reduce((sum, [, mid], i) => sum + at[i] + w[i] / 2 - mid, 0) / at.length, moved = Math.max(-at[0] + gap, Math.min(W - gap - at[last] - w[last], -off));
+    at.forEach((x, i) => (at[i] = x + moved));
+  }
+  els.forEach((x, i) => Object.assign(x.style, { width: w[i] + "px", left: on(at[i], r.left) + "px", top: on(Math.max(gap, top[i]), r.top) + "px" }));
+  els.forEach((x, i) => glPlate(x.firstChild, frame, Math.round(w[i] * d), Math.round(x.getBoundingClientRect().height * d), 8 * s));
+}
+// a frame of the game's windows (3 x 3 tiles of 8 pixels) painted whole, w x h of the screen's pixels, its tiles k of them wide
+function glPlate(cv, frame, w, h, k) {
+  const g = cv.getContext("2d"), X = [0, k, w - k, w], Y = [0, k, h - k, h];
+  cv.width = w; cv.height = h; g.imageSmoothingEnabled = false;
+  for (let i = 0; i < 9; i++) { const x = i % 3, y = Math.floor(i / 3); g.drawImage(frame, 8 * x, 8 * y, 8, 8, X[x], Y[y], X[x + 1] - X[x], Y[y + 1] - Y[y]); }
 }
 // What the monsters of a sheet do: a row a kind of them (men: glFight's troop), a button an action, named as the game names it (two alike: numbered); a click on one of them plays its next one.
 // row: the fight of the story they are met in together, none: one alone (stances: the numbers it plays the actions of)

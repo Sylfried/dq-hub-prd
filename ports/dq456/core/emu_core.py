@@ -503,10 +503,6 @@ class Core:
         """Heap bytes reached by the pointer (the highest ever allocated). Blocks returned by `free` are reused without raising it."""
         return self.heap_ptr - self.HEAP_BASE
 
-    def heap_live(self):
-        """Bytes actually alive: what the engine still holds, excluding the blocks it has returned."""
-        return sum(self.heap_blocks.values())
-
     def malloc(self, n):
         """Allocates `n` bytes in the engine's heap, **reusing** a block of the same size already returned by `free`.
 

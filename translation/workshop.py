@@ -9,8 +9,8 @@ import json, re, struct, zipfile
 from collections import Counter
 
 from . import checks, legacy, sources
-from .analysis import ENGLISH, TRANSLATION, dq456_canon, english, translation
-from .pack import TAGS, Pack, apply_edits, content, fields, make_edits, official_key, own_text, pack_path, similar, translates
+from .analysis import ENGLISH, TRANSLATION, dq456_canon, dq456_english, pack_stats, translation
+from .pack import TAGS, Pack, apply_edits, content, fields, make_edits, official_key, own_text, pack_path, similar
 
 _LEGACY = {"nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"}   # (the games whose ports' files a change writes: translation/legacy.py)
 ON_CHANGE = []                     # f(game, language, key, entry before, entry after) after each change saved (the hub notes its own texts')
@@ -44,23 +44,26 @@ SPECIALS = "«»œŒæÆÉÈÊËÀÂÇÎÏÔÙÛÜŸ–—♪♫★☆яиЯИд
 _LINE = {"talk": 410, "battle": 470}                       # a line is shorter than this
 _BATTLE = {4: ("b0801000",), 5: ("b0801000",), 6: ("b0801000", "b0802000")}
 _MENU_FONT = {}
-_PLACES, _NO_PLACES = {}, {}
 
 
 def _text_places(n):
     """{"texts": {key: [place]}, "lists": {file: [place]}}: where DQ n shows a menu text, and the room it has there ({"window", "type", "cell", "kind":
     "button" or "cell", "align": 0 from the left, 1 in the middle, 2 up to the right, "width" and "height" in the menus' font pixels, "lines"}), as the port reads it from the game when it is prepared
     (ports/dq456/layout/text_rooms.py, ui_text_rooms.json in its cache); {} before."""
-    path = sources.DATA / "cache" / "ports" / f"dq{n}" / "ui_text_rooms.json"
-    if not path.is_file():
-        return _NO_PLACES
-    stamp = path.stat().st_mtime_ns
-    if _PLACES.get(n, (None,))[0] != stamp:
+    path = _rooms_file(n)
+
+    def read():
         try:
-            _PLACES[n] = (stamp, json.loads(path.read_text("utf-8")))
-        except Exception:
-            _PLACES[n] = (stamp, {})
-    return _PLACES[n][1]
+            return json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+    return sources.latest(("rooms", n), sources.stamp(path), read)
+
+
+def _rooms_file(n):
+    return sources.DATA / "cache" / "ports" / f"dq{n}" / "ui_text_rooms.json"
+
+
 _LABEL = re.compile(r"([^@]*)((?:@\d[^@]*)+)@", re.S)
 
 
@@ -335,7 +338,7 @@ class Project:
         self.title, self.method = entry["title"], t["method"]
         self.file_names = t.get("files", {})
         self.path = pack_path(game, language)
-        self.cache = sources.load(game)
+        self.cache = sources.latest(("texts", game), sources.texts_stamp(game), lambda: sources.load(game))      # (one for all its languages: never changed)
         self.source = self.cache["source"]
         self.info = self.cache.get("info", {})
         self.keys = list(self.source)                       # the game's order
@@ -354,16 +357,12 @@ class Project:
                 self.engine = self._engine()
         self.empty = sources.empty_keys(game)               # English that says nothing: nothing to do
         self.silent = sources.silent_official(game, language)   # official texts that say nothing: no translation
-        others = {}
-        self.english = english(self.source, self.official_en, self.canon, others) if self.method == "official-alignment" else {}
-        for k in [k for k in others if k.startswith(sources.PORT)]:     # (the port's own texts: not the game's, never moved
-            others.pop(k)                                                 # to one of its keys)
-            self.english[k] = "added"
+        self.english, others = dq456_english(game, self.cache) if self.method == "official-alignment" else ({}, {})
         self.moved = {k: self._nearest(k, keys) for k, keys in others.items()}
         self.moved = {k: v for k, v in self.moved.items() if v}
         self._classify()
         self.contexts = sources.contexts(game)
-        self._final, self._rooms, self._fonts, self._levels = {}, {}, None, {}
+        self._final, self._rooms, self._fonts, self._levels, self._was = {}, {}, None, {}, None
         self.words = dict(WORDS)                            # the words of the hub's language for the names (hide_codes)
 
     def where(self, key):
@@ -566,10 +565,13 @@ class Project:
         if not rom or not apk:
             return None
         P = self.P
-        with zipfile.ZipFile(apk) as z:
-            names = z.namelist()
-            raw = (self.path.read_bytes() if self.path.exists() else b"") + b"".join(z.read(x) for x in names if x.endswith(".mpt"))
-        return P["Texts"](P["nds_files"](P["load_rom"](str(rom))), self.font, raw)
+        with sources.Zip(apk) as z:
+            raw = (self.path.read_bytes() if self.path.exists() else b"") + b"".join(z.read(x) for x in z.namelist() if x.endswith(".mpt"))
+
+        def messages():                                         # (the English and French ones alone, unpacked: long in Python)
+            files = P["nds_files"](P["load_rom"](str(rom)))
+            return {k: P["lz10"](v) if "lz10" in P else v for k, v in files.items() if re.match(r"data/(MESS|MENULIST)\d?/(EN|FR)/", k, re.I)}
+        return P["Texts"](sources.kept(f"translation/{self.game}/messages", [sources.texts_stamp(self.game)[0], sources.stamp(rom)], messages), self.font, raw)
 
     NAMES = ("b1000000", "b1001000", "b1002000", "b1003000", "b1005000", "b1007000")     # items, characters, monsters, spells, tactics, places: a message can show them too
 
@@ -866,15 +868,30 @@ class Project:
     def levels(self, key):
         """What the checks filter knows of a text: "problem", "potential", "note" (row, kept until the text changes)."""
         if key not in self._levels:
-            self.row(key)
+            entry, was = json.dumps(self.pack.texts.get(key)), self._checked().get(key)
+            if was and was[0] == entry:
+                self._levels[key] = was[1]
+            else:
+                self.row(key)
         return self._levels[key]
+
+    def _checked(self):
+        """{key: (its entry in the pack, its levels)} as last checked (seconds for a whole game: kept on the disk, a text checked again only once it, or what the checks go by, changed)."""
+        if self._was is None:
+            self._was = sources.unpickled(_checks_file(self.game, self.language), _checks_by(self.game)) or {}
+        return self._was
 
     def check_counts(self, complete=True):
         """How many texts have a problem, a possible problem, a note (the checks filter). The checks of every text take
         a few seconds the first time: without complete, None until they are known."""
-        if not complete and sum(1 for k in self.keys if k not in self._levels) > 200:
+        was = self._checked()
+        if not complete and not was and sum(1 for k in self.keys if k not in self._levels) > 200:
             return None
         c = Counter(lv for k in self.keys for lv in self.levels(k))
+        now = {k: (json.dumps(self.pack.texts.get(k)), self._levels[k]) for k in self.keys}
+        if now != was:
+            self._was = now
+            sources.pickled(_checks_file(self.game, self.language), _checks_by(self.game), now)
         return {"problem": c["problem"], "potential": c["potential"], "note": c["note"]}
 
     def summary(self):
@@ -1041,11 +1058,14 @@ class Project:
         return int(100 * sum(1 for s in self.state.values() if s != "to do") / max(1, len(self.keys)))
 
 
-def _percent(path, game):
-    """How far a pack is translated: a translation that says something, or an English that says nothing."""
-    p = Pack.load(path)
-    empty, silent = sources.empty_keys(game), sources.silent_official(game, p.language)
-    return int(100 * sum(1 for k, e in p.texts.items() if k in empty or translates(e, k, silent)) / max(1, len(p.texts)))
+def _checks_file(game, language):
+    return sources.CACHE / game / f"{language}-checks.pickle"
+
+
+def _checks_by(game):
+    """What the checks of a game's texts go by: its texts, the code that judges them, its fonts, the room of its texts."""
+    n = int(game[-1]) if game.startswith("mobile/") else None
+    return [*sources.texts_stamp(game), *(sources.stamp(x) for x in ((*sources.mobile_files(n).values(), _rooms_file(n)) if n else ()) if x)]
 
 
 class Workshop:
@@ -1073,7 +1093,7 @@ class Workshop:
             out.append({"game": game, "title": entry["title"], "platform": platform, "platform_name": names.get(platform, "DQ HUB"),
                         "released": entry.get("released", ""), "method": entry["translation"]["method"],
                         "scripts": entry["translation"].get("scripts", ["Latn"]),
-                        "languages": [{"code": c, "name": language_name(c), "percent": _percent(pack_path(game, c), game)} for c in codes if not (game == sources.HUB and c == "en-us")],
+                        "languages": [{"code": c, "name": language_name(c), "percent": pack_stats(pack_path(game, c))["percent"]} for c in codes if not (game == sources.HUB and c == "en-us")],
                         "ready": sources.ready(game)})
         out.sort(key=lambda x: (order.index(x["platform"]), x["released"]))
         return out
@@ -1094,10 +1114,12 @@ class Workshop:
         return {"game": game, "code": code}
 
     def project(self, game, language):
-        if (game, language) not in self._open:
-            self._open[(game, language)] = Project(game, language)
-            self._open[(game, language)].words = self.words
-        return self._open[(game, language)].fresh()
+        p = self._open.pop((game, language), None) or Project(game, language)
+        p.words = self.words
+        self._open[(game, language)] = p                        # (the last ones alone kept: a hundred megabytes each)
+        for k in list(self._open)[:-3]:
+            del self._open[k]
+        return p.fresh()
 
     # --- bookmarks: one per tab of the workshop, kept in the player's data (never in git) ---
     def _marks_path(self):
@@ -1143,6 +1165,11 @@ class Workshop:
 
     def check_counts(self, game, language):
         return self.project(game, language).check_counts()
+
+    def checked(self, game, language):
+        """The checks of a language were kept since it, or its game's texts, last changed (Project._checked reads them)."""
+        f = _checks_file(game, language)
+        return sources.unpickled(f, _checks_by(game)) is not None and f.stat().st_mtime > pack_path(game, language).stat().st_mtime
 
     def values(self, game, language):
         return self.project(game, language).values()

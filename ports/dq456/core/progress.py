@@ -476,10 +476,6 @@ class Progress:
         return self._catalog
 
     # --- the file ---
-    def read_again(self):
-        """The file as it is now (the hub's battles in its page: a process that stays while the game may be played)."""
-        self._read(); self.changed = False
-
     def _follow_reset(self):
         """The hub emptied the progression since it was read: the port starts again from the file (what it noted since is lost)."""
         try:

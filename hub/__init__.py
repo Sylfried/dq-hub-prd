@@ -2,7 +2,7 @@
 hub/__main__.py's window and hub/server.py's.)"""
 import os
 
-__version__ = "0.10.1"
+__version__ = "0.11.0"
 
 # The loading screens' slime: a game drawn among those whose slimes are made, then one of its slime family, each one
 # possible, one per start of the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster
@@ -28,8 +28,8 @@ def slime_weight(slots, power, exp):
 
 
 def slime_file(game, n):
-    """The name of a slime's picture in data/cache/gallery (DQ IV-VI's without their platform), made SLIME_SCALE times bigger."""
-    return f"slime-{game.removeprefix('mobile/').replace('/', '-')}-{n}-x{SLIME_SCALE[game]}.png"
+    """The name of a slime's picture in data/cache/gallery (DQ IV-VI's without their platform), made SLIME_SCALE times bigger (its first number: raised when they are drawn otherwise)."""
+    return f"slime2-{game.removeprefix('mobile/').replace('/', '-')}-{n}-x{SLIME_SCALE[game]}.png"
 
 
 def pick_slime(folder):

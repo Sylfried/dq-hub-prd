@@ -13,11 +13,6 @@ def effective_value(player_setting, game_value=None):
     return player_setting if game_value is None else game_value
 
 
-def effective_factor(player_setting, game_fixed, neutral=1.0):
-    """Player setting that MULTIPLIES a game quantity (speed, zoom): when the game itself sets the quantity (game_fixed true), the neutral factor applies and the game's value stays as is."""
-    return effective_value(player_setting, neutral if game_fixed else None)
-
-
 def letters_per_frame(player_setting, engine_letters, standard=STANDARD_LETTERS):
     """Letters written on this engine frame. `engine_letters` = what the engine is about to write (window speed word x 4). At the standard (ordinary dialogue), it is the player's setting; any other value
     (battle windows that display their line all at once, speed set by the game) is the game's and the player's setting changes nothing there."""

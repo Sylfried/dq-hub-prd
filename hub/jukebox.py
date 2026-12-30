@@ -25,7 +25,7 @@ $4015 and returns with RTI; names of the community disassembly segaloco/dq1disas
 Two of its pieces are in its CHR ROM, copied into the RAM before they play (cnrom_load: the title screen's code with its music at
 $0340, the ending's music at $0400): the copies the program makes (_dq_copies) are made again before the piece they go with.
 """
-import io, re, struct, wave, zipfile
+import io, re, struct, threading, wave, zipfile
 
 from translation import sources
 
@@ -80,12 +80,12 @@ def tracks(platform, game, lang="en-us"):
     the hub's language (hub/sound_contexts.py), else none (the hub's own texts name the others)."""
     apk = _apk(f"{platform}/{game}")
     if f"{platform}/{game}" in NES_GAMES:
-        return {"tracks": _dw_tracks(apk)}
+        return {"tracks": _dw_tracks(apk, f"{platform}/{game}")}
     st = apk.stat()
     stamp = (str(apk), st.st_size, st.st_mtime)
     if stamp not in _INDEX:
         out = []
-        with zipfile.ZipFile(apk) as z:
+        with sources.Zip(apk) as z:
             try:
                 table = z.read("assets/sound/snd_vol.dat")
             except KeyError:
@@ -142,7 +142,7 @@ def sound(platform, game, name):
         raise LookupError(name)
     if f"{platform}/{game}" in NES_GAMES:
         return _dw_sound(_apk(f"{platform}/{game}"), name, f"{platform}/{game}"), "audio/wav"
-    with zipfile.ZipFile(_apk(f"{platform}/{game}")) as z:
+    with sources.Zip(_apk(f"{platform}/{game}")) as z:
         d = z.read(f"assets/sound/{name}.akb")
     h = _header(d)
     if h is None:
@@ -213,7 +213,7 @@ DW_GAIN = 3.0                           # (the game's mixer peaks near 0.27)
 DW_TAIL = 45                            # frames heard after a jingle or a sound effect ends (its notes fading)
 DW_MAX = 9000                           # frames at most (the ending: 7 236)
 DQ_PLAY = 0xF431                        # Dragon Quest: apu_play (its frame's update: the IRQ vector's handler)
-_DW = {}                                # (rom, size, mtime) -> {number: (loop frames or None, end frame or None)}
+_PLAYING = threading.Lock()
 
 
 # cnrom_load's start: LDA ppu_nmi_entry_index, BNE (wait), LDA src+1, AND #$60 (the CHR bank), STA bank, LDA src+1, AND #$1F
@@ -365,16 +365,12 @@ def _dw_rom(path):
     return ROM.load(path)
 
 
-def _dw_tracks(path):
-    st = path.stat()
-    stamp = (str(path), st.st_size, st.st_mtime)
-    if stamp not in _DW:
+def _dw_tracks(path, key="nes/dq1"):
+    def lengths():                                           # {number: (its loop's frames or None, its end's or None)}: each played by the console's own chip, two seconds in all
         rom = _dw_rom(path)
-        for old in [s for s in _DW if s[0] == stamp[0]]:
-            del _DW[old]
-        _DW[stamp] = {n: _dw_run(rom.prg, n, chr_rom=rom.chr)[:2] for n in [*DW_MUSIC, *DW_SFX]}
+        return {n: _dw_run(rom.prg, n, chr_rom=rom.chr)[:2] for n in [*DW_MUSIC, *DW_SFX]}
     out = []
-    for n, (loop, end) in _DW[stamp].items():
+    for n, (loop, end) in sources.kept(f"jukebox/{key}/lengths", (sources.stamp(path), sources.code_mark("hub/jukebox.py", "ports/dw/core/*.py")), lengths).items():
         frames = loop[1] if loop else (end or 0) + DW_TAIL
         seconds = frames / NES_FPS
         if n >= 0x80:
@@ -395,14 +391,15 @@ def _dw_sound(path, name, key="nes/dq1"):
         raise LookupError(name)
     cache = sources.DATA / "cache" / "jukebox" / key / f"{rom.crc:08x}"
     f = cache / f"{name}.wav"
-    if not f.is_file():
-        pcm = _dw_run(rom.prg, num, audio=True, chr_rom=rom.chr)[2]
-        cache.mkdir(parents=True, exist_ok=True)
-        out = io.BytesIO()
-        with wave.open(out, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
-            w.writeframes(pcm.tobytes())
-        tmp = f.with_suffix(".tmp")
-        tmp.write_bytes(out.getvalue())
-        tmp.replace(f)
+    with _PLAYING:                                           # (asked twice at once: played once)
+        if not f.is_file():
+            pcm = _dw_run(rom.prg, num, audio=True, chr_rom=rom.chr)[2]
+            cache.mkdir(parents=True, exist_ok=True)
+            out = io.BytesIO()
+            with wave.open(out, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+                w.writeframes(pcm.tobytes())
+            tmp = f.with_suffix(".tmp")
+            tmp.write_bytes(out.getvalue())
+            tmp.replace(f)
     return f.read_bytes()
