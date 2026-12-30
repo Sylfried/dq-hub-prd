@@ -2,19 +2,20 @@
 its page reloads it with its code as it is now, its page where it was. Its arguments: hub/server.py's.
 
 The hub's window is this process's (the hub sooner, its reload too): shown at once with a screen of
-its own (the hub loading), while hub/server.py starts beside it; the page loaded as soon as it serves. A reload keeps the
+its own (the hub loading), while hub/server.py starts beside it; the page loaded as soon as it serves. What this version of the hub
+needs first (its modules, what hub/prepare.py makes) is said on that screen, before hub/server.py starts. A reload keeps the
 window (its screen: the hub reloading) and loads the page again where it was. In the browser (the page's button,
 hub_switch): the window hidden, shown again when the hub comes back in it (made then if there was none). Without
 pywebview, hub/server.py opens the page its own way (Edge in app mode, else the browser).
 
-The shortcuts start it with pythonw, without a console. However it ends (its window closed, its page
+launch_hub.bat and the shortcuts start it with pythonw, without a console. However it ends (its window closed, its page
 closed, an error, the process ended by Windows or the Task Manager), every process it started ends with it: on Windows they
 are all in a job that closes with this process (the games it launches, and the browser it opens, leave it: hub/games.py,
-hub/server.py). Where the hub is (its address, port, mode...) is written in data/logs/hub-start.log, which launch_hub.bat
-shows in its console before it closes."""
-import importlib.util, json, os, subprocess, sys, tempfile, threading, time
+hub/server.py). Where the hub is (its address, port, mode...) is written in data/logs/hub-start.log."""
+import importlib.util, json, os, re, subprocess, sys, tempfile, threading, time
 
-import hub                                          # (hub/__init__.py: its window's place, its version; nothing else of the hub here)
+import hub                                          # (hub/__init__.py: its window's place, its version)
+from hub import install                             # (what it needs to run; nothing else of the hub here)
 
 RELOAD = 75                                         # (hub/server.py: RELOAD)
 SHOWN = 3                                           # (hub/server.py: SHOWN, an error it showed itself)
@@ -24,8 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def maximize():
     """The hub's console maximized, as its window, however it was started: the classic console only
     (conhost). In Windows Terminal, the console's window is a hidden stand-in (PseudoConsoleWindow): shown maximized, it
-    covered the screen and took every click; there the terminal's own window is left as
-    launch_hub.bat opened it (start /max)."""
+    covered the screen and took every click; there the terminal's own window is left as it is."""
     if os.name != "nt":
         return
     try:
@@ -106,8 +106,9 @@ def _ask(text):
 
 
 # --- the screen of its window while the hub starts or reloads: the loading screens' slime (kept by hub/gallery.py slime,
-# drawn at random; without it, the hub's logo, a bar going by), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look) ---
-BAR = '<div class="bar"><i></i></div>'
+# drawn at random; without it, the hub's logo, a bar going by), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look).
+# Under its words, what is installed or prepared and how far it is (Hub.prepare); without a slime, hub/first_start.ps1 shows the same screen ---
+STEP = '<div class="step"><div class="bar"><i></i></div><div role="status"></div></div>'
 LOOK = {"bg": "#EAEFF8", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light)
 
 
@@ -132,7 +133,6 @@ def settings():
 
 def look_of(saved):
     """The colours and font of its screens: those the page showed last (CSS values only), else the default theme's."""
-    import re
     screen = saved.get("screen") if isinstance(saved.get("screen"), dict) else {}
     ok = lambda v: isinstance(v, str) and re.fullmatch(r"[#\w\s.,%()'\"/+-]{1,1500}", v)     # noqa: E731  (nothing that leaves its CSS)
     return {k: screen[k] if ok(screen.get(k)) else default for k, default in LOOK.items()}
@@ -140,7 +140,6 @@ def look_of(saved):
 
 def hex_colour(css, default="#EAEFF8"):
     """rgb(r, g, b) or #rrggbb -> #RRGGBB (pywebview's background, before its page)."""
-    import re
     m = re.fullmatch(r"rgba?\((\d+),\s*(\d+),\s*(\d+).*\)", css or "")
     return "#%02X%02X%02X" % tuple(min(255, int(x)) for x in m.groups()) if m else css if re.fullmatch(r"#[0-9A-Fa-f]{6}", css or "") else default
 
@@ -148,7 +147,6 @@ def hex_colour(css, default="#EAEFF8"):
 def fonts(stack):
     """The first font of `stack` (hub/web/fonts), inside the screen itself: it shows before the hub serves anything."""
     import base64
-    import re
     folder, family = os.path.join(ROOT, "hub", "web", "fonts"), stack.split(",")[0].strip(" '\"")
 
     def inside(m):
@@ -205,12 +203,16 @@ def screen(words, look=LOOK):
     from html import escape
     picture, words = slime() if words else "", words.rstrip(".… ")
     dots = '<span class="dots"></span>' if words else ""
-    return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title><script>document.documentElement.style.setProperty("--dpr",devicePixelRatio)</script>' + fonts(look["font"]) + '<style>'
+    return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title><script>document.documentElement.style.setProperty("--dpr",devicePixelRatio);'
+            'function step(what,part){const s=document.querySelector(".step"),b=s.firstChild;s.classList.toggle("on",!!what);s.lastChild.textContent=what;'
+            'b.classList.toggle("part",part!==null);b.style.setProperty("--part",part+"%")}</script>' + fonts(look["font"]) + '<style>'
             f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's)
             'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:176px;height:150px}'
             f'.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
-            '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}'
+            '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}.bar.part i{width:var(--part);animation:none;transition:width .4s}'
+            '.step{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px;line-height:1.3;white-space:nowrap}.ld .step{position:absolute;top:calc(100% + 4px);visibility:hidden}'
+            '.step>:last-child{min-height:1.3em}.ld .step.on{visibility:visible}'
             'img{image-rendering:pixelated;zoom:calc(round(2*var(--dpr,1),1)/(2*var(--dpr,1)))}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
             '@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}'
             '.bands{position:fixed;left:-30vw;right:-30vw;top:50%;display:flex;flex-direction:column;gap:2.4vh;transform:translateY(-50%) rotate(-12deg);pointer-events:none}'
@@ -218,8 +220,8 @@ def screen(words, look=LOOK):
             '.band i{display:block;height:100%;background:repeat-x 0 0/auto 100%;animation:run calc(9s * var(--r)) linear infinite}'
             '.band.b i{animation-direction:reverse}@keyframes run{to{background-position-x:calc(-19vh * var(--r))}}'
             '@media (prefers-reduced-motion:reduce){.band i{animation:none}}'
-            f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div></div>' if picture else
-                                                                  f'{logo()}<div>{escape(words)}{dots}</div>{BAR}') + '</body></html>')
+            f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div>{STEP}</div>' if picture else
+                                                                  f'{logo()}<div>{escape(words)}{dots}</div>{STEP}') + '</body></html>')
 
 
 def language(saved):
@@ -264,7 +266,7 @@ class Hub:
 
     def __init__(self, console, args):
         self.console, self.args = console, list(args)
-        self.window, self.ready, self.proc, self.code, self.err, self.noted = None, None, None, None, None, None
+        self.window, self.ready, self.proc, self.code, self.err, self.noted, self.work = None, None, None, None, None, None, None
         self.closed = False                              # (its window closed: by the player, or the hub ended)
         self.shell = importlib.util.find_spec("webview") is not None    # (its window shows the page, else hub/server.py)
         saved = settings()
@@ -276,6 +278,27 @@ class Hub:
     def mode(self):
         """The mode its arguments ask: "app", "browser", or None (asked in its console)."""
         return "browser" if "--browser" in self.args else "app" if "--app" in self.args or not self.console else None
+
+    def prepare(self):
+        """What this version of the hub needs before it starts (install.todo), said on its window's screen: its modules, then what it makes from the
+        player's files (hub/prepare.py, in a process of its own, its errors in data/logs/hub-prepare.log)."""
+        def step(what, part=None):
+            if not self.closed:
+                self.window.evaluate_js(f"step({json.dumps(what)},{json.dumps(part)})")
+        self.window.events.loaded.wait(20)
+        note("window: its screen shown")                 # (hub/first_start.ps1 closes its own window)
+        if not install.ready():
+            step(text("launch.modules", self.language))
+            install.install_modules()
+        if not self.closed:
+            with open(os.path.join(ROOT, "data", "logs", "hub-prepare.log"), "w", encoding="utf-8") as log:
+                self.work = subprocess.Popen([install.python(), "-m", "hub.prepare"], cwd=ROOT, env=dict(os.environ, PYTHONUTF8="1"), stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.PIPE, stderr=log, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                for line in self.work.stdout:
+                    part = re.fullmatch(r" *(\d+) % (.*)\n", line)
+                    if part:
+                        step(part[2], int(part[1]))
+            step("")
 
     def start(self):
         if os.path.exists(self.ready_path):
@@ -372,7 +395,7 @@ class Hub:
         self.window.load_url(f"{url}?n={time.monotonic_ns()}" + (f"#{part}" if part else ""))
         self.window.show()                              # (hidden while the hub was in the browser)
         hub.to_front(self.window)                       # (back from the browser: the focus)
-        self.window.events.loaded.wait(20)              # (its page there: launch_hub.bat's console closes)
+        self.window.events.loaded.wait(20)
 
     def hide(self):
         self.window.load_html(screen("", self.look))    # (its page stopped: the browser shows it now)
@@ -381,6 +404,16 @@ class Hub:
     def life(self):
         """Until the hub ends: its page shown (in the window, else by hub/server.py), hub/server.py started again at each
         reload. -> "window" when the page should be in a window this process has not made yet (made on the main thread)."""
+        if self.proc is None:                           # (something to install or to prepare first: run)
+            try:
+                self.prepare()
+            except Exception as e:                      # (the hub opens all the same: it makes what is missing as it runs)
+                note(f"prepare: {e!r}")
+                if self.work is not None:
+                    self.work.kill()
+            if self.closed:
+                return None
+            self.start()
         while True:
             ready = self.ready or self.wait_ready()
             here = bool(ready and ready["mode"] == "app" and self.shell)
@@ -389,10 +422,10 @@ class Hub:
             if self.window is not None and not self.closed and ready:
                 self.show(ready["at"]) if here else self.hide()
             if ready:
-                note("ready: " + ready["url"])          # (launch_hub.bat: the hub there, its lines above)
+                note("ready: " + ready["url"])
                 try:
                     with open(RUNNING, "w", encoding="utf-8") as f:
-                        json.dump({"url": ready["url"], "token": ready["token"]}, f)
+                        json.dump({"url": ready["url"], "token": ready["token"], "version": hub.__version__}, f)
                 except OSError:
                     pass
             away = False                                # (a game in the hub's place: the hub's window hidden until it closes)
@@ -451,7 +484,14 @@ class Hub:
         return self.code if self.code is not None else 0
 
     def stop(self, thread):
-        """hub/server.py told to close (its tasks stopped first), until it has (else ended: 15 s at most)."""
+        """What it prepares stopped (done again at the next start), or hub/server.py told to close (its tasks stopped first), until it has (else ended: 15 s
+        at most)."""
+        if self.proc is None:
+            if self.work is not None:
+                self.work.kill()
+            thread.join(10) if thread.is_alive() else None
+        if self.proc is None:
+            return
         if self.proc.poll() is None and self.call("quit") is None:
             self.proc.terminate()
         deadline = time.time() + 15
@@ -464,7 +504,8 @@ class Hub:
 
     def run(self):
         """The hub, until it ends -> its code."""
-        self.start()
+        if not (self.mode() == "app" and self.shell and install.todo()):       # (else once its window can say what it does: life)
+            self.start()
         if self.mode() is None:                         # (its console asks: hub/server.py)
             self.wait_ready()
         mode = (self.ready or {}).get("mode") or self.mode()
@@ -488,40 +529,67 @@ def run(console):
                 os.remove(p)
 
 
-def _running():
-    """The address of the hub already running here, when it answers (its window brought to the front) -> its url, else None."""
+def already():
+    """The hub is open: its window in front. Left open since before an update, it is closed for this one to take its place, once the player agrees."""
     try:
         with open(RUNNING, encoding="utf-8") as f:
             ready = json.load(f)
     except (OSError, ValueError):
-        return None
+        return False
     other = Hub.__new__(Hub)
     other.ready = ready
-    return ready.get("url") if other.call("front") else None
+    busy = other.call("close_question")                  # (what it does now, "" when nothing: asked too)
+    if busy is None:                                     # (no answer: it ended without tidying its file)
+        return False
+    if ready.get("version") == hub.__version__ or not _ask("\n\n".join(q for q in (text("launch.older", language(settings())), busy) if q)):
+        other.call("front")
+        return True
+    other.call("quit")
+    end = time.time() + 20
+    while os.path.exists(RUNNING) and time.time() < end:
+        time.sleep(0.1)
+    return False
 
 
-console = bool(sys.stdin and sys.stdin.isatty())
-if _running():                                       # (opened again while it runs: its window in front, its log kept)
-    sys.exit(0)
-try:
-    with open(LOG, "w", encoding="utf-8") as f:
-        f.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" {sys.executable} console={console}\n")
-except OSError:
-    pass
-try:
-    JOB = own_job()                                  # (kept open while the hub runs)
-    note(f"job: {bool(JOB)}")
-    maximize()
-    code = run(console)
-except Exception:                                    # (without a console: said, and kept in the start's log)
-    import traceback
-    note(traceback.format_exc())
-    if not console:
-        _say("DQ HUB:\n\n" + traceback.format_exc().strip().splitlines()[-1] + "\n\n" + LOG)
-    raise
-if code and code != SHOWN and console:               # (an error: its console kept open to read why)
+def alone(seconds=20):
+    """Windows: no other hub of this folder is starting (it may prepare for minutes) or closing (waited for). Kept until this process ends."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    import zlib
+    k = ctypes.windll.kernel32
+    k.CreateMutexW.restype, k.WaitForSingleObject.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint32]
+    return k.WaitForSingleObject(k.CreateMutexW(None, False, "DQ HUB %08x" % zlib.crc32(ROOT.lower().encode())), seconds * 1000) != 0x102     # (WAIT_TIMEOUT)
+
+
+def main():
+    console = bool(sys.stdin and sys.stdin.isatty())
+    if already() or not alone():                         # (its log kept)
+        return 0
     try:
-        input("\nPress Enter to close.")
-    except (EOFError, KeyboardInterrupt):
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "w", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + f" {sys.executable} console={console}\n")
+    except OSError:
         pass
-sys.exit(code)
+    try:
+        job = own_job()                                  # (kept open while the hub runs)
+        note(f"job: {bool(job)}")
+        maximize()
+        code = run(console)
+    except Exception:                                    # (without a console: said, and kept in the start's log)
+        import traceback
+        note(traceback.format_exc())
+        if not console:
+            _say("DQ HUB:\n\n" + traceback.format_exc().strip().splitlines()[-1] + "\n\n" + LOG)
+        raise
+    if code and code != SHOWN and console:               # (an error: its console kept open to read why)
+        try:
+            input("\nPress Enter to close.")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

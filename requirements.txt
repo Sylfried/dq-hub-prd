@@ -1,4 +1,4 @@
-# The Python modules of the hub, its games and its patch, at exact versions (Python 3.12 to 3.14); installed by install_hub.bat and launch_hub.bat,
+# The Python modules of the hub, its games and its patch, at exact versions (Python 3.12 to 3.14); installed at its first start (hub/first_start.ps1),
 # again when this list changes (hub/install.py). To upgrade one: change it here, run the tests and play each game on Windows
 # (the engine's hooks rewrite ARM code that Unicorn has already translated and depend on ctl_flush_tb: another Unicorn may break them).
 #

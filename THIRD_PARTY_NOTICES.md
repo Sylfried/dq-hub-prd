@@ -18,7 +18,7 @@ This repository contains **no content from the games**: no ROM, no APK, no game 
 
 ## Python modules installed on the player's computer (not included)
 
-`install_hub.bat` and `launch_hub.bat` install these from PyPI (`requirements.txt`); none of them is copied into this repository.
+The hub installs these from PyPI at its first start (`requirements.txt`); none of them is copied into this repository.
 
 | Module | Use | License |
 |---|---|---|
@@ -38,6 +38,8 @@ This repository contains **no content from the games**: no ROM, no APK, no game 
 
 | Program | Use | License |
 |---|---|---|
+| [Python](https://www.python.org/) 3.13, from nuget.org | runs the hub and its games | Python Software Foundation License |
+| [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), only if Windows has none | shows the hub's window | Microsoft Software License Terms |
 | [Il2CppDumper](https://github.com/Perfare/Il2CppDumper) | reads the structure of the game's C# code from the player's own APK | MIT |
 | [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) (Google) | `adb`: talks to the phone over USB | Android Software Development Kit License Agreement (`adb` source code: Apache 2.0) |
 | [Eclipse Temurin](https://adoptium.net/) 17 JRE, only if no Java 11 or newer is installed | runs uber-apk-signer | GPL v2 with the Classpath Exception |

@@ -95,6 +95,8 @@ html, body { margin: 0; height: 100%; }
 .hubscreen .band.b i { animation-direction: reverse; }
 @keyframes hubrun { to { background-position-x: calc(-19vh * var(--r)); } }
 .hubscreen .loading { position: absolute; right: 4vw; bottom: 5vh; margin: 0; padding: 0; }
+.hubscreen .loading.first { position: static; padding-bottom: 24px; }     /* (no slime made yet: the logo in the middle; the room of its window's line of steps) */
+.hubscreen .loading.first svg { width: 176px; height: 150px; }
 @media (prefers-reduced-motion: reduce) { .hubscreen .band i { animation: none; } }
 [data-motion="reduced"] .hubscreen .band i { animation: none; }
 /* a loading in the hub (app.js hold): what was there stays until what comes is wholly there; the slime and its words at the

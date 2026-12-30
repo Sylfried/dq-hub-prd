@@ -450,11 +450,11 @@ def _slime():
 
 
 def _boot():
-    """The page's screen until its first page is all there (app.js): the loading screens' slime and its words, as its window's
-    (hub/__main__.py screen)."""
+    """The page's screen until its first page is all there (app.js): the loading screens' slime and its words, or the logo before any slime was made, as its
+    window's (hub/__main__.py screen)."""
     import base64, html
     f = _slime()
-    pic = f'<img class="ok" alt="" src="data:image/png;base64,{base64.b64encode(open(f, "rb").read()).decode()}">' if f else '<span class="bar"><i></i></span>'
+    pic = f'<img class="ok" alt="" src="data:image/png;base64,{base64.b64encode(open(f, "rb").read()).decode()}">' if f else (WEB / "logo.svg").read_text("utf-8")
     s = library.settings()
     try:
         words = library.ui_texts(s.get("language") or "en-us").get("launch.loading") or ""
@@ -462,8 +462,8 @@ def _boot():
         words = ""
     look = s.get("screen") if isinstance(s.get("screen"), dict) else {}      # (the colours the page showed last, its window's screen's: library.set_screen_look)
     style = "".join(f"{k}:{v};" for k, v in (("background", look.get("bg")), ("color", look.get("text")), ("font-family", look.get("font"))) if v)     # (a plain colour)
-    return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}">{_bands()}<div class="loading" role="status">{pic}<span>{html.escape(words.rstrip(".… "))}'
-            '<span class="dots" aria-hidden="true"></span></span></div></div>')
+    return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}">{_bands()}<div class="loading{"" if f else " first"}" role="status">{pic}<span>{html.escape(words.rstrip(".… "))}'
+            f'<span class="dots" aria-hidden="true"></span></span>{"" if f else '<span class="bar"><i></i></span>'}</div></div>')
 
 
 def _bands():
@@ -844,8 +844,6 @@ def main(argv=None):
         print("migrate:", e)
     if not a.resume:
         threading.Thread(target=install.install_modules, daemon=True).start()       # (the list of modules changed by an update)
-    if os.name == "nt" and not a.resume:                         # (shortcuts made before 2026-12-06: without a console now; not at a reload)
-        threading.Thread(target=install.refresh_shortcuts, daemon=True).start()
     server, url, api = serve(a.port)
     api.mode, api.ui = mode, ui
     shell = mode == "app" and os.environ.get("DQ_HUB_SHELL") == "1"     # (its page in hub/__main__.py's window)

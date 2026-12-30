@@ -2,7 +2,7 @@
 hub/__main__.py's window and hub/server.py's.)"""
 import os
 
-__version__ = "0.10.0"
+__version__ = "0.10.1"
 
 # The loading screens' slime: a game drawn among those whose slimes are made, then one of its slime family, each one
 # possible, one per start of the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster
@@ -149,25 +149,3 @@ def devtools(window):
         form.Invoke(Action(open_tools))
     except Exception as e:                                       # (another backend: none)
         print("The developer tools:", e)
-
-
-def started(seconds=120):
-    """launch_hub.bat: waits for the hub it started (data/logs/hub-start.log, hub/__main__.py), says where it is, then the
-    console closes at once -> 0 once its page is shown, 1 when it stopped first."""
-    import time
-    log = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "logs", "hub-start.log")
-    end = time.time() + seconds
-    while time.time() < end:
-        try:
-            with open(log, encoding="utf-8") as f:
-                lines = f.read().splitlines()
-        except OSError:
-            lines = []
-        if any(line.startswith("ready: ") for line in lines):
-            print("\n".join(" " + line[6:] for line in lines if line.startswith("info: ")), flush=True)
-            return 0
-        if any(line.startswith("ended: ") for line in lines):
-            break
-        time.sleep(0.05)
-    print("The hub did not start: see data\\logs\\hub-start.log and data\\logs\\hub.log.")
-    return 1
