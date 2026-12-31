@@ -39,7 +39,7 @@ where `at` says, its CHR ROM as Dragon Warrior's four banks); what differs, belo
 has no shores, its Dragonlord's true form and its title screen are its own. Its names: Dragon Warrior's in the hub's language
 (the same game: the pack of nes/dq1, else the English of the player's Dragon Warrior ROM when it is there).
 """
-import base64, gzip, io, json, re, struct
+import base64, functools, gzip, io, json, re, struct
 
 from translation import sources
 from translation.pack import Pack, fields, pack_path
@@ -1178,6 +1178,27 @@ def answer(name, platform, game, lang="en-us"):
     return sources.kept(f"answers/{name}-{platform}-{game}-{lang}", [code, sources.games_stamp(), maps, *(sources.stamp(f) for f in texts)], make)
 
 
+def view(key, name):
+    """What the page plays on a battle's picture (hub/web/fights.js ftView), recorded the first time: a monster's actions ("12"), its change into its next form ("12.13"), those of a monster of a fight of
+    the story ("b5.1"), what the party does ("s7", a weapon's "w7", "c7", "u7": gallery4.dq4_cast)."""
+    if name[0] in "swcu":
+        return gallery4.dq4_cast(key, name)
+    fight, n = re.fullmatch(r"(?:b(\d+)\.)?([\d.]+)", name).groups()
+    return gallery4.dq4_view(key, *map(int, n.split(".")), fight=int(fight) if fight else None)
+
+
+def views(key, lang):
+    """Those of them a game's pages may ask that are not recorded yet, by name."""
+    data = json.loads(gzip.decompress(answer("gallery_models", *key.split("/"), lang)))["result"]
+    beasts = [m for m in data["models"] if m["kind"] in ("monsters", "forms")]
+    chains = [m["forms"] for m in beasts if m.get("forms") and not m.get("looks") and not m.get("stances")]
+    names = [*(m["n"] for m in beasts), *(f"{a}.{b}" for c in chains for a, b in zip(c, c[1:])),
+             *(f"b{z['row']}.{i}" for z in data["groups"]["zones"] if len(z.get("line") or ()) > 1 for i in range(len(z["line"]))),
+             *(f"s{s['n']}" for s in data["skills"] if s["fight"] and s["acts"]),
+             *(how + str(n) for n, hard, use in data["arms"] for how, has in (("w", True), ("c", hard), ("u", use)) if has)]
+    return [n for n in dict.fromkeys(map(str, names)) if not gallery4.view_file(key, n.replace(".", "-")).is_file()]
+
+
 def _read(platform, game):
     """(models, maps, the ROM's English) of a game, read once from its files (each game's kept: Bonus goes from one to
     another; read again when its files change)."""
@@ -1407,17 +1428,22 @@ def slime(game, n):
     cells, frames, _ = gallery4._dssa(data, block)
     frames = [gallery4._dq4_pieces(cells, fr) for fr in frames]
     x0, y0, x1, y1 = gallery4._dq4_box(cells, frames)
-    pictures = []
+    pictures, stays, was, k = [], [], None, SLIME_SCALE[game]
     for fr in frames:
-        im = Image.new("RGBA", (x1 - x0, y1 - y0))
-        gallery4.draw_parts(im, sheet, cells, gallery4._dq4_parts(fr, {c: c for c in cells}, x0, y0))
+        parts = gallery4._dq4_parts(fr, {c: c for c in cells}, x0, y0)
+        if parts == was:                                       # (nothing moves: the same one, longer)
+            stays[-1] += 1
+            continue
+        was, im = parts, Image.new("RGBA", ((x1 - x0) * k, (y1 - y0) * k))
+        gallery4.draw_parts(im, sheet, cells, parts, k)
         pictures.append(im)
+        stays.append(1)
     seen = Image.new("RGBA", pictures[0].size)                 # (what shows of all of them: their empty edges aside)
     for im in pictures:
         seen.alpha_composite(im)
-    pictures = [big(im.crop(seen.getbbox())) for im in pictures]
+    pictures = [im.crop(seen.getbbox()) for im in pictures]
     buf = io.BytesIO()                                         # (each picture whole: no part of the one before kept, none left out)
-    pictures[0].save(buf, "PNG", save_all=True, append_images=pictures[1:], duration=1000 / SLIME_FPS, loop=0, disposal=1, blend=0)
+    pictures[0].save(buf, "PNG", save_all=True, append_images=pictures[1:], duration=[n * 1000 / SLIME_FPS for n in stays], loop=0, disposal=1, blend=0)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(buf.getvalue())
     return buf.getvalue()
@@ -1459,6 +1485,48 @@ def window(key):
     return out
 
 
+def head(key, x, y, side, how):
+    """A companion's face as the battles' windows show it (hub/allies.py face), PNG bytes: `how` "pixels" the game's own (DQ IV, whose faces are drawn: in pixels twice as large, in few colours) or "fine",
+    the same smoothed as its port does (ports/dq456/world/hd.py; DQ IV: as drawn)."""
+    import numpy as np
+    from PIL import Image
+    from ports.dq456.world import hd
+    a = np.asarray(Image.open(io.BytesIO(gallery4._dq4_picture_res(key, "MenuTexture"))).convert("RGBA").crop((x, y, x + side, y + side)))
+    drawn = key == gallery4.DQ4
+    if drawn and how == "pixels":
+        few = a.reshape(side // 2, 2, side // 2, 2, 4).astype(float).transpose(0, 2, 1, 3, 4).reshape(side // 2, side // 2, 4, 4)
+        ink = few[..., 3:]
+        flat = Image.fromarray(((few[..., :3] * ink).sum(2) / np.maximum(ink.sum(2), 1)).astype(np.uint8)).quantize(48, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert("RGB")
+        a = np.dstack([np.asarray(flat), np.where(ink.mean(2)[..., 0] >= 128, 255, 0).astype(np.uint8)])
+    elif not drawn and how == "fine":
+        a = hd.upscale_epx(a)
+    out = io.BytesIO()
+    Image.fromarray(np.ascontiguousarray(a), "RGBA").save(out, "PNG")
+    return out.getvalue()
+
+
+@functools.cache
+def _served_code():
+    return sources.code_mark("hub/gallery*.py", "hub/maps*.py", "hub/titles.py", "hub/minigames.py", "ports/dq456/world/*.py")
+
+
+def served(platform, game, name):
+    """(bytes, type, whether they are gzipped) of what the page asks (picture()): what is made of DQ IV, V and VI's files each time (a map, a world: up to two seconds; a face, a plate, a title) kept on
+    the disk as it is sent, until the games' files or the code that makes it change."""
+    key = f"{platform}/{game}"
+    if key not in gallery4.DQ456_GALLERY or not name.startswith(("m4.", "face.", "plate.", "title.", "window.")):
+        return *picture(platform, game, name), False
+    f, now = gallery4._kept_folder(key) / "served" / f"{name}.pickle", [_served_code(), sources.games_stamp()]
+    value = sources.unpickled(f, now)
+    if value is None:
+        data, ctype = picture(platform, game, name)
+        gz = name.startswith("m4.") and ctype != "image/png"
+        value = (gzip.compress(data, 1) if gz else data, ctype, gz)
+        if not name.startswith("m4.stage.") or name.split(".")[2] in gallery4.dq4_map_names(key):      # (a map the port has not made yet: without its things)
+            sources.pickled(f, now, value)
+    return value
+
+
 def picture(platform, game, name):
     """(PNG bytes, type) of a picture of a game the gallery draws from (DQ IV: a monster's texture m<n>, a battle scenery
     scene.<name>[.small], one of its textures res.<name>, its Studio's title.<name>; DQ IV, V, VI: a slot machine's plate, plate.<name>; its windows' frame, window)."""
@@ -1490,14 +1558,15 @@ def picture(platform, game, name):
         if data is None:
             raise LookupError(name)
         return data, "font/otf" if is_font else "image/png"
+    if name.startswith("face."):                              # (face.<x>.<y>.<its side>.<pixels or fine>.png)
+        x, y, side, how = name.removesuffix(".png").split(".")[1:]
+        return head(key, int(x), int(y), int(side), how), "image/png"
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
         return maps4.file(key, name[3:])
-    if name.startswith("view."):                              # (what a monster does in its battle: hub/gallery4.py dq4_view)
+    if name.startswith("view."):
         import zlib
-        party = re.fullmatch(r"view\.([swcu]\d+)\.json", name)   # (what the party does)
-        *fight, n = party.groups() if party else re.fullmatch(r"view\.(?:b(\d+)\.)?([\d.]+)\.json", name).groups()
-        data = gallery4.dq4_cast(key, n) if party else gallery4.dq4_view(key, *map(int, n.split(".")), fight=int(fight[0]) if fight[0] else None)
+        data = view(key, name[5:].removesuffix(".json"))
         if data is None:
             raise LookupError(name)
         return zlib.decompress(data), "application/json"

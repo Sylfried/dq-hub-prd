@@ -148,6 +148,7 @@ function jbSpeedMenu(anchor) {
 // The sound's end: the next one of its list in the auto mode, else nothing more (back to its start).
 function jbEnded() {
   JB.src = null; JB.playing = false; JB.base = 0;
+  if (JB.wait) return;                                       // (another one is on its way)
   const i = JB.queue.indexOf(JB.cur);
   if (JB.mode === "next" && i >= 0 && i + 1 < JB.queue.length) return jbPlay(i + 1, JB.queue, JB.curKey);
   jbShow(); jbRows();
@@ -174,18 +175,15 @@ async function jbPlay(i, list = jbList(), k = JB.key) {
     if (row) { row.querySelectorAll(".newdot").forEach((x) => x.remove()); if (!of.querySelector(".jrow .newdot")) of.querySelectorAll(".newdot").forEach((x) => x.remove()); }
     if (typeof glTabs === "function" && GL.key === k && GL.data) glTabs();
   }
+  // (read first: what plays goes on until it is there, then the record, the mark and the sound change together)
   const n = ++JB.loading;
+  JB.cur = tr; JB.curKey = k; JB.queue = list; JB.wait = true;
+  let buf = null, error = null;
+  try { buf = await busy(null, jbBuffer(k, tr)); } catch (e) { error = e; }
+  if (n !== JB.loading) return;                                    // (another sound asked meanwhile)
   jbHalt();
-  JB.cur = tr; JB.curKey = k; JB.queue = list; JB.buf = null; JB.base = 0; JB.wait = true;
-  jbShow(); jbRows();
-  try {
-    const buf = await jbBuffer(k, tr);
-    if (n !== JB.loading) return;                                  // (another sound asked meanwhile)
-    JB.buf = buf; JB.wait = false;
-    jbStart(0);
-  } catch (e) {
-    if (n === JB.loading) { JB.cur = null; JB.wait = false; toast(t("jb.error", { e: e.message }), true); }
-  }
+  JB.buf = buf; JB.base = 0; JB.wait = false;
+  if (buf) jbStart(0); else { JB.cur = null; toast(t("jb.error", { e: error.message }), true); }
   jbShow(); jbRows();
 }
 

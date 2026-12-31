@@ -4,9 +4,12 @@ apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder o
   {log: an adventure log (data<n>.dat), map: a map or world<n>, at: the exit arrived by (none: its first; go false: the log is there),
    step, time: as at this step of the story and time of day (1 dawn, 2 day, 3 evening, 4 night; none: as the log has them)}
   -> {map, chapter, music, tint, top, bottom (colours of the sky, or none), me: [x, y, z, way], people: [[sheet, x, y, z, way,
-      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow, the sound of its words]], objects: {object: {on, anim, pos, rot, alpha}}, event, line: the sheets of its party, party: DQ IV's members, those in
+      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow, the sound of its words]], solids: [[a character
+      that is a 3D model, x, y, z, its turn: 0 south]], objects: {object: {on, anim, pos, rot, alpha}}, event, line: the sheets of its party, party: DQ IV's members, those in
       the wagon too, or none, glints: [the place of what shines on the ground], shows: (shows), links: [[exit or place of a world, kind
       (0, 4: none; 1, 3, 13, 14: a map; 2, DQ VI's 9: a world), where, the map it is on, the one it leads to]], places: [those of a world shown]}
+
+{log, standing: true} -> how the adventure stands (Worker.standing).
 
 Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes} or {view, fight, sizes}).
 
@@ -19,6 +22,8 @@ import sys
 import time
 
 WAYS = {4: (0.5, 0.25, 0.0, 0.75), 8: tuple((4 - d) % 8 / 8 for d in range(8))}      # a sheet's rows -> the way each one faces (a turn: 1; 0 south, a quarter east)
+SHIP = 193
+SOLID = 1000                                          # a character that is a 3D model (DQ V's rocks to push, Estark...): n is "fbx/c<1000 + n>" (args::ModelObject)
 EIGHT = frozenset((83, 100, 103, 106, 109, 112, 115, 118, 121, 124, 126, 127, 136, 137, 193))      # DQ IV's sheets of 8 rows (DQ V and VI: a character's identifier says how many, bits 16 to 19)
 LOADED, SETTLED = 90, 24                                     # steps waited for at most, then those of the map's first scripts
 PARTY = 8                                                    # the party's characters, in the engine's list
@@ -35,6 +40,9 @@ PARTY_MEMBERS, PARTY_SLOTS = 0x304, 13                       # status::g_Party: 
 TIME = {'dq4': ('_ZN6status11StageStatus11setTimeZoneE9TIME_ZONE', '_ZN6status7g_StageE'), 'dq5': ('_ZN6status9StageInfo11setTimeZoneEN3dq59TIME_ZONEE', '_ZN6status11g_StageInfoE'),
         'dq6': ('_ZN6status9StageInfo11setTimeZoneEN3dq69TIME_ZONEE', '_ZN6status11g_StageInfoE')}
 ANY_MAP = 'm01uout'
+# a character's own record (status::PlayerData): its size, in it its experience, its strength (then its resilience, its HP...), its agility (then its wisdom, its luck or style), its level; how many characters
+WAITS, WAIT_MOST = {'dq5': (0x130, 0x28, 0x2c, 0x38, 0x3b), 'dq6': (0x178, 0x24, 0x28, 0x38, 0x3e)}, {'dq5': 0xe8, 'dq6': 0x40}
+WORN4 = 5                                                    # DQ IV: what one wears, a byte each
 FIRST_CHAPTER = {'dq6': 1}                                   # (DQ VI counts its first chapter 2)
 WORDS, WORDS_FROM = 300, 252                                 # the sound of a character's words (one a line), what the engine takes off its number; DQ IV: by its sheet, else as its script says
 VOICES = 217                                                 # DQ IV's table of them: [a sheet, a sound]
@@ -122,8 +130,9 @@ class Worker:
     def answer(self, q):
         if 'view' in q: return self.view(q)
         if self.engine is None or self.battle is not None: self.start(); self.battle = None
-        e = self.engine; name = q['map']
         self.load(q['log'])
+        if q.get('standing'): return self.standing()
+        e = self.engine; name = q['map']
         if q.get('step') is not None:
             self.memory_clear('_ZN6status10g_AreaFlagE', 128)                                 # (the containers: none taken)
             self.call(self.CAT.SET_EVENT_FLAG, q['step']); self.call(self.CAT.SET_EVENT_PARTY, q['step'])
@@ -136,7 +145,10 @@ class Worker:
 
     def state(self):
         s = self.engine.state; r = lambda v: [round(float(x), 4) for x in v]
-        def way(p): rows = 8 if p['id'] >> 16 & 15 == 8 or self.key == 'dq4' and p['id'] & 0xfff in EIGHT else 4; return WAYS[rows][p['dir'] % rows]
+        def way(p):
+            rows, row = 8 if p['id'] >> 16 & 15 == 8 or self.key == 'dq4' and p['id'] & 0xfff in EIGHT else 4, p['dir']
+            if self.key == 'dq4' and p['id'] & 0xfff == SHIP: row = (row * 12 + (p.get('pose') or 0)) // 7      # (its pictures one after another: 7 a way, 12 a line of the sheet)
+            return WAYS[rows][row % rows]
         objects, event = {}, 0
         for kind, *v in s.object_cmds:
             if kind == 'map': objects, event = {}, 0; continue                                # (the map loaded: its objects as they are at first)
@@ -154,9 +166,10 @@ class Worker:
         me = s.sprites.get(0); line = [p['id'] & 0xfff for slot, p in sorted(s.sprites.items()) if slot < PARTY and p['pos'] is not None and p.get('visible', True)]
         voices = self.voices(sorted(slot for slot in s.sprites if slot >= PARTY) if s.part != WORLD else [], s.sprites)
         for p in people: p[-1] = voices.get(p[-1], WORDS)
+        solids = [[m['id'] - SOLID, *r(m['pos']), round(float(m['rot'][1]) - 180.0, 2)] for _, m in sorted(s.fbx.items()) if m['id'] > SOLID and m['visible'] and s.part != WORLD]
         return {'line': line, 'glints': self.glints(), 'shows': self.shows(), 'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0] - FIRST_CHAPTER.get(self.key, 0), 'music': s.music, 'tint': r(s.tint),
                 'top': r(s.top_background) if s.top_background else None, 'bottom': r(s.bottom_background) if s.bottom_background else None,
-                'me': r(me['pos']) + [way(me)] if me and me['pos'] else None, 'party': self.members(), 'people': people, 'objects': objects, 'event': event,
+                'me': r(me['pos']) + [way(me)] if me and me['pos'] else None, 'party': self.members(), 'people': people, 'solids': solids, 'objects': objects, 'event': event,
                 'links': self.changed(), 'places': self.places() if s.part == WORLD else []}
 
     def glints(self):
@@ -191,6 +204,46 @@ class Worker:
                 else: loop.append([1, pieces])
             out.append({'m': s.models.get(k), 'at': [round(c, 4) for c in next(x for x in all_ if x)[0]], 'flat': bool(ground(k)), 'loop': loop})
         return out
+
+    def standing(self):
+        """How an adventure stands, its log loaded: {gold, party: [{n: a character's number, name, level (0: a guest, who grows no more), exp, now: [its HP, its MP], stats: [strength, agility, resilience, wisdom, luck
+        (DQ VI: style), HP and MP at most], worn, has: the items it wears, all it carries, knows: the actions it learnt, icon: DQ V's, VI's (its look at that moment), job, jobs: DQ VI's vocation (0: none) and [[the rank it reached in one, the
+        battles won in it]]}], waits: the same of those who joined it but are not with it (DQ V, VI), bag: {item: how many}, book: {monster: [times beaten, times its item was obtained]}}"""
+        from ports.dq456.core import challenges_v2 as C2, progress as P1, progress_v2 as P2
+        from ports.dq456.debug.book import DQ4_MONSTERS, ENTRY, PAGES
+        c, ch, key = self.engine.core, self.engine.cheats, self.key; X = c.export; old = key == 'dq4'
+        def slots(have):                                                                      # (4 bytes each: the item, how many, worn or not)
+            at, n = struct.unpack('<Qi', c.mem(have + 8, 12)); raw = bytes(c.mem(at, 4 * n)) if at and 0 < n <= 512 else b''
+            return [(raw[i] if old else struct.unpack_from('<H', raw, i)[0], raw[i + 2], raw[i + 3] & 1) for i in range(0, len(raw), 4) if raw[i] or raw[i + 1]]
+        get = lambda what, hs: self.call('_ZNK6status10HaveStatus%d%sEv' % (len(what), what), hs) & 0xffff      # noqa: E731
+        last = 'getCool' if key == 'dq6' else 'getLuck'; party = X('_ZN6status7g_PartyE')
+        def one(n, hs):
+            info = hs - (P1.HAVE_STATUS - P1.HAVE_STATUS_INFO if old else ch.STATUS_IN_INFO); has = slots(info + (P1.INVENTORY if old else C2.INVENTORY[key]))
+            if key == 'dq6': bits = int.from_bytes(c.mem(info + P2.ACTION_BITS, 28), 'little'); knows = [k for k in range(1, 224) if bits >> k & 1 and k not in P2.FIELD_FORMS]
+            else: at, many = P1.ACTIONS[key]; v = struct.unpack('<%dH' % (3 * many), c.mem(info + at, 6 * many)); knows = sorted({a or b for a, b in zip(v[::3], v[1::3])} - {0})
+            out = {'n': n, 'name': ch.name(n), 'level': 0 if ch.guest(n) else c.mem(hs + ch.LEVEL, 1)[0], 'exp': struct.unpack('<I', c.mem(hs + 8, 4))[0], 'now': [get('getHp', hs), get('getMp', hs)],
+                   'stats': [get(k, hs) for k in ('getAttack', 'getAgility', 'getDefence', 'getWisdom', last, 'getHpMax', 'getMpMax')],
+                   'worn': [i for i in c.mem(info + P1.WORN, WORN4) if i] if old else [i for i, _, w in has if w], 'has': [i for i, _, _ in has], 'knows': knows}
+            if not old: out['icon'] = get('getIconIndex', hs)
+            if key == 'dq6':
+                at = hs + P2.HAVE_JOB; out['job'] = struct.unpack('<I', c.mem(at + P2.JOB, 4))[0]
+                out['jobs'] = [c.mem(at + P2.JOB_LEVELS + j, 1)[0] for j in P2.JOBS]
+            return out
+        def away(n):                                                                          # (one who waits: its own record alone, PlayerDataAll)
+            size, exp, str_, small, level = WAITS[key]; b = bytes(c.mem(X('_ZN6status13PlayerDataAll11playerData_E') + size * n, size)); h = lambda at: struct.unpack_from('<H', b, at)[0]      # noqa: E731
+            strength, resilience, hp = (h(str_ + 2 * i) for i in range(3)); low = [b[small + i] for i in range(3)] if key == 'dq5' else [h(small + 2 * i) for i in range(3)]
+            most, mp = (h(str_ + 6), h(str_ + 10)) if key == 'dq5' else (h(str_ + 8), h(str_ + 14)); has = [(struct.unpack_from('<H', b, 0x54 + 4 * i)[0], b[0x57 + 4 * i] & 1) for i in range(12)]
+            return {'n': n, 'name': ch.name(n), 'icon': c.call(X('_ZN6status10PlayerData12getIconIndexEv'), X('_ZN6status13PlayerDataAll11playerData_E') + size * n, label='getIconIndex') & 0xffff, 'level': b[level], 'exp': struct.unpack_from('<I', b, exp)[0], 'now': [hp, h(str_ + (8 if key == 'dq5' else 10))],
+                    'stats': [strength, low[0], resilience, low[1], low[2], most, mp], 'worn': [i for i, w in has if i and w], 'has': [i for i, _ in has if i], 'knows': []}
+        members = ch.members(); here = {n for n, _ in members}; waits = []
+        if not old:
+            flags = [f for f in ('_ZN6status13PlayerDataAll11isRuidaFlagEi', '_ZN6status13PlayerDataAll19isMonsterOldManFlagEi') if X(f)]; data = X('_ZN6status13PlayerDataAll11playerData_E')
+            waits = [n for n in range(1, WAIT_MOST[key]) if n not in here and any(c.call(X(f), data, n, label='waits') & 1 for f in flags)]
+        br = X(P1.RESULT); pages = range(PAGES[key])
+        monster = (lambda p: struct.unpack('<H', c.mem(br + DQ4_MONSTERS + 2 * p, 2))[0]) if old else (lambda p: c.call(X(P2.PAGE_MONSTER), br, p, label='getMonsterIndex') & 0xffffffff)
+        counts = {p: struct.unpack('<2H', c.mem(br + ENTRY * p, 4)) for p in pages}
+        return {'gold': struct.unpack('<I', c.mem(party + (P1.GOLD if old else ch.GOLD), 4))[0], 'party': [one(n, hs) for n, hs in members], 'waits': [away(n) for n in waits],
+                'bag': {str(i): n for i, n, _ in slots(party + (P1.BAG if old else ch.SACK))}, 'book': {str(monster(p)): list(v) for p, v in counts.items() if any(v)}}
 
     def members(self):
         """Who travels at this moment (DQ IV): a member's number each, in the party's order."""

@@ -71,7 +71,7 @@ APP.views.studio = {
     if (!SIDE.lib) SIDE.lib = await api("library").catch(() => null);
     if (APP.views[APP.current] !== this) return;
     store("hub.studio.game", key);
-    if (SIDE.lib) sideAt(key);
+    if (SIDE.lib) whenShown(() => sideAt(key));
     $("view").innerHTML = `<div class="studio"><h1 class="sr">${esc(t("nav.studio"))}</h1>
       <header class="ghead"><div class="ghrow"><div role="tablist" class="hscroll" id="st-plats" aria-label="${esc(t("platforms"))}"></div><span class="stwhat">${esc(t("st.title"))}</span>${introButton()}</div></header>
       <div class="stbody" id="st-body"><div class="skel sk-cards"></div></div></div>`;

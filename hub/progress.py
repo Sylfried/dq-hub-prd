@@ -346,7 +346,7 @@ def _done(f):
 
 # the bag and the keys of a save: a savestate's RAM (the same zero page in both versions), a log's 32 bytes (LoadSavedData)
 RAM_KEYS, RAM_HERBS, RAM_BAG = 0xBF, 0xC0, 0xC1
-LOG_BAG, LOG_KEYS, LOG_HERBS = 4, 8, 9
+LOG_BAG, LOG_KEYS, LOG_HERBS, LOG_NOW = 4, 8, 9, 23             # (its HP and MP)
 
 
 def _bag(four):
@@ -612,6 +612,53 @@ def saves(platform, game, lang="en-us"):
     timed = [(s["time"], a["id"], s["id"]) for a in out for s in a["saves"] if isinstance(s["time"], (int, float))]
     latest = max(timed)[1:] if timed else ([out[0]["id"], out[0]["saves"][0]["id"]] if out and out[0]["saves"] else None)
     return {"adventures": out, "latest": list(latest) if latest else None}
+
+
+# --- how an adventure stands: its party, its bag, what it beat (the Follow tab's parts, for the adventure chosen) ---
+@functools.lru_cache(maxsize=8)
+def _usual_names(key):
+    """{a name the game itself gives a character, in any of its languages: the message it is}: what a log holds of one's name, in the language it was saved in."""
+    from . import allies, sound_contexts
+    keys = [k for m in allies.members(key) for k in (m["name"], *m["names"]) if k]
+    return {name: k for x in sources.languages() for k, name in sound_contexts.game_names(key, x["code"], keys).items() if name}
+
+
+def standing(platform, game, adventure, lang="en-us"):
+    """How an adventure stands, as its log has it: {gold, members: {a companion of the gallery's (hub/allies.py): [{name: the one it was given, or none, level, exp, now: [its HP, its MP], stats: [strength, agility,
+    resilience, wisdom, the last (luck, style), HP and MP at most], worn, has: items, knows: actions, face: where its
+    face is (hub/allies.py face), waits: not in the party, job, jobs: DQ VI's (the port's core/map_state.py standing)}]}, bag: {an item: how
+    many}, book: {a monster: [times beaten, times its item was obtained]}, or none where the game counts none}; None for an adventure without a log."""
+    key = f"{platform}/{game}"
+    if key in DQ456_PROGRESS:
+        from . import allies, maps4, sound_contexts
+        f = next((f for mode, _, k, f in _dq456_shown(game) if _dq456_id(mode, k) == adventure), None)
+        if f is None:
+            return None
+        now = (str(f), f.stat().st_mtime_ns, f.stat().st_size, sources.code_mark("ports/dq456/core/map_state.py"))
+        got = sources.kept(f"standing/{game}-{adventure}", now, lambda: maps4.ENGINES[key].ask({"log": str(f), "standing": True}))
+        if not got:
+            return None
+        usual, members = _usual_names(key), {}
+        here = sound_contexts.game_names(key, lang, sorted(set(usual.values())))
+        icons = {m["n"]: m["icon"] for m in allies.members(key)}
+        for m in [*got["party"], *({**m, "waits": True} for m in got["waits"])]:
+            name, n = (m["name"] or "").strip(), allies.member(key, m["n"])
+            if n in icons:                                   # (who follows without fighting, DQ IV's Rose: no companion)
+                members.setdefault(str(n), []).append({**m, "name": here.get(usual.get(name)) or name or None, "face": allies.face(key, allies.first_face(key) + m["icon"] if "icon" in m else icons[n])})
+        return {"gold": got["gold"], "members": members, "bag": got["bag"], "book": got["book"]}
+    if key not in GAMES:
+        return None
+    found = next((a for a in saves(platform, game)["adventures"] if a["id"] == adventure and a["log"]), None)
+    record = found and _logs(_battery(key, found["mode"])).get(found["log"] - 1)
+    if not record:
+        return None
+    from . import gallery
+    rows = gallery.models(platform, game)["allies"][0]["rows"]
+    exp, gold = struct.unpack_from("<2H", record)
+    row, worn = max((x for x in rows if x[1] <= exp), key=lambda x: x[0]), sorted(_items(record[LOG_EQUIPMENT], 0, 0, bytes(4)))
+    bag = {str(n): 1 for n in _items(0, 0, 0, record[LOG_BAG:LOG_BAG + 4])} | {k: v for k, v in (("17", record[LOG_HERBS]), ("18", record[LOG_KEYS])) if v}
+    hero = {"name": found["hero"], "level": row[0], "exp": exp, "now": list(record[LOG_NOW:LOG_NOW + 2]), "stats": None, "worn": worn, "has": worn, "knows": []}
+    return {"gold": gold, "members": {"1": [hero]}, "bag": bag, "book": None}
 
 
 # --- what the player has looked at in the hub (what is new shown as new, until seen or "everything

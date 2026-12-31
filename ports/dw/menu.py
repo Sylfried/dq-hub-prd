@@ -282,6 +282,9 @@ def build(host, new_quest=False):
         low, high = settings_file.RANGES[(section, name)]
         return Item(label, "slider", get=get, set=set_, value_text=percent, low=low, high=high, step=0.05)
 
+    zoom = slider("display", "zoom", "display.zoom")
+    zoom.off, zoom.hint = (lambda: s["display"]["picture"] != "extended"), "display.zoom_extended"
+
     def toggle(section, name, label):
         get, set_ = setting(section, name)
         return Item(label, "toggle", get=get, set=set_)
@@ -300,6 +303,7 @@ def build(host, new_quest=False):
         Item("display.text_speed", "choice", values=settings_file.CHOICES[("display", "text_speed")], get=setting("display", "text_speed")[0],
              set=setting("display", "text_speed")[1], value_text=lambda v: tr(TEXT_SPEEDS[v])),
         choice("display", "picture", "display.picture", lambda v: tr(f"display.picture_{v}")),
+        zoom,
         choice("display", "aspect", "display.aspect", lambda v: tr(f"display.aspect_{v}")),
         choice("display", "filter", "display.filter", lambda v: tr(f"display.filter_{v}")),
         choice("display", "palette", "display.palette", lambda v: tr(f"display.palette_{v}")),
@@ -413,6 +417,7 @@ def build(host, new_quest=False):
         rate_line("encounter_rate", "game.encounter_rate"),
         difficulty_line(toggle("game", "level_up_heal", "game.level_up_heal")),
         difficulty_line(toggle("game", "battle_end_heal", "difficulty.hp_mp_restored_battle_end")),
+        *(difficulty_line(toggle("game", name, f"difficulty.{name}")) for name in ("show_effect", "show_state", "show_hp")),
         lock,
         cheats_line],
         note="game.note")

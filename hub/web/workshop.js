@@ -118,7 +118,7 @@ function renderTabs() {
   $("pick-lang").onclick = () => dropdown($("pick-lang"), (p.languages || []).map((l) => ({ value: l.code, label: l.name, sub: l.percent + " %", subCls: pctCls(l.percent) }))
     .concat(p.game ? [{ value: "+", label: t("lang.add"), add: true }] : []), S.language,
     (c) => (c === "+" ? addLanguage(S.game, p.scripts, (code) => loadProjects(S.game, code)) : openGame(S.game, c)));
-  sideAt(S.game);
+  whenShown(() => sideAt(S.game));
 }
 
 // LB / RB: the game's other platform; LT / RT: the menu's other game

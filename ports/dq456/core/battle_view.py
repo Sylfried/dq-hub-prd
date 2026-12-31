@@ -5,16 +5,18 @@ camera's moves, its sounds) and a boss's changes of form. Nothing is fought, not
    sizes: {a texture m<n>: [its width, its height]}}
   -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds}], changes: [{to: the form, frames, sounds, music: the one it begins, if any}]}
   {view: a monster, casts: [[an action of the party's (0: a blow), its effect, the monster's own move once hit (HURT, FALLEN, GONE; 0: none), the sound then (0: none), how many it reaches (1 one, 2 a group, 3 all),
-   how many blows, a critical hit]], sizes}: what the party does to two groups of two of a monster -> {cells, acts: [{action, effect, frames, sounds}], troop, all: 1 (its pictures hold the four of them)}
+   how many blows, a critical hit]], sizes}: what the party does to two groups of two of a monster -> {cells, acts: [{action, effect, frames, sounds}], troop}
   {view: which of its monsters, fight: a row of the encounters, sizes}: a fight of the story as its script starts it, the actions of one of the monsters met together
   -> {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}
 
 frames: [[pieces, camera, fade, solids, how many of the pieces are drawn before them (no more than the first three without any)]]: pieces [[a cell, a, b, c, d, e, f: from the cell's pixels to the screen's, from the monster's feet, a pixel of its texture one of
-the screen when the camera is at rest, its opacity]] in the order they are drawn (a fight's others: only while the camera moves); camera: the matrix the battle's scenery is seen with, by columns, none when it is the one at rest; fade: [r, g, b, opacity] over everything, or none.
+the screen when the camera is at rest, its opacity]] in the order they are drawn; one of its monsters as at rest is a single one: [-1 - which of them, how much larger, its feet: x, y, its opacity] (the page draws it at the
+moment of its own moves: none jumps when an action begins or ends); camera: the matrix the battle's scenery is seen with, by columns, none when it is the one at rest; fade: [r, g, b, opacity] over everything, or none.
 sounds: [[a frame, a sound effect's number]].
 solids: the effects' 3D models (tornadoes, ice): [[which of the answer's `solids`, its color, its picture's placement: scale and offset, its corners on the screen: x, y...]]; the answer's: [{w, h, picture: RGBA rows from
 the top, in base64, uv: its corners in it, tri: its triangles' corners, in the order they are drawn}]."""
 import base64
+import itertools
 import math
 import struct
 
@@ -39,6 +41,7 @@ PARAM = 'assets/param/param_monster_monster.dat'             # DQ IV: 60 bytes a
 BARRIER = 103                                                # DQ V: the effect of Kon the Knight's barrier going
 HIT_SOUND, HIT_AFTER = 403, 19                               # a hit's sound (AfterMessageTask), so many steps after an attack began
 MOVED = 14                                                   # steps a monster hurt blinks for, one knocked down is there
+LOOP, LOOP_MOST = 60, 600                                    # a monster's moves at rest are known once so many steps showed nothing new; at most
 HARD_SOUND, HARD_AFTER, HARD = 407, 4, 12                    # a critical hit's sound (SpecialMessageTask), so many steps after the blow; those until the monster is hurt
 CHANGED = 6                                                  # BattleExecEvent02::execChange: its last state
 
@@ -55,6 +58,11 @@ def camera(state):
     m[2, :3], m[2, 3] = ahead * (CB_FAR + CB_NEAR) / (CB_FAR - CB_NEAR), -place @ ahead * (CB_FAR + CB_NEAR) / (CB_FAR - CB_NEAR) - 2 * CB_FAR * CB_NEAR / (CB_FAR - CB_NEAR)
     m[3, :3], m[3, 3] = ahead, -place @ ahead
     return m, m @ np.diag([CB_SCENERY_SCALE] * 3 + [1.0]), turn @ rot_unity(0.0, 180.0, 0.0)
+
+
+class Drawn:
+    """One of a battle's monsters on a frame: which, as at rest (or none), its pieces."""
+    def __init__(self, who, rest, pieces): self.who, self.rest, self.pieces, self.still = who, rest, pieces, False
 
 
 class View:
@@ -74,6 +82,7 @@ class View:
         self.first, self.fight, self.actor = self.FIRST, None, 0          # (the monster alone in it; the fight's row, none: one monster alone; the monster that acts)
         self.models, self.solids = {}, {}; engine.fbx_clips = lambda no: {k: {'dur': c['dur'], 'wrap': c['wrap']} for k, c in (self.model(no).clips if self.model(no) else {}).items()}      # (the effects' 3D models; the engine is told when one is over)
         self.cells = {}; self.feet, self.scale, self.rest = np.zeros(2), 1.0, None      # (the screen's place of its feet, a pixel of its texture there, its scenery's camera: at rest)
+        self.loops, self.who = {}, {}                         # (what each monster shows at rest: {its number: {a mesh: its opacity}}; the monsters by the mesh each has)
 
     def call(self, name, *args):
         core = self.e.core
@@ -109,11 +118,26 @@ class View:
         m, scenery, facing = camera(e.state); feet = np.array(next(e.state.meshes[k]['pos'] for k in sorted(e.state.meshes_seen & set(e.state.meshes))), float); feet[0] = 0.0
         at = lambda p: (lambda v: np.array([(v[0] / v[3] * 0.5 + 0.5) * SCREEN[0], (0.5 - v[1] / v[3] * 0.5) * SCREEN[1]]))(m @ np.array([*p, 1.0]))      # noqa: E731
         self.feet = at(feet); self.scale = float(np.linalg.norm(at(feet + facing @ (PIXEL, 0, 0)) - self.feet)) * self.DRAWN; self.rest = self.pieces()[1]; self.cells = {}
-        self.troop, slot, party = [], {}, c.export('_ZN6status9g_MonsterE')
-        for i in range(self.call('_ZN6status12MonsterParty8getCountEv', party) & 0xff):
-            slot[i] = k = self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, i) & 0xffffffff; x = (at(np.array(e.state.meshes[k]['pos'], float)) - self.feet) / self.scale
-            self.troop.append([self.monster(i)[2], *(round(float(v)) for v in x)])
-        self.slot = slot
+        party = c.export('_ZN6status9g_MonsterE'); self.troop = [None] * (self.call('_ZN6status12MonsterParty8getCountEv', party) & 0xff)
+        for k, i in self.slots().items(): self.troop[i] = [self.monster(i)[2], *(round(float(v)) for v in (at(np.array(e.state.meshes[k]['pos'], float)) - self.feet) / self.scale)]
+
+    def slots(self):
+        """{a mesh: which of its monsters has it}."""
+        party = self.e.core.export('_ZN6status9g_MonsterE')
+        return {self.call('_ZN6status12MonsterParty9getCtrlIdEi', party, i) & 0xffffffff: i for i in range(len(self.troop))}
+
+    def still(self):
+        """Its monsters' moves at rest seen once: told afterwards by where each one is (pieces)."""
+        slots = self.slots(); new = {i: self.monster(i)[2] for i in slots.values() if self.monster(i)[2] not in self.loops}; last = 0
+        for n in range(LOOP_MOST if new else 0):
+            self.e.step(0, 0)
+            for k, i in slots.items():
+                mesh = self.e.state.meshes.get(k)
+                if i not in new or mesh is None or k not in self.e.state.meshes_seen: continue
+                loop = self.loops.setdefault(new[i], {}); key = np.round(mesh['v'], 4).tobytes()
+                if key not in loop: loop[key] = max(mesh.get('col') or [255]); last = n
+            if n - last > LOOP: break
+        self.who = slots; self.e.state.sounds = []
 
     def monster(self, i=None):
         """(Its BattleMonster, its status, its number)."""
@@ -235,11 +259,10 @@ class View:
     # --- what shows ---
     def pieces(self):
         s = self.e.state; m, scenery, facing = camera(s); w, h = SCREEN; drawn = []; scenery = [round(x, 4) for x in scenery.T.ravel().tolist()]
-        others = {k for i, k in self.slot.items() if i != self.actor} if self.fight is not None and scenery == self.rest else ()
         for slot, mesh in s.meshes.items():
-            if slot in others: continue
             texture, look = s.models.get(slot), s.mesh_state.get(slot) or {'shader': 1, 'visible': True, 'col': (1.0, 1.0, 1.0), 'off': (0.0, 0.0)}
             if slot not in s.meshes_seen or texture is None or not look['visible'] or len(mesh['v']) < 4: continue
+            queue = {0: 2100, 1: 2150, 2: 2200, 3: 3850}.get(look['shader'], 2150); rest = self.at_rest(slot, mesh, m, facing)
             v = np.array(mesh['v'], np.float64)[:len(mesh['v']) // 4 * 4]; tw, th = self.sizes.get(texture, (256, 256))
             world = v[:, 2:5] @ facing.T + np.array(mesh['pos'], float); q = np.c_[world, np.ones(len(world))] @ m.T
             px = ((np.c_[(q[:, 0] / q[:, 3] * 0.5 + 0.5) * w, (0.5 - q[:, 1] / q[:, 3] * 0.5) * h] - self.feet) / self.scale).reshape(-1, 4, 2)
@@ -251,16 +274,24 @@ class View:
             some = (last > first).all(1) & (np.abs(flat) > 1e-6); area = np.where(some, flat, 1)[:, None]
             across, down = (c * b[:, 1:] - d * a[:, 1:]) / area, (d * a[:, :1] - c * b[:, :1]) / area          # (the cell's pixels to the screen's: a pixel to the right, one down)
             start = px[:, 0] + (first[:, :1] - uv[:, 0, :1]) * across + (first[:, 1:] - uv[:, 0, 1:]) * down
-            queue = {0: 2100, 1: 2150, 2: 2200, 3: 3850}.get(look['shader'], 2150); depth = float(((world.min(0) + world.max(0)) / 2 - np.array(s.cam_pos)) @ (facing @ (0, 0, -1)))
+            depth = float(((world.min(0) + world.max(0)) / 2 - np.array(s.cam_pos)) @ (facing @ (0, 0, -1)))
             row = []
             for i in np.nonzero(some)[0]:
                 alpha = int(shown[min(i, len(shown) - 1)])
                 if alpha < 1: continue
                 cell = self.cells.setdefault((texture, *first[i].tolist(), *(last[i] - first[i]).tolist()), len(self.cells))
                 row.append([cell, *(round(x) if abs(x - round(x)) < 0.004 else round(x, 3) for x in (*across[i].tolist(), *down[i].tolist())), *(round(x, 1) for x in start[i].tolist()), alpha])
-            drawn.append((queue, -depth, slot, row))
-        self.under = sum(len(row) for queue, *_, row in drawn if queue < 3850)      # (those drawn before the 3D models of the effects)
-        return [p for *_, row in sorted(drawn, key=lambda x: x[:3]) for p in row], scenery
+            drawn.append((queue, -depth, slot, row if slot not in self.who else [Drawn(self.who[slot], rest, row)]))
+        self.under = [len(row) for queue, *_, row in drawn if queue < 3850]      # (those drawn before the 3D models of the effects: how many meshes)
+        return [row for *_, row in sorted(drawn, key=lambda x: x[:3])], scenery
+
+    def at_rest(self, slot, mesh, m, facing):
+        """One of its monsters as at rest (the module's single piece), or none."""
+        i = self.who.get(slot); bright = i is not None and self.loops.get(self.monster(i)[2], {}).get(np.round(mesh['v'], 4).tobytes())
+        if not bright: return None
+        foot, beside = (((p[0] / p[3] * 0.5 + 0.5) * SCREEN[0], (0.5 - p[1] / p[3] * 0.5) * SCREEN[1]) for p in (m @ np.array([*(np.array(mesh['pos'], float) + facing @ (x, 0, 0)), 1.0]) for x in (0, PIXEL)))
+        big = math.hypot(beside[0] - foot[0], beside[1] - foot[1]) * self.DRAWN / self.scale
+        return [-1 - i, *(round(x) if abs(x - round(x)) < 0.004 else round(x, 3) for x in (big, *((np.array(foot) - self.feet) / self.scale).tolist())), int(round(255 * max(mesh.get('col') or [255]) / bright))]
 
     def model(self, no):
         """A 3D model of the effects, read once (the port's cache, else the game's data); None: not handled."""
@@ -303,16 +334,22 @@ class View:
 
     def record(self, stop):
         """The frames of what was just asked, until `stop`(how many) and nothing plays any more."""
-        e, frames, sounds = self.e, [], []
+        e, frames, sounds = self.e, [], []; self.who = self.slots()
         for n in range(LONGEST):
             e.step(0, 0)
             sounds += [[n, v] for t, v in e.state.sounds if t == 35 and v > 0]; e.state.sounds = []
-            pieces, scenery = self.pieces()
+            rows, scenery = self.pieces(); moves = [struct.unpack('<i', self.e.core.mem(self.monster(i)[0] + MONSTER_ANIM, 4))[0] if self.monster(i)[0] else 0 for i in range(len(self.troop))]
             fade = next(([round(float(x), 3) for x in f['col']] + [round(float(f['a']), 3)] for f in (e.state.fade, e.state.background_fade) if f['a'] > 0.004), None)
             solids = self.effect_models()
-            frames.append([pieces, None if scenery == self.rest else scenery, fade, *([solids, self.under] if solids else [])])
+            frames.append([rows, moves, None if scenery == self.rest else scenery, fade, *([solids, len(self.under)] if solids else [])])
             if stop(n) and not self.busy(): break
-        return {'frames': frames, 'sounds': sounds}
+        # (each move of a monster: drawn as at rest where it never shows anything else)
+        for i in range(len(self.troop)):
+            for move, run in itertools.groupby(frames, lambda f: f[1][i]):
+                all_ = [d for f in run for row in f[0] for d in row if isinstance(d, Drawn) and d.who == i]; still = all(d.rest for d in all_)
+                for d in all_: d.still = still or not move and d.rest
+        flat = lambda row: [p for d in row for p in (([d.rest] if d.still else d.pieces) if isinstance(d, Drawn) else [d])]      # noqa: E731
+        return {'frames': [[[p for row in rows for p in flat(row)], scenery, fade, *([more[0], sum(len(flat(row)) for row in rows[:more[1]])] if more else [])] for rows, _, scenery, fade, *more in frames], 'sounds': sounds}
 
     def answer(self, monster, sizes, stances=None, changes=()):
         """(the module's question)"""
@@ -324,7 +361,7 @@ class View:
             self.later(lambda: self.become(form)); self.e.step(0, 0); self.e.state.sounds = []
 
         def play(of):
-            shown(of)
+            shown(of); self.still()
             for action, kind in self.actions(of):
                 hit = self.hit(of, action, kind) if action == self.ATTACK else 0
                 self.later(lambda: self.act(action, kind))
@@ -333,14 +370,14 @@ class View:
                 if len(got['frames']) > 2: acts.append({'of': of, 'action': action, **got})          # (else it shows nothing: a message alone)
         for of in [monster] if stances is None else stances: play(of)
         for was, form in changes:
-            shown(was); music = self.e.state.music
+            shown(was); self.still(); music = self.e.state.music
             forms.append({'to': form, **self.turn(form)})
             if self.e.state.music not in (music, None): forms[-1]['music'] = self.e.state.music
         return {**self.told(), 'acts': acts, 'changes': forms}
 
     def answer_casts(self, casts, sizes):
         """(the module's question on the party's actions)"""
-        self.cells, self.solids, self.sizes, acts, dummy = {}, {}, {int(n): size for n, size in sizes.items()}, [], self.monster()[2]
+        self.cells, self.solids, self.sizes, acts, dummy = {}, {}, {int(n): size for n, size in sizes.items()}, [], self.monster()[2]; self.still()
         for action, effect, move, sound, reach, times, hard in casts:
             targets, frames, sounds = range(len(self.troop) if reach > 2 else reach), [], []
             for _ in range(times):
@@ -362,7 +399,7 @@ class View:
             if move and move != self.HURT:                    # (gone: there again)
                 for self.actor in targets: self.later(lambda: self.become(dummy)); self.e.step(0, 0); self.e.step(0, 0)
                 self.actor = 0; self.e.state.sounds = []
-        return {**self.told(), 'acts': acts, 'troop': self.troop, 'all': 1}
+        return {**self.told(), 'acts': acts, 'troop': self.troop}
 
     def answer_fight(self, i, sizes):
         """(the module's other question)"""

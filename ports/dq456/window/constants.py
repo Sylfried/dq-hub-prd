@@ -65,6 +65,7 @@ TOWN_HERO_SHARE = SPRITE_H * SPRITE_SCALE / (2 * (TOWN_CAM_DIST - DIST_ADJ_TOWN)
 CH_GUTTER = 2                                                                 # world map: gutter (repeated pixels) around each 16 px tile in the copied atlas: no tile bleeds onto its neighbor when filtering
 CH_CELL = 16 + 2 * CH_GUTTER
 CAM_JUMP_TOWN = 1.5                                                         # town units per engine step: beyond that, the camera's target jumped (cut, map change): no interpolation
+BATTLE_JUMP = 2.0                                                            # the same in a battle (40 pixels of a monster): its monsters, their pieces, its camera
 CAM_JUMP_ROT = 0.35                                                          # rotation of the camera around its target (game or player): as long as the camera's displacement relative to its target, from one step to the next, stays under this share of the distance (about 20 degrees), it is a rotation,
                                                                              # interpolated like the rest; beyond that (scene angle set all at once), it is a cut
 CAM_DRAG_STEP = 6                                                           # wheel click drag: at most this many game rotations (ENGINE.CAM_STEP each) per engine step, so that the camera follows the pointer (506 degrees per second)

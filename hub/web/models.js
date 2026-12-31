@@ -105,24 +105,85 @@ function glJoined(img) {
   img.rim = null;
   return img;
 }
-// A 3D model's triangles drawn into a picture, one over another, their texture repeated ({w, h, data: RGBA rows from the top, uv, tri}; its color, 0 to 1; its texture's scale and offset; its corners in the picture)
-function glSolid({ width: W, height: H, data: out }, { w, h, data: tex, uv, tri }, [r, g, b, alpha], [su, sv, ou, ov], xy, ox = 0, oy = 0) {
-  const tint = [r, g, b], turn = (v) => v - Math.floor(v);
-  for (let t = 0; t < tri.length; t += 3) {
-    const [p, q, s] = [tri[t] * 2, tri[t + 1] * 2, tri[t + 2] * 2], x = xy[p] + ox, y = xy[p + 1] + oy, x1 = xy[q] + ox - x, y1 = xy[q + 1] + oy - y, x2 = xy[s] + ox - x, y2 = xy[s + 1] + oy - y, area = x1 * y2 - x2 * y1;
-    if (Math.abs(area) < 1e-6) continue;
-    const left = Math.max(0, Math.ceil(x + Math.min(0, x1, x2) - .5)), right = Math.min(W, Math.floor(x + Math.max(0, x1, x2) + .5)), low = Math.min(H, Math.floor(y + Math.max(0, y1, y2) + .5));
-    for (let Y = Math.max(0, Math.ceil(y + Math.min(0, y1, y2) - .5)); Y < low; Y++) for (let X = left; X < right; X++) {
-      const dx = X + .5 - x, dy = Y + .5 - y, m = (dx * y2 - x2 * dy) / area, n = (x1 * dy - dx * y1) / area;
-      if (m < 0 || n < 0 || m + n >= 1) continue;
-      const u = turn((uv[p] + m * (uv[q] - uv[p]) + n * (uv[s] - uv[p])) * su + ou), v = turn(1 - (uv[p + 1] + m * (uv[q + 1] - uv[p + 1]) + n * (uv[s + 1] - uv[p + 1])) * sv - ov);
-      const i = 4 * (Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))), al = tex[i + 3] / 255 * alpha;
-      if (!al) continue;
-      const o = 4 * (Y * W + X), under = out[o + 3] / 255 * (1 - al), all = al + under;
-      for (let j = 0; j < 3; j++) out[o + j] = (tex[i + j] * tint[j] * al + out[o + j] * under) / all;
-      out[o + 3] = 255 * all;
-    }
+// --- the pieces of the games' pictures drawn by the graphics card, at the screen's own pixels: a pixel of the game stays a sharp square wherever its piece goes (turned, made larger, between two others:
+// it moves smoothly); a piece half a pixel larger on each side, as the engine draws it: two that touch never part. A picture is a list of them (gfPiece, gfModel, gfSolid), drawn into a canvas (gfShow) ---
+const GF = { kept: new Map() }, GF_KEEP = 160;
+const GF_SHADERS = [[`#version 300 es
+layout(location=0) in vec4 m; layout(location=1) in vec2 at; layout(location=2) in vec4 cell; layout(location=3) in float alpha; uniform vec2 size; out vec2 t; flat out vec4 c; flat out float al;
+void main() { t = vec2(gl_VertexID & 1, gl_VertexID >> 1) * (cell.zw + 1.) - .5; c = cell; al = alpha; vec2 p = (m.xy * t.x + m.zw * t.y + at) / size * 2. - 1.; gl_Position = vec4(p.x, -p.y, 0., 1.); }`, `#version 300 es
+precision highp float; in vec2 t; flat in vec4 c; flat in float al; uniform sampler2D tex; uniform vec4 shape; out vec4 o;
+void main() { vec4 v = texelFetch(tex, ivec2(c.xy + clamp(floor(t), vec2(0.), c.zw - 1.)), 0); v.a *= al; o = vec4(mix(v.rgb, shape.rgb, shape.a) * v.a, v.a); }`], [`#version 300 es
+layout(location=0) in vec2 pos; layout(location=1) in vec2 uv; uniform vec2 size; uniform vec4 placed; out vec2 t;
+void main() { t = uv * placed.xy + placed.zw; vec2 p = pos / size * 2. - 1.; gl_Position = vec4(p.x, -p.y, 0., 1.); }`, `#version 300 es
+precision highp float; in vec2 t; uniform sampler2D tex; uniform vec4 shape; out vec4 o;
+void main() { vec2 s = vec2(textureSize(tex, 0)); vec4 v = texelFetch(tex, ivec2(min(fract(vec2(t.x, 1. - t.y)) * s, s - 1.)), 0) * shape; o = vec4(v.rgb * v.a, v.a); }`]];
+function gfGl() {
+  if (GF.gl === undefined) {
+    const cv = (GF.cv = document.createElement("canvas")), gl = (GF.gl = cv.getContext("webgl2", { antialias: false, depth: false, stencil: false }));
+    if (!gl) return null;
+    GF.programs = GF_SHADERS.map(([v, f]) => m4Program(gl, v, f)); GF.buf = gl.createBuffer(); GF.vao = gl.createVertexArray();
+    gl.bindVertexArray(GF.vao); gl.enable(gl.BLEND); gl.enable(gl.SCISSOR_TEST); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    cv.addEventListener("webglcontextlost", () => { GF.gl = undefined; GF.kept.clear(); }, { once: true });
   }
+  return GF.gl;
+}
+function gfTexture(gl, pic) {                                // (pic: a picture, or {w, h, data})
+  let x = GF.kept.get(pic);
+  GF.kept.delete(pic);
+  if (!x) {
+    x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    if (pic.data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, pic.w, pic.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pic.data); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+  }
+  GF.kept.set(pic, x);
+  for (const [old, y] of GF.kept) if (GF.kept.size > GF_KEEP) { gl.deleteTexture(y); GF.kept.delete(old); } else break;
+  return x;
+}
+// a piece of a picture (its cell: x, y, w, h; a, b, c, d, e, f: from the cell's pixels to the canvas's; glow: added)
+function gfPiece(list, pic, cell, a, b, c, d, e, f, alpha = 1, glow = 0) {
+  if (Math.abs(a * d - b * c) < 1e-9 || !alpha) return;
+  let last = list[list.length - 1];
+  if (!last || last.pic !== pic || last.glow !== glow || last.solid) list.push((last = { pic, glow, data: [] }));
+  last.data.push(a, b, c, d, e, f, ...cell, alpha);
+}
+// a frame of a model made of pieces, s pixels of the canvas one of its own, its corner at X, Y
+// (was, a: its pieces on their way from where they were in the frame before, 0 to 1: the same ones alone, none that jumps, turns at once or is mirrored)
+function gfBetween(p, q, a) {
+  if (!q || p[0] !== q[0] || p[1] !== q[1] || Math.abs(p[2] - q[2]) > 40 || Math.abs(p[3] - q[3]) > 40 || p[4] * q[4] <= 0 || p[5] * q[5] <= 0) return p;
+  const r = Math.atan2(Math.sin(p[6] - q[6]), Math.cos(p[6] - q[6]));
+  return Math.abs(r) > 1 ? p : p.map((v, k) => (k === 6 ? q[6] + r * a : k > 1 ? q[k] + (v - q[k]) * a : v));
+}
+function gfModel(list, m, fi, s, X, Y, alpha = 1, was = fi, a = 1) {
+  const before = was !== fi && a < 1 ? m.frames[was].parts : null;
+  for (const [ci, fl, x, y, sx, sy, rot, al] of before ? m.frames[fi].parts.map((p, i) => gfBetween(p, before[i], a)) : m.frames[fi].parts) {
+    const [u, v, w, h, mx, my] = m.cells[ci], c = Math.cos(rot), n = Math.sin(rot), kx = sx * (fl & 0x10 ? -1 : 1), ky = sy * (fl & 0x20 ? -1 : 1);
+    gfPiece(list, m._atlas, [u, v, w, h], kx * c * s, kx * n * s, -ky * n * s, ky * c * s, X + (x - mx * kx * c + my * ky * n) * s, Y + (y - mx * kx * n - my * ky * c) * s, al * alpha, fl & 0x40);
+  }
+}
+// a 3D model's triangles, one over another, their texture repeated (solid: {w, h, data: RGBA rows from the top, uv, tri}; its color, 0 to 1; its texture's scale and offset; its corners: s pixels of the canvas one of xy's, from X, Y)
+function gfSolid(list, solid, color, placed, xy, s, X, Y) {
+  const data = new Float32Array(solid.tri.length * 4);
+  solid.tri.forEach((n, i) => data.set([X + xy[2 * n] * s, Y + xy[2 * n + 1] * s, solid.uv[2 * n], solid.uv[2 * n + 1]], 4 * i));
+  list.push({ solid, color, placed, data });
+}
+function gfShow(cv, W, H, list, shape) {                     // (shape: all of it of this colour)
+  const gl = gfGl(), g = cv.getContext("2d");
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } else g.clearRect(0, 0, W, H);
+  if (!list.length || !gl) return;
+  if (GF.cv.width < W || GF.cv.height < H) { GF.cv.width = Math.max(GF.cv.width, W); GF.cv.height = Math.max(GF.cv.height, H); }
+  const low = GF.cv.height - H;
+  gl.viewport(0, low, W, H); gl.scissor(0, low, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindBuffer(gl.ARRAY_BUFFER, GF.buf);
+  for (const { solid, pic, glow, data, color, placed } of list) {
+    const { p, u } = GF.programs[solid ? 1 : 0], cuts = solid ? [2, 2] : [4, 2, 4, 1], size = cuts.reduce((a, b) => a + b);
+    gl.useProgram(p); gl.uniform2f(u.size, W, H); gl.bindTexture(gl.TEXTURE_2D, gfTexture(gl, solid || pic));
+    gl.bufferData(gl.ARRAY_BUFFER, solid ? data : new Float32Array(data), gl.STREAM_DRAW);
+    for (const i of [2, 3]) gl.disableVertexAttribArray(i);
+    cuts.reduce((at, n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 4 * size, 4 * at); gl.vertexAttribDivisor(i, solid ? 0 : 1); return at + n; }, 0);
+    gl.blendFunc(gl.ONE, glow ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform4fv(u.shape, solid ? color : shape ? [...shape.map((v) => v / 255), 1] : [0, 0, 0, 0]);
+    if (solid) { gl.uniform4fv(u.placed, placed); gl.drawArrays(gl.TRIANGLES, 0, data.length / size); } else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / size);
+  }
+  g.drawImage(GF.cv, 0, 0, W, H, 0, 0, W, H);
 }
 // the pictures of a game's models (DQ IV's monsters: their textures), loaded before they are drawn
 async function glAtlases(data) {
@@ -137,16 +198,19 @@ function glDraw(cv, m, fi, dark) {
 }
 // The game's pictures pixel perfect: a model's frame drawn at the screen's own pixels, k pixels of the page a pixel of the game (a
 // whole number of the screen's where it is 1 or more: every pixel of the game as large as the others), the canvas sized with it,
-// without its scenery; made smaller: smoothed (kept: where its frames are kept once made)
+// without its scenery; one made of pieces: by the graphics card (gfModel); made smaller: smoothed (kept: where its frames are kept once made)
 const glSnap = (k) => { const d = devicePixelRatio || 1; return k * d >= 1 ? Math.floor(k * d + 1e-6) / d : k; };      // (k made a whole number of the screen's pixels)
 // (a zoom z made the nearest one at which a pixel of the game is a whole number of the screen's; one: how many of the page it takes at a zoom of 1)
 const glWhole = (z, one = 1) => { const k = z * one * (devicePixelRatio || 1); return k < 1 ? z : z * Math.round(k) / k; };
 // (the zoom the wheel asks, k times z: a notch: the next of those sizes; a pinch: freely, then, once left alone, the nearest one, never back to the one it began at)
 const glNotch = (k) => Math.abs(Math.log(k)) > 0.1, glWheeled = (z, k, one = 1) => (glNotch(k) ? glZoomStep(z, k - 1, one) : z * k);
 const glSettled = (z, from, one = 1) => { const w = glWhole(z, one); return Math.abs(w / from - 1) < 1e-3 && Math.abs(z / from - 1) > 0.03 ? glZoomStep(from, z - from, one) : w; };
-function glDrawAt(cv, m, fi, dark, k, kept = {}) {
+function glDrawAt(cv, m, fi, dark, k, kept = {}, was = fi, a = 1) {
   const f = m.frames[fi], dpr = devicePixelRatio || 1, s = glSnap(k) * dpr, g = cv.getContext("2d");
   const W = Math.max(1, Math.round(f.w * s)), H = Math.max(1, Math.round(f.h * s));
+  cv.classList.add("hd");
+  cv.style.width = W / dpr + "px"; cv.style.height = H / dpr + "px";
+  if (f.parts && s >= 1 && gfGl()) { const list = []; if (m._atlas) gfModel(list, m, fi, s, 0, 0, 1, was, a); gfShow(cv, W, H, list, dark ? GL_SHAPE : null); return; }
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } else g.clearRect(0, 0, W, H);
   g.imageSmoothingEnabled = s < 1; g.imageSmoothingQuality = "high";
   if (!kept[fi]) {
@@ -155,8 +219,6 @@ function glDrawAt(cv, m, fi, dark, k, kept = {}) {
     if (!m.atlas || m._atlas) kept[fi] = c;
     g.drawImage(c, 0, 0, W, H);
   } else g.drawImage(kept[fi], 0, 0, W, H);
-  cv.classList.add("hd");
-  cv.style.width = W / dpr + "px"; cv.style.height = H / dpr + "px";
 }
 // a picture (ImageData or canvas) at s pixels a pixel, its pixels kept sharp
 function glScaled(src, s) {
@@ -171,10 +233,11 @@ function glScaled(src, s) {
 // A player: a canvas, a model, the orientation shown, the animation playing (or none: its frame at rest). The
 // animation at rest loops.
 function glPlayer(cv, m) { return { cv, m, orient: m.front, anim: null, t0: 0 }; }
-const glPaint = (p, fi) => (p.k ? glDrawAt(p.cv, p.m, fi, false, p.k, (p.kept = p.kept || {})) : glDraw(p.cv, p.m, fi));     // (p.k: drawn pixel perfect at that size, glDrawAt)
+const glPaint = (p, fi) => (p.k ? glDrawAt(p.cv, p.m, fi, false, p.k, (p.kept = p.kept || {}), p.was, p.way) : glDraw(p.cv, p.m, fi));     // (p.k: drawn pixel perfect at that size, glDrawAt; p.was, p.way: gfBetween)
 function glPose(p) { glPaint(p, p.m.poses[p.orient] ?? 0); }
 function glRest(p) {                                          // (no animation at rest: its frame at rest)
   const anim = p.m.anims.find((a) => a.id === p.m.idle), step = anim && anim.steps.find((s) => s.orient === p.orient);
+  p.was = undefined;
   if (!step) { GL.players.delete(p); p.anim = null; glPose(p); return; }
   p.anim = anim; p.step = step; p.t0 = performance.now(); p.total = step.times.reduce((a, b) => a + b, 0); p.shown = -1;
   GL.players.add(p);
@@ -182,15 +245,17 @@ function glRest(p) {                                          // (no animation a
 }
 function glTick(now) {
   GL.raf = 0;
-  const fps = (GL.data && GL.data.fps) || 60;
+  const fps = (GL.data && GL.data.fps) || 60, from = performance.now();
   for (const p of [...GL.players]) {
     if (!p.cv.isConnected) { GL.players.delete(p); continue; }
-    let f = Math.floor((now - p.t0) / 1000 * fps), i = 0;
-    f %= p.total;
-    while (f >= p.step.times[i]) f -= p.step.times[i++];
-    const fi = p.step.frames[i];
-    if (fi !== p.shown) { p.shown = fi; glPaint(p, fi); }
+    const { times, frames } = p.step;
+    let f = Math.max(0, now - p.t0) / 1000 * fps % p.total, i = 0;
+    while (f >= times[i]) f -= times[i++];
+    const fi = frames[i], was = frames.at(i - 1), way = p.k && was !== fi && !GL.slow ? Math.min(1, f) : 1;      // (a pose reached in the time of a frame, as the screen shows it: smoothly)
+    if (fi !== p.shown || way !== p.way) { p.shown = fi; p.was = was; p.way = way; if (!p.off) glPaint(p, fi); }      // (off: drawn elsewhere meanwhile, fights.js ftPlay)
   }
+  GL.cost = (GL.cost || 0) * 0.95 + (performance.now() - from) * 0.05;
+  if (GL.cost > 6) GL.slow = true;                          // (a PC that takes long to draw them: a pose after another, nothing between two)
   if (GL.players.size && !GL.raf) GL.raf = requestAnimationFrame(glTick);
 }
 // (fewer animations: the frames still change, as the game's own)

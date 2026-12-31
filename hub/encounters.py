@@ -9,17 +9,21 @@ import struct
 from collections import Counter
 from itertools import product
 
+import numpy as np
+
 from translation import sources
 
 from . import gallery4, gallery56, maps4
 
 NONE = 1000                                                   # (an empty slot)
 # FormationId::setup: a form (28 bytes: + 0 a third group's chance and + 1 a fourth's, of 256, + 2 the weights of A to E, + 7 F to J's: a weight, the least, the most, + 0x16 K's to N's);
-# FormationId::getMonsterCountA_E: how many in a group of A to E (8 bytes: + 0 one more, so many times in + 2, three times at most, + 4 the chapter, + 5 the party's number, + 6 the most)
+# FormationId::getMonsterCountA_E: how many in a group of A to E (8 bytes: + 0 one more, so many times in 256, three times at most, + 4 the chapter, + 5 the party's number, + 6 the most)
 FORMS, COUNTS = (0xEC99C, 9, 28, 224532), (0xECA9C, 18, 8, 1670)
 WIDTHS = 0xFE204, 0xFE71C                                     # getMonsterWidthInt: a monster's row (+ 4 n + 2), its width (10 bytes a row)
 ROOM = 255                                                    # Encount::checkScreenOver: the widths of a battle's monsters together
 ANY_TIME = 8                                                  # (the form that does not follow the time of day)
+ALONE = 0x1C, 0x89                                            # (Encount::checkFiveGroup)
+LEAST = 1e-4                                                  # (a group that comes less often is left out)
 # CountDown: from START, a call takes 2 x (the zone's rate x the ground's >> 8), a dungeon's x 6 / 5; a call: 2 steps walked (Encount::execWalk: 16 pictures of the engine; a step: 8, PlayerStatus::walkNormal)
 START, RATES, GROUNDS = 0x1E00, (96, 160, 192, 256, 480, 576, 672, 768), (353, 102, 384, 640, 461, 256, 256, 307)
 GROUND_OF = {1: 6, 2: 5, 3: 2, 4: 7, 5: 3, 7: 6, 8: 1, 9: 1, 10: 4}      # (FieldPlayerManager::getLandType: a tile's kind -> its ground)
@@ -36,8 +40,20 @@ def _pick(weights):
     return out
 
 
-def _groups(slots, parties, form, number, limit, width, time):
-    """{((a monster, the least, the most), ...): the chance of that group}: a zone's, at a time of day ("d", "n", none)."""
+def _thinned(many, widths):
+    """As many of each group (a row a battle, a column a group) as fit on the screen (Encount::execThinning: one less of the largest, the last of them, again and again)."""
+    turn = 0
+    while len(over := np.flatnonzero(many @ widths > ROOM)) and turn < 99:
+        some = many[over]
+        most = some.max(1)
+        many[over, some.shape[1] - 1 - (some[:, ::-1] == most[:, None]).argmax(1)] -= (most > 1) | (turn >= 5)
+        turn += 1
+    return many
+
+
+def _groups(slots, parties, form, number, count, width, time):
+    """[[the chance of a group, [[a monster, the least, the most], ...], [[the chance that it comes in these numbers, [how many of each]], ...]], ...], the most likely first: a zone's, at a time of day
+    ("d", "n", none), for a party of a number of people (count: its row of COUNTS). Encount::brew draws the monsters, then how many come of each."""
     third, fourth = form[0], form[1]
     weights = [*form[2:7], *form[7:22:3], *form[22:26]]
     if number != ANY_TIME and time:
@@ -45,45 +61,61 @@ def _groups(slots, parties, form, number, limit, width, time):
             weights[i] = 0
     weights = [w if (slots[i] != NONE if i < 12 else parties[i - 12]) else 0 for i, w in enumerate(weights)]
     if not sum(weights):
-        return {}
-    out, first, more = Counter(), _pick(weights), _pick(weights[:5]) if sum(weights[:5]) else [0.0] * 5
+        return []
+    first, more = _pick(weights), _pick(weights[:5]) if sum(weights[:5]) else [0.0] * 5
     three, four = (third + 1) / 256 if third else 0.0, (fourth + 1) / 256 if fourth else 0.0
+    out = {}
 
-    def room(n, others):                                      # (Encount::execThinning: as many as fit on the screen)
-        return max(1, (ROOM - sum(width(m) for m in others)) // max(1, width(n)))
+    def add(group, chance):
+        """A battle of these ([a monster, how many], from left to right)."""
+        kinds = list(dict.fromkeys(m for m, n in group if n))
+        order, many = out.setdefault(tuple(sorted(kinds)), (kinds, Counter()))
+        many[tuple(sum(n for m, n in group if m == kind) for kind in order)] += chance
 
-    def add(kinds, chance):
-        """A battle of these groups of A to E."""
-        many = Counter(slots[i] for i in kinds)
-        out[tuple(sorted((n, min(g, most), most) for n, g in many.items() for most in [min(g * limit, room(n, [m for m, k in many.items() if m != n for _ in range(k)]))]))] += chance
-    for i in range(5):
-        for j in range(5):
-            two = first[i] * more[j]
-            if not two:
-                continue
-            add((i, j), two * (1 - three))
-            for k in range(5) if three else ():
-                add((i, j, k), two * three * more[k] * (1 - four))
-                for m in range(5) if four else ():
-                    add((i, j, k, m), two * three * more[k] * four * more[m])
-    for i in range(5, 10):
-        if first[i]:
-            least, most = form[7 + 3 * (i - 5) + 1], form[7 + 3 * (i - 5) + 2]
-            most = min(most, room(slots[i], ()))
-            out[((slots[i], min(least, most), most),)] += first[i]
+    # (one of A to E, then one more each time it is under + 0 of 256, three times: getMonsterCountA_E; + 6 at most)
+    again, size = count[0] / 256, Counter()
+    for n, p in enumerate((1 - again, again * (1 - again), again ** 2 * (1 - again), again ** 3), 1):
+        size[min(n, count[6])] += p
+    numbers = [(np.array(list(product(size, repeat=n))), np.array(list(product(size.values(), repeat=n))).prod(1)) for n in range(5)]
+    codes, chances = [], []
+
+    def mixed(kinds, chance):
+        """These groups of A to E, each its own number of monsters."""
+        if not chance:
+            return
+        many = _thinned(numbers[len(kinds)][0].copy(), np.array([width(slots[i]) for i in kinds]))
+        for g, i in enumerate(kinds) if len(kinds) > 2 else ():      # (Encount::checkFiveGroup: these two come alone in three groups)
+            if slots[i] in ALONE:
+                many[:, g] = np.where(many[:, 2] > 0, np.minimum(many[:, g], 1), many[:, g])
+        codes.append(many @ (1 << 6 * np.array(kinds)))
+        chances.append(chance * numbers[len(kinds)][1])
+    for i, j in product(range(5), repeat=2):
+        two = first[i] * more[j]
+        mixed((i, j), two * (1 - three))
+        for k in range(5) if two and three else ():
+            mixed((i, j, k), two * three * more[k] * (1 - four))
+            for m in range(5) if four else ():
+                mixed((i, j, k, m), two * three * more[k] * four * more[m])
+    if codes:
+        found, at = np.unique(np.concatenate(codes), return_inverse=True)
+        for code, chance in zip(found.tolist(), np.bincount(at, np.concatenate(chances)).tolist()):
+            add([(slots[i], code >> 6 * i & 63) for i in range(5)], chance)
+    for i in range(5, 10) if any(first[5:10]) else ():
+        least, most = form[7 + 3 * (i - 5) + 1], form[7 + 3 * (i - 5) + 2]
+        for n in range(least, most + 1) if first[i] else ():
+            add(_thin([[slots[i], n]], width), first[i] / (most - least + 1))
     for j in range(5) if first[10] else ():
-        n = min(limit, room(slots[j], (slots[10],)))
-        if more[j]:
-            out[tuple(sorted([(slots[10], 1, 1), (slots[j], min(3, n), n)]))] += first[10] * more[j]
+        for n in range(3, 8) if more[j] else ():
+            add(_thin([[slots[10], 1], [slots[j], min(n, count[6])]], width), first[10] * more[j] / 5)
     if first[11]:
-        out[((slots[11], 1, 1),)] += first[11]
+        add([[slots[11], 1]], first[11])
     for i in (12, 13):
-        if first[i]:
-            party = {}
-            for n, least, most in parties[i - 12]:            # (the same monster twice: together)
-                party[n] = [a + b for a, b in zip(party.get(n, (0, 0)), (least, most))]
-            out[tuple(sorted((n, a, max(a, min(b, room(n, [m for m, (k, _) in party.items() if m != n for _ in range(k)])))) for n, (a, b) in party.items()))] += first[i]
-    return out
+        party = list(product(*(range(least, most + 1) for _, least, most in parties[i - 12]))) if first[i] else []
+        for some in party:
+            add(_thin([[m, n] for (m, _, _), n in zip(parties[i - 12], some)], width), first[i] / len(party))
+    groups = [(sum(many.values()), order, sorted(many.items(), key=lambda x: (-x[1], x[0]))) for order, many in out.values()]
+    return [[round(p, 4), [[m, min(n[i] for n, _ in many), max(n[i] for n, _ in many)] for i, m in enumerate(order)], [[round(q / p, 4), list(n)] for k, (n, q) in enumerate(many) if not k or q >= LEAST]]
+            for p, order, many in sorted(groups, key=lambda g: (-g[0], sorted(g[1])))]
 
 
 def _steps(rate, ground):
@@ -105,14 +137,13 @@ def _near(key, world, squares):
 
 def dq4(key):
     """{zones: [{id, level, ch: the chapters, world and squares ({a table: [[x, y], 16 x 16 tiles]}, none: everywhere), or maps; near: the places it is around; walk: {a ground, "" in a dungeon: how many steps
-    from a battle to the next}, scenes: its battles' sceneries, by: {"d", "n" or "a" (any time): [[its chance, [[a monster, the least, the most]]]], the most likely first}}],
+    from a battle to the next}, scenes: its battles' sceneries, by: {"d", "n" or "a" (any time): _groups()}}],
     tables: [the chapters of each], widths: {a monster: the room it takes in a battle, in pixels of the game}}."""
-    import numpy as np
     lib = gallery4._library(key, gallery4._dq456_files(key)[1])
     rows, special = gallery4._dq4_table(lib, "encount"), gallery4._dq4_table(lib, "special")
     forms, counts = (gallery4._table_at(lib, t) for t in (FORMS, COUNTS))
     width = lambda n: struct.unpack_from("<h", lib, WIDTHS[1] + 10 * struct.unpack_from("<h", lib, WIDTHS[0] + 4 * n + 2)[0])[0]      # noqa: E731
-    most = lambda ch: max((c[6] for c in counts if c[4] in {min(x, 5) for x in ch}), default=1)      # noqa: E731
+    whole = lambda ch: max((c for c in counts if c[4] in {min(x, 5) for x in ch}), key=lambda c: (c[6], c[0]))      # noqa: E731  (a whole party's: the most come)
     zones, scenes = {}, gallery4._dq4_field()
 
     def grounds(n):
@@ -152,19 +183,18 @@ def dq4(key):
         r = rows[z["row"]]
         slots, number = struct.unpack_from("<12H", r, 2), r[0x20]
         parties = [[(m, a, b) for m, a, b in struct.iter_unpack("<3H", special[p][2:26]) if m not in (0, NONE) and b] if p else [] for p in struct.unpack_from("<2H", r, 26)]
-        by = {time: _groups(slots, parties, forms[number], number, most(z["ch"]), width, time if "world" in z else None) for time in ("d", "n")}
+        by = {time: _groups(slots, parties, forms[number], number, whole(z["ch"]), width, time if "world" in z else None) for time in ("d", "n")}
         by = {"a": by["d"]} if by["d"] == by["n"] else by
         if not any(by.values()):
             continue
-        in_order = lambda g: [[round(p, 4), [list(x) for x in m]] for m, p in sorted(g.items(), key=lambda v: (-v[1], v[0])) if p > 0]      # noqa: E731
         kept = {k: z[k] for k in ("id", "world", "maps") if k in z}
-        out.append({**kept, "ch": sorted(z["ch"]), "level": r[0x1E], "music": r[0], "by": {t: in_order(g) for t, g in by.items()},
+        out.append({**kept, "ch": sorted(z["ch"]), "level": r[0x1E], "music": r[0], "by": by,
                     "squares": {t: sorted(on) for t, on in z.get("squares", {}).items()}, "near": _near(key, z["world"], z["squares"]) if z.get("squares") else [],
                     "walk": {LANDS.get(a, ""): _steps(r[0x1F], GROUND_OF.get(a, 0)) for a in sorted(z["on"])},
                     "scenes": {l: "btl_" + l if "btl_" + l in scenes[z["row"]] else max(scenes[z["row"]], key=scenes[z["row"]].get) for a in z["on"] for l in [LANDS[a]]} if "world" in z
                     else {"": s for s in sorted({floor.get(m) for m in z["maps"]} - {None}, reverse=True)}})
     out.sort(key=lambda z: ("maps" in z, z.get("world", 0), "se" in z["walk"], z["ch"][:1 if "maps" in z else None], z["level"], z["id"]))
-    return {"zones": out, "tables": [ch for _, ch in TILES], "widths": {n: width(n) for z in out for groups in z["by"].values() for _, group in groups for n, _, _ in group}}, width
+    return {"zones": out, "tables": [ch for _, ch in TILES], "widths": {n: width(n) for z in out for groups in z["by"].values() for _, group, *_ in groups for n, _, _ in group}}, width
 
 
 # --- DQ V and VI (btl::EncountData): a row (encount_data) of ten monsters, A to J (+ 2), a special party (+ 0xc: encount_special), its level (+ 0xd), its rate (+ 0xf, 3 bits from
@@ -211,18 +241,16 @@ def _filled(chances, most, places):
 
 
 def _groups56(r, party, shift, width):
-    """_groups() of a row of DQ V or VI."""
+    """{((a monster, how many), ...): the chance of that group}: a row's of DQ V or VI, which draws its monsters one at a time."""
     slots, weights = r[2:12], [r[0x10 + i // 2] >> 3 * (i % 2) & 7 for i in range(11)]
     many = [MANY[c] for c in (r[0x15] >> 3 & 15, *(r[0x16 + i // 2] >> 4 * (i % 2) & 15 for i in range(9)))]
-    total, out = sum(weights), {}
+    total, out = sum(weights), Counter()
 
     def add(groups, chance):
         got = {}
         for m, n in _thin([list(x) for x in groups], width):
             got[m] = got.get(m, 0) + n
-        key = tuple(sorted(got))
-        p, low, high = out.get(key, (0, got, got))
-        out[key] = p + chance, {m: min(low[m], n) for m, n in got.items()}, {m: max(high[m], n) for m, n in got.items()}
+        out[tuple(got.items())] += chance
     if not total:
         return {}
     for i in range(5, 10):
@@ -242,14 +270,14 @@ def _groups56(r, party, shift, width):
                 for groups, p in _filled(chances, most, places).items() if w else ():
                     split = [(slots[i], k) for i, n in groups for k in [most[i]] * (n // most[i]) + [n % most[i]] if k]
                     add(split, share * w / sum(how) * p)
-    return {tuple((m, low[m], high[m]) for m in key): p for key, (p, low, high) in out.items()}
+    return out
 
 
 def fights(key, zones):
     """The monsters of rows that always send the same ones ([[a monster, how many]] each: an arena's)."""
     rows, special = gallery56.rows(key, "encount_data"), gallery56.rows(key, "encount_special")
     teams = [_groups56(rows[z], special[rows[z][0xC]], GROUPS[gallery56.V_GAMES[key]], lambda m: 0) for z in zones]
-    return [[[m, most] for m, _, most in max(team, key=team.get)] for team in teams]
+    return [[list(x) for x in max(team, key=team.get)] for team in teams]
 
 
 def dq56(key):
@@ -296,7 +324,7 @@ def dq56(key):
             continue
         loss = lambda kind: RATES56[r[0xF] >> 4 & 7] * GROUNDS56[GROUND_OF56[v][kind - 1] if kind else -1] >> 8      # noqa: E731, B023
         land = lambda kind: "se" if gallery56.LANDS[v][0].get(kind) == "btl_se" else LANDS.get(kind, "")      # noqa: E731
-        order = lambda g: [[round(p, 4), [list(m) for m in group]] for group, p in sorted(g.items(), key=lambda i: (-i[1], i[0])) if p > 0]      # noqa: E731
+        order = lambda g: [[round(p, 4), [[m, many, many] for m, many in group]] for group, p in sorted(g.items(), key=lambda i: (-i[1], i[0])) if p >= LEAST]      # noqa: E731
         out.append({**{k: x[k] for k in ("id", "world", "maps") if k in x}, "ch": sorted(x["ch"]), "level": r[0xD], "music": r[0], "by": {t: order(g) for t, g in by.items()},
                     "squares": {t: sorted(on) for t, on in x.get("squares", {}).items()}, "near": _near(key, n, x["squares"]) if n is not None else [],
                     "walk": {land(a): round(2 * (START / (2 * loss(a)) + 1)) for a in sorted(x["on"])},
@@ -402,7 +430,7 @@ def dated(key, found, groups):
     of, now, step = {m["id"]: {int(n): s for n, s in g["story"].items()} for g in groups for m in g["maps"]}, 1, 0
     wild = {}
     for z in zones:
-        for n in {n for by in z["by"].values() for _, group in by for n, _, _ in group} if z["ch"] else ():
+        for n in {n for by in z["by"].values() for _, group, *_ in by for n, _, _ in group} if z["ch"] else ():
             wild[n] = min(wild.get(n, 99), z["ch"][0])
     for f in fights:
         steps = {n: s for m in f["maps"] for n, s in of.get(m, {}).items()}

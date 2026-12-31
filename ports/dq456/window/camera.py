@@ -1,6 +1,6 @@
-"""Camera: town camera (the game's, which the player rotates with the GAME's camera buttons), world map, battle and title cameras, sprite edge correction. The player only adjusts the rotation (left / right arrows, wheel click):
-no more zoom, tilt, centering or height smoothing (removed), no more camera acceleration and no more rotation done by the viewer alongside the game: it is the game's, as on mobile."""
-import math, os
+"""Camera: town camera (the game's, which the player rotates with the GAME's camera buttons), world map, battle and title cameras, sprite edge correction. The player only adjusts the rotation and the zoom (left / right arrows, wheel click):
+no more tilt, centering or height smoothing (removed), no more camera acceleration and no more rotation done by the viewer alongside the game: it is the game's, as on mobile."""
+import math, os, time
 import numpy as np
 import pyglet
 from ports.dq456.window import inputs as EN
@@ -8,11 +8,14 @@ from ports.dq456.menus import hud_mobile as HM
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.window.constants import (ASPECT_PORTRAIT, ORTHO_HALF_WIDTH, LOOK_DOWN_DEFAULT, CAM_DRAG_MAX, CAM_DRAG_STEP, TITLE_MAP, CB_DEC_Z, CB_SCENERY_SCALE,
     CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_YOFFSET, CH_SCALE, CH_PX, CH_PHONE_SHORT, FIELD_SCALE_BALLOON, EDGE_CORRECTION_DEFAULT, DIST_ADJ_TOWN, TOWN_FOV_DEFAULT, MODE_PP, TOWN_FAR, TOWN_NEAR, ENDING_CHAPTER, ENDING_FRAMING)
-from ports.dq456.render.pixel_layer import WholeSize
+from ports.dq456.render.whole_size import WholeSize
 from ports.dq456.window.helpers import camera_free, matrix, portrait_base_height, rot_unity, whole_pixels
 
 
 FAR_CHARACTER, NEAR_CHARACTER = 0.6, 1.6          # ("Pixel perfect") a character this much smaller or larger than those where the camera looks no longer keeps their size
+
+
+ZOOM_PACE = 12.0                                   # (a change of the zoom: the share of the way left to go, a second)
 
 
 class CameraMixin:
@@ -22,20 +25,36 @@ class CameraMixin:
         """World map, like the game's Field.Init / Field.SetPosition: orthographic top-down camera (Rotate(90, 0, 0)), centered on the point given by the engine
         (in pixels, 16 per tile). The top of the screen is north (-Z), east is on the right. Visible area = the phone's (16 tiles across, 28.4 up in portrait), its two sides swapped in landscape (16:9: 28.4 tiles across,
         16 up; see helpers.portrait_base_height) x game scale (balloon, packet 30). As on the phone, the world map's zoom is not the towns' (the hero 13 % of the height here, 14.6 % in a
-        town: cancels). The camera is the game's: no player setting."""
-        cx, cz = (e.field['cam'] if e.field and e.field['cam'] else (0.0, 0.0))
-        dh = CH_PHONE_SHORT * portrait_base_height(aspect) / 2 * float(getattr(e, 'field_scale', 1.0)); dl = dh * aspect          # same field for all shaders; game scale (balloon: up to 1.25, Field.SetScale: orthographicSize x scale)
-        if self.mode == MODE_PP:                                                # pixel perfect: a map pixel a whole number of the screen's (also at the balloon's height; between the two, as it rises), camera on a map pixel, hero at its exact size (24 x 32 map pixels)
-            H = (getattr(self, '_scene_viewport', None) or (0, self.height))[1]; one = H / (CH_PHONE_SHORT * portrait_base_height(aspect) * CH_PX)
+        town: cancels). The camera is the game's, but for the player's "Zoom level" (_follow_zoom)."""
+        cx, cz = (e.field['cam'] if e.field and e.field['cam'] else (0.0, 0.0)); base = CameraMixin._phone_shown(self, aspect)
+        dh = CH_PHONE_SHORT * base / 2 * float(getattr(e, 'field_scale', 1.0)); dl = dh * aspect          # same field for all shaders; game scale (balloon: up to 1.25, Field.SetScale: orthographicSize x scale)
+        if self.mode == MODE_PP:                                                # pixel perfect: a map pixel a whole number of the screen's (also at the balloon's height; between the two, as it rises), camera on a pixel of the screen, hero at its exact size (24 x 32 map pixels)
+            H = (getattr(self, '_scene_viewport', None) or (0, self.height))[1]; one = H / (CH_PHONE_SHORT * base * CH_PX)
             low, high = max(1, round(one)), max(1, round(one / FIELD_SCALE_BALLOON)); up = min(max((float(getattr(e, 'field_scale', 1.0)) - 1) / (FIELD_SCALE_BALLOON - 1), 0.0), 1.0)
-            dh = H / (2 * CH_PX * (low + (high - low) * up)); dl = dh * aspect
-            cx, cz = whole_pixels(cx) / CH_PX, whole_pixels(cz) / CH_PX; ui_scale = 1.0
+            self.field_pixel = low + (high - low) * up; dh = H / (2 * CH_PX * self.field_pixel); dl = dh * aspect
+            cx, cz = whole_pixels(cx, self.field_pixel) / CH_PX, whole_pixels(cz, self.field_pixel) / CH_PX; ui_scale = 1.0
         else: cx, cz = cx / CH_PX, cz / CH_PX; ui_scale = CH_SCALE
         self._field_view = (cx, cz, dl, dh)                                      # (the world map camera is not adjustable: neither angle nor rotation)
         M = np.zeros((4, 4)); M[0, 0] = 1 / dl; M[0, 3] = -cx / dl
         M[1, 2] = -1 / dh; M[1, 3] = cz / dh                                            # screen y = -(z - cz) / dh
         M[2, 1] = -1 / 100.0; M[3, 3] = 1.0                                             # depth: the height (top view)
         return M, np.array([1.0, 0.0, 0.0]), 24 / CH_PX * ui_scale, 32 / CH_PX * ui_scale
+
+    field_pixel = 1                   # ("Pixel perfect") how many pixels of the screen one of the world map's takes
+    zoom_now = 1.0                    # the player's "Zoom level", as it is shown: 1 where the game frames its picture itself
+    _zoom_place, _zoom_time = None, 0.0
+
+    def _follow_zoom(self, e):
+        """Once a displayed frame: the zoom goes to the one chosen where the player walks (a town, a dungeon, the world map), to the game's own in the pictures it frames itself (the title, its scenes with a
+        camera of their own, the casino's tables, the bestiary, the mini-games); at once in another place, else smoothly."""
+        walked = e.part == ENGINE.PART_FIELD or (e.part == ENGINE.PART_TOWN and not self._whole_phone_height(e) and not camera_free(e) and self._event_view(e) is None and not self._endroll_up())
+        goal = float(self.reg['zoom_level']) if walked else 1.0; place = (e.part, e.game_map); near = abs(goal - self.zoom_now) < 0.01
+        now = time.perf_counter(); part = 1 - math.exp(-ZOOM_PACE * min(0.1, now - self._zoom_time)); self._zoom_time = now
+        self.zoom_now = goal if near or place != self._zoom_place else self.zoom_now + (goal - self.zoom_now) * part; self._zoom_place = place
+
+    def _phone_shown(self, aspect):
+        """How many short sides of the phone the window's height shows (helpers.portrait_base_height), the player's zoom counted."""
+        return portrait_base_height(aspect) / getattr(self, 'zoom_now', 1.0)
 
     def _drivable_camera(self):
         """Are the game's camera buttons (left / right arrows, wheel click) sent to the engine? Free field of a town, dungeon or tower: not the world map, not the title screen, not a message, a menu, a map or an effect.
@@ -167,7 +186,7 @@ class CameraMixin:
 
     def _town_camera(self, e, aspect):
         """Town camera as in Unity (SceneCamera.Update, mode with target): LookAt(position, target), pitch - lookDownAdjust, then advance by distanceAdjust along the axis. The game's: position, target,
-        field, vertical offset and rotation sent by the engine, without the viewer's zoom, tilt, centering on the hero or height smoothing (TownCamera::execute follows the player and clamps its target to the map edges).
+        field, vertical offset and rotation sent by the engine, with the player's "Zoom level" (_follow_zoom), without the viewer's tilt, centering on the hero or height smoothing (TownCamera::execute follows the player and clamps its target to the map edges).
         The rotation the player gives it is also the game's (camera buttons sent to the engine): position and target already have it, nothing is added here, and the game picks it up in its scenes as on mobile.
         Projection: the original fixes the HORIZONTAL field (fov x 4/3) of its portrait screen (0.5625), i.e. the short side of what the phone shows. in landscape 16:9 the window shows the phone's
         two sides swapped (its short side up, its long side across); other shapes keep that base whole (helpers.portrait_base_height); a portrait window shows exactly the phone's image. The title screen keeps
@@ -179,7 +198,7 @@ class CameraMixin:
         raise_deg, fov_end = CameraMixin._ending_framing(self, e, aspect)          # (called on the class: the tests' stand-ins of the window only have _town_camera)
         fov_h = math.radians((e.cam_fov if e.cam_fov is not None else (fov_end or TOWN_FOV_DEFAULT)) * 4.0 / 3.0)
         whole = CameraMixin._whole_phone_height(self, e)
-        th_v = math.tan(fov_h / 2) * (1.0 / ASPECT_PORTRAIT if whole else portrait_base_height(aspect))          # tangent of the vertical half field of view of the window
+        th_v = math.tan(fov_h / 2) * (1.0 / ASPECT_PORTRAIT if whole else CameraMixin._phone_shown(self, aspect))          # tangent of the vertical half field of view of the window
         if event is not None: pos, fw, topmost = event                  # camera movement of the map (FldObject.update_emv): it replaces the engine's camera
         elif free and e.cam_rot is not None:                         # free camera (packet 11, bit 7): position + angles, as in battle
             R = self._rot_camera(e); fw = R @ np.array([0.0, 0.0, 1.0]); topmost = R @ np.array([0.0, 1.0, 0.0])

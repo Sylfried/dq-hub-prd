@@ -167,6 +167,12 @@ class Api:
                         quietly(project.levels, k)
             with self.work:
                 quietly(self.workshop.check_counts, game, mine)
+        for key in gallery4.DQ456_GALLERY:                       # (all that their battles play, recorded once and for all: a long time, one at a time, between the page's calls, never beside a game)
+            for name in quietly(gallery.views, key, mine) or ():
+                self.idle()
+                while games.playing():
+                    time.sleep(2)
+                quietly(gallery.view, key, name)
 
     def _add_files(self, job, **args):
         out = library.add_files(job, **args)
@@ -369,7 +375,8 @@ class Api:
             return progress.seen(**args)
         if name == "progress_saves":
             return progress.saves(**args)
-
+        if name == "progress_standing":
+            return progress.standing(**args)
         if name == "progress_stamp":
             return progress.stamp(**args)
         if name == "play_options":
@@ -588,10 +595,10 @@ def make_handler(api, token):
                     platform, game, name = path[9:].split("/")
                     if self._kept(f"{api.stamp}-{sources.games_stamp()}"):
                         return None
-                    data, ctype = gallery.picture(platform, game, name)
+                    data, ctype, gz = gallery.served(platform, game, name)
                 except Exception as e:
                     return self._send(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
-                return self._send(200, data, ctype)
+                return self._send(200, data, ctype, gz)
             if path.startswith("/gamefont/") and path.endswith(".ttf"):     # the font of a game (translation/gamefont.py)
                 game, _, kind = path[10:-4].rpartition("/")
                 try:

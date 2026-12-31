@@ -293,7 +293,7 @@ class FieldMixin:
             if r is None or not s['visible']: continue
             ox, bottom, w, h = r
             sc = s.get('scale', 1.0)                       # (Field.SetSymbolScale: the rings of the barrier of Nadiria grow from their top-left corner)
-            x0, z0 = (whole_pixels(s['x']) if self.mode == MODE_PP else s['x']) / CH_PX, (whole_pixels(s['y']) if self.mode == MODE_PP else s['y']) / CH_PX; x1, z1 = x0 + w * sc / CH_PX, z0 + h * sc / CH_PX       # flat on the map, like the tiles (drawn as seen from above)
+            x0, z0 = (whole_pixels(s['x'], self.field_pixel) if self.mode == MODE_PP else s['x']) / CH_PX, (whole_pixels(s['y'], self.field_pixel) if self.mode == MODE_PP else s['y']) / CH_PX; x1, z1 = x0 + w * sc / CH_PX, z0 + h * sc / CH_PX       # flat on the map, like the tiles (drawn as seen from above)
             q += [(x0, 0.02, z0), (x1, 0.02, z0), (x1, 0.02, z1), (x0, 0.02, z0), (x1, 0.02, z1), (x0, 0.02, z1)]
             u0, u1, v1, v0 = ox / ts, (ox + w) / ts, 1 - (bottom - h) / ts, 1 - bottom / ts
             uv += [(u0, v0), (u1, v0), (u1, v1), (u0, v0), (u1, v1), (u0, v1)]       # upside down in the atlas, like the tiles: the top of the map = the bottom of the image
@@ -301,7 +301,7 @@ class FieldMixin:
         if GM.profile().key == 'dq5':                                       # DQ V: the volcano's crater and smoke over the mountain's icon (Volcano, Custom/FieldVolcano: after the icons)
             for s in e.symbols.values():
                 if s['kind'] != VO.MOUNTAIN or not s['visible']: continue
-                x0, z0 = (whole_pixels(s['x']) if self.mode == MODE_PP else s['x']) / CH_PX, (whole_pixels(s['y']) if self.mode == MODE_PP else s['y']) / CH_PX
+                x0, z0 = (whole_pixels(s['x'], self.field_pixel) if self.mode == MODE_PP else s['x']) / CH_PX, (whole_pixels(s['y'], self.field_pixel) if self.mode == MODE_PP else s['y']) / CH_PX
                 sc = s.get('scale', 1.0)
                 for lx, lz, w, h, alpha, kind in VO.quads(self.engine.frames, CH_ICONS[VO.CRATER][2:], CH_ICONS[VO.SMOKE][2:]):
                     ox, bottom, rw, rh = CH_ICONS[kind]

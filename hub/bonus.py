@@ -218,19 +218,24 @@ def state(platform, game, lang="en-us"):
     beaten = lambda n: n in unlocked or n in unearned      # noqa: E731
     finished = beaten(FINISHED_OF.get(key, FINISHED))
     from . import medals
-    return {"achievements": items, "medals": medals.url(key), "earned": sum(a.POINTS.get(n, 0) for n in unlocked), "total": a.TOTAL, "finished": finished,
+    return {"achievements": items, "medals": medals.url(key), "earned": _earned(a, unlocked, official), "total": a.TOTAL, "finished": finished,
             "opened": [*(("achievements", "maps") if finished else ()), *(("jukebox",) if beaten(ULTIMATE_OF.get(key, FINISHED)) else ())],
             "official": official, "quiz_scores": _quiz_scores(hub), "points_name": POINTS_NAMES.get(key), "journal": journal(platform, game), "furthest": furthest(platform, game),
             "journal_texts": JOURNAL_TEXTS.get(key, "gl.journal"), "names": journal_names(key, lang) if key in JOURNAL_TEXTS else refs}
+
+
+def _earned(a, unlocked, official):
+    """The points of a game's achievements unlocked by playing; all of them once unlocked for good."""
+    return a.TOTAL if "achievements" in official else sum(a.POINTS.get(n, 0) for n in unlocked)
 
 
 def sp():
     """The SP (success points): the points of the achievements unlocked, every game's together. -> {earned, total, games: [{key, earned, total, done, count: its achievements unlocked, all of them}]}"""
     games = []
     for key in MODULES:
-        a, data = achievements(key), _port(key)
+        a, data, official = achievements(key), _port(key), _part(progress._hub(*key.split("/")), "official")
         unlocked = [n for n in (data.get("achievements") if isinstance(data.get("achievements"), dict) else {}) if n in a.POINTS]
-        games.append({"key": key, "earned": sum(a.POINTS[n] for n in unlocked), "total": a.TOTAL, "done": len(unlocked), "count": len(a.LIST)})
+        games.append({"key": key, "earned": _earned(a, unlocked, official), "total": a.TOTAL, "done": len(a.LIST) if "achievements" in official else len(unlocked), "count": len(a.LIST)})
     return {"earned": sum(g["earned"] for g in games), "total": sum(g["total"] for g in games), "games": games}
 
 
@@ -267,7 +272,7 @@ def _adventure_log(platform, game, adventure):
 def journal(platform, game, adventure=None):
     """{adventure: its id (`adventure`, else the one played last) or None, steps: [{id, done, at (when, or None: before the
     port kept it), passed, ch: its chapter (0: a game without any)}], next: the next step's id or None (the quest accomplished)} of a game with
-    a journal (JOURNALS), else None."""
+    a journal (JOURNALS), else None. Unlocked for good: every step done."""
     key = f"{platform}/{game}"
     steps = JOURNALS.get(key)
     if not steps:
@@ -298,9 +303,9 @@ def journal(platform, game, adventure=None):
             return min((t for t in map(when, c[1:]) if t is not None), default=None)
         t = met(c) and times.get(f"flags.{c[1]}.{c[2]}" if c[0] == "flag" else f"{'maps' if c[0] == 'map' else c[0]}.{c[1]}")
         return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
-    out, upcoming = [], None
+    out, upcoming, given = [], None, "journal" in _part(progress._hub(platform, game), "official")          # (given: unlocked for good)
     for name, done, until in steps:
-        d = met(done)
+        d = met(done) or given
         passed = not d and until is not None and met(until)
         out.append({"id": name, "done": d, "at": when(done) if d else None, "passed": passed, "ch": until[1][1] - 1 if key in JOURNAL_TEXTS else 0})      # (its chapter: the one before the one that passes it, _story)
         if upcoming is None and not d and not passed:
@@ -367,8 +372,8 @@ UNLOCKS = ("achievements", "journal", "maps", "jukebox", "allies", "skills", "it
 
 
 def unlock(platform, game, tab=None):
-    """A part of a game (none: all of them) unlocked for good by its button, as if the game had given it: noted in the hub's own file (the port's keeps
-    what was played alone), until the reset. -> state()."""
+    """A part of a game (none: all of them) unlocked for good by its button, as if the game had given it (the points, the journal's steps, the highest levels
+    too): noted in the hub's own file (the port's keeps what was played alone), until the reset. -> state()."""
     if f"{platform}/{game}" not in MODULES or tab not in (None, *UNLOCKS):
         raise LookupError(tab or game)
     data = progress._hub(platform, game)

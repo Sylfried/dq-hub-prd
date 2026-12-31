@@ -8,7 +8,9 @@
 // (hub/gallery.py: zones; their frames shown, those side by side to the same place one) open the map they lead to, in
 // the middle of the sight the place where they lead; on the world only, under each entrance, the name of where it
 // leads in the game's window and font. Each map drawn once (its blocks in the palette of its kind). ---
-const GL_MAP_Z = 2;                                         // the maps' 100 %
+const glMapOne = ([w, h]) => glWhole(Math.min(w / 256, h / 240));      // the maps' 100 % in a sight w x h: the console's picture whole in it
+// (GL.mapZoom: how near the maps are seen, 1: 100 %: the same from one to another)
+const glMapNear = (room) => glWhole(glMapOne(room) * (GL.mapZoom || 1));
 // the lands not explored: a colour of the theme; the maps (the Groups' too) drawn again when it changes (app.js applyTheme)
 const glVeil = () => (GL.veil = getComputedStyle($("gl-grid")).getPropertyValue("--surface2").trim());
 function glRetint() { const was = GL.veil; if (was && $("gl-grid") && ["maps", "groups"].includes(GL.kind) && GL.dataKey === GL.key + "|" + LANG && glVeil() !== was) glCards(false); }
@@ -55,7 +57,7 @@ function glMapCanvas(m, inside, clear) {
 // the map's music: jukebox.js jbMini), beside it the stage where the map shows; both kept from one map to the next ---
 const GL_SITE_ICONS = { town: "M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5", castle: "M4 21V8h3v3h3V6h4v5h3V8h3v13zM10 21v-5h4v5", cave: "M3 20c0-9 4-15 9-15s9 6 9 15zM9 20c0-4 1-6 3-6s3 2 3 6",
   tower: "M8 21V8l4-5 4 5v13zM6 21h12M12 11v3", place: "M12 21c4.500-4.500 7-8 7-11.500a7 7 0 1 0-14 0C5 13 7.500 16.500 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z" };
-const GL_SITE_HEADS = { town: "gl.site.towns", castle: "gl.site.towns", cave: "gl.site.caves", tower: "gl.site.caves", place: "gl.site.others" }, GL_TAKES = ["chest", "jar", "drawer", "ground", "other"], GL_CHEST = 12;      // (Dragon Warrior's chest: its block)
+const GL_SITE_HEADS = { town: "gl.site.towns", castle: "gl.site.towns", cave: "gl.site.caves", tower: "gl.site.caves", place: "gl.site.others" }, GL_TAKES = ["chest", "jar", "drawer", "ground", "other"], GL_CHEST = 12, GL_BRICK = 4;      // (Dragon Warrior's chest: its block)
 function glStage() {
   if (!$("gl-stage")) $("gl-grid").innerHTML = `<aside class="panel mpside" id="gl-side" aria-label="${esc(t("gl.maps.go"))}"><div class="mptop"></div>
     <input type="search" class="inp" placeholder="${esc(t("gl.site.find"))}" aria-label="${esc(t("gl.site.find"))}" hidden><div class="mplist"></div><section class="mphold"></section><div id="gl-mapmusic"></div></aside><div class="panel mpstage" id="gl-stage"></div>`;
@@ -90,10 +92,23 @@ function glMapSide({ menus, sites, here, at, go }) {
   if (on && moved && (on.offsetTop < y || on.offsetTop + on.offsetHeight > y + list.clientHeight)) list.scrollTop = on.offsetTop - list.clientHeight / 2;
   const kinds = at ? Object.entries(at.have) : [];
   hold.hidden = !kinds.length;
-  hold.innerHTML = at ? `<h3 aria-level="2">${esc(at.name)}</h3><ul>${kinds.map(([k, n]) => `<li${free || n[0] < n[1] ? "" : ' class="taken"'}><i>${GL.data.maps4 ? `<img src="/gallery/${GL.key}/m4.take.${k}.png" alt="">` : ""}</i><span>${esc(t(k === "other" ? "side.fam.others" : "gl.take." + k))}</span><span class="jcount">${count(n)}</span></li>`).join("")}</ul>` : "";
-  if (!GL.data.maps4) hold.querySelectorAll("li > i").forEach((i) => i.append(glEdBlocks("dungeon").cvs[GL_CHEST]));
+  hold.innerHTML = at ? `<h3 aria-level="2">${esc(at.name)}</h3><ul>${kinds.map(([k, n]) => `<li${free || n[0] < n[1] ? "" : ' class="taken"'}><i>${k === "other" ? glIcon("M5 12h.01M12 12h.01M19 12h.01", 24) : GL.data.maps4 ? `<img src="/gallery/${GL.key}/m4.take.${k}.png" alt="">` : ""}</i><span>${esc(t(k === "other" ? "side.fam.others" : "gl.take." + k))}</span><span class="jcount">${count(n)}</span></li>`).join("")}</ul>` : "";
+  if (!GL.data.maps4) hold.querySelectorAll("li > i").forEach((i) => i.append(glAlone(GL_CHEST)));
   const focus = again && side.querySelector(again);
   if (focus) focus.focus({ preventScroll: true });
+}
+// a block that stands on the floor of a dungeon, by itself: without the floor's pixels around it
+function glAlone(block) {
+  const { cvs } = glEdBlocks("dungeon"), cv = document.createElement("canvas"), g = cv.getContext("2d"), n = (cv.width = cv.height = cvs[block].width), of = (c) => new Uint32Array(c.getContext("2d").getImageData(0, 0, n, n).data.buffer);
+  const px = of(cvs[block]), floor = of(cvs[GL_BRICK]), todo = Array.from({ length: n }, (_, i) => [i, i * n, (n - 1) * n + i, i * n + n - 1]).flat();
+  while (todo.length) {
+    const i = todo.pop();
+    if (!px[i] || px[i] !== floor[i]) continue;
+    px[i] = 0;
+    todo.push(...[i % n && i - 1, (i + 1) % n && i + 1, i - n, i + n].filter((k) => k > 0 && k < px.length));
+  }
+  g.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), n), 0, 0);
+  return cv;
 }
 // over the map: closer or farther (100 %: back to it), the magnifier (lens), back where it opens, then what the map adds (more)
 const GL_HOME_ICON = "M12 3v4M12 17v4M3 12h4M17 12h4M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z";
@@ -119,10 +134,7 @@ const glReached = () => new Set((GL.seen && GL.seen.story) || []);
 // the file shown: an adventure's id, or "free" (its menu; by default the latest save's adventure, Libre without one)
 // (Libre: open once the Dragonlord is defeated; until then an adventure's)
 function glFile() {
-  const S = GL.saves, list = glLogs(), libre = glEnded();
-  const want = GL.source && ((GL.source === "free" && libre) || list.some((a) => a.id === GL.source)) ? GL.source : null;
-  const id = want || (S && S.latest && list.some((a) => a.id === S.latest[0]) ? S.latest[0] : list.length ? list[0].id : "free");     // (a journal while there is one: Libre opened changes nothing)
-  const adventure = list.find((a) => a.id === id);
+  const adventure = GL.source === "free" && glEnded() ? null : glLogs().find((a) => a.id === GL.source) || glLog();     // (a journal while there is one: Libre opened changes nothing)
   return adventure ? { adventure, save: glLatestOf(adventure) } : null;
 }
 // (an adventure's log, its game mode named when it is not the enhanced game's: each mode its saves; its hero's
@@ -228,7 +240,7 @@ function glMapsSide(m) {
   const side = $("gl-side"), sel = side.querySelector(".glmsel"), file = side.querySelector(".glsave");
   sel.onchange = () => go(sel.value);
   if (file) file.onchange = () => {                          // (another file: its hero's map; Libre: the world)
-    GL.source = file.value; GL.walkKey = null; GL.opened = null;
+    glSource(file.value);
     const f = glFile(), at = f ? glMapByNumber(f.save.state.map) : glMapOf(GL.data.maps.start.map);
     GL.mapId = at ? at.id : GL.data.maps.groups[0].maps[0].id;
     GL.mapView = null; glShowMap(true);
@@ -347,13 +359,14 @@ const glMapName = (m) => (m.place ? (GL_PARTS[m.name] ? t("gl.mappart." + GL_PAR
 const GL_PLACES = ["mountain_cave", "garin_grave", "erdrick_cave"];
 const glPlaceName = (m) => (GL_PLACES.includes(m.name) ? m.place || t("gl.place." + m.name) : glMapName(m));
 const glMapOf = (id) => GL.data.maps.groups.flatMap((g) => g.maps).find((m) => m.id === id);
-// a sound effect, at once (decoded beforehand: an <audio> starts late), at the jukebox's volume -> its end; at once without sound
-async function glSound(id) {
+// a sound effect, at once (decoded beforehand: an <audio> starts late), at the jukebox's volume -> its end; at once without sound (heard: those under way, to be stopped)
+async function glSound(id, heard) {
   if (!id || JB.muted || !JB.vol) return;
   const buf = await glFetchSound(id);
   if (!buf) return;
   const ctx = jbAudio(), src = ctx.createBufferSource();
   src.buffer = buf; src.connect(JB.master);
+  if (heard) heard.add(src);
   await new Promise((ok) => { src.onended = ok; src.start(); });
 }
 // a jingle of the game: the map's music paused meanwhile, then on again (as the game does); done once it has ended
@@ -518,7 +531,7 @@ function glPrep(m) {
   const ids = new Set([M.talk, ...(M.zones[m.id] || []).map((z) => z.sound), ...(m.chests || []).map((c) => c.sound), ...(m.doors || []).map((d) => d.sound),
                        ...(M.triggers || []).filter((x) => x.map === m.id).map((x) => x.sound)].filter(Boolean));
   const heard = Promise.all([...[...ids].map(glFetchSound), m.music && glMusicOn() ? glMusicBuffer(m.music).catch(() => {}) : null]);
-  return Promise.all([glGameFontReady(), Promise.race([heard, new Promise((ok) => setTimeout(ok, 300))])]).then(() => GL.prepped.add(k));
+  return Promise.all([glGameFontReady(), atMost(heard, 300)]).then(() => GL.prepped.add(k));
 }
 // the map shown once ready (the one asked last); the first time, the page's placeholder meanwhile
 async function glShowMap(fresh, at, from) {
@@ -609,10 +622,10 @@ function glMaps(fresh, at, from) {
     lens.style.clipPath = `circle(${GL_LENS / v.z}px at ${(x - v.x) / v.z + 16}px ${(y - v.y) / v.z + 16}px)`;
   });
   const size = () => [box.clientWidth, box.clientHeight];
-  // the view: a point of the map at x + z * its place; the zoom from the whole map in sight (or 50 %) to 400 %
+  // the view: a point of the map at x + z * its place; the zoom from the whole map in sight (or 25 %) to 400 %
   const mw = m.w * 16, mh = m.h * 16;
   const fitZ = () => { const [vw, vh] = size(); return Math.min((vw - 40) / mw, (vh - 40) / mh); };
-  const zMin = () => Math.min(GL_MAP_Z / 2, fitZ()), zMax = GL_MAP_Z * 4;
+  const one = () => glMapOne(size()), zMin = () => Math.min(one() / 4, fitZ()), kept = (z) => Math.max(zMin(), Math.min(one() * 4, z));
   const show = () => {
     const v = GL.mapView, [vw, vh] = size(), cx = vw / 2, cy = vh / 2;
     // (no further than the game goes: its sight follows the hero, so its middle stays on a block of
@@ -621,7 +634,7 @@ function glMaps(fresh, at, from) {
     const d = devicePixelRatio || 1, x = Math.round(v.x * d) / d, y = Math.round(v.y * d) / d;       // (on the screen's own pixels)
     plane.style.transform = `translate(${x}px, ${y}px) scale(${v.z})`;
     box.style.backgroundPosition = `${x}px ${y}px`; box.style.backgroundSize = `${16 * v.z}px`;
-    zv.textContent = Math.round(v.z / glWhole(GL_MAP_Z) * 100) + " %";
+    zv.textContent = Math.round(v.z / one() * 100) + " %";
     labels.style.setProperty("--tagfs", Math.max(10, Math.min(16, 8 + 8 * v.z)) + "px");      // (the names smaller when the map is far)
     spots.forEach((s, i) => {
       const h = hots[i];
@@ -757,30 +770,30 @@ function glMaps(fresh, at, from) {
     };
     anim = requestAnimationFrame(step);
   };
-  // 100 %, a place of the map (in pixels of the game) in the middle of the sight; by default the hero,
+  // a place of the map (in pixels of the game) in the middle of the sight; by default the hero,
   // on his map; the world map: Tantegel; else the map's middle
   const homeAt = () => {
     if (me) return [me.x * 16 + 8, me.y * 16 + 8];
     const castle = world && hots.find((h) => (glMapOf(h.to[0]) || {}).number === GL_TANTEGEL);
     return castle ? [(castle.x + castle.w / 2) * 16, (castle.y + castle.h / 2) * 16] : [mw / 2, mh / 2];
   };
-  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = glWhole(GL_MAP_Z); go({ z, x: vw / 2 - z * px, y: vh / 2 - z * py }, smooth); };
+  const home = (smooth, px, py) => { if (px == null) [px, py] = homeAt(); const [vw, vh] = size(), z = kept(glMapNear([vw, vh])); go({ z, x: vw / 2 - z * px, y: vh / 2 - z * py }, smooth); };
   const zoomed = (z, px, py) => { const v = GL.mapView; return { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; };
   let still = 0, began = 0;                                 // (the zoom left alone: pixel perfect, glSettled)
   const zoomAt = (k, px, py) => {                           // (k times closer, toward a point: a wheel's notch smoothly, a pinch under the fingers)
-    const from = aim || GL.mapView.z, kept = (z) => Math.max(zMin(), Math.min(zMax, z));
+    const from = aim || GL.mapView.z, near = (z) => { GL.mapZoom = z / one(); return z; };
     if (!still) began = from;
     clearTimeout(still); still = 0;
-    if (glNotch(k)) { go(zoomed(kept(glWheeled(from, k)), px, py), true); return; }
+    if (glNotch(k)) { go(zoomed(near(kept(glWheeled(from, k))), px, py), true); return; }
     cancelAnimationFrame(anim);
-    GL.mapView = zoomed(aim = kept(from * k), px, py); show();
-    still = setTimeout(() => { still = 0; if (plane.isConnected) go(zoomed(kept(glSettled(aim, began)), px, py), true); }, 180);
+    GL.mapView = zoomed(aim = near(kept(from * k)), px, py); show();
+    still = setTimeout(() => { still = 0; if (plane.isConnected) go(zoomed(near(kept(glSettled(aim, began))), px, py), true); }, 180);
   };
   GL.mapPlace = (v) => { aim = 0; GL.mapView = { z: +v.z || 1, x: +v.x || 0, y: +v.y || 0 }; show(); };
-  const zoomTo = (z) => { const [vw, vh] = size(); clearTimeout(still); still = 0; go(zoomed(Math.max(zMin(), Math.min(zMax, z)), vw / 2, vh / 2), true); };      // (from the middle of the sight)
+  const zoomTo = (z) => { const [vw, vh] = size(); clearTimeout(still); still = 0; GL.mapZoom = kept(z) / one(); go(zoomed(kept(z), vw / 2, vh / 2), true); };      // (from the middle of the sight)
   box.querySelectorAll("[data-z]").forEach((b) => (b.onclick = () => zoomTo(glZoomStep(aim || GL.mapView.z, +b.dataset.z))));
-  zv.onclick = () => zoomTo(glWhole(GL_MAP_Z));
-  box.querySelector(".mphome").onclick = () => home(true);
+  zv.onclick = () => zoomTo(one());
+  box.querySelector(".mphome").onclick = () => { GL.mapZoom = 1; home(true); };
   // a change of maps as the game fades: every 4 frames the map, its characters and what is beyond
   // it darker by a step ($10 off each colour), to black; the next one back the same way; the frames, names and cards
   // hidden meanwhile
@@ -833,11 +846,15 @@ function glMaps(fresh, at, from) {
     return under(x, y) !== GL.mapInside ? [x, y] : null;
   };
   const goIn = (ev) => { if (fading || !roofAt(ev)) return false; GL.mapInside = !GL.mapInside; paint(); return true; };
-  // a place that leads elsewhere: its sound (the game's, as the jukebox plays it, at its volume), the map it leads to,
+  // a place that leads elsewhere: the files of the map it leads to, then its sound (the game's, as the jukebox plays it, at its volume), that map,
   // the place where it leads in the middle of the sight
   // (the hero there, facing as the game makes him face; hub/gallery.py zones)
   const leave = async ({ to, sound, d }) => {
     if (fading) return;
+    fading = true;
+    await busy(box, glPrep(glMapOf(to[0])));
+    fading = false;
+    if (GL.mapId !== m.id || !plane.isConnected) return;
     if (sound) glSound(sound);
     GL.mapLook = null;
     await fade(M.fade.out);
@@ -845,8 +862,7 @@ function glMaps(fresh, at, from) {
     // (a journal's hero stays where its save has him; Libre's goes there)
     if (!file && to[1] != null) Object.assign(W, { shown: true, held: null, map: to[0], x: to[1], y: to[2], d: d ?? 2 });
     GL.mapId = to[0]; GL.mapView = null; GL.fadeIn = !reduced();
-    await busy(box, glPrep(glMapOf(to[0])));                             // (in the black: the next map's files)
-    if (GL.mapId === to[0] && plane.isConnected) glMaps(true, to[1] != null ? [to[1], to[2]] : null, m.id);
+    glMaps(true, to[1] != null ? [to[1], to[2]] : null, m.id);
   };
   GL.mapGo = leave;                                         // (the list of the places at its left too)
   spots.forEach((s, i) => (s.onclick = () => leave(hots[i])));
@@ -956,7 +972,7 @@ function glWalker(m, c) {
     }
   };
   me.follow = () => {                                       // (the sight: it in the middle)
-    const v = GL.mapView || { z: GL_MAP_Z }, [vw, vh] = c.size();
+    const v = GL.mapView || { z: glMapNear(c.size()) }, [vw, vh] = c.size();
     GL.mapView = { z: v.z, x: vw / 2 - v.z * (me.x * 16 + me.mx + 8), y: vh / 2 - v.z * (me.y * 16 + me.my + 8) };
     c.show();
   };

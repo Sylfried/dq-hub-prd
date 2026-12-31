@@ -395,27 +395,35 @@ def holds(key, names):
     return {name: have for name, have in out.items() if have}
 
 
-TAKE_FINE, TAKE_LEAN = 32, 46.8                                # the pixels of the containers' textures for a step of the map; how much a town is seen from above (degrees)
+TAKE_FINE, TAKE_LEAN, TAKE_ICON = 32, 46.8, 40                 # the pixels of the containers' textures for a step of the map; how much a town is seen from above (degrees); how wide an icon is
 TAKE_FROM = {("mobile/dq5", "drawer"): "cef2c"}                 # a kind whose first one is not as most of them are: the map to take it from
 
 
-def container(key, kind):
-    """A kind of container (THINGS), as its game draws it: the first one of its maps by itself, seen as in a town (PNG, a pixel of its texture each, see-through around), drawn once; None without the port's maps."""
+def container(key, kind, icon=False):
+    """A kind of container (THINGS), as its game draws it: the first one of its maps by itself, seen as in a town (PNG, a pixel of its texture each, see-through around), or (icon) from its front, in the
+    middle of a square, the same for them all; drawn once; None without the port's maps."""
     import io
     import math
     import numpy as np
     from PIL import Image
-    f = gallery4._kept_folder(key) / f"{gallery4.TAKES}-{kind}.png"
+    f = gallery4._kept_folder(key) / f"{gallery4.TAKES}-{'icon-' * icon}{kind}.png"
     if f.is_file():
         return f.read_bytes()
+
+    def squared(img):
+        out = Image.new("RGBA", (TAKE_ICON, TAKE_ICON))
+        out.paste(img, ((TAKE_ICON - img.width) // 2, (TAKE_ICON - img.height) // 2))
+        return out
     if kind == "ground":                                      # (what shines there: the largest of its pictures)
         glint = gallery4._dq4_picture_res(key, f"m{GLINTS[key]}")
         img = Image.open(io.BytesIO(glint)) if glint else None
         buf = io.BytesIO()
         if img:
-            img.crop((img.width // 2, 0, img.width, img.height // 2)).save(buf, "PNG")
+            img = img.crop((img.width // 2, 0, img.width, img.height // 2))
+            (squared(img.resize((2 * img.width, 2 * img.height), Image.NEAREST)) if icon else img).save(buf, "PNG")
         return buf.getvalue() or None
-    if kind not in ("chest", "jar", "drawer", "other"):
+    lean = 0 if icon else math.radians(TAKE_LEAN)
+    if kind not in ("chest", "jar", "drawer"):
         return None
     for name in [n] if (n := TAKE_FROM.get((key, kind))) else links(key):
         c = gallery4._dq4_map_cache(key, name, day_first=False) if _there(key, f"map/{name}.stg") else None
@@ -424,7 +432,7 @@ def container(key, kind):
         for g, first, n in (s for i in every for s in c["spans"].get(i, ())):
             groups.setdefault(g, []).append([a[first:first + n] if a is not None else None for a in c["groups"][g]])
         groups = {g: [np.concatenate(x) if x[0] is not None else None for x in zip(*all_)] for g, all_ in groups.items()}
-        ct, st = math.cos(math.radians(TAKE_LEAN)), math.sin(math.radians(TAKE_LEAN))
+        ct, st = math.cos(lean), math.sin(lean)
         seen = lambda p: (p[:, 0], p[:, 1] * ct + p[:, 2] * st, p[:, 2] * ct - p[:, 1] * st)      # noqa: E731
         for g, (pos, *more) in groups.items():                # (its front alone, as the game shows it)
             x, y = (v[:len(v) // 3 * 3].reshape(-1, 3) for v in seen(pos)[:2])
@@ -440,51 +448,17 @@ def container(key, kind):
         if not np.isfinite(far).any():
             continue
         rgba = np.dstack([np.clip(img, 0, 1), np.isfinite(far)])
-        buf = io.BytesIO()
-        Image.fromarray((rgba * 255).astype(np.uint8)).save(buf, "PNG")
+        buf, img = io.BytesIO(), Image.fromarray((rgba * 255).astype(np.uint8))
+        (squared(img) if icon else img).save(buf, "PNG")
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(buf.getvalue())
         return buf.getvalue()
     return None
 
 
-def _descent(c, points):
-    """The way stairs seen from above go down ([x, z], one of them 0), read in their picture where a way out is: from its light side to its dark one; none
-    where no stairs are drawn (c: the port's map)."""
-    import numpy as np
-    p, n = np.array(points), 8
-    (x0, _, z0), (x1, _, z1) = p.min(0), p.max(0)
-    if max(x1 - x0, z1 - z0) > 1.6:                          # (a pit)
-        return None
-    x, z = np.meshgrid(x0 + (np.arange(n) + 0.5) / n * (x1 - x0), z0 + (np.arange(n) + 0.5) / n * (z1 - z0))
-    top, light = np.full(x.shape, -1e9), np.full(x.shape, np.nan)
-    for k, (pos, uv, _) in c["groups"].items():
-        tex = c["textures"].get(k)
-        if tex is None or uv is None or not len(pos):
-            continue
-        t, u = np.asarray(pos).reshape(-1, 3, 3), np.asarray(uv).reshape(-1, 3, 2)
-        near = (t.min(1)[:, [0, 2]] <= (x1, z1)).all(1) & (t.max(1)[:, [0, 2]] >= (x0, z0)).all(1) & (np.abs(t[:, :, 1] - p[:, 1].mean()).max(1) < 0.3)
-        for (a, b, d), (ua, ub, ud) in zip(t[near], u[near]):
-            area = (b[2] - d[2]) * (a[0] - d[0]) + (d[0] - b[0]) * (a[2] - d[2])
-            if abs(area) < 1e-9:
-                continue
-            i = ((b[2] - d[2]) * (x - d[0]) + (d[0] - b[0]) * (z - d[2])) / area
-            j = ((d[2] - a[2]) * (x - d[0]) + (a[0] - d[0]) * (z - d[2])) / area
-            y = i * a[1] + j * b[1] + (1 - i - j) * d[1]
-            at = [np.floor((i * ua[m] + j * ub[m] + (1 - i - j) * ud[m]) * side).astype(int) for m, side in ((0, tex.shape[1]), (1, -tex.shape[0]))]
-            texel = tex[at[1] % tex.shape[0], at[0] % tex.shape[1]]
-            on = (i > -1e-6) & (j > -1e-6) & (i + j < 1 + 1e-6) & (y > top + 1e-6) & (texel[..., 3] > 127)
-            light[on], top[on] = (texel[..., :3].astype(float) @ (0.3, 0.59, 0.11))[on], y[on]
-    if np.isnan(light).mean() > 0.3:
-        return None
-    across, along = np.nanmean(light[:, n // 2:]) - np.nanmean(light[:, :n // 2]), np.nanmean(light[n // 2:]) - np.nanmean(light[:n // 2])
-    most, least = sorted((abs(across), abs(along)), reverse=True)
-    return None if most < 12 or least > most / 2 else [-int(np.sign(across)), 0] if abs(across) == most else [0, -int(np.sign(along))]
-
-
 def stage(key, name):
     """What a map has beside its picture (JSON): {floors: [[x, y, z, ...] a polygon], walls: [[x, z, x, z, lowest, highest,
-    its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat, down: the way its stairs go down (_descent)}],
+    its object or -1]], exits: [{id, to: [where it arrives, its map] or none, p: its points, n: its normal, flat}],
     things, sounds: (things), people, shown: [the objects (uid) its script shows or hides], music, wagon}."""
     d, r3 = _asset(key, f"map/{name}.stg"), lambda v: round(v, 3)
     if d is None:
@@ -496,7 +470,7 @@ def stage(key, name):
         flat = abs(normal[1]) > 0.3
         if what in EXITS:
             out["exits"].append({"id": surface, "to": list(to[surface]) if surface in to else None, "p": [[r3(c) for c in p] for p in points],
-                                 "n": [r3(c) for c in normal], "flat": flat, "down": _descent(c, points) if flat and c and abs(normal[1]) > 0.98 else None})
+                                 "n": [r3(c) for c in normal], "flat": flat})
         elif flat and kind == 0 and what not in NOT_FLOOR:
             out["floors"].append([r3(c) for p in points for c in p])
         elif not flat:
@@ -968,7 +942,7 @@ def state(key, map, adventure=None, at=None, step=None, time=None):
         if world >= 0 or here == map and (kind == LINK_NONE or where & 0xFFF >= EXTRA_EXITS):
             exits[where] = None if kind == LINK_NONE else [to | 0x7000, "world"] if kind in LINK_WORLDS else [to, there] if there else None
     people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow", "voice"), p), h=p[0] & 0xFFF) for p in a["people"]]
-    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints")}, "people": people, "exits": exits}
+    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints", "solids")}, "people": people, "exits": exits}
 
 
 # --- an adventure log: where its party is, who it is, what it did ---
@@ -1033,14 +1007,45 @@ def explored(key, record, state):
             "won": bool(set(FINAL[key]) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
 
 
+def solid(key, n):
+    """A character of a town that is a 3D model (DQ V's rocks to push, Estark...: the port's world/fbx.py), facing south, as the game shows it there: its first animation over and over, else at rest.
+    4 bytes (the header's length), the header {frames (30 a second), points: how many, parts: [{w, h, at: its picture, first, count: its triangles' corners}], corners: where their points' numbers
+    are (2 bytes each), uv, poses: x, y, z and the colour (4 bytes) of each point, a frame after another}, all of it."""
+    import numpy as np
+    from ports.dq456.core.map_state import SOLID
+    from ports.dq456.world import fbx
+    from ports.dq456.world.data import Data
+    m = fbx.FbxModel(Data(str(gallery4._dq456_files(key)[0]), gallery4._dq4_cache_folders(key)[0]).fbx_model(SOLID + n))
+    clip = next((c for c, x in m.clips.items() if x["wrap"] == fbx.LOOP), None)
+    frames, stand = round(m.clips[clip]["dur"] * fbx.ENGINE_FPS) if clip else 1, fbx.object_matrix((0, 0, 0), (0, 180, 0), (1, 1, 1))
+    used = [np.unique(tri, return_inverse=True) for _, tri in m.groups]
+    poses, blob, parts, corners, before = [], [], [], [], 0
+    for f in range(frames):
+        at = [(clip, f / fbx.ENGINE_FPS, 1.0)] if clip else []
+        points, turned = m.posed(stand, at)
+        for g, ((which, _), (colour, _)) in enumerate(zip(used, m.materials(at))):
+            v = np.zeros(len(which), [("p", "<f4", 3), ("c", "u1", 4)])
+            v["p"], v["c"] = points[which], np.round(m.colors(g, which, colour, turned) * 255)
+            poses.append(v.tobytes())
+    here = lambda: sum(map(len, blob))          # noqa: E731
+    for (tex, _), (which, index) in zip(m.groups, used):
+        parts.append({"w": tex.shape[1], "h": tex.shape[0], "at": here(), "first": sum(map(len, corners)), "count": index.size})
+        blob.append(np.ascontiguousarray(tex).tobytes()); corners.append(index.ravel() + before); before += len(which)
+    head = {"frames": frames, "points": before, "parts": parts}
+    for name, data in (("poses", b"".join(poses)), ("uv", np.concatenate([m.uv[w] for w, _ in used]).astype("<f4").tobytes()), ("corners", np.concatenate(corners).astype("<u2").tobytes())):
+        head[name] = here(); blob.append(data)
+    head = json.dumps(head).encode(); head += b" " * (-len(head) % 4)
+    return struct.pack("<I", len(head)) + head + b"".join(blob)
+
+
 def file(key, name):
-    """(bytes, type) of a file of the Maps tab: stage.<map>.json, map.<map>.bin, world.<n>.json, take.<a kind of container>.png."""
+    """(bytes, type) of a file of the Maps tab: stage.<map>.json, map.<map>.bin, world.<n>.json, solid.<n>.bin, take.<a kind of container>.png (its icon)."""
     kind, what = name.split(".")[:2]
     if kind == "take":
-        data = container(key, what)
+        data = container(key, what, icon=True)
         if data is None:
             raise LookupError(name)
         return data, "image/png"
-    if kind == "map":
-        return geometry(key, what), "application/octet-stream"
+    if kind in ("map", "solid"):
+        return geometry(key, what) if kind == "map" else solid(key, int(what)), "application/octet-stream"
     return json.dumps(stage(key, what) if kind == "stage" else world(key, int(what))).encode(), "application/json"

@@ -27,6 +27,7 @@ function glShops() {
     m, who: n, svc: n.service, lists: [{ items: n.service.items || [], price: n.service.price }] })));
 }
 const glShopKnown = (s) => s.seen || glOwned("shop." + s.id);
+const glShopThere = (s) => glMapThere(s.m ? s.m.id : s.map);      // (its place seen by the adventure followed)
 const glShopHand = (s) => glShopKnown(s) && glByHand("shops", !!GL.seen && s.seen, "shop." + s.id);
 const GL_DW_STORY = [5, 4, 8, 9, 7, 11, 13, 10, 14];         // (Dragon Warrior's maps with a shop, as its journal goes to them)
 // their places, in the order of the story (the game's own steps: hub/maps4.py _story; a place from the first chapter it has a shop in on): {name, known, shops, open: how many of them are known, ch, step, head: its chapter's name}
@@ -124,9 +125,9 @@ function glShopList(fresh) {
   };
   const name = (p) => (p.known ? p.name : GL_UNKNOWN), heads = [...new Set(places.map((p) => p.head))], under = (h) => places.filter((p) => p.head === h);
   box.innerHTML = `<div class="gss"><nav class="panel gsidx" aria-label="${esc(t("mg.col.place"))}">${heads.map((h) => (h ? `<h3 aria-level="2">${esc(h)}</h3>` : "") + under(h).map((p) =>
-      `<button type="button" data-p="${places.indexOf(p)}"><span${p.known ? "" : ' class="mystery"'}>${esc(name(p))}</span><span class="jcount">${p.open}/${p.shops.length}</span></button>`).join("")).join("")}</nav>
+      `<button type="button" data-p="${places.indexOf(p)}"><span${p.known ? "" : ' class="mystery"'}>${esc(name(p))}</span>${p.known && p.shops.some(glShopThere) ? glThere() : ""}<span class="jcount">${p.open}/${p.shops.length}</span></button>`).join("")).join("")}</nav>
     <div><label class="gsto"><span class="muted">${esc(t("mg.col.place"))}</span><select class="sel">${heads.map((h) => { const all = under(h).map((p) => `<option value="${places.indexOf(p)}">${esc(name(p))}</option>`).join(""); return h ? `<optgroup label="${esc(h)}">${all}</optgroup>` : all; }).join("")}</select></label>
-    <div class="gsall">${places.map((p, i) => `<section class="gsp" data-p="${i}"><h3 aria-level="2"${p.known ? "" : ' class="mystery"'}>${esc(name(p))}<span class="muted small">${esc([p.head, p.open + "/" + p.shops.length].filter(Boolean).join(" · "))}</span></h3><div class="gsbs">${p.shops.map(shop).join("")}</div></section>`).join("")}</div></div></div>`;
+    <div class="gsall">${places.map((p, i) => `<section class="gsp" data-p="${i}"><h3 aria-level="2"${p.known ? "" : ' class="mystery"'}>${esc(name(p))}${p.known && p.shops.some(glShopThere) ? glThere() : ""}<span class="muted small">${esc([p.head, p.open + "/" + p.shops.length].filter(Boolean).join(" · "))}</span></h3><div class="gsbs">${p.shops.map(shop).join("")}</div></section>`).join("")}</div></div></div>`;
   const index = [...box.querySelectorAll(".gsidx button")], parts = [...box.querySelectorAll(".gsp")], pick = box.querySelector(".gsto select"), nav = box.querySelector(".gsidx");
   const mark = (i) => {
     index.forEach((x, k) => (k === i ? x.setAttribute("aria-current", "true") : x.removeAttribute("aria-current"))); pick.value = i;

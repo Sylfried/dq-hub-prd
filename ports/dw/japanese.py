@@ -73,6 +73,7 @@ KANA = "あいうえおかきくけこさしすせそたちつてとなにぬね
 GLYPHS = {**{c: 0x0A + i for i, c in enumerate(KANA)}, "っ": 0x38, "ゃ": 0x39, "ゅ": 0x3A, "ょ": 0x3B, "ー": 0x4E, "゛": 0x53,
           "゜": 0x54, " ": 0x5F, **{str(d): d for d in range(10)}}
 FONT_BANK = 0
+FRAME = {"top_left": 0x59, "top": 0x3D, "top_right": 0x5A, "left": 0x3C, "right": 0x5B, "bottom_left": 0x5C, "bottom": 0x5D, "bottom_right": 0x5E}      # (its windows' border: game.FRAME's)
 BLANK = 0x5F
 # Every letter of its texts (tile -> character; names of the disassembly's charmap): the hiragana, the katakana it has (へ and
 # り serve both: _kana), the marks; ゛ ゜ follow their letter in a text ($F8, $F9), the game writing them on the row above.

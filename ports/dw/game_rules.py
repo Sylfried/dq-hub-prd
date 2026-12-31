@@ -22,7 +22,7 @@ from . import speedrun
 
 FORMAT = 1
 DIFFICULTY_KEYS = ("difficulty", "exp_rate", "gold_rate", "party_damage_rate", "enemy_damage_rate", "encounter_rate",
-                   "level_up_heal", "battle_end_heal")
+                   "level_up_heal", "battle_end_heal", "show_effect", "show_state", "show_hp")
 CHALLENGES = ("no_purchases", "no_weapons", "no_armor", "no_items", "no_magic", "permadeath")     # (in the menu's order)
 ID = re.compile(r"[0-9a-f]{8}")
 

@@ -73,6 +73,12 @@ class Pointer:
                 found.append(((x * 8, y * 8 - 4, right * 8, y * 8 + 12), column, row))
         return found
 
+    def chosen(self):
+        """The option the cursor is on, in the selection window waiting for a choice: (the window's type, column, row, the window's
+        left edge in NES pixels), or None."""
+        options = self.options()
+        return (self._cart(WINDOW_TYPE), self.machine.ram[WND_COL], self.machine.ram[WND_ROW], options[0][0][0] - 16) if options else None
+
     def option_at(self, x, y):
         """The option under the NES pixel (x, y): (column, row), or None."""
         for (left, top, right, bottom), column, row in self.options():
@@ -214,6 +220,10 @@ class JapanesePointer(Pointer):
                 end = x + JP_COLUMN_STEP if c == 0 else right
                 found.append(((x & 0x3F, y), max(1, end - x), (c, r)))
         return found
+
+    def chosen(self):
+        options, column = self.options() if self.mode == "window" else None, self.machine.ram[JP_COLUMN]
+        return (self.window, column if column < 2 else 0, self.machine.ram[JP_CHOSEN], options[0][0][0] - 16) if options else None
 
     def options(self):
         if self.machine.frame - self.waiting > 2:

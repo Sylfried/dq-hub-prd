@@ -6,8 +6,11 @@ const alNes = () => !!GL.data.battle && !GL.data.battle.scenes;      // (Dragon 
 const alStats = () => GL.data.grows || ["str", "agi", "res", "wis", GL.data.stats.style ? "style" : "luck", "hp", "mp"];      // (a level's row, after its number and its experience)
 const alOf = (n) => (GL.data.allies || []).find((a) => a.n === (m4Four() && n === 2 ? 1 : n));
 const alName = (a) => { const name = a.name || t(m4Four() ? "gl.map4.hero" : "gl.char.hero"); return a.young ? t("gl.al.young", { name }) : name; };
-// the highest level it reached in the party (DQ IV's hero: one or the other), none if it never joined
-const alLevel = (n) => { const M = (GL.seen && GL.seen.members) || {}, all = (m4Four() && n < 3 ? [1, 2] : [n]).filter((k) => k in M).map((k) => M[k]); return all.length ? Math.max(...all) : null; };
+// what it is in the adventure followed (gallery.js glStand): all of it, the furthest first (several monsters of a kind); its name there
+const alMine = (a) => { const S = glStand(); return S ? (m4Four() && a.n === 1 ? [1, 2] : [a.n]).flatMap((n) => S.members[n] || []).sort((x, y) => y.level - x.level) : []; };
+const alCalled = (a) => { const [me] = alMine(a), name = me && me.name; return name ? name[0].toUpperCase() + name.slice(1) : alName(a); };
+// the highest level it reached in the party (DQ IV's hero: one or the other), none if it never joined; the last one once unlocked for good
+const alLevel = (n) => { if (glOfficial("allies")) return (alOf(n) || {}).last ?? null; const M = (GL.seen && GL.seen.members) || {}, all = (m4Four() && n < 3 ? [1, 2] : [n]).filter((k) => k in M).map((k) => M[k]); return all.length ? Math.max(...all) : null; };
 const alStat = (k) => glItemStat(k).replace(/\s*[:：]\s*$/, "");      // (as the game names it)
 const alKnown = (a) => !GL.seen || alLevel(a.n) != null || glOwned("ally." + a.n);
 // how far its growth is known: as far as it went, all of it once shown by hand or given
@@ -16,22 +19,25 @@ const alTop = (a) => (!GL.seen || glOwned("ally." + a.n) ? a.last : Math.min(a.l
 const alAt = (a, level) => (level > a.first ? t("gl.sk.level", { n: level <= alTop(a) ? level : "??" }) : t("gl.sk.start"));
 // the vocations (DQ VI): the first ones once someone has one, the others once those they ask for are mastered
 const alJobs = () => GL.data.jobs || [], alJobMine = (j) => { const got = (GL.seen && GL.seen.jobs) || []; return got.includes(j.n) || (j.asks.length ? j.asks[j.any ? "some" : "every"]((n) => got.includes(n)) : !j.item && got.includes(0)); };
+const alJobThere = (j) => GL.data.allies.some((a) => ((((alTrack(a.n) || [])[1] || [])[j.n - 1]) || [0])[0] > 0);      // (in the adventure followed)
 const alJobKnown = (j) => !GL.seen || alJobMine(j) || glOwned("ally.j" + j.n);
 
 // the skills, bare hands and the weapons whose blow shows: {key: its bonus key, view: what the engine plays (fights.js ftView), name..., a weapon's: hard: it may hit critically, use: its use in a battle shows}
 const skAll = () => GL.data._skills || (GL.data._skills = (GL.data.skills || []).map((s) => ({ ...s, key: "skill." + s.n, view: "s" + s.n }))
-  .concat((GL.data.arms || []).map(([n, hard, use]) => ({ arm: n ? glItemOf(n) : null, n, hard, use, key: "skill.w" + n, view: "w" + n, sort: "arm" })).filter((x) => x.arm || !x.n).map((x) => ({ ...x, name: x.arm ? x.arm.name : t("gl.sk.fists") }))));
+  .concat((GL.data.arms || []).map(([n, hard, use]) => ({ arm: n ? glItemOf(n) : null, n, hard, use, key: "skill.w" + n, view: "w" + n, sort: "arm" })).filter((x) => !x.n || (x.arm && !x.arm.of)).map((x) => ({ ...x, name: x.arm ? x.arm.name : t("gl.sk.fists") }))));
 const skBare = (s) => s.sort === "arm" && !s.arm;
 // (learnt: noted by the port, or by a member at the level it reached, or by a vocation mastered; a weapon: owned; bare hands: always)
-const skMine = (s) => !!GL.seen && (skBare(s) ? true : s.arm ? glItemMine(s.arm) : (GL.seen.skills || []).some((n) => n === s.n || n === s.out) || s.by.some(([who, level]) => alLevel(who) != null && alLevel(who) >= level) || s.jobs.some(([job]) => (GL.seen.jobs || []).includes(job)));
+const skMine = (s) => !!GL.seen && (skBare(s) ? true : s.arm ? glStates(s.arm).some(glItemMine) : (GL.seen.skills || []).some((n) => n === s.n || n === s.out) || s.by.some(([who, level]) => alLevel(who) != null && alLevel(who) >= level) || s.jobs.some(([job]) => (GL.seen.jobs || []).includes(job)));
 const skKnown = (s) => !GL.seen || skMine(s) || glOwned(s.key);
+// who knows it in the adventure followed (a weapon: who has it; Dragon Warrior: by its level), bare hands nobody's
+const skWho = (s) => GL.data.allies.filter((a) => !skBare(s) && alMine(a).some((m) => (s.arm ? glStates(s.arm).some((i) => m.has.includes(i.n)) : m.knows.some((n) => n === s.n || n === s.out) || (alNes() && s.by.some(([, level]) => level <= m.level)))));
 const SK_SORTS = ["attack", "heal", "aid", "away", "feat", "arm"];
 const skHead = (text) => `<h3 class="alhead" aria-level="2">${esc(text)}</h3>`;
 const alRange = ([a, b]) => (a === b ? a.toLocaleString(LANG) : `${a.toLocaleString(LANG)}-${b.toLocaleString(LANG)}`);
 const alFacts = (all, more = "") => `<dl class="gifacts ${more}">${all.filter(Boolean).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
 const alPart = (title, html) => (html ? `<section class="panel alpart"><h3 aria-level="2">${esc(title)}</h3>${html}</section>` : "");
 // someone, by its icon in the menus and its name, to its sheet; not met yet: nothing of it told
-const alChip = (n, more) => { const a = alOf(n); return a && (alKnown(a) ? `<button type="button" class="btn small alchip" data-ally="${a.n}">${glItemIcon(a.icon)}<span>${esc(alName(a))}</span><span class="muted">${esc(more)}</span></button>` : ""); };
+const alChip = (n, more) => { const a = alOf(n); return a && (alKnown(a) ? `<button type="button" class="btn small alchip" data-ally="${a.n}">${alHead(a)}<span>${esc(alName(a))}</span><span class="muted">${esc(more)}</span></button>` : ""); };
 const alUnmet = (n) => (n ? `<span class="muted">${n > 1 ? n + " × " : ""}${GL_UNKNOWN}</span>` : "");
 const alLinks = (card) => {
   card.querySelectorAll("[data-ally]").forEach((b) => (b.onclick = () => { GL.ally = { key: GL.key, b: "ally." + b.dataset.ally }; glGo("allies"); }));
@@ -43,15 +49,14 @@ const alLinks = (card) => {
 const skFoe = () => gpMonster(GL.data.dummy);
 // the sceneries of the game's battles, in the order of its bestiary: [{key, id, at: the maps they are seen in}], for glSceneBar
 const skScenes = () => (GL.data._sceneries ||= [...Map.groupBy(GL.data.models.filter((m) => m.kind === "monsters").flatMap((m) => m.scenes || []), (x) => x.id)].map(([id, all]) => ({ key: id, id, at: [...new Set(all.flatMap((x) => x.at))] })).filter((x) => glTimesOf(x.id).length));
-// two groups of two dummies on a scenery's map, their names over them as in a battle
+// two groups of two dummies on a scenery's map, their names over them as in a battle; what is already there stays
 async function skStage(place, map) {
-  const foe = skFoe(), men = glLineUp([foe, foe, foe, foe]), up = glExtent(foe)[1];
-  await glFight(place, men, map, [foe]);
-  ftNames(place, [0, 2].map((i) => [glName(foe), 2, (men[i][1] + men[i + 1][1]) / 2, up]));
+  const foe = skFoe(), men = glLineUp([foe, foe, foe, foe]), up = glExtent(foe)[1], F = await glFight(place, men, map);
+  if (F && F !== place.named) { place.named = F; ftNames(place, [0, 2].map((i) => [glName(foe), 2, (men[i][1] + men[i + 1][1]) / 2, up])); }
 }
 function skSheet(r) {
   const s = r.s, bits = [];
-  if (!r.known) return glBeastParts([[r.num, GL_UNKNOWN, ["mp", "to"].map((k) => [k === "mp" ? t("gl.stat.mp") : t("gl.sk.to"), GL_UNKNOWN, 'class="mystery"'])]], glItemQ(), "");
+  if (!r.known) return glBeastParts([[r.num, GL_UNKNOWN, ["mp", "to"].map((k) => [k === "mp" ? t("gl.stat.mp") : t("gl.sk.to"), GL_UNKNOWN, 'class="mystery"'])]], glPictureHtml(glItemQ()));
   if (skBare(s)) bits.push(`<div class="panel gibf"><div class="gihead"><h3 aria-level="2">${esc(s.name)}</h3><span class="ginum">${esc(t("gl.item.num"))} ${r.num}</span></div></div>`);
   else if (s.arm) {
     const who = [...new Set((s.arm.wear || []).map((k) => alOf(GL.data.wearers[k].n)).filter(Boolean))], on = who.filter(alKnown);
@@ -67,14 +72,17 @@ function skSheet(r) {
       alPart(t("gl.sk.by"), many(s.by, ([n, level]) => alChip(n, alAt(alOf(n), level)), alUnmet)),
       alPart(t("gl.al.jobs"), many(s.jobs, ([n, rank]) => { const j = alJobs().find((x) => x.n === n); return alJobKnown(j) && `<button type="button" class="btn small alchip" data-ally="j${n}"><span>${esc(j.name)}</span><span class="muted">${esc(t("gl.sk.rank", { n: rank }))}</span></button>`; }, alUnmet)));
   }
-  return `<div class="panel gibs" data-stays="skills"><div class="gimonbox"></div><div class="gibun"><div class="gibgs"></div></div><div class="ftacts"></div></div><div class="gibside">${bits.join("")}</div>`;
+  const own = skWho(s);
+  if (own.length) bits.push(alPart(t("gl.here"), `<div class="alchips">${own.map((a) => alChip(a.n, "")).join("")}</div>`));
+  return `${alNes() ? `<div class="panel gibs" data-stays="skills"><div class="gimonbox"></div><div class="gibun"><div class="ftacts"></div><div class="gibgs"></div></div></div>` : glBattleHtml("skills")}<div class="gibside">${bits.join("")}</div>`;
 }
+const skThere = (s) => `${t("gl.here")} : ${skWho(s).map(alCalled).join(", ")}`;
 function skShow(fresh) {
   const box = $("gl-grid"), foe = skFoe();
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   glGameFont();
-  const all = skAll().toSorted((a, b) => SK_SORTS.indexOf(a.sort) - SK_SORTS.indexOf(b.sort)), rows = all.map((s, i) => ({ b: s.key, num: i + 1, name: s.name, icon: s.arm ? glItemIcon(s.arm.icon) : "", known: skKnown(s), hand: skKnown(s) && glByHand("skills", skMine(s), s.key), s,
+  const all = skAll().toSorted((a, b) => SK_SORTS.indexOf(a.sort) - SK_SORTS.indexOf(b.sort)), rows = all.map((s, i) => ({ b: s.key, num: i + 1, name: s.name, icon: s.arm ? glItemIcon(s.arm.icon) : "", known: skKnown(s), there: skWho(s).length ? glThere("", skThere(s)) : "", hand: skKnown(s) && glByHand("skills", skMine(s), s.key), s,
     head: i && all[i - 1].sort === s.sort ? "" : skHead(t("gl.sk." + s.sort)) }));
   box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
   glShelf(box, rows, { tab: "skills", look: alNes() ? "gibeast nes" : "gibeast", most: 221, sheet: skSheet, at: rows.findIndex((r) => GL.skill && GL.skill.key === GL.key && r.b === GL.skill.b),
@@ -82,49 +90,37 @@ function skShow(fresh) {
       GL.skill = { key: GL.key, b: r.b };
       alLinks(card);
       const place = card.querySelector(".gimonbox"), acts = card.querySelector(".ftacts"), s = r.s;
+      if (!r.known && !alNes()) ftWhole(place);
       if (!r.known || !acts || !foe) return;
-      if (!place.set) { place.set = true; (alNes() ? skNesSet : skSet)(place, card.querySelector(".gibgs")); }      // (its dummies stay from one skill to the next)
+      if (alNes()) { if (!place.set) { place.set = true; skNesSet(place, card.querySelector(".gibgs")); } } else skSet(place, card.querySelector(".gibs"));      // (its dummies stay from one skill to the next)
       const does = s.sort === "arm" ? [["w", "blow"], ["c", "critical", s.hard], ["u", "use", s.use]].filter(([, , has = true]) => has).map(([how, name]) => [how + s.n, name]) : s.fight && s.acts ? [[s.view, "play"]] : [];
       const no = s.sort === "arm" || s.acts > 1 ? "" : t(s.fight ? "gl.sk.unseen" : "gl.sk.unused");
-      acts.innerHTML = `<div class="ftrow">${does.map(([view, name]) => `<button type="button" class="btn small ftact" data-view="${view}">${glIcon("M7 5l12 7-12 7z", 13)}<span>${esc(t("gl.sk." + name))}</span></button>`).join("")}${no ? `<span class="muted">${esc(no)}</span>` : ""}</div>`;
-      const all = [...acts.querySelectorAll(".ftact")], cast = async (b) => {
-        const on = b.classList.contains("on");
-        if (place.ftend) place.ftend();
-        if (on) return;
+      acts.innerHTML = does.map(([view, name]) => `<button type="button" class="btn ftact" data-view="${view}">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(t("gl.sk." + name))}</span></button>`).join("") + (no ? `<span class="muted">${esc(no)}</span>` : "");
+      const all = [...acts.children].filter((b) => b.dataset.view), cast = async (b) => {
+        if (place.ftend || all.some((x) => x.classList.contains("on"))) return;
         b.classList.add("on");
         if (alNes()) await skNes(place, foe, s);
         else {
-          const v = await busy(place, ftView(b.dataset.view));
-          await place.ready;
+          const [v] = await busy(place, Promise.all([ftRun(b.dataset.view), place.ready]));
           if (v && b.isConnected && place.fight && !place.ftend) await ftPlay(place, v, v.acts[0]);
         }
         b.classList.remove("on");
       };
       all.forEach((b) => (b.onclick = () => cast(b)));
-      place.onclick = all.length ? () => cast(all.find((b) => b.classList.contains("on")) || all[0]) : null;
+      place.onclick = all.length ? () => cast(all[0]) : null;
       place.classList.toggle("ftclick", !!all.length); place.title = all.length ? t("gl.sk.play") : "";
       if (all.length && !alNes()) setTimeout(() => all[0].isConnected && ftView(all[0].dataset.view), 250);      // (ready before it is asked)
     } });
 }
 // The dummies' scenery, its choice, the time of the day: kept from one skill to the next, drawn again at the window's scale
-function skSet(place, bar) {
+function skSet(place, gibs) {
   const draw = () => {
-    const all = skScenes(), id = GL.skScene && GL.skScene.key === GL.key && GL.skScene.id, now = all.find((x) => x.id === id) || all[0], times = now ? glTimesOf(now.id) : [], [time, map] = times.find(([n]) => n === GL.beastTime) || times[0] || [];
-    const at = all.map((x) => ({ ...x, names: glPlaceNames(x.at) })), again = (sel) => { draw(); const x = bar.querySelector(sel); if (x) { x.focus(); x.scrollIntoView({ block: "nearest", inline: "nearest" }); } };
-    bar.innerHTML = now ? glSceneBar(at, at.find((x) => x.id === now.id), time) : "";
-    arrowList(bar.querySelector(".gibgrow") || bar, ".gibg", (x) => x.click(), true);
-    if (bar.querySelector(".slide")) slideRow(bar.querySelector(".slide"));
-    if (now) arrowList(bar.querySelector(".gibgtime"), "button:not(:disabled)", (x) => x.click(), true);
-    bar.querySelectorAll(".gibg").forEach((x) => (x.onclick = () => { GL.skScene = { key: GL.key, id: x.dataset.bg }; again(`.gibg[data-bg="${x.dataset.bg}"]`); }));
-    bar.querySelectorAll("[data-time]").forEach((x) => (x.onclick = () => { GL.beastTime = +x.dataset.time; again(`[data-time="${x.dataset.time}"]`); }));
-    if (place.ftend) place.ftend();
+    const all = (gibs.at ||= skScenes().map((x) => ({ ...x, names: glPlaceNames(x.at) }))), now = all.find((x) => GL.skScene && GL.skScene.key === GL.key && x.id === GL.skScene.id) || all[0], times = now ? glTimesOf(now.id) : [], [time, map] = times.find(([n]) => n === GL.beastTime) || times[0] || [];
+    glSceneBar(gibs, all, now, time, (x, n) => { GL.skScene = { key: GL.key, id: x.id }; GL.beastTime = n; const at = glTimesOf(x.id); onceReady(place, glSceneReady({ map: (at.find(([k]) => k === n) || at[0])[1], own: all, time: n }), draw); });
     place.ready = skStage(place, map);
   };
   draw();
-  let was = "";
-  if (GL.skResize) GL.skResize.disconnect();
-  GL.skResize = new ResizeObserver(([e]) => { const now = e.contentRect.width + "x" + e.contentRect.height; if (was && was !== now && place.isConnected) draw(); was = now; });
-  GL.skResize.observe(place);
+  ftSized(place, draw);
 }
 // (Dragon Warrior's, Dragon Quest's: outside or in a dungeon)
 function skNesSet(place, bar) {
@@ -164,76 +160,58 @@ async function skNes(place, foe, s) {
 }
 
 // --- the Companions tab ---
-// the looks the maps give one: [[its name, its sheet (Dragon Warrior, Dragon Quest: its model), its icon in the menus, its face in the battles' windows]] (hub/allies.py LOOKS), the one chosen
-const alLooks = (a) => (alNes() ? GL_SKINS.map((id) => [glName(GL.data.models.find((x) => x.id === id)), id]) : a.looks.map(([name, ...more]) => [name && name.startsWith("gl.") ? t(name) : name, ...more]));
-const alLook = (a) => { const all = alLooks(a); return (alNes() ? all.find((x) => x[1] === glSkin()) : all[(GL.alLook || {})[GL.key + a.n]]) || all[0]; };
-// where they are shown: [[its name, a map, x, z (a world: y), how high its ground is]] (hub/allies.py PLACES), the one chosen
-const AL_NES = [["gl.view.bg.outside", "world", 39, 44], ["gl.at.town", "brecconary", 10, 14], ["gl.map4.palace", "tantegel", 11, 8], ["gl.block.cave", "garin_grave1", 9, 14]];
-const alPlaces = () => (alNes() ? AL_NES : GL.data.places), alPlace = () => alPlaces()[(GL.alPlace || {})[GL.key]] || alPlaces()[0];
-// one's icon in the menus, or its face as the battles' windows show it, finer: a click changes it (none: its icon, still)
+// one's head: a face as the battles' windows show it (hub/gallery.py head), in the game's pixels or the same smoothed; Dragon Warrior's, Dragon Quest's hero: his sprite's
 const alFine = () => store("hub.gallery.face") === "fine";
-function alFace([, sheet, icon, face]) {
-  if (!icon) return `<span class="alface" data-look="${sheet}"></span>`;
-  const fine = face && alFine(), look = fine ? `<i style="--x:${face[0]};--y:${face[1]};--w:${face[2]};--k:${96 / face[2] * Math.max(1, Math.round(0.8 * (devicePixelRatio || 1))) / (devicePixelRatio || 1)}"></i>` : glItemIcon(icon);
-  return face ? `<button type="button" class="alface" aria-pressed="${!!fine}" title="${esc(t("gl.al.fine"))}" aria-label="${esc(t("gl.al.fine"))}">${look}</button>` : `<span class="alface">${look}</span>`;
+const alFace = (face, how = "pixels") => `/gallery/${GL.key}/face.${face.join(".")}.${how}.png`;
+const alHead = (a) => (a.face ? `<img class="alhd" src="${alFace((alMine(a)[0] || a).face || a.face)}" style="--w:${a.face[2] === 20 ? 20 : 48}" alt="">` : "");
+function alPortrait(a) {
+  const face = (alMine(a)[0] || a).face || a.face;
+  if (!face) return '<span class="alface"><canvas></canvas></span>';
+  return `<button type="button" class="alface" aria-pressed="${alFine()}" title="${esc(t("gl.al.fine"))}" aria-label="${esc(t("gl.al.fine"))}">${["pixels", "fine"].map((how) => `<img class="${how}" src="${alFace(face, how)}" style="--w:${face[2] === 20 ? 20 : 48}" alt="">`).join("")}</button>`;
 }
-// a look facing us, a pixel of the game `z` of the page's or so
-async function alFront(cv, sheet, z) {
-  const k = glSnap(z);
-  if (alNes()) { const m = GL.data.models.find((x) => x.id === sheet), f = m.anims[0].steps.find((x) => x.orient === m.front).frames[0]; glDrawAt(cv, m, f, false, k, {}); cv.style.width = m.frames[f].w * k + "px"; cv.style.height = m.frames[f].h * k + "px"; return; }
-  const s = m4Sheet(sheet);
-  await s.ready;
-  if (!s.img) return;
-  const row = s.rows === 8 ? 4 : s.rows === 4 ? 2 : 0;
-  cv.width = s.w; cv.height = s.h; cv.style.width = s.w * k + "px"; cv.style.height = s.h * k + "px";
-  cv.getContext("2d").drawImage(s.img, 0, (row + 1) * s.dy - s.h, s.w, s.h, 0, 0, s.w, s.h);
-}
-// one walking in place, the four ways side by side, at a place of the maps (alPlaces), every one at one scale
-async function alWalk(place, sheet, [, id, x, z, y = 0]) {
-  const at = [0, 0.25, 0.75, 0.5];                              // (facing us, its two sides, its back: a turn's quarters)
-  if (alNes()) {
-    const k = Math.max(1, Math.round(2.5 * (devicePixelRatio || 1)));
-    place.replaceChildren();
-    return glShopScene(place, { k, m: glMapOf(id), who: { x, y: z }, cast: ["down", "left", "right", "up"].map((d, i) => ({ model: sheet, x: x - 3 + 2 * i, y: z, dir: d })) }, 0);
-  }
-  const want = (M4.want = {}), run = (M4.run = {}), here = () => M4.want === want && place.isConnected, size = () => m4Room(place), s = m4Sheet(sheet);
-  glMusic(null);                                              // (the maps' own, left)
-  let S;
-  try { m4Gl(); await m4Worlds(); S = await m4Load(id); await s.ready; } catch (e) { return; }
-  if (!here() || !s.img) return;
-  const [W, H] = size(), px = glSnap(Math.min(2.5, W / 260, H / 80)), ways = s.rows > 1 ? at : [0], gap = Math.min(1.4 * s.w, W / px / ways.length), cast = ways.map((a, i) => [(i - (ways.length - 1) / 2) * gap, a]);
-  m4Play(place, S.world >= 0 ? m4Painter(S, { at: { x, y: z - s.h / 2 } }, { zoom: px * M4_WVIEW / H, yaw: 0 }, size, { people: [], lit: () => true, line: () => cast.map(([dx, a]) => [sheet, { x: x + dx, y: z, a }]) })
-    : m4Spot(S, -1, { x, y, z, cast: cast.map(([dx, a]) => [sheet, x + dx * M4_PIXEL, y, z, a * 4]) }, m4Whole(px, H), size), run);
+// (the console's hero: facing us, his head alone)
+function alNesHead(cv) {
+  const m = GL.data.models.find((x) => x.id === glSkin()), f = m.anims[0].steps.find((x) => x.orient === m.front).frames[0], k = glSnap(9);
+  glDrawAt(cv, m, f, false, k, {});
+  Object.assign(cv.style, { width: m.frames[f].w * k + "px", height: m.frames[f].h * k + "px", marginLeft: -2 * k + "px" });
+  Object.assign(cv.parentNode.style, { width: 12 * k + "px", height: 11 * k + "px" });
 }
 // what it learns: [[the level, 0: as it joins, the skill]], those of a level not reached yet unknown
 const alLearns = (a) => skAll().flatMap((s) => (s.by || []).filter(([n]) => alOf(n) === a).map(([, level]) => [level, s])).sort((x, y) => x[0] - y[0]);
 function alSheet(r) {
   if (r.j) return alJobSheet(r);
   const a = r.a, m = a.monster && gpMonster(a.monster);
-  if (!r.known) return glBeastParts([[r.num, GL_UNKNOWN, alStats().map((k) => [alStat(k), GL_UNKNOWN, 'class="mystery"'])]], glItemQ(), "");
+  if (!r.known) return glBeastParts([[r.num, GL_UNKNOWN, alStats().map((k) => [alStat(k), GL_UNKNOWN, 'class="mystery"'])]], glPictureHtml(glItemQ()));
   const top = alTop(a), grows = a.rows.length > 1, learns = alLearns(a), things = GL.data.items.filter((i) => (GL.data.wearers ? i.wear && i.wear.some((k) => alOf(GL.data.wearers[k].n) === a) : ["weapon", "armor", "shield"].includes(i.kind))), n = (v) => v.toLocaleString(LANG);
-  const note = alNes() ? `<p class="muted">${esc(t("tip.dw.name"))}</p>` : "";
-  const plate = `<div class="alplate" role="group" aria-label="${esc(t("gl.al.battle"))}"><span class="alat">${alFace(alLook(a))}</span><span class="alwho">${esc(alName(a))}</span>${["hp", "mp"].map((k) => `<span>${esc(t("gl.stat." + k))} <b data-now="${k}"></b></span>`).join("")}${grows ? `<span>${esc(t("gl.al.level"))} <b data-now="level"></b></span>` : ""}</div>`;
-  const curves = grows ? alStats().map((k, i) => {
-    const all = a.rows.map((x) => x[i + 2]), most = Math.max(...all, 1), at = (j) => [100 * j / (all.length - 1), 33 - 30 * all[j] / most], known = a.rows.filter((x) => x[0] <= top).length, line = all.slice(0, known).map((_, j) => at(j).map((v) => v.toFixed(2)).join()).join(" L");
-    return `<div class="alcurve"><span>${esc(alStat(k))}</span><b data-now="${k}"></b><svg viewBox="0 0 100 35" preserveAspectRatio="none" aria-hidden="true">${known > 1 ? `<path class="area" d="M0,35 L${line} L${at(known - 1)[0].toFixed(2)},35 Z"/><path class="line" d="M${line}"/>` : ""}</svg><i data-stat="${i}" aria-hidden="true"></i></div>`;
-  }).join("") : "";
-  const stats = grows ? `<label class="allevel"><span>${esc(t("gl.al.level"))}</span><input type="range" min="${a.rows[0][0]}" max="${a.last}" value="${Math.max(a.first, alLevel(a.n) || a.first)}" step="1"><b data-now="level"></b></label><div class="alcurves">${curves}</div>
+  const note = alNes() ? `<p class="muted">${esc(t("tip.dw.name"))}</p>` : "", [me, ...twins] = alMine(a), named = alCalled(a), kind = m ? glName(m) : alName(a);
+  // (its name, what it is, how it stands: as the adventure followed has it, else as it joins)
+  const plate = `<div class="alplate"><span class="alat">${alPortrait(a)}</span><div class="alwho"><h3 aria-level="2">${esc(named)}</h3><span>${esc([named !== kind ? kind : "", me && me.waits ? t("gl.al.waits") : !me && glStand() ? t("gl.al.absent") : ""].filter(Boolean).join(" · ") || `${t("gl.item.num")} ${r.num}`)}</span></div><dl>${
+    [grows && [t("gl.al.level"), '<b data-now="level"></b>'], ...["hp", "mp"].map((k, i) => [t("gl.stat." + k), `${me ? `<span class="alnow"><b>${n(me.now[i])}</b> / </span>` : ""}<b data-now="${k}"></b>`])].filter(Boolean).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl></div>${
+    twins.length ? `<p class="muted">${esc(t("gl.al.twins"))} : ${esc(twins.map((x) => `${x.name} (${t("gl.sk.level", { n: x.level })})`).join(", "))}</p>` : ""}`;
+  const curves = grows ? alStats().map((k, i) => alCurve(a, k, i, top)).join("") : "";
+  const stats = grows ? `<label class="allevel"><span>${esc(t("gl.al.level"))}</span><input type="range" min="${a.rows[0][0]}" max="${a.last}" value="${Math.max(a.first, (!glOfficial("allies") && me && me.level) || alLevel(a.n) || a.first)}" step="1"><b data-now="level"></b></label><div class="alcurves" role="group" aria-label="${esc(t("gl.al.curve"))}">${curves}</div>
       <p class="muted">${esc(t("gl.al.exp"))} : <b data-now="exp"></b></p>${top < a.last ? `<p class="muted">${esc(t("gl.al.upto", { n: top }))}</p>` : ""}${note}`
     : `${alFacts(alStats().map((k, i) => [alStat(k), n(a.rows[0][i + 2])]))}<p class="muted">${esc(t("gl.al.guest"))}</p>`;
   const spells = learns.map(([level, s]) => (level <= Math.max(top, a.first) ? `<li><span class="muted">${esc(alAt(a, level))}</span><button type="button" class="btn small ghost" data-skill="${s.key}">${esc(s.name)}</button></li>` : `<li><span class="mystery">${GL_UNKNOWN}</span></li>`));
-  const known = things.filter(glItemKnown), kinds = GL_ITEM_KINDS.filter((k) => things.some((i) => i.kind === k));
-  const wear = kinds.map((k) => { const some = known.filter((i) => i.kind === k), all = things.filter((i) => i.kind === k).length; return `<div class="alwear"><h4 aria-level="3">${esc(t("gl.ikind." + k))} <span class="jcount">${some.length}/${all}</span></h4><div>${some.map((i) =>
-    `<button type="button" data-thing="${i.n}" title="${esc(i.name)}" aria-label="${esc(i.name)}">${glItemIcon(i.icon) || esc(i.name)}</button>`).join("")}</div></div>`; }).join("");
+  // (what the smith worked on: once, in the state worn, else the last one known)
+  const known = things.filter((i) => !i.of).map((i) => { const all = glStates(i); return all.find((x) => me && me.worn.includes(x.n)) || all.filter(glItemKnown).at(-1); }).filter(Boolean), kinds = GL_ITEM_KINDS.filter((k) => things.some((i) => i.kind === k));
+  const wear = kinds.map((k) => { const some = known.filter((i) => i.kind === k), all = things.filter((i) => i.kind === k && !i.of).length; return `<div class="alwear"><h4 aria-level="3">${esc(t("gl.ikind." + k))} <span class="jcount">${some.length}/${all}</span></h4><div>${some.map((i) =>
+    { const on = me && me.worn.includes(i.n), name = i.name + (on ? ` (${t("gl.al.worn")})` : ""); return `<button type="button" data-thing="${i.n}"${on ? ' class="on"' : ""} title="${esc(name)}" aria-label="${esc(name)}">${glItemIcon(i.icon) || esc(i.name)}</button>`; }).join("")}</div></div>`; }).join("");
   const join = a.joins ? alFacts(a.joins.map((x, i) => [t("gl.al.join." + (i + 1)), "1/" + x]), "three") + (a.names.length ? `<p class="muted">${esc(t("gl.al.names"))} : ${esc(a.names.join(", "))}</p>` : "") : "";
-  const looks = alLooks(a), one = alLook(a), at = alPlace(), radios = (cls, name, all) => `<div class="${cls}" role="radiogroup" aria-label="${esc(name)}">${all.map(([html, on, more = ""], i) => `<button type="button" role="radio" aria-checked="${on}" data-i="${i}" ${more}>${html}</button>`).join("")}</div>`;
-  const bar = `<div class="albar">${radios("opts", t("gl.view.bg"), alPlaces().map((p) => [esc(t(p[0])), p === at, 'class="opt"']))}${looks.length > 1 ? radios("allooks", t("gl.al.look"), looks.map((x) => ["<canvas></canvas>", x[1] === one[1], `title="${esc(x[0])}" aria-label="${esc(x[0])}"`])) : ""}</div>`;
-  return `<div class="alleft"><div class="panel gibs"><div class="gimonbox alstage" role="img" aria-label="${esc(alName(a))}"></div>${bar}${plate}</div>${alPart(t("gl.al.wear"), wear)}</div><div class="gibside"><div class="panel gibf"><div class="gihead"><h3 aria-level="2">${esc(alName(a))}</h3><span class="ginum">${esc(t("gl.item.num"))} ${r.num}</span></div>${stats}</div>${
-    alPart(t("gl.al.jobs"), alJobs().length ? '<div class="aljob2"></div>' : "")}${alPart(t("gl.al.join"), join)}${alPart(t("gl.al.skills"), spells.length ? `<ul class="allearns">${spells.join("")}</ul>` : `<p class="muted">${esc(t("gl.al.none"))}</p>`)}${m && a.joins ? gpMetHtml([a.monster]) : ""}</div>`;
+  return `<div class="alleft"><div class="panel gibf">${plate}${stats}</div>${alPart(t("gl.al.join"), join)}${alPart(t("gl.al.wear"), wear)}</div><div class="gibside">${
+    alPart(t("gl.al.jobs"), alJobs().length ? '<div class="aljob2"></div>' : "")}${alPart(t("gl.al.skills"), spells.length ? `<ul class="allearns">${spells.join("")}</ul>` : `<p class="muted">${esc(t("gl.al.none"))}</p>`)}${m && a.joins ? gpMetHtml([a.monster]) : ""}</div>`;
 }
-// the adventure whose vocations are followed: the one chosen on the maps, else the last one played; [the vocation one has, [[its rank, the battles won in it], of each]] there (hub/maps56.py jobs), or null
-const alLog = () => { const all = glLogs(); return all.find((x) => x.id === GL.source) || all.find((x) => x.id === (GL.saves.latest || [])[0]) || all[0]; };
-const alTrack = (n) => { const log = alLog(), state = log && (glLatestOf(log) || {}).state; return (state && state.jobs && state.jobs[n]) || null; };
+// how a statistic grows, a card: its value at the level chosen, its curve as far as it is known; pressed, larger, with its levels and its values to read
+function alCurve(a, k, i, top) {
+  const all = a.rows.map((x) => x[i + 2]), most = Math.max(...all, 1), at = (j) => [100 * j / (all.length - 1), 100 - 100 * all[j] / most], known = a.rows.filter((x) => x[0] <= top).length, first = a.rows[0][0];
+  const line = all.slice(0, known).map((_, j) => at(j).map((v) => v.toFixed(2)).join()).join(" L"), step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => most / s <= 5), levels = [first, ...[20, 40, 60, 80].filter((l) => l < a.last && l > first), a.last];
+  const values = Array.from({ length: Math.floor(most / step) }, (_, j) => (j + 1) * step);
+  return `<button type="button" class="alcurve" data-stat="${i}" aria-pressed="false"><span>${esc(alStat(k))}</span><b data-now="${k}"></b><span class="alplot" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${
+    values.map((v) => `<path class="rule" d="M0,${100 - 100 * v / most} H100"/>`).join("")}${known > 1 ? `<path class="area" d="M0,100 L${line} L${at(known - 1)[0].toFixed(2)},100 Z"/><path class="line" d="M${line}"/>` : ""}</svg>${
+    values.map((v) => `<em class="y" style="bottom:${100 * v / most}%">${v.toLocaleString(LANG)}</em>`).join("")}${levels.map((l) => `<em class="x" style="left:${100 * (l - first) / (a.last - first)}%">${l}</em>`).join("")}<i></i></span></button>`;
+}
+// one's vocations in the adventure followed: [the vocation one has, [[its rank, the battles won in it], of each]] there (hub/maps56.py jobs), or null; unlocked for good: all mastered
+const alTrack = (n) => { const log = glLog(), state = log && (glLatestOf(log) || {}).state, mine = state && state.jobs && state.jobs[n]; return !mine ? null : glOfficial("allies") ? [mine[0], mine[1].map((x) => [8, x[1]])] : mine; };
 // what a vocation leaves of each statistic (the order of its shares), as the engine counts it: cut short, up to a limit (HaveJob::getEffect...)
 const AL_SHARES = ["hp", "wis", "str", "agi", "res", "mp", "style"], alShare = (j, k) => j.share[AL_SHARES.indexOf(k)], alWith = (j, k, v) => Math.min(k === "hp" || k === "mp" ? 999 : 500, Math.trunc(v * alShare(j, k) / 100));
 const alPercent = (v) => (v - 100 > 0 ? "+" : "") + (v - 100).toLocaleString(LANG) + " %";
@@ -244,19 +222,23 @@ function alRadar(j) {
   return `<svg class="alradar" viewBox="0 0 260 214" aria-hidden="true">${[50, 150].map((v) => ring("rim", () => v)).join("")}${stats.map((_, i) => `<line x1="130" y1="104" x2="${point(i, R)[0].toFixed(1)}" y2="${point(i, R)[1].toFixed(1)}"/>`).join("")}${ring("base", () => 100)}${ring("with", (k) => alShare(j, k))}${
     stats.map((k, i) => { const [x, y] = point(i, R + 13); return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${Math.abs(x - 130) < 8 ? "middle" : x > 130 ? "start" : "end"}">${esc(alStat(k))}</text>`; }).join("")}</svg><p class="alkey" aria-hidden="true"><span class="base">${esc(t("gl.job.without"))}</span><span class="with">${esc(t("gl.job.with"))}</span></p>`;
 }
+// the vocations by grade, as the game speaks of them: those one starts with, the advanced ones (two or three mastered first), the legendary one, those a scroll alone teaches
+const AL_GRADES = ["base", "advanced", "legend", "secret"], alGrade = (j) => (j.item ? "secret" : j.any ? "legend" : j.asks.length ? "advanced" : "base");
+const alByGrade = () => alJobs().toSorted((x, y) => AL_GRADES.indexOf(alGrade(x)) - AL_GRADES.indexOf(alGrade(y)) || x.n - y.n);
+// how far one is in a vocation: the game's own stars, one a rank reached (its message font has them, empty ones too)
+const alStars = (n) => `<span class="alstars" style='font-family:"${glFamily()}"' aria-hidden="true">${"★".repeat(n)}<i>${"☆".repeat(8 - n)}</i></span>`;
 // one's vocations (DQ VI): how far it is in each, and what the one chosen does to its statistics at the level shown (values: those of the level, by name)
 function alJobPart(a, values) {
-  const mine = alTrack(a.n), all = alJobs(), known = all.filter(alJobKnown), logs = glLogs(), log = alLog();
+  const mine = alTrack(a.n), all = alByGrade(), known = all.filter(alJobKnown);
   const j = known.find((x) => x.n === GL.alJob) || known.find((x) => mine && x.n === mine[0]) || known[0];
-  const at = (x) => (mine ? mine[1][x.n - 1] : [0, 0]), pips = (n) => `<span class="alpips" aria-hidden="true">${Array.from({ length: 8 }, (_, i) => `<i${i < n ? ' class="on"' : ""}></i>`).join("")}</span>`;
+  const at = (x) => (mine ? mine[1][x.n - 1] : [0, 0]);
   const say = ([rank]) => (rank > 7 ? t("gl.job.done") : rank ? t("gl.sk.rank", { n: rank }) : t("gl.job.never"));
-  const rows = all.map((x) => (alJobKnown(x) ? `<button type="button" data-job="${x.n}" aria-pressed="${x === j}"><span>${esc(x.name)}${mine && mine[0] === x.n ? ` <em>${esc(t("gl.job.now"))}</em>` : ""}</span>${mine ? pips(at(x)[0]) : ""}<span class="${mine ? "sr" : "muted"}">${mine ? esc(say(at(x))) : ""}</span></button>` : `<span class="mystery">${GL_UNKNOWN}</span>`)).join("");
+  const rows = all.map((x, i) => (i && alGrade(all[i - 1]) === alGrade(x) ? "" : `<h4 aria-level="3">${esc(t("gl.job." + alGrade(x)))}</h4>`) + (alJobKnown(x) ? `<button type="button" data-job="${x.n}" aria-pressed="${x === j}"><span>${esc(x.name)}${mine && mine[0] === x.n ? ` <em>${esc(t("gl.job.now"))}</em>` : ""}</span>${mine ? alStars(at(x)[0]) : ""}<span class="${mine ? "sr" : "muted"}">${mine ? esc(say(at(x))) : ""}</span></button>` : `<span class="mystery">${GL_UNKNOWN}</span>`)).join("");
   if (!j) return `<div class="aljl">${rows}</div>`;
   const [rank, won] = at(j);
   const stats = alStats(), told = !!values, n = (v) => v.toLocaleString(LANG);
   const effect = stats.map((k) => { const p = alShare(j, k), way = p > 100 ? "up" : p < 100 ? "down" : ""; return `<div class="${way}"><dt>${esc(alStat(k))}</dt><dd>${told ? (p === 100 ? "" : `<span class="muted">${n(values[k])}</span> `) + `<b>${n(alWith(j, k, values[k]))}</b> ` : ""}<i>${p === 100 ? "=" : alPercent(p)}</i></dd></div>`; }).join("");
-  return `${logs.length > 1 ? `<label class="aljlog"><span class="muted">${esc(t("gl.site.adventure"))}</span><select class="sel">${logs.map((x) => `<option value="${esc(x.id)}"${x === log ? " selected" : ""}>${esc(glLogName(x))}</option>`).join("")}</select></label>` : ""}
-    <div class="aljobs2"><div class="aljl">${rows}</div><div class="aljfx"><h4 aria-level="3">${esc(j.name)}</h4>${mine ? `<p class="muted">${esc([rank ? (j.ranks[rank - 1] || [])[0] : "", say([rank]), rank && rank < 8 ? t("gl.job.next", { n: n(Math.max(0, j.ranks[rank][1] - won)) }) : ""].filter(Boolean).join(" · "))}</p>` : ""}
+  return `<div class="aljobs2"><div class="aljl">${rows}</div><div class="aljfx"><h4 aria-level="3">${esc(j.name)}</h4>${mine ? `<p class="muted">${esc([rank ? (j.ranks[rank - 1] || [])[0] : "", say([rank]), rank && rank < 8 ? t("gl.job.next", { n: n(Math.max(0, j.ranks[rank][1] - won)) }) : ""].filter(Boolean).join(" · "))}</p>` : ""}
       ${alRadar(j)}<dl>${effect}</dl><p><button type="button" class="btn small" data-ally="j${j.n}">${esc(t("gl.job.ranks"))}</button></p></div></div>`;
 }
 // a vocation (DQ VI): what it asks for, what it leaves of each statistic, what each of its ranks teaches
@@ -274,56 +256,54 @@ function alJobSheet(r) {
   </div><div class="panel gibf aljob"><h3 aria-level="2">${esc(t("gl.job.ranks"))}</h3><ol class="alranks">${j.ranks.map((r_, i) => `<li><span class="ginum">${i + 1}</span><span><b>${esc(r_[0] || "")}</b><span class="muted">${r_[1] ? esc(t("gl.job.won", { n: r_[1].toLocaleString(LANG) })) : ""}</span></span><span class="alchips">${
     learns(r_).map((s) => (skKnown(s) ? `<button type="button" class="btn small ghost" data-skill="${s.key}">${esc(s.name)}</button>` : alUnmet(1))).join("")}</span></li>`).join("")}</ol></div>`;
 }
+const alThere = (a) => { const [me] = alMine(a); return !me ? "" : me.level ? glThere(String(me.level), `${t("gl.here")} : ${t("gl.sk.level", { n: me.level })}`) : glThere(); };
 function alShow(fresh) {
   const box = $("gl-grid");
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
   const all = GL.data.allies, sort = (a) => (a.joins ? "gl.al.monsters" : "gl.allies");
-  const rows = all.map((a, i) => ({ b: "ally." + a.n, num: i + 1, name: alName(a), icon: alKnown(a) ? glItemIcon(a.icon) : "", known: alKnown(a), hand: alKnown(a) && glByHand("allies", alLevel(a.n) != null, "ally." + a.n), a, head: i && sort(all[i - 1]) === sort(a) ? "" : skHead(t(sort(a))) }))
-    .concat(alJobs().map((j, i) => ({ b: "ally.j" + j.n, num: all.length + i + 1, name: j.name, known: alJobKnown(j), hand: alJobKnown(j) && glByHand("allies", alJobMine(j), "ally.j" + j.n), j, head: i ? "" : skHead(t("gl.al.jobs")) })));
+  const rows = all.map((a, i) => ({ b: "ally." + a.n, num: i + 1, name: a.joins ? alName(a) : alCalled(a), icon: alKnown(a) ? alHead(a) : "", known: alKnown(a), there: alThere(a), hand: alKnown(a) && glByHand("allies", alLevel(a.n) != null, "ally." + a.n), a, head: i && sort(all[i - 1]) === sort(a) ? "" : skHead(t(sort(a))) }))
+    .concat(alByGrade().map((j, i, jobs) => ({ b: "ally.j" + j.n, num: all.length + i + 1, name: j.name, known: alJobKnown(j), hand: alJobKnown(j) && glByHand("allies", alJobMine(j), "ally.j" + j.n), j, head: i && alGrade(jobs[i - 1]) === alGrade(j) ? "" : skHead(t("gl.job." + alGrade(j))) })));
   glShelf(box, rows, { tab: "allies", look: "gibeast", most: 221, sheet: alSheet, at: rows.findIndex((r) => GL.ally && GL.ally.key === GL.key && r.b === GL.ally.b),
+    ready: (r) => { const face = r.known && r.a && ((alMine(r.a)[0] || r.a).face || r.a.face), all = face ? ["pixels", "fine"].map((how) => picture(alFace(face, how))) : []; return all.every((p) => p.done) ? null : Promise.all(all); },
     pick: (r, card) => {
       GL.ally = { key: GL.key, b: r.b };
       alLinks(card);
       card.querySelectorAll(".gpmet [data-z]").forEach((b) => (b.onclick = () => { GL.zone = { key: GL.key, time: 2, ...GL.zone, id: b.dataset.z }; glGo("groups"); }));
       if (!r.known || r.j) return;
-      const a = r.a, place = card.querySelector(".gimonbox"), slide = card.querySelector("[type=range]"), top = alTop(a), at = card.querySelector(".alat");
-      const draw = () => alWalk(place, alLook(a)[1], alPlace());
-      const face = () => {
-        const cv = at.querySelector("[data-look]"), b = at.querySelector("button");
-        if (cv) alFront(cv.appendChild(document.createElement("canvas")), cv.dataset.look, 4.8);
-        if (b) b.onclick = () => { store("hub.gallery.face", alFine() ? "icon" : "fine"); at.innerHTML = alFace(alLook(a)); face(); at.querySelector("button").focus(); };
-      };
-      const choose = (list, does) => { const all = list ? [...list.children] : []; all.forEach((b, i) => (b.onclick = () => { all.forEach((x) => x.setAttribute("aria-checked", x === b)); does(i); draw(); })); if (all.length) arrowList(list, "button", (b) => b.click(), true); };
-      choose(card.querySelector(".albar .opts"), (i) => { (GL.alPlace ||= {})[GL.key] = i; });
-      choose(card.querySelector(".allooks"), (i) => { if (alNes()) store("hub.gallery.skin", alLooks(a)[i][1]); else (GL.alLook ||= {})[GL.key + a.n] = i; at.innerHTML = alFace(alLook(a)); face(); });
-      card.querySelectorAll(".allooks canvas").forEach((cv, i) => alFront(cv, alLooks(a)[i][1], 1.6));
-      face();
+      const a = r.a, [me] = alMine(a), slide = card.querySelector("[type=range]"), top = alTop(a), head = card.querySelector(".alat canvas"), face = card.querySelector("button.alface"), plots = [...card.querySelectorAll(".alcurve")];
+      if (head) alNesHead(head);
+      if (face) face.onclick = () => { store("hub.gallery.face", alFine() ? "pixels" : "fine"); face.setAttribute("aria-pressed", alFine()); };
+      // (a curve pressed: larger, at the top; along it, the level follows the pointer)
+      plots.forEach((b) => (b.onclick = () => smoothly(() => { GL.alStat = b.getAttribute("aria-pressed") === "true" ? null : b.dataset.stat; plots.forEach((x) => x.setAttribute("aria-pressed", x.dataset.stat === GL.alStat)); })));
+      plots.forEach((b) => (b.onpointermove = (ev) => {
+        const p = b.querySelector(".alplot").getBoundingClientRect(), level = Math.round(+slide.min + (slide.max - slide.min) * Math.min(1, Math.max(0, (ev.clientX - p.left) / p.width)));
+        if (b.getAttribute("aria-pressed") === "true" && level !== +slide.value) { slide.value = level; now(); }
+      }));
+      plots.forEach((x) => x.setAttribute("aria-pressed", x.dataset.stat === GL.alStat));
+      if (plots.length) arrowList(card.querySelector(".alcurves"), ".alcurve", null, "grid");
       const now = () => {                                    // (the statistics of the level chosen)
         const level = slide ? +slide.value : a.rows[0][0], row = a.rows.find((x) => x[0] === level) || a.rows[0], told = level <= top || !slide;
-        const values = { level: String(level), exp: row[1].toLocaleString(LANG), ...Object.fromEntries(alStats().map((k, i) => [k, row[i + 2].toLocaleString(LANG)])) };
+        const real = me && me.stats && me.level === level ? me.stats : row.slice(2);      // (its own, the seeds it ate counted, at the level it is)
+        card.querySelectorAll(".alnow").forEach((x) => (x.hidden = !!slide && me.level !== level));      // (what is left of them, at the level it is alone)
+        const values = { level: String(level), exp: row[1].toLocaleString(LANG), ...Object.fromEntries(alStats().map((k, i) => [k, real[i].toLocaleString(LANG)])) };
         card.querySelectorAll("[data-now]").forEach((x) => (x.textContent = told || x.dataset.now === "level" ? values[x.dataset.now] : GL_UNKNOWN));
-        card.querySelectorAll(".alcurve i").forEach((x) => { const all = a.rows.map((y) => y[+x.dataset.stat + 2]), most = Math.max(...all, 1); x.hidden = !told; x.style.left = `calc(12px + (100% - 24px) * ${(level - a.rows[0][0]) / (a.rows.length - 1)})`; x.style.setProperty("--up", all[level - a.rows[0][0]] / most); });
+        plots.forEach((x) => { const all = a.rows.map((y) => y[+x.dataset.stat + 2]), most = Math.max(...all, 1), dot = x.querySelector("i"); dot.hidden = !told; dot.style.left = 100 * (level - a.rows[0][0]) / (a.rows.length - 1) + "%"; dot.style.bottom = 100 * row[+x.dataset.stat + 2] / most + "%"; });
         if (slide) slide.setAttribute("aria-valuetext", t("gl.sk.level", { n: level }));
-        works(told ? Object.fromEntries(alStats().map((k, i) => [k, row[i + 2]])) : null);
+        works(told ? Object.fromEntries(alStats().map((k, i) => [k, real[i]])) : null);
       };
       const works = (values) => {                            // (its vocations, DQ VI)
         const box = card.querySelector(".aljob2"), list = box && box.querySelector(".aljl"), y = list ? list.scrollTop : 0, was = box && box.contains(document.activeElement) && document.activeElement.dataset.job;
         if (!box) return;
         box.innerHTML = alJobPart(a, values);
-        const next = box.querySelector(".aljl"), log = box.querySelector("select");
+        const next = box.querySelector(".aljl");
         alLinks(box); next.scrollTop = y;
         next.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => { GL.alJob = +b.dataset.job; works(values); }));
         arrowList(next, "[data-job]", (b) => b.click());
-        if (log) log.onchange = () => { GL.source = log.value; works(values); };
         if (was) { const b = next.querySelector(`[data-job="${GL.alJob}"]`); if (b) b.focus({ preventScroll: true }); }
       };
       if (slide) slide.oninput = now;
-      now(); draw();
-      if (GL.skResize) GL.skResize.disconnect();
-      let was = "";
-      GL.skResize = new ResizeObserver(([e]) => { const size = e.contentRect.width + "x" + e.contentRect.height; if (was && was !== size && card.isConnected) draw(); was = size; });
-      GL.skResize.observe(card);
+      now();
     } });
 }

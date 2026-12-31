@@ -44,6 +44,7 @@ uniform sampler2D picture;
 uniform int mode;
 uniform vec2 source_size;      // the picture, in NES pixels
 uniform vec2 output_size;      // the window pixels it covers
+uniform vec4 whole;            // where it is in the whole picture (x, y, width, height, 0 to 1): the television's tube is the whole's
 
 vec3 fetch(vec2 texel)        // the NES pixel at integer coordinates (clamped to the picture)
 {
@@ -98,18 +99,13 @@ vec2 bulge(vec2 p)            // a curved tube
     return c * 0.5 + 0.5;
 }
 
-vec3 tube(vec2 p, bool curved)
+vec3 tube(vec2 at, bool curved)
 {
-    if (curved) {
-        p = bulge(p);
-        if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0)
-            return vec3(0.0);
-    }
-    vec3 c = scanlined(p * source_size, 1.0, 0.75);
+    vec3 c = scanlined(at * source_size, 1.0, 0.75);
     float m = mod(floor(gl_FragCoord.x), 3.0);              // the aperture grille's stripes
     vec3 grille = m < 1.0 ? vec3(1.0, 0.72, 0.72) : (m < 2.0 ? vec3(0.72, 1.0, 0.72) : vec3(0.72, 0.72, 1.0));
     c *= grille * 1.3;
-    vec2 v = p * (1.0 - p);                                   // darker towards the border
+    vec2 p = whole.xy + at * whole.zw, v = p * (1.0 - p);     // darker towards the border
     c *= pow(clamp(v.x * v.y * 16.0, 0.0, 1.0), curved ? 0.25 : 0.12);
     return unlin(c);
 }
@@ -162,7 +158,12 @@ vec3 scale2x(vec2 pos)
 
 void main()
 {
-    vec2 pos = uv * source_size;
+    vec2 at = mode == 5 ? (bulge(whole.xy + uv * whole.zw) - whole.xy) / whole.zw : uv;
+    if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) {
+        final_colour = vec4(0.0, 0.0, 0.0, whole.z == 1.0 ? 1.0 : 0.0);
+        return;
+    }
+    vec2 pos = at * source_size;
     vec3 c;
     if (mode == 0)
         c = fetch(floor(pos));
@@ -173,14 +174,14 @@ void main()
     else if (mode == 3)
         c = unlin(scanlined(pos, 0.75, 0.5));
     else if (mode == 4 || mode == 5)
-        c = tube(uv, mode == 5);
+        c = tube(at, mode == 5);
     else if (mode == 6)
         c = composite(pos);
     else if (mode == 7)
         c = lcd(pos);
     else
         c = scale2x(pos);
-    final_colour = vec4(c, 1.0);
+    final_colour = vec4(c, texelFetch(picture, ivec2(clamp(floor(pos), vec2(0.0), source_size - 1.0)), 0).a);
 }
 """
 
@@ -193,26 +194,31 @@ uniform vec2 source_size;
 
 void main()
 {
-    final_colour = vec4(texelFetch(picture, ivec2(clamp(floor(uv * source_size), vec2(0.0), source_size - 1.0)), 0).rgb, 1.0);
+    final_colour = texelFetch(picture, ivec2(clamp(floor(uv * source_size), vec2(0.0), source_size - 1.0)), 0);
 }
 """
 
 
 class Screen:
-    """The quad the picture is drawn on, and its shader (the plain NES pixels if the graphics driver refuses the filters')."""
+    """The quad a picture is drawn on, and its shader (the plain NES pixels if the graphics driver refuses the filters'). `over`:
+    the Screen of the picture this one is drawn over (its shader)."""
 
-    def __init__(self):
-        try:
-            self.program = ShaderProgram(Shader(VERTEX, "vertex"), Shader(FRAGMENT, "fragment"))
-            self.filters = True
-        except Exception as error:
-            print(f"Display filters unavailable ({error}): the NES pixels as they are", flush=True)
-            self.program = ShaderProgram(Shader(VERTEX, "vertex"), Shader(PLAIN, "fragment"))
-            self.filters = False
+    def __init__(self, over=None):
+        self.over = over
+        self.program, self.filters = (over.program, over.filters) if over else self._programs()
         self.quad = self.program.vertex_list_indexed(4, gl.GL_TRIANGLES, [0, 1, 2, 0, 2, 3],
                                                      position=("f", [0.0] * 8), tex_coords=("f", [0, 0, 1, 0, 1, 1, 0, 1]))
         self.x = self.y = 0.0
         self.width = self.height = 1.0
+
+    @staticmethod
+    def _programs():
+        """(the shader, whether it has the filters)"""
+        try:
+            return ShaderProgram(Shader(VERTEX, "vertex"), Shader(FRAGMENT, "fragment")), True
+        except Exception as error:
+            print(f"Display filters unavailable ({error}): the NES pixels as they are", flush=True)
+            return ShaderProgram(Shader(VERTEX, "vertex"), Shader(PLAIN, "fragment")), False
 
     def place(self, x, y, width, height):
         """The picture's rectangle in the window (window units)."""
@@ -227,7 +233,11 @@ class Screen:
         if self.filters:
             program["mode"] = FILTERS.index(filter_name) if filter_name in FILTERS else 0
             program["output_size"] = (self.width * pixel_ratio, self.height * pixel_ratio)
+            below = self.over or self
+            program["whole"] = ((self.x - below.x) / below.width, (self.y - below.y) / below.height, self.width / below.width, self.height / below.height)
         gl.glActiveTexture(gl.GL_TEXTURE0)
         gl.glBindTexture(texture.target, texture.id)
+        gl.glEnable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         self.quad.draw(gl.GL_TRIANGLES)
         program.stop()

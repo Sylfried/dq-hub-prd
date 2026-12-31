@@ -57,8 +57,8 @@ async function tiScene(box, here) {
     const S = await m4LoadMap(m4Gl(), map, TI.key);
     if (!here() || M4.run !== run) { S.free(); return; }
     TI.scene = S;
-    TI.still = m4Still(box, S, camera, run, { tint, objects: {}, exits: {}, people: [] });
-    TI.still.show();
+    TI.still = m4Still(S, camera, () => m4Room(box), { tint, objects: {}, exits: {}, people: [] });
+    TI.still.show(box);
   } catch (e) { TI.still = null; /* (its place stays dark) */ }
 }
 

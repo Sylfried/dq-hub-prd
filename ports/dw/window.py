@@ -18,7 +18,7 @@ from pyglet import gl
 from pyglet.window import key, mouse
 
 from .. import hub_card, hub_window
-from . import achievements, adventures, battery, cheats, colours, editing, fullscreen, game, game_rules, history, inputs, japanese, language, menu as port_menu, pacing, paths, pointer, progress, randomizer, rom, rules, savestates, screen, script, settings as settings_file, sound, speedrun, translation, versions, wide
+from . import achievements, adventures, battery, cheats, colours, editing, fullscreen, game, game_rules, history, inputs, japanese, language, marks, menu as port_menu, pacing, paths, pointer, progress, randomizer, rom, rules, savestates, screen, script, settings as settings_file, sound, speedrun, translation, versions, wide
 from .core.ppu import NES_COLOURS
 from .core.nes import NES, UP, DOWN, LEFT, RIGHT, A, B, START, SELECT
 from .language import tr
@@ -57,12 +57,17 @@ class GameWindow(pyglet.window.Window):
         self.push_handlers(self.keys)
         self.texture = self.texture_kind = None
         self.quad = screen.Screen()       # the picture's quad and its filter shader (not `screen`: pyglet's monitor)
+        self.own = screen.Screen(self.quad)                   # the NES picture's own place (the zoom moves neither the game's windows nor its battles)
+        self.own_texture = pyglet.image.Texture.create(WIDTH, wide.HEIGHT, min_filter=gl.GL_NEAREST, mag_filter=gl.GL_NEAREST)
+        self.zoom = 1.0                  # the "Zoom level" shown (_zoom_wanted)
         self.palettes = {"standard": NES_COLOURS, "ntsc": colours.ntsc_palette()}
         self.picture_size = None         # (columns, rows) of the picture in NES pixels
         self.picture_rect = (0, 0, self.width, self.height)    # (its place in the window: _layout)
         self.original = False            # the original (4:3) picture
         self.wide = wide.WideView(machine)
         self.pointer = pointer.for_version(machine)
+        self.marks = marks.Marks(self)                        # (what the Difficulty page's options show over the enemy of a battle)
+        self.marks_texture, self.marks_shown = pyglet.image.Texture.create(WIDTH, wide.HEIGHT, min_filter=gl.GL_NEAREST, mag_filter=gl.GL_NEAREST), None
         self.normal = settings_file.normal(settings)                  # the normal game (the hub's Play tab): as on a NES
         self.game_rules = game_rules.Rules(logs.path.parent)            # the adventure's own rules: difficulty, challenges
         self.game_rules.normal = self.normal
@@ -293,16 +298,12 @@ class GameWindow(pyglet.window.Window):
             self._refresh_menu()
 
     def nes_point(self, x, y):
-        """The NES pixel (column, row) under the window point (x, y), or None outside the picture."""
-        if self.texture is None:
+        """The NES pixel (column, row) of the game's windows under the window point (x, y), or None outside the picture."""
+        left, bottom, width, height = self.picture_rect
+        if self.texture is None or not (left <= x < left + width and bottom <= y < bottom + height):
             return None
-        quad = self.quad
-        column = (x - quad.x) * self.texture.width / quad.width
-        row = self.texture.height - (y - quad.y) * self.texture.height / quad.height     # (rows from the top)
-        if not (0 <= column < self.texture.width and 0 <= row < self.texture.height):
-            return None
-        ox, oy = wide.origin(*self.picture_size)
-        return column - ox, row - oy
+        own = self.own
+        return (x - own.x) * WIDTH / own.width, wide.BOTTOM - (y - own.y) * wide.HEIGHT / own.height     # (rows from the top)
 
     def on_mouse_motion(self, x, y, dx, dy):
         hand = self.cards.at(x, y)                       # (over an achievement's card: the hand, it opens the hub)
@@ -678,6 +679,7 @@ class GameWindow(pyglet.window.Window):
             self.audio.keep_newest(0)
         self.wide.reset()
         self.pointer.reset()
+        self.marks.reset()
         self.pacer.reset()
 
     # --- savestates ---
@@ -714,7 +716,7 @@ class GameWindow(pyglet.window.Window):
     def save_slot(self, n):
         if not self.in_adventure():
             return
-        picture = self.nes_part(self.picture) if self.picture is not None else None
+        picture = self.wide.nes_picture(clip=self.original) if self.picture is not None else None
         try:
             savestates.save(self.slot_path(n), self.machine, self.rom_crc, picture, self.logs.current)
         except OSError:
@@ -772,6 +774,7 @@ class GameWindow(pyglet.window.Window):
             self.audio.keep_newest(0)
         self.wide.reset()
         self.pointer.reset()
+        self.marks.reset()
         self.save_battery()
         if self.menu:
             self.resume()
@@ -896,20 +899,25 @@ class GameWindow(pyglet.window.Window):
     def refresh_picture(self):
         """The picture of the console's current state, as shown: the extended picture or the original one (both drawn by
         wide.py: the map in the top and bottom 8 lines when they are shown)."""
-        self.picture = self.wide.picture(*self.picture_size, original=self.original)
-        self._show(self.picture)
+        if self.zoom != self._zoom_wanted():
+            self._layout()                               # (which comes back here for a picture of another size)
+        self.picture = self.wide.picture(*self.picture_size, original=self.original, apart=self.zoom != 1.0)
+        self._show(self.picture, self.texture)
+        if self.wide.windows is not None:
+            self._show(self.wide.windows, self.own_texture)
 
-    def nes_part(self, picture):
-        """The NES picture's clean part of a picture shown (savestate thumbnails)."""
-        ox, oy = wide.origin(*self.picture_size)
-        return picture[oy + wide.TOP:oy + wide.BOTTOM, ox:ox + WIDTH]
+    def _zoom_wanted(self):
+        """The player's "Zoom level", where the screen shows the map all around."""
+        display = self.settings["display"]
+        return display["zoom"] if display["picture"] == "extended" and self.wide.shows_map() else 1.0
 
-    def _show(self, picture):
+    @staticmethod
+    def _show(picture, texture):
         shown = np.ascontiguousarray(picture)
-        if shown.shape[:2] != (self.texture.height, self.texture.width):
+        if shown.shape[:2] != (texture.height, texture.width):
             return                                       # (made before a change of size: the next frame comes)
-        data = pyglet.image.ImageData(shown.shape[1], shown.shape[0], "RGB", shown.tobytes(), pitch=-shown.shape[1] * 3)
-        self.texture.blit_into(data, 0, 0, 0)
+        data = pyglet.image.ImageData(shown.shape[1], shown.shape[0], "RGBA"[:shown.shape[2]], shown.tobytes(), pitch=-shown.shape[1] * shown.shape[2])
+        texture.blit_into(data, 0, 0, 0)
 
     # --- drawing ---
 
@@ -917,15 +925,20 @@ class GameWindow(pyglet.window.Window):
         """Size of a NES pixel in the window, size of the picture in NES pixels, its place in the window (see `wide.layout`)."""
         width, height = self.width, self.height          # (window units: pyglet's projection; the viewport follows the framebuffer)
         display = self.settings["display"]
-        pixel, aspect, columns, rows = wide.layout(width, height, display)
+        self.zoom = self._zoom_wanted()
+        pixel, aspect, columns, rows = wide.layout(width, height, display, self.zoom)
         kind = (columns, rows, display["picture"])
         if self.texture_kind != kind:                    # (read pixel by pixel by the filter shader: screen.py)
             self.texture = pyglet.image.Texture.create(columns, rows, min_filter=gl.GL_NEAREST, mag_filter=gl.GL_NEAREST)
             self.texture_kind, self.picture_size, self.original = kind, (columns, rows), display["picture"] == "original"
             self.refresh_picture()
-        width_shown, height_shown = columns * aspect * pixel, rows * pixel
-        self.picture_rect = ((width - width_shown) // 2, (height - height_shown) // 2, width_shown, height_shown)      # (on the window's pixels)
+
+        def place(pixel, aspect, columns, rows):         # (in the middle, on the window's pixels)
+            width_shown, height_shown = columns * aspect * pixel, rows * pixel
+            return (width - width_shown) // 2, (height - height_shown) // 2, width_shown, height_shown
+        self.picture_rect = place(pixel, aspect, columns, rows)
         self.quad.place(*self.picture_rect)
+        self.own.place(*place(*wide.layout(width, height, dict(display, picture="original"))))
 
     def on_resize(self, width, height):
         fullscreen.keep_row_above(self)
@@ -938,6 +951,14 @@ class GameWindow(pyglet.window.Window):
         gl.glClearColor(0, 0, 0, 1)
         self.clear()
         self.quad.draw(self.texture, self.settings["display"]["filter"], self.get_pixel_ratio())
+        if self.wide.windows is not None:
+            self.own.draw(self.own_texture, self.settings["display"]["filter"], self.get_pixel_ratio())
+        over = self.marks.picture()
+        if over is not None:
+            if over is not self.marks_shown:
+                self._show(over, self.marks_texture)
+                self.marks_shown = over
+            self.own.draw(self.marks_texture, self.settings["display"]["filter"], self.get_pixel_ratio())
         run = self.speedrun.run()
         if run and self.logs.current and not self.menu:  # (the speedrun option: always, at the picture's top left)
             x, y, w, h = self.picture_rect
@@ -970,13 +991,16 @@ class GameWindow(pyglet.window.Window):
 
 def menu_font(machine, us_rom=None):
     """(tiles, extra) of the port's menu: the game's font (CHR bank game.FONT_BANK); for the Japanese version, Dragon Warrior's
-    when its ROM is there (else letters drawn by font.py), and the Japanese game's kana (its heroes' names)."""
+    when its ROM is there (else letters drawn by font.py in the Japanese game's own windows), and the Japanese game's kana (its heroes' names)."""
     if not versions.japanese(machine):
         return machine.ppu.tiles[game.FONT_BANK * 256:(game.FONT_BANK + 1) * 256], None
     from .core.ppu import decode_tiles
     from .font import drawn_tiles
     tiles = decode_tiles(us_rom.chr)[game.FONT_BANK * 256:(game.FONT_BANK + 1) * 256] if us_rom else drawn_tiles(game.FONT)
     kana = machine.ppu.tiles[japanese.FONT_BANK * 256:(japanese.FONT_BANK + 1) * 256]
+    if not us_rom:
+        for side, tile in japanese.FRAME.items():
+            tiles[game.FRAME[side]] = kana[tile]
     return tiles, {char: kana[tile] != 0 for char, tile in japanese.GLYPHS.items() if not char.isdigit() and char != " "}
 
 

@@ -16,7 +16,7 @@ RESERVED_KEYS = ("ESCAPE", "F11", *(f"_{n}" for n in range(1, 10)), *(f"NUM_{n}"
 
 DEFAULTS = {
     "language": "auto",                         # "auto" (the computer's language) or a language code (en-us, fr-fr)
-    "display": {"picture": "extended", "aspect": "square", "filter": "nearest", "palette": "standard", "brightness": 1.0, "contrast": 0.0,
+    "display": {"picture": "extended", "zoom": 1.0, "aspect": "square", "filter": "nearest", "palette": "standard", "brightness": 1.0, "contrast": 0.0,
                 "colours": "none", "fullscreen": False, "text_speed": "normal", "speedrun_timer": True},
     "window": {"width": 1280, "height": 720, "place": []},   # size and place ([x, y]) of the window (not in full screen), kept when it closes
     "sound": {"enabled": True, "volume": 80,                 # General: on / off and its volume (%); then each channel of the console (%), and on / off
@@ -24,7 +24,8 @@ DEFAULTS = {
               "pulse1_enabled": True, "pulse2_enabled": True, "triangle_enabled": True, "noise_enabled": True, "dmc_enabled": True},
     "speed": {"accelerator": 4, "battle": 1},     # battle: the battles faster (1: as the game; game.py)
     "game": {"encounters": True, "encounter_rate": 1.0, "exp_rate": 1.0, "gold_rate": 1.0, "level_up_heal": False,      # rules.py
-             "battle_end_heal": False, "difficulty": 2, "party_damage_rate": 1.0, "enemy_damage_rate": 1.0},
+             "battle_end_heal": False, "show_effect": False, "show_state": False, "show_hp": False, "difficulty": 2,      # (show_*: marks.py)
+             "party_damage_rate": 1.0, "enemy_damage_rate": 1.0},
     # cheats that last (rules.py; those done once are actions of the menu, cheats.py); any on: the adventure is marked cheated
     "cheats": {"infinite_hp": False, "infinite_mp": False, "always_excellent": False, "one_shot": False, "enemies_frozen": False,
                "immune": False, "keep_gold": False},
@@ -43,6 +44,7 @@ DEFAULTS = {
 }
 CHANNELS = ("pulse1", "pulse2", "triangle", "noise", "dmc")      # the console's five sound channels (apu.py), in its order, all offered (requested), used or not
 RANGES = {                                                    # settings set on a slider (as in dq456): (lowest, highest)
+    ("display", "zoom"): (0.5, 2.0),                          # wide.py
     ("display", "brightness"): (0.5, 1.5),                    # colours.py
     ("display", "contrast"): (0.0, 1.0),
 }
@@ -69,7 +71,7 @@ MODES = ("enhanced", "normal", "enhanced_speedrun", "normal_speedrun")
 # The normal game (nothing at all, as on a NES; only its texts in the language chosen): its
 # picture as the console makes it (4:3, pixels 8:7), the game's own rules and speeds; what the enhanced game set kept aside
 # (`_kept`), written back as it was (save).
-NORMAL_DISPLAY = {"picture": "original", "aspect": "tv", "filter": "nearest", "palette": "standard", "brightness": 1.0, "contrast": 0.0,
+NORMAL_DISPLAY = {"picture": "original", "zoom": 1.0, "aspect": "tv", "filter": "nearest", "palette": "standard", "brightness": 1.0, "contrast": 0.0,
                   "colours": "none", "text_speed": "normal"}
 NORMAL_SECTIONS = ("display", "game", "cheats", "speed", "next")
 

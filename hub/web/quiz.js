@@ -376,7 +376,7 @@ const glQuizLine = (all) => {                                // (few of them: ap
 };
 async function glQuizMen(place, all, map, dark) {
   if (!alNes()) {
-    const line = glQuizLine(all), F = await glFight(place, line, map, all);
+    const line = glQuizLine(all), F = await glFight(place, line, map);
     return F ? F.men.map(({ cv }, i) => ({ cv, k: F.k, mid: F.at[0] + line[i][1] * F.k, top: F.at[1] + (line[i][2] - glExtent(all[i])[1] - 4) * F.k })) : [];
   }
   const B = GL.data.battle, scene = (m) => (dark && B.outside) || B[m.battle] || B.dungeon, one = all.length < 2, rows = all.length > 4 ? 2 : 1, cols = Math.ceil(all.length / rows), side = one || all.some((m) => m.frames[0].h > GP_FOE) ? scene(all[0]).w : GP_FOE;
@@ -465,10 +465,10 @@ async function glQuizStage(el, q, Q) {
   if (kind !== "cast") return glQuizBeasts(el, q, Q);
   const map = ((skScenes()[0] && glTimesOf(skScenes()[0].id)[0]) || [])[1], place = el.appendChild(Object.assign(document.createElement("div"), { className: "gimonbox" }));
   let left = GL_QUIZ_PLAYS.cast[Q.level];
-  const [view] = await Promise.all([ftView(x.view), skStage(place, map)]), run = view && view.acts && view.acts[0];
+  const [view] = await Promise.all([ftRun(x.view), skStage(place, map)]), run = view && view.acts && view.acts[0];
   if (!run || !el.isConnected) return;
   await Promise.all([...new Set(run.sounds.map((o) => o[1]))].map((n) => glFetchSound(ftSound(n))));
-  el.insertAdjacentHTML("beforeend", `<button type="button" class="btn small glqreplay">${glIcon("M4 12a8 8 0 1 0 2.400-5.700M4 4v4.500h4.500", 16)}<span></span></button>`);
+  place.insertAdjacentHTML("beforeend", `<button type="button" class="btn small glqreplay">${glIcon("M4 12a8 8 0 1 0 2.400-5.700M4 4v4.500h4.500", 16)}<span></span></button>`);
   const again = el.querySelector(".glqreplay"), show = () => { again.lastChild.textContent = t("gl.quiz.replay") + (left < Infinity ? ` (${left})` : ""); again.disabled = left < 1; };
   const play = async () => { if (left < 1 || !place.fight || !place.isConnected || place.ftend) return; left--; show(); await ftPlay(place, view, run); };
   again.onclick = play; q.start = play; q.uncover = () => { left = Infinity; show(); };
@@ -484,10 +484,12 @@ function glQuizAhead(Q) {
   else if (kind === "cast") ftView(x.view);
   else if (kind === "place" && GL.data.maps4) m4Files(x.id).catch(() => {});
 }
-// where a place is looked at from: someone in the middle of those who live there, or its way out
+// where a place is looked at from: someone in the middle of those who live there, else the ground in the middle of it
 function glQuizSpot(S) {
-  const by = S.stage.people || [], ch = by.findIndex((p) => p && p.length), all = ch < 0 ? [] : by[ch], mid = (k) => all.reduce((n, p) => n + p[k], 0) / all.length, far = (p) => Math.hypot(p.x - mid("x"), p.z - mid("z"));
-  const [x, y, z] = all.length ? ((p) => [p.x, p.y, p.z])(all.reduce((a, b) => (far(b) < far(a) ? b : a))) : ((S.stage.exits[0] || {}).p || [[0, 0, 0]])[0];
+  const [lo, hi] = S.head.box, there = (p) => p.x > lo[0] && p.x < hi[0] && p.z > lo[2] && p.z < hi[2], by = (S.stage.people || []).map((all) => (all || []).filter(there));      // (beside the map, those who wait for a scene: not there)
+  const ch = by.findIndex((all) => all.length), middle = (f) => { const at = (k) => f.filter((v, i) => i % 3 === k).reduce((a, b) => a + b, 0) / (f.length / 3); return { x: at(0), y: at(1), z: at(2) }; };
+  const all = ch >= 0 ? by[ch] : S.stage.floors.map(middle).filter(there), mid = (k) => all.reduce((n, p) => n + p[k], 0) / all.length, far = (p) => Math.hypot(p.x - mid("x"), p.z - mid("z"));
+  const { x, y, z } = all.length ? all.reduce((a, b) => (far(b) < far(a) ? b : a)) : { x: (lo[0] + hi[0]) / 2, y: 0, z: (lo[2] + hi[2]) / 2 };
   return [Math.max(0, ch), { x, y, z, all: true }];
 }
 const glQuizSpotOf = (m) => { const all = m.npcs || [], x = m.w / 2, y = m.h / 2; return all.length ? all.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a)) : { x: Math.floor(x), y: Math.floor(y) }; };

@@ -286,8 +286,21 @@ def _used(key, action, anywhere):
     return ["heal1", mine, ours] if what == 2 and ours < 1000 else [f"mp{min(many, 1)}", mine, ours] if what == 5 and ours < 1000 else None
 
 
+@functools.lru_cache(maxsize=2)
+def forged(key):
+    """What DQ VI's smith works on (status::UseItem::getBlacksmithItem, getBlacksmithPrice): {an item: {better: the one he makes of it, of: the one he made it of, stars: how many times he worked on it, forge: his
+    price for it}}."""
+    out = {}
+    for n, r in enumerate(rows(key, "item_list") if V_GAMES[key] == 6 else ()):
+        better, price = struct.unpack_from("<2H", r, 0x18)
+        if better:                                           # (always after the one it comes from in the table)
+            out.setdefault(n, {})["better"] = better
+            out[better] = {"of": n, "stars": out[n].get("stars", 0) + 1, "forge": price}
+    return out
+
+
 def items(key):
-    """The items the glossary lists (hub/gallery4.py dq4_items)."""
+    """The items the glossary lists (hub/gallery4.py dq4_items), with what forged() says of them."""
     v = V_GAMES[key]
     at, medals = ITEM[v], {n: c for n, c in _medals(key)}
     _, _, _, bits, _ = WEARERS[v]
@@ -308,7 +321,7 @@ def items(key):
         worn = [k for k, (_, g, *_) in enumerate(who) if r[bits[g][0]] >> bits[g][1] & 1] if kind not in ("tool", "key") else []
         out.append({"n": n, "kind": kind, "icon": n, "wear": worn, "sell": u16("sell") or None, "tokens": casino or None, "medals": medals.get(n), "about": message(key, about) if about else None, "said": [],
                     "fx": fx + ([use] if use else []) + (odds.told(key, rows(key, "action")[battle]) if does else []) + ([["cursed"]] if r[at["cursed"]] & 4 else []), **({raises: value} if raises and value and value != TWICE else {}), **MORE[v].get(n, {}),
-                    **({"style": struct.unpack_from("<b", r, 0x25)[0]} if v == 6 and r[0x25] else {})})
+                    **({"style": struct.unpack_from("<b", r, 0x25)[0]} if v == 6 and r[0x25] else {}), **forged(key).get(n, {})})
     return out
 
 

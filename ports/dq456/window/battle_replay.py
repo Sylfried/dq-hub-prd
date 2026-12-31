@@ -15,6 +15,7 @@ import struct, time, traceback
 import pyglet
 from pyglet import gl
 
+from ports.dq456.battle.targets import AIM
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.core.history import REPLAY_TAIL
 from ports.dq456.menus import hud_mobile as HM
@@ -23,6 +24,7 @@ from ports.dq456.window.constants import ENGINE_STEP
 
 LEFT_STEPS = 120                     # engine steps outside the battle (after having been in it) before the replay stops even without the engine's "end"
 ANY_MENU = -1                        # menu that had the input, for the files recorded (it was not kept): any menu that has the input will do
+PARTY_PLATES = 29                    # the window of the party's plates: DQ VI's has the input while a battle opens and while a turn is played, and never waits for a choice
 STARVED_STEPS = 45                   # engine steps a menu may wait for a choice that is not in the recording (or is not its own) before the replay is given up
 REPLAY_SKIP = 30.0                   # clock factor between two turns: the command phase, answered by the recording, is played at once (a few frames), the last message of a turn goes straight on to the first one of the next;
                                      # the scenery's own animations (the sky of the plains turns once in 150 s) keep the real clock meanwhile, otherwise the sky jumped by a degree
@@ -102,12 +104,12 @@ class ReplayMixin:
         here = self._grab_here()                                         # (the entry cascade shatters the screen where the player IS, not the place the battle was fought)
         scroll = self.engine.scroll_mode
         self._replay = {'script': choice_script(inputs), 'i': 0, 'back': back, 'element': e, 'scroll': scroll, 'ended': None, 'starved': 0, 'seen': False, 'left': 0, 'talked': False, 'fade': None, 'menu': menu}
-        h.replaying = True; self.engine.core.read_only = True
+        h.replaying = True; self.engine.core.read_only = True; self.engine.targets.on = self.engine.targets.manual = False          # (a recording says when its targets were chosen here: Targets.received)
         try: self._apply_savestate(d)
         except Exception as ex:                                         # (state of another engine version...): the game is put back at once
             traceback.print_exc(); self._replay = None
             try: self._apply_savestate(back)
-            finally: h.replaying = False; self.engine.core.read_only = False; self.engine.scroll_mode = scroll; self.pause.restore_view(menu)
+            finally: h.replaying = False; self.engine.core.read_only = False; self.engine.scroll_mode = scroll; self.apply_game(); self.pause.restore_view(menu)
             print('Battle replay impossible: %r' % (ex,), flush=True); return False
         if here and self.engine.state.effect is not None: self.ref_effect = self.engine.state.effect; self.effect_tex_ready = True          # (the cascade starts at once on that picture)
         self.apply_scroll()                                              # the message speed is the player's ("Battle speed"), not the one of the recording
@@ -123,15 +125,15 @@ class ReplayMixin:
     def replay_feed(self):
         """Once per unmuted engine step: sends the next recorded choice when the menu it was made in has the input (nothing from the player, the menus are not shown). A group that followed the previous one at the very next
         step (the release of a press) goes out at once; so does one made while no menu had the input. A menu that waits for a choice the recording does not have, or a different one, counts as starved (see replay_over)."""
-        r = self._replay; s = r['script']; menu = self.engine.active_menu()
+        r = self._replay; s = r['script']; menu = self.engine.active_menu(); waits = menu is not None and self.engine.ui.f[menu].get('type') != PARTY_PLATES
         if r['i'] >= len(s):
-            if menu is not None: r['starved'] += 1
+            if waits: r['starved'] += 1
             return
         messages, active, glued = s[r['i']]
         if glued or active is None or menu == active or (active == ANY_MENU and menu is not None):
             for m in messages: self.engine.send_menu(*m)
-            r['i'] += 1; r['starved'] = 0
-        elif menu is not None: r['starved'] += 1
+            r['i'] += 1; r['starved'] = 0; self.engine.targets.manual = any(m[0] == AIM and m[1] >= 0 for g in s[r['i']:r['i'] + 2] for m in g[0])          # (the list of the groups opened for an enemy chosen)
+        elif waits: r['starved'] += 1
 
     def replay_between_turns(self):
         """Between two turns of the replayed battle: the battle has shown a message, there is none now and no fade or cascade is under way. That is the command phase, which the recording answers: it is played
@@ -229,7 +231,7 @@ class ReplayMixin:
             s = getattr(eng, 'sensor', None)
             if s is not None: s.drain(); s.events = []
             if hasattr(eng, 'record_inputs'): eng.record_inputs(False)
-            self.history.replaying = False
+            self.history.replaying = False; self.apply_game()
         if r.get('menu') is not None: self.pause.restore_view(r['menu'])          # (every menu opens again as it was)
         else:
             self.pause.open_history(); v = self.pause.hist

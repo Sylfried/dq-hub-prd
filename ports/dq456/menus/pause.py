@@ -503,7 +503,8 @@ class Pause:
         # (by group: the window and its texts, the sprites and their edges, the colors, the effects; no "Resolution" nor "Motion blur" line; "Battle speed" is on the Controls page, under its key)
         if self._normal(): return [lang, win, msaa, interface]          # (the normal game: the picture and the speeds as the game's)
         first = lambda entry: dict(entry, gap=True)
-        return [lang, win, interface, self._text_speed(),
+        zoom = self._curs('display.zoom', lambda: R['zoom_level'], lambda v: R.__setitem__('zoom_level', v), 0.5, 2.0, 0.05, 0.1, pct, 100.0, default=RG.DEFAULT['zoom_level']); zoom['hint'] = 'display.zoom_hint   display.zoom_original'
+        return [lang, win, interface, self._text_speed(), zoom,
                 first(self._choice('display.shader', list(RG.MODES_SPRITES), lambda: J.mode, set_('sprite_mode', J.set_mode), default=RG.DEFAULT['sprite_mode'])),
                 msaa,
                 self._choice('display.supersampling', [1.0, 1.5, 2.0], lambda: R['render_scale'], set_('render_scale'), default=RG.DEFAULT['render_scale']),
@@ -673,7 +674,11 @@ class Pause:
         sp = rate('difficulty.damage_taken_party', 'party_damage_rate', 'difficulty.damage_hits_spells_party_multiplied')
         se = rate('difficulty.damage_taken_enemies', 'enemy_damage_rate', 'difficulty.damage_hits_spells_enemies_multiplied')
         sf = rate('difficulty.encounter_rate', 'encounter_rate', 'difficulty.random_battles_more_less_often')          # (set even without random encounters: it is kept for when they come back)
-        return [keep(e) for e in [sd, sx, sg, sc, sp, se, sf, dict(sn, gap=True), sb, sr]] + [dict(self._lock_line(), gap=True), self._cheats_line()]
+        def shown(key, *hint):                          # what the port shows of the enemies in battle, whom an action aims at (window/battle_marks.py)
+            name = key.split('.')[1]; x = self._choice(key, [True, False], lambda: R[name], lambda v: (R.__setitem__(name, v), J.apply_game()), default=RG.DEFAULT[name])
+            x['hint'] = '   '.join(hint); return x
+        marks = [shown('difficulty.auto_target', 'difficulty.auto_target_yes', 'difficulty.auto_target_no'), shown('difficulty.show_effect', 'difficulty.show_effect_hint'), shown('difficulty.show_state', 'difficulty.show_state_hint'), shown('difficulty.show_hp', 'difficulty.show_hp_hint')]
+        return [keep(e) for e in [sd, sx, sg, sc, sp, se, sf, dict(sn, gap=True), sb, sr, dict(marks[0], gap=True), *marks[1:]]] + [dict(self._lock_line(), gap=True), self._cheats_line()]
 
     def _locked(self):
         """The difficulty of the adventure being played locked from its start (never in a new game's panel: the lock is chosen there)."""

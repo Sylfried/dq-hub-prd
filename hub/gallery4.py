@@ -167,12 +167,13 @@ def _finer(cell):
     return Image.fromarray(a.view(np.uint8).reshape(*a.shape, 4))
 
 
-def draw_parts(out, sheet, cells, parts):
-    """The pieces of a frame (_dq4_parts) drawn into a picture, on its own pixels, the gaps between them filled, as hub/web/models.js glParts and glJoined do."""
+def draw_parts(out, sheet, cells, parts, k=1):
+    """The pieces of a frame (_dq4_parts) drawn into a picture, on its own pixels, the gaps between them filled, as hub/web/models.js glParts and glJoined do; k: how many times larger the picture is, the
+    pieces' pixels then clean squares, turned and scaled as they are."""
     import math
     import numpy as np
     from PIL import Image
-    X, Y = np.meshgrid(np.arange(out.width) + 0.5, np.arange(out.height) + 0.5)
+    X, Y = np.meshgrid((np.arange(out.width) + 0.5) / k, (np.arange(out.height) + 0.5) / k)
     rim = np.zeros((out.height, out.width, 4), np.uint8)
     for ci, fl, x, y, sx, sy, rot, alpha in parts:
         u, v, w, h, mx, my = cells[ci]
@@ -181,18 +182,23 @@ def draw_parts(out, sheet, cells, parts):
         e, f, area = x - mx * a - my * c, y - mx * b - my * d, a * d - b * c
         if abs(area) < 1e-9 or not alpha:
             continue
+        xs, ys = ([o + i * p * w + j * q * h for i in (0, 1) for j in (0, 1)] for o, p, q in ((e, a, c), (f, b, d)))      # (its corners: the part of the picture it covers)
+        x0, y0, x1, y1 = max(0, int(min(xs) * k) - 2), max(0, int(min(ys) * k) - 2), min(out.width, int(max(xs) * k) + 3), min(out.height, int(max(ys) * k) + 3)
+        if x0 >= x1 or y0 >= y1:
+            continue
+        P, Q = X[y0:y1, x0:x1], Y[y0:y1, x0:x1]
         piece, n = sheet.crop((u, v, u + w, v + h)), 1
-        if abs(abs(a) - 1) + abs(abs(d) - 1) > 1e-3:
+        if k == 1 and abs(abs(a) - 1) + abs(abs(d) - 1) > 1e-3:
             piece, n = _finer(piece), 4
-        across, down = ((X - e) * d - (Y - f) * c) / area, ((Y - f) * a - (X - e) * b) / area      # (from the picture's pixels to the piece's)
+        across, down = ((P - e) * d - (Q - f) * c) / area, ((Q - f) * a - (P - e) * b) / area      # (from the picture's pixels to the piece's)
         texel = np.array(piece)[np.clip(np.floor(down * n), 0, piece.height - 1).astype(int), np.clip(np.floor(across * n), 0, piece.width - 1).astype(int)]
-        more, less = (abs(c) + abs(d)) / 2 / abs(area), (abs(a) + abs(b)) / 2 / abs(area)
+        more, less = (abs(c) + abs(d)) / 2 / k / abs(area), (abs(a) + abs(b)) / 2 / k / abs(area)
         on = (across >= 0) & (down >= 0) & (across < w) & (down < h)
         near = ~on & (across >= -more) & (down >= -less) & (across <= w + more) & (down <= h + less) & (texel[..., 3] > 200)
-        rim[near] = texel[near]
+        rim[y0:y1, x0:x1][near] = texel[near]
         texel[~on] = 0
         texel[..., 3] = np.round(texel[..., 3] * alpha)
-        out.alpha_composite(Image.fromarray(texel))
+        out.alpha_composite(Image.fromarray(texel), (x0, y0))
     img = np.array(out)
     full = np.pad(img[..., 3] > 200, 1)
     gap = (img[..., 3] < 128) & (rim[..., 3] > 0) & ((full[:-2, 1:-1] & full[2:, 1:-1]) | (full[1:-1, :-2] & full[1:-1, 2:]))
@@ -427,8 +433,8 @@ def _dq4_scene(key, c, k, sharp=False):
 # the version of what each reading of DQ IV keeps (_dq4_kept): raised when the code that makes it changes (this file, hub/maps4.py,
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
-TAKES, SCENES = "take2", ("scene4", "scene6s")               # (what a container shows, a scenery as large as the game's own, a small one: their files' names)
-DQ4_KEPT = {"monsters": 8, "sold": 2, "found": 1, "games": 3, "groups": 4, "holds": 2}
+TAKES, SCENES = "take3", ("scene4", "scene6s")               # (what a container shows, a scenery as large as the game's own, a small one: their files' names)
+DQ4_KEPT = {"monsters": 9, "sold": 2, "found": 1, "games": 3, "groups": 5, "holds": 2}
 
 
 def tidy():
@@ -437,7 +443,7 @@ def tidy():
     for f in (cache / "gallery").glob("mobile-*/*"):
         if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view)\d", f.name) and f.name.split("-")[0] not in now:
             f.unlink()
-    for f in (*(cache / "gallery").glob("slime-*.png"), cache / "hub-battles.json"):
+    for f in (*(cache / "gallery").glob("slime-*.png"), *(cache / "gallery").glob("slime2-*.png"), cache / "hub-battles.json"):
         f.unlink(missing_ok=True)
 
 
@@ -542,20 +548,30 @@ def _dq4_monsters(key, apk, libs):
                 buf = io.BytesIO()
                 textures[f"m{tex:03d}"].read().image.convert("RGBA").save(buf, "PNG", compress_level=1)
                 pictures[f"m{tex:03d}"] = buf.getvalue()
+            drawn, steps, times = [], [], []                    # (each picture of its moves once, how long it stays)
+            for f in frames:
+                f = _dq4_parts(f, index, x0, y0)
+                if f not in drawn:
+                    drawn.append(f)
+                if steps and steps[-1] == drawn.index(f):
+                    times[-1] += 1
+                else:
+                    steps.append(drawn.index(f))
+                    times.append(1)
             stats, drop, rate = _stats(key, params, n)
             where = sorted(places.get(n, {}).items(), key=lambda kv: -sum(kv[1].values())) or [("btl_pl", {"": 1})]      # (the most met first)
             out.append({"id": f"m{n:03d}", "kind": "monsters", "n": n, "key": _name(key, n), "boss": "@3" not in raw or n in DQ4_BOSSES if key == DQ4 else n not in book and AFTER[key].get(n) not in book, "stats": stats, "drop": drop, "rate": rate, **({"air": AIR} if n in air else {}), "joins": gallery56.joins(key, n), "resist": _resists(key, params, n),
                         "scenes": [{"id": scene, "at": sorted(at, key=lambda k: -at[k])} for scene, at in where],
                         "at": [FEET[key][0] + x0, FEET[key][1] + y0], "feet": list(FEET[key]), "atlas": f"/gallery/{key}/m{tex:03d}.png", "cells": [cells[c] for c in used],
-                        "frames": [{"w": x1 - x0, "h": y1 - y0, "parts": _dq4_parts(f, index, x0, y0)} for f in frames],
+                        "frames": [{"w": x1 - x0, "h": y1 - y0, "parts": f} for f in drawn],
                         "shape": anim, "orients": ["down"], "front": "down", "poses": {"down": 0}, "idle": "idle",
-                        "anims": [{"id": "idle", "steps": [{"orient": "down", "frames": list(range(len(frames))), "times": [1] * len(frames)}]}]})
+                        "anims": [{"id": "idle", "steps": [{"orient": "down", "frames": steps, "times": times}]}]})
     return _dq4_order(key, out, lib), pictures, _dq4_shops(key, lib)
 
 
 # --- what a monster does in its battle, as the game's own engine plays it (the port's core/battle_view.py, in the process of hub/maps4.py): its actions, a boss's changes of
 # form, a monster's of a fight of the story among those it is met with, each recorded once, kept (VIEWS: raised when what is recorded changes) ---
-VIEWS = 4
+VIEWS = 5
 
 
 def _action_row(key, n):
@@ -577,7 +593,7 @@ def dq4_view(key, n, to=None, fight=None):
     or {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}, null for a change no battle plays; None without the engine."""
     import zlib
     from . import maps4
-    f = _view_file(key, f"{n if fight is None else f'b{fight}-{n}'}{f'-{to}' if to else ''}")
+    f = view_file(key, f"{n if fight is None else f'b{fight}-{n}'}{f'-{to}' if to else ''}")
     if f.is_file():
         return f.read_bytes()
     known = {m["n"]: m for m in _dq4_read(key)[0]}
@@ -594,7 +610,7 @@ def dq4_view(key, n, to=None, fight=None):
 def dq4_cast(key, what):
     """What an action of the party's ("s<it>") or a weapon ("w<item>") does to the dummy (hub/allies.py cast), as dq4_view gives a monster's; None: nothing shows, or no engine."""
     from . import allies, maps4
-    f = _view_file(key, what)
+    f = view_file(key, what)
     if f.is_file():
         return f.read_bytes()
     cast = allies.cast(key, what)
@@ -602,7 +618,7 @@ def dq4_cast(key, what):
     return got and _keep_view(f, got)
 
 
-def _view_file(key, name):
+def view_file(key, name):
     return _kept_folder(key) / f"view{VIEWS}-{name}.z"
 
 
@@ -866,7 +882,7 @@ def _dq4_models(key, lang):
     def item(i):                                             # (an important item: the hub's words too, by its name's gender)
         name = f"b1000000#{i['n'] - 1}"
         out = {k: v for k, v in i.items() if k not in ("about", "said")}
-        out.update(name=up(items_.get(name)), price=[shops[i["n"]]] * 2 if i["n"] in shops else None, desc=_dq4_words(texts.get(i["about"])),
+        out.update(name=up(items_.get(name)) and up(items_[name]) + (" " + "✨" * i["stars"] if "stars" in i else ""), price=[shops[i["n"]]] * 2 if i["n"] in shops else None, desc=_dq4_words(texts.get(i["about"])),
                    said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], found=found.get(i["n"], []),
                    fx=[told(f) for f in i["fx"]])
         if i["kind"] == "key":

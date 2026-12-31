@@ -2,7 +2,6 @@
 import pyglet
 from pyglet import gl
 from ports.dq456.render import spotlight as SP
-from ports.dq456.window.helpers import portrait_base_height
 
 
 class SpotlightMixin:
@@ -29,7 +28,7 @@ class SpotlightMixin:
         sp = getattr(e, 'spotlight', None)
         if not sp or not sp['visible'] or M is None: return
         tex = self._spot_textures(SP.texture_name(sp['torch']))
-        sq = SP.square(sp['pos'], sp['size'], M, self.width, self.height, portrait_base_height(aspect))
+        sq = SP.square(sp['pos'], sp['size'], M, self.width, self.height, self._phone_shown(aspect))
         if tex is None or sq is None: return
         (cx, cy), h = sq
         gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
@@ -54,7 +53,7 @@ class SpotlightMixin:
             gl.glBindTexture(t.target, t.id)
             gl.glTexParameteri(t.target, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR); gl.glTexParameteri(t.target, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
             self._mask_gl = t
-        t = self._mask_gl; (cx, cy), h = SP.mask_square(self.width, self.height, portrait_base_height(aspect))
+        t = self._mask_gl; (cx, cy), h = SP.mask_square(self.width, self.height, self._phone_shown(aspect))
         gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         batch = pyglet.graphics.Batch(); keep = [pyglet.shapes.Rectangle(x, y, w, hh, color=(0, 0, 0), batch=batch) for x, y, w, hh in SP.side_rects((cx, cy), h, self.width, self.height)]
         batch.draw(); del keep

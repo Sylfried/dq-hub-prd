@@ -163,7 +163,7 @@ const loading = (words) => `<div class="loading" role="status">${SLIME.url ? `<i
 // --- loadings: nothing shown before it is wholly there (its data, its pictures, no part of it still to
 // come: .sk, aria-busy); what was on screen stays meanwhile (a copy of it over its place), the loading's slime and its words at the
 // hub's bottom right, over everything, hiding nothing else ---
-const HOLD = { n: 0, waits: null, timer: 0 };
+const HOLD = { n: 0, waits: null, after: null, timer: 0 };
 function holdCorner(by) {
   HOLD.n = Math.max(0, HOLD.n + by);
   clearTimeout(HOLD.timer);
@@ -178,6 +178,8 @@ function waitFor(p) {
   if (HOLD.waits) HOLD.waits.push(w);
   return p;
 }
+// something of the page that changes with what is being drawn (the menu's mark, a theme): once all of it is there, in the same change; nothing drawn: at once
+function whenShown(change) { if (HOLD.after) HOLD.after.push(change); else change(); }
 const PICS = new Map();                                     // (pictures read once: each the same object again, decoded)
 function picture(src) {
   if (!PICS.has(src)) {
@@ -186,6 +188,11 @@ function picture(src) {
     PICS.set(src, p);
   }
   return PICS.get(src);
+}
+// those a text of the page (html) shows, all read; null: they are
+function picturesOf(html) {
+  const all = [...html.matchAll(/(?:\ssrc=["']|url\(["']?)(\/[^"')]+)/g)].map(([, src]) => picture(src.replaceAll("&amp;", "&"))).filter((p) => !p.done);
+  return all.length ? Promise.all(all) : null;
 }
 // what is still on its way in el: its pictures (its own <img>, those of its styles), its parts still to come
 function holdLeft(el) {
@@ -222,7 +229,7 @@ async function hold(box, draw) {
   if (mine && box.isConnected && box.childElementCount && (box.offsetParent || getComputedStyle(box).position === "fixed")) box._snap = holdSnap(box);
   box.classList.add("holding");
   holdCorner(1);
-  const was = HOLD.waits, waits = (HOLD.waits = []);
+  const was = [HOLD.waits, HOLD.after], waits = (HOLD.waits = []), after = (HOLD.after = []);
   let r;
   try { r = draw(); } catch (e) { console.error(e); }
   const end = performance.now() + 30000;
@@ -237,7 +244,7 @@ async function hold(box, draw) {
     }
     await Promise.all([...box.querySelectorAll("img:not([loading=lazy])")].map((i) => i.decode().catch(() => {})));
   } finally {
-    if (HOLD.waits === waits) HOLD.waits = was;
+    if (HOLD.waits === waits) [HOLD.waits, HOLD.after] = was;
     holdCorner(-1);
   }
   const shown = () => {
@@ -245,6 +252,9 @@ async function hold(box, draw) {
     box._hold = null;
     box.classList.remove("holding");
     if (box._snap) { box._snap.remove(); box._snap = null; }
+    after.forEach((change) => change());
+    const glides = box._glides; box._glides = null;
+    if (glides) glides.forEach((sel, list) => glide(list, sel));
   };
   await (box._snap ? smoothly(shown) : shown());
   return r;
@@ -401,7 +411,6 @@ function redraw(box, html) {
       const o = (had.get(nodeKey(n)) || []).shift();
       if (!o) { a.insertBefore(n, at); continue; }
       if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; } else if (!o.isEqualNode(n)) {
-        if (o.nodeName === "IMG" && o.classList.contains("ok") && o.getAttribute("src") === n.getAttribute("src")) n.classList.add("ok");
         for (const { name } of [...o.attributes]) if (!n.hasAttribute(name) && name !== "data-arrows") o.removeAttribute(name);
         for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
         if (o.nodeName === "INPUT" && o !== document.activeElement) o.value = n.value;
@@ -419,15 +428,17 @@ const EASE = "cubic-bezier(.3, .7, .2, 1)";
 // Another sheet in a place: the one that was there fades over it; what both have (data-stays: a scene and its scenery) goes on as it is, nothing of it blinks -> it
 function swap(place, html) {
   const old = place.firstElementChild, size = old && { width: old.offsetWidth + "px", height: old.offsetHeight + "px", left: old.offsetLeft + "px", top: old.offsetTop - place.scrollTop + "px" }, y = old && old.scrollTop;
+  const stays = old ? [...old.querySelectorAll("[data-stays]")].map((x) => [x, x.offsetWidth, x.offsetHeight]) : [];
   while (place.lastChild && place.lastChild !== old) place.lastChild.remove();
   place.insertAdjacentHTML("afterbegin", html);
   place.scrollTop = 0;
   const el = place.firstElementChild;
   if (!old) return el;
-  for (const x of old.querySelectorAll("[data-stays]")) {
+  for (const [x, w, h] of stays) {
     const to = el.querySelector(`[data-stays="${x.dataset.stays}"]`), hole = x.cloneNode(false);
     if (!to) continue;
     hole.removeAttribute("data-stays"); x.replaceWith(hole); to.replaceWith(x);
+    Object.assign(hole.style, { boxSizing: "border-box", width: w + "px", height: h + "px" });      // (what is under it in the one that goes stays where it is)
     (hole.closest(".panel") || hole).style.visibility = "hidden";
   }
   const scene = !!M4.cv && M4.cv.isConnected && place.contains(M4.cv);
@@ -445,6 +456,8 @@ function swap(place, html) {
 }
 // The mark of what is chosen in a list slides from the one chosen before to it: its own look, whatever the theme, drawn between the list and its texts
 function glide(box, sel) {
+  const held = box.closest(".holding");
+  if (held) { (held._glides ||= new Map()).set(box, sel); return; }      // (out of sight: it slides with what comes, hold)
   const el = box.isConnected && box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]))`), was = box._mark;
   if (!el || !el.offsetWidth) { box._mark = null; return; }
   const a = box.getBoundingClientRect(), r = el.getBoundingClientRect(), at = { x: r.left - a.left + box.scrollLeft - box.clientLeft, y: r.top - a.top + box.scrollTop - box.clientTop, w: r.width, h: r.height };
@@ -488,6 +501,12 @@ function busy(el, promise) {                                // (what it waits fo
   holdCorner(1);
   Promise.resolve(promise).then(() => holdCorner(-1), () => holdCorner(-1));
   return promise;
+}
+const atMost = (promise, ms) => Promise.race([promise, new Promise((ok) => setTimeout(ok, ms))]);      // (waited for, but no longer than that)
+// A change in a place (a line chosen, its sheet, its picture) made once what it shows is all there (wait: null, it is): the last one asked alone
+function onceReady(place, wait, change) {
+  const mine = (place._next = {});
+  return !wait ? change() : busy(place, wait.catch(() => {})).then(() => { if (place._next === mine && place.isConnected) change(); });
 }
 // the number the port notes a sound effect under: SE<n> + 0x7F (Dragon Warrior), its own number (DQ IV: hub/progress.py seen's sound_base)
 const seenSoundBase = (s) => (s && typeof s.sound_base === "number" ? s.sound_base : 0x7F);
@@ -817,23 +836,20 @@ const hashParts = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boo
 const viewOf = (parts) => { const v = APP.views[parts[0]]; return !v || (v === APP.views.gallery && parts.length < 3) ? "home" : v === APP.views.gallery ? "library" : parts[0]; };
 function route() {
   const parts = hashParts(), name = viewOf(parts);
-  const nav = ["home", "welcome"].includes(name) ? "library" : name;
-  document.querySelectorAll(".side .nav[data-nav]").forEach((a) => { if (a.dataset.nav === nav) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  const v = APP.views[name];
+  const nav = ["home", "welcome"].includes(name) ? "library" : name, v = APP.views[name];
   if (APP.current !== name) { SIDE.only = null; SIDE.go = null; }        // (the translator's own games and clicks: its own)
   APP.current = name; APP.args = parts.slice(1);
   $("app").dataset.view = name;
   document.querySelectorAll(".modal").forEach((m) => m.remove());
-  applyTheme(APP.settings);
   const changed = APP.shown !== name, first = APP.shown === undefined;
   APP.shown = name; APP.entered = changed;                       // (a page entered, not shown again: its places by default)
-  // (another page: the one shown stays until it is all there, app.js hold)
-  const show = () => {
-    const shown = hold($("view"), () => { if (changed && !first) $("view").innerHTML = ""; return v.show(APP.args); });
+  // (another page: the one shown stays until it is all there, then the menu, the theme and the page change together, app.js hold)
+  const lit = () => {
+    document.querySelectorAll(".side .nav[data-nav]").forEach((a) => { if (a.dataset.nav === nav) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    applyTheme(APP.settings);
     sideRender();                                             // (as the view wants it: the translator's games)
-    return shown;
   };
-  if (name === "library" && !first) sideAt(parts.slice(1, 3).join("/"));      // (the game chosen lit at once)
+  const show = () => hold($("view"), () => { if (changed && !first) $("view").innerHTML = ""; whenShown(lit); return v.show(APP.args); });
   const turn = (APP.turn = (APP.turn || 0) + 1), showing = first ? show() : painted().then(() => (turn === APP.turn ? show() : null));
   Promise.resolve(showing).then(() => {                       // (a reload: what the view kept, once it is shown)
     const h1 = $("view").querySelector("h1"), at = document.activeElement;
@@ -1046,12 +1062,12 @@ function uiFonts() {
   if (!document.fonts) return Promise.resolve();
   const cs = getComputedStyle($("app")), families = [cs.getPropertyValue("--font"), cs.getPropertyValue("--title")];
   const jobs = families.flatMap((f) => ["400", "600", "700"].map((w) => document.fonts.load(`${w} 16px ${f}`).catch(() => {})));
-  return Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 3000))]);
+  return atMost(Promise.all(jobs), 3000);
 }
 const LOADED = new Set();                                    // (the backgrounds' pictures loaded)
 function pictures(el) {
-  if (el.tagName === "IMG") { if (el.complete) el.classList.add("ok"); return; }
-  el.querySelectorAll("img:not(.ok)").forEach((im) => { if (im.complete) im.classList.add("ok"); });
+  if (el.tagName === "IMG") { if (!el.complete) el.classList.add("coming"); return; }
+  el.querySelectorAll("img").forEach((im) => { if (!im.complete) im.classList.add("coming"); });
   for (const b of [el, ...el.querySelectorAll("[style*='background-image']")]) {
     const url = ((b.getAttribute("style") || "").match(/background-image:\s*url\(['"]?(\/[^'")]+)/) || [])[1];
     if (!url || LOADED.has(url)) continue;
@@ -1061,8 +1077,11 @@ function pictures(el) {
     im.src = url;
   }
 }
-document.addEventListener("load", (ev) => { if (ev.target.tagName === "IMG") ev.target.classList.add("ok"); }, true);
-document.addEventListener("error", (ev) => { if (ev.target.tagName === "IMG") ev.target.classList.add("ok"); }, true);
+for (const now of ["load", "error"]) document.addEventListener(now, ({ target: im }) => {
+  if (im.tagName !== "IMG") return;
+  im.classList.remove("coming");
+  if ((im.getAttribute("src") || "").startsWith("/gallery/")) picture(im.getAttribute("src"));      // (kept: shown again at once, never asked again)
+}, true);
 
 // --- the texts changed where they show: the edit mode, switched on and off by F4
 //. On, a click on a text does nothing else: it opens that text (the texts whose words are under the

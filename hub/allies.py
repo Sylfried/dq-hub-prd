@@ -25,20 +25,6 @@ ANY, SCROLLS = {16: (10, 13, 14, 15)}, {17: 0xFE, 18: 0xFF}  # (the hero's: one 
 # in the order they join (DQ V's monsters after them, in the order of the bestiary)
 ORDER = {4: (1, 3, 12, 4, 5, 6, 7, 16, 17, 8, 9, 19, 20, 21, 22, 23, 25), 5: (1, 2, 3, 16, 5, 6, 7, 17, 4, 9, 10, 11, 12, 13, 14, 58, 59, 82), 6: (1, 2, 3, 4, 5, 7, 8, 6, 9, *range(23, 30))}
 YOUNG = {5: (3, 6, 16)}                                      # (those one meets again grown up)
-# the looks the maps give a member: (its name, a text of the hub or the member it is the child of, its sheet, its icon in the menus, none: the member's own); DQ VI: those its engine draws see-through (StageAttribute::isClearPlayer)
-LOOKS = {4: {1: (("gl.map4.hero", 100, 192), ("gl.map4.heroine", 103, 193)), 9: (("gl.look.usual", 124, None), ("gl.look.stage", 126, None))},
-         5: {1: (("gl.look.child", 200, 353), ("gl.look.slave", 202, 354), ("gl.look.adult", 201, 354), ("gl.look.king", 203, 354), ("gl.look.statue", 204, 354)),
-             2: (("gl.look.usual", 205, None), ("gl.look.young", 208, None), ("gl.look.king", 206, None)),
-             4: (("gl.look.usual", 210, None), ("gl.look.dress", 211, None), ("gl.look.bride", 212, None), ("gl.look.statue", 213, None)),
-             7: (("gl.look.usual", 222, None), ("gl.look.slave", 221, None), ("gl.look.prince", 220, None)),
-             9: (("gl.look.usual", 224, None), ("gl.look.child", 223, None), ("gl.look.bride", 225, None), ("gl.look.statue", 226, None)),
-             10: (("gl.look.usual", 230, None), ("gl.look.child", 229, None), ("gl.look.bride", 231, None), ("gl.look.statue", 232, None)),
-             13: ((4, 214, 365), (9, 215, 366), (10, 233, 367)), 14: ((4, 216, 368), (9, 217, 369), (10, 234, 370))},
-         6: {1: (("gl.look.usual", 200, None), ("gl.look.clear", 201, None)), 2: (("gl.look.usual", 204, None), ("gl.look.clear", 205, None)), 5: (("gl.look.usual", 212, None), ("gl.look.clear", 213, None))}}
-# where they are shown: (its name, a map, x, z, how high its ground is; a world: x, y), a place with room for the four ways one faces side by side
-PLACES = {4: (("gl.view.bg.outside", "world0", 612, 1205), ("gl.at.town", "mlout1", -1, 4), ("gl.map4.palace", "cbf2", 0, 2), ("gl.block.cave", "dcb1", 0, 2.7), ("gl.at.desert", "meout", 1, -2)),
-          5: (("gl.view.bg.outside", "world0", 2232, 862), ("gl.at.town", "maout1", 4.6, 3.9, 1.75), ("gl.map4.palace", "cbf1a", -2, -5.2), ("gl.block.cave", "dab1", -3.2, -1.2), ("gl.at.desert", "ccout", 2.6, -14.5), ("gl.at.snow", "dcout", 0, -4.6, 3.5)),
-          6: (("gl.view.bg.outside", "world1", 1741, 1710), ("gl.at.town", "m01uout", 0, -7.5), ("gl.map4.palace", "c01uf3", 0, 0), ("gl.block.cave", "d03db1", 1, 2), ("gl.at.desert", "world0", 3528, 1178), ("gl.at.snow", "m14dout", 0, -3))}
 UNNAMED = {202: 64}                                          # (DQ IV: a spell without a name out of battle, the one of battle it is)
 # what the party's actions show in a battle (cast): the monster they are shown on, the nearest to a dummy; the action's kind in its row; the kinds that hurt, that knock down, that send away
 # (DQ IV's: its number); the monster's move then (ports/dq456/core/battle_view.py HURT, FALLEN, GONE); a monster hurt: its sound (BattleActorAnimation::setResultAnimation)
@@ -145,6 +131,17 @@ def face_of(key, icon):
     return None if _v(key) == 6 and n == 7 else n - (_v(key) == 6 and n > 7)
 
 
+def first_face(key):
+    """The icon of the first face."""
+    return FACES[_v(key)][3]
+
+
+def face(key, icon):
+    """Where one's face is, by its icon: x, y, its side; where the game draws none (DQ VI: Amos), the head of the icon itself."""
+    n = face_of(key, icon)
+    return (icon % 32 * 32 + 6, icon // 32 * 32, 20) if n is None else face_at(key, n)
+
+
 def listing(key, lang):
     """What the Companions and Skills tabs show of a game, in a language: {allies: members() in the order they join, skills: skills(), jobs: jobs(), arms: [[a weapon whose blow shows (0: bare hands), 1: it may hit critically, 1: its use in a battle shows something]], dummy}."""
     v, up = _v(key), lambda s: s[:1].upper() + s[1:] if s else None      # noqa: E731
@@ -154,12 +151,9 @@ def listing(key, lang):
     can, work = skills(key), jobs(key)
     names = sound_contexts.game_names(key, lang, [k for m in all_ for k in (m["name"], *m["names"]) if k] + [s["name"] for s in can] + [k for j in work for k in (j["name"], *(r[0] for r in j["ranks"]))])
     about = sound_contexts.game_texts(key, lang, [s["about"] for s in can if s["about"]])
-    face = lambda icon: (lambda n: None if n is None else face_at(key, n))(face_of(key, icon))      # noqa: E731
-    called = {m["n"]: names.get(m["name"]) for m in all_}
-    looks = lambda m: [[x if isinstance(x, str) else called.get(x), sheet, icon or m["icon"], face(icon or m["icon"])] for x, sheet, icon in LOOKS[v].get(m["n"], ((None, m["sheet"], None),))]      # noqa: E731
-    look = lambda m: {"looks": looks(m), **{k: m[k] for k in ("n", "icon", "monster", "first", "last", "guest", "rows")}, "name": up(names.get(m["name"])), "names": [names[k] for k in m["names"] if names.get(k)],      # noqa: E731
+    look = lambda m: {"face": face(key, m["icon"]), **{k: m[k] for k in ("n", "icon", "monster", "first", "last", "guest", "rows")}, "name": up(names.get(m["name"])), "names": [names[k] for k in m["names"] if names.get(k)],      # noqa: E731
                       "young": m["n"] in YOUNG.get(v, ()), "joins": gallery56.joins(key, m["monster"]) if m["names"] else None}
-    return {"allies": [look(m) for m in all_], "places": PLACES[v], "arms": [[n, *(int(bool(cast(key, f"{how}{n}"))) for how in "cu")] for n in arms(key)], "dummy": dummy(key),
+    return {"allies": [look(m) for m in all_], "arms": [[n, *(int(bool(cast(key, f"{how}{n}"))) for how in "cu")] for n in arms(key)], "dummy": dummy(key),
             "skills": [{**s, "shows": c[1] if c else 0, "acts": 0 if not c else 2 if c[1] or c[2] else 1, "name": up(names.get(s["name"])), "about": gallery4._dq4_words(about.get(s["about"]))} for s in can for c in [cast(key, f"s{s['n']}")]],      # (shows: its effect; acts: 2 something is seen, 1 only heard, 0 nothing)
             "jobs": [{**j, "name": up(names.get(j["name"])), "ranks": [[names.get(k), won, fight, out] for k, won, fight, out in j["ranks"]]} for j in work]}
 

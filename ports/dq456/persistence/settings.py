@@ -109,6 +109,11 @@ DEFAULT = {
     'play_mode': 'enhanced',        # the hub's Play tab (the Dragon Warrior port's): 'enhanced' = everything the port adds; 'normal' = the game as on the phone (NORMAL)
     'play_speedrun': False,         # the Play tab's speedrun option (of either mode): each new adventure timed (core/speedrun.py), its saves apart (paths.mode_key)
     'battle_end_revive': 0,         # "Allies revived at the end of a battle": after every battle not lost (won or fled), the fallen members come back to life, 1 with 1 HP, 2 with all their HP; 0 = like the game (REVIVALS)
+    'zoom_level': 1.0,              # "Zoom level" of the towns, the dungeons and the world map (window/camera.py _follow_zoom); 1 = the phone's
+    'auto_target': True,            # "Automatic target": the enemy of an action on one is drawn in the group chosen, as in the original game; off: the player chooses him (window/battle_marks.py, as the three below)
+    'show_effect': False,           # "Effectiveness of actions": how well the attack, spell or item looked at works on each enemy
+    'show_state': False,            # "Enemies' states": their icons, and how well what gives one works
+    'show_hp': False,               # "Enemies' HP": a gauge under each
     'damage_size': 1.6,         # size of the damage numbers on the monsters (1 = size of the original layout, very small on a large screen)
     'editor_grid': True,       # interface editor: placement grid displayed (32 x 18 cells)
     'settings_page': 'display',     # the Esc menu's page open on the right when it was last closed (SETTINGS_PAGES); the menu opens on it again (Display the first time)
@@ -132,9 +137,10 @@ DEFAULT = {
 # language chosen): a window of the phone's shape, the picture, the interface and the touch pad as the phone shows them, its own speeds, rules, volumes and Settings, no Esc menu, no cheat,
 # challenge or randomizer (game_rules), no savestate, no history. What the enhanced game set is kept aside (`Settings.kept`) and written back as it was (`store`).
 PLAY_MODES = ('enhanced', 'normal')
-NORMAL = {'sprite_mode': 0, 'render_scale': 1.0, 'sharpness': 0.0, 'brightness': 1.0, 'contrast': 0.0, 'color_filter': 'none', 'vignette': 0.0, 'edge_blur': 0.0,
+NORMAL = {'sprite_mode': 0, 'zoom_level': 1.0, 'render_scale': 1.0, 'sharpness': 0.0, 'brightness': 1.0, 'contrast': 0.0, 'color_filter': 'none', 'vignette': 0.0, 'edge_blur': 0.0,
           'text_speed': 4.0, 'battle_speed': 0.0, 'accel_speed': 1.0, 'difficulty': 2, 'exp_rate': 1.0, 'gold_rate': 1.0, 'casino_rate': 1.0, 'party_damage_rate': 1.0,
           'enemy_damage_rate': 1.0, 'encounter_rate': 1.0, 'level_up_heal': False, 'battle_end_heal': False, 'battle_end_revive': 0, 'random_encounters': True, 'lasting_cheats': {},
+          'auto_target': True, 'show_effect': False, 'show_state': False, 'show_hp': False,
           'window_mode': 0, 'info': False, 'motion_blur': 0.0, 'damage_size': 1.0, 'camera_invert_lr': False, 'interface_windows': {}, 'interface_hidden': [],
           'buttons': True, 'dpad': True, 'rotation_bar': True, 'vehicle_button': True, 'speed_button': False, 'buttons_pos': {},          # (their places and sizes: hud_mobile.PHONE_PLACES)
           'sound': True, 'master_volume': 1.0, 'music_volume': 1.0, 'jingle_volume': 1.0, 'sfx_volume': 1.0, 'interface_volume': 1.0,          # (the game's own Settings change them)
@@ -240,10 +246,10 @@ def valid_window_mode(v):
     return {0: 0, 1: 1, 2: 1}.get(n, DEFAULT['window_mode'])
 
 
-BOUNDS = {'accel_speed': (1.0, 4.0), 'vignette': (0.0, 1.0), 'edge_blur': (0.0, 1.0), 'contrast': (0.0, 1.0), 'motion_blur': (0.0, 1.0), 'dpad_size': (0.5, 2.0)}      # limits of the Esc menu sliders
+BOUNDS = {'zoom_level': (0.5, 2.0), 'accel_speed': (1.0, 4.0), 'vignette': (0.0, 1.0), 'edge_blur': (0.0, 1.0), 'contrast': (0.0, 1.0), 'motion_blur': (0.0, 1.0), 'dpad_size': (0.5, 2.0)}      # limits of the Esc menu sliders
 BOUNDS.update({'render_scale': (1.0, 2.0), 'sharpness': (0.0, 1.0), 'brightness': (0.5, 1.5)})
 BOUNDS.update({'music_volume': (0.0, 1.0), 'sfx_volume': (0.0, 1.0), 'master_volume': (0.0, 1.0), 'jingle_volume': (0.0, 1.0), 'interface_volume': (0.0, 1.0), 'text_speed': (0.25, 4000.0)})
-SOUND_TEXT_BOOLEANS = ('music_enabled', 'jingles_enabled', 'sfx_enabled', 'interface_enabled', 'level_up_heal', 'battle_end_heal', 'random_encounters', 'camera_invert_lr', 'history_favorites_only')      # (Yes / No settings: any value that is not a boolean reverts to the default)
+SOUND_TEXT_BOOLEANS = ('music_enabled', 'jingles_enabled', 'sfx_enabled', 'interface_enabled', 'level_up_heal', 'battle_end_heal', 'random_encounters', 'camera_invert_lr', 'history_favorites_only', 'auto_target', 'show_effect', 'show_state', 'show_hp')      # (Yes / No settings: any value that is not a boolean reverts to the default)
 TEXT_SPEEDS = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 4000.0)     # text speed notches (letters per frame); 4 = the game, 4000 = all at once
 BATTLE_SPEEDS = (0.0, 1.0, 2.0, 3.0)                       # notches of "Battle speed": Manual (normal speed + messages advanced by hand), Normal (= the game), Fast, Very fast
 RATES = (0.5, 0.75, 1.0, 1.25, 1.5)

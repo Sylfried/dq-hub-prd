@@ -18,7 +18,7 @@ async function glRevealAll(on) {
   if (!on) glFirstSave();
   glTabs();
 }
-function glFirstSave() { if (GL.source !== "free") return; const first = glLogs()[0]; GL.source = first ? first.id : null; GL.walkKey = null; GL.opened = null; GL.mapId = null; GL.mapView = null; M4.key = null; }
+function glFirstSave() { if (GL.source !== "free") return; Object.assign(GL, { source: null, walkKey: null, opened: null, mapId: null, mapView: null }); M4.key = null; }
 // What each part holds: [its bonus key, whether the game gave it] (the groups with the monsters: unlocked with them)
 const glTabOf = (kind) => (kind === "groups" ? "monsters" : kind);
 const GL_THINGS = {
@@ -225,7 +225,7 @@ function glClock(sec) {
   return `${h ? `${h}:${two(m)}` : m}:${two(r)}.${Math.floor(s * 10) % 10}`;
 }
 
-// The journal (hub/bonus.py journal): an adventure's (the one played last, or the one chosen: its menu, kept in this browser), its steps on a line, the newest at the top,
+// The journal (hub/bonus.py journal): the one of the adventure followed (gallery.js glLog), its steps on a line, the newest at the top,
 // chapter by chapter, the chapters and how far each one is at its left; its texts gl.journal.<step> (done) and gl.journal.<step>.do (DQ IV's: gl.journal.dq4.*), the game's
 // names in them (one not read, the game's files missing: "…"; DQ IV's items in lower case: a text begins with a capital).
 // (the steps still to do from the next one on, in order: those revealed one after another (shown), and the one to reveal after them (next: its key))
@@ -237,12 +237,11 @@ function glJourChain(J = glJourOf()) {
 }
 const glJourText = (k) => { const s = t(`${GL.bonus.journal_texts}.${k}`, GL.bonus.names).replace(/\{b\d{7}#\d+\}/g, "…"); return s[0].toUpperCase() + s.slice(1); };
 async function glJournal(fresh) {
-  const box = $("gl-grid"), key = GL.key, want = store("hub.gallery.journal." + key);
-  const list = glLogs();
+  const box = $("gl-grid"), key = GL.key, log = glLog();
   let J = GL.bonus.journal;
-  if (want && want !== J.adventure && list.some((a) => a.id === want)) {
+  if (log && log.id !== J.adventure) {
     const [platform, game] = key.split("/");
-    J = await api("bonus_journal", { platform, game, adventure: want }).catch((e) => { toast(e.message, true); return J; });
+    J = await api("bonus_journal", { platform, game, adventure: log.id }).catch((e) => { toast(e.message, true); return J; });
     if (GL.key !== key || GL.kind !== "journal") return;
   }
   const was = GL.jour && GL.jour.key === key ? GL.jour.data : null;
@@ -250,12 +249,6 @@ async function glJournal(fresh) {
   if (JSON.stringify(was) !== JSON.stringify(GL.jour && GL.jour.data)) glTabs();
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
-  const opt = (a) => `<option value="${esc(a.id)}"${a.id === J.adventure ? " selected" : ""}>${esc(glLogName(a))}</option>`;
-  const menu = list.length > 1 || (list.length && !list.some((a) => a.id === J.adventure))
-    ? `<select class="sel gljouradv" aria-label="${esc(t("gl.source"))}" title="${esc(t("gl.source"))}">${list.some((a) => a.id === J.adventure) ? "" : `<option selected disabled>…</option>`}${list.map(opt).join("")}</select>` : "";
-  const adv = list.find((a) => a.id === J.adventure);
-  const who = menu ? "" : !J.adventure ? t("gl.journal.none") : adv ? glLogName(adv) : "";
-  $("gl-adv").innerHTML = menu || (who ? `<span class="muted small">${esc(who)}</span>` : "");
   // (each step its number in the journal, and when it was done once the port noted it; a click on the step to reveal reveals it; the last one revealed by hand: a button hides it again)
   const C = glJourChain(J), last = C.shown[C.shown.length - 1], of = (s) => "journal." + s.id;
   const label = (s) => t("gl.journal.step", { n: J.steps.indexOf(s) + 1 }) + (s.at == null ? "" : " · " + new Date(s.at * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" }));
@@ -279,6 +272,4 @@ async function glJournal(fresh) {
   box.querySelectorAll(".gljidx button").forEach((b) => (b.onclick = () => box.querySelector(`.gljsec[data-ch="${b.dataset.ch}"]`).scrollIntoView({ block: "start", behavior: noMotion() ? "auto" : "smooth" })));
   if (chapters.length > 1) arrowList(box.querySelector(".gljidx"), "button");
   box.querySelectorAll(".gljour .glpress").forEach((b) => { const v = b.closest("li").dataset.v; b.onclick = () => (v === C.next ? glUnveil(v) : glHide(v)); });
-  const pick = $("gl-adv").querySelector("select");
-  if (pick) pick.onchange = () => { store("hub.gallery.journal." + key, pick.value); glJournal(false); };
 }

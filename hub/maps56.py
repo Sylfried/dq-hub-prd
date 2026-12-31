@@ -81,8 +81,8 @@ def service(key, name, chapter, kind):
         return {"kind": what, "price": COIN}
     if what == "medals":
         return {"kind": what, "items": medals(key)}
-    if what == "smith":                                       # (an item's better one, its price: status::UseItem::getBlacksmithItem, getBlacksmithPrice)
-        return {"kind": what, "items": [[n, price] for n, r in enumerate(gallery56.rows(key, "item_list")) for better, price in [struct.unpack_from("<2H", r, 0x18)] if better]}
+    if what == "smith":
+        return {"kind": what, "items": [[n, x["forge"]] for n, x in gallery56.forged(key).items() if "of" in x]}
     if first is None:
         return {"kind": what}
     towns, sections = _areas(key)

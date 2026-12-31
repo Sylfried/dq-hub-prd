@@ -10,7 +10,7 @@ import pyglet
 from pyglet import gl
 from pyglet.graphics.shader import Shader
 from pyglet.graphics.shader import ShaderProgram
-from ports.dq456.render.pixel_layer import PixelLayer, WholeSize, whole_scale
+from ports.dq456.render.whole_size import WholeSize, whole_scale
 from ports.dq456.render import fast_vertices as FV
 FV.install()          # (vertex data copied into pyglet's buffers in one block: before the first vertex list)
 from ports.dq456 import paths as CH
@@ -43,10 +43,10 @@ from ports.dq456.core import load_tracking as SV
 from ports.dq456.debug import service as DBG
 from ports.dq456.persistence import settings as RG
 from ports.dq456.render import postfx as PF
-from ports.dq456.window.constants import (EDGE_ACTIONS, EXTENDED_SKIES, FAST_STEP_BUDGET, CAM_JUMP_ROT, CAM_JUMP_TOWN, TITLE_MAP, CB_MIRROR_X, CH_PX, MODE_PP, ENGINE_STEP,
+from ports.dq456.window.constants import (EDGE_ACTIONS, EXTENDED_SKIES, FAST_STEP_BUDGET, BATTLE_JUMP, CAM_JUMP_ROT, CAM_JUMP_TOWN, TITLE_MAP, CB_MIRROR_X, CH_PX, MODE_PP, ENGINE_STEP,
     COMMON_SFX, SPRITE_SCALE, SPRITE_H, SPRITE_L, BTN_TALK)
 from ports.dq456.window.shaders import FRAG, FRAG_EFFECT, GEOMETRY, VERTEX, VERTEX_EFFECT
-from ports.dq456.window.helpers import adjust_size, camera_free, phone_size, background_gradient, field_depth_rank, sheet_id, shadow_offset, transitions_dwm, whole_pixels
+from ports.dq456.window.helpers import adjust_size, camera_free, phone_size, pieces_between, background_gradient, field_depth_rank, sheet_id, shadow_offset, transitions_dwm, whole_pixels
 from ports.dq456.window.menu_display import MenusMixin
 from ports.dq456.window.achievements_window import AchievementsMixin
 from ports.dq456.window.text_editing import TextEditingMixin
@@ -56,6 +56,7 @@ from ports.dq456.window.field_followers import FieldFollowers
 from ports.dq456.window.keyboard_mouse import KeyboardMouseMixin
 from ports.dq456.window.capture_effects import CaptureEffectsMixin
 from ports.dq456.window.backdrop import BackdropMixin
+from ports.dq456.window.battle_marks import BattleMarksMixin
 from ports.dq456.window.motion_blur import MotionBlurMixin
 from ports.dq456.window.snapshots import SnapshotsMixin
 from ports.dq456.window.options import OptionsMixin
@@ -95,7 +96,7 @@ def phone_clip(frame, width, height, viewport):
     return x0, y0, max(0, x1 - x0), max(0, y1 - y0)
 
 
-class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, FieldMixin, BattleMixin, TitleMixin, StaffrollMixin, SlimeTouchMixin, SlimeCurlingMixin, SugorokuMixin, SpotlightMixin, MenusMixin, KeyboardMouseMixin, SnapshotsMixin, OptionsMixin, CaptureEffectsMixin, BackdropMixin, MotionBlurMixin, ReplayMixin, ArenaAbortMixin, LoadingScreenMixin, pyglet.window.Window):
+class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, FieldMixin, BattleMixin, BattleMarksMixin, TitleMixin, StaffrollMixin, SlimeTouchMixin, SlimeCurlingMixin, SugorokuMixin, SpotlightMixin, MenusMixin, KeyboardMouseMixin, SnapshotsMixin, OptionsMixin, CaptureEffectsMixin, BackdropMixin, MotionBlurMixin, ReplayMixin, ArenaAbortMixin, LoadingScreenMixin, pyglet.window.Window):
     def __init__(self, args, reg=None):
         SV.note('startup', width_px=args.width_px, height_px=args.height_px, full_screen=getattr(args, 'full_screen', 0), shot=bool(args.shot))
         self._logo_logged = False
@@ -139,7 +140,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         self.t_startup = time.time()
         self.stats = True; self.spacings = collections.deque(maxlen=120); self.t_prev = None; self.dt_drawing = 0.0
         self.prog = ShaderProgram(Shader(VERTEX, 'vertex'), Shader(GEOMETRY, 'geometry'), Shader(FRAG, 'fragment'))
-        self.pixel_layer = PixelLayer(); self.whole_battle, self.whole_town, self.whole_own = WholeSize(), WholeSize(), {}; self.town_size = None; self._town_ones = []
+        self.whole_battle, self.whole_town, self.whole_own = WholeSize(), WholeSize(), {}; self.town_size = None; self._town_ones = []
         self.program_effect = ShaderProgram(Shader(VERTEX_EFFECT, 'vertex'), Shader(FRAG_EFFECT, 'fragment'))
         self.program_gradient = None; self.gradient_vl = None       # gradient background of towns: program and full-screen quad, created on first need
         self.effect_tex = None; self.sim_effect = None; self.effect_vl = None; self.ref_effect = None; self.effect_tex_ready = False      # battle start effect: screen capture, simulation, vertices
@@ -728,27 +729,28 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         e = self.engine.state
         tup = lambda v: None if v is None else tuple(float(x) for x in v)
         return dict(key=(e.part, e.game_map), ret=getattr(e, 'loading', None) is not None, sp={k: tup(s['pos']) for k, s in e.sprites.items() if s['pos'] is not None},
-                    cam_pos=tup(e.cam_pos), cam_target=tup(e.cam_target), field=tup(e.field['cam']) if e.field and e.field['cam'] else None,
+                    cam_pos=tup(e.cam_pos), cam_target=tup(e.cam_target), cam_rot=tup(getattr(e, 'cam_rot', None)), field=tup(e.field['cam']) if e.field and e.field['cam'] else None,
                     fbx={k: (tup(m.get('pos')), tup(m.get('rot'))) for k, m in getattr(e, 'fbx', {}).items()},
                     icons={k: (ic.get('id'), tup(ic.get('pos')), ic.get('alpha')) for k, ic in getattr(e, 'icons', {}).items()},
-                    meshes={k: (getattr(e, 'models', {}).get(k), tup(mm.get('pos'))) for k, mm in getattr(e, 'meshes', {}).items()},
+                    meshes={k: (getattr(e, 'models', {}).get(k), tup(mm.get('pos')), mm.get('v')) for k, mm in getattr(e, 'meshes', {}).items()},
                     shadow={k: (tup(s.get('shadow_field')), tup(s.get('shadow_pos'))) for k, s in e.sprites.items() if s.get('shadow_field') is not None or s.get('shadow_pos') is not None})
 
     def _interpolate(self):
-        """Replaces, for the duration of a draw, the positions of the characters and the camera (world map, towns) with those of the instant between the previous step and the current step;
-        a jump (map change, forced move) is not interpolated. Returns what is needed to put everything back."""
+        """Replaces, for the duration of a draw, the positions of the characters and the camera (world map, towns), of the monsters, their pieces and the camera (battles) with those of the instant
+        between the previous step and the current step; a jump (map change, forced move) is not interpolated. Returns what is needed to put everything back."""
         pr, a, e = self.prev, self.alpha, self.engine.state
         saved = []
-        if pr is None or a >= 1.0 or e.part == ENGINE.PART_BATTLE or pr['key'] != (e.part, e.game_map) or pr.get('ret', False) != (getattr(e, 'loading', None) is not None): return Game._follower_offsets(self, saved, 1.0)      # (the frame that lifts the loading hold is not interpolated from the camera of the hold)
-        threshold = 24.0 if e.part == ENGINE.PART_FIELD else CAM_JUMP_TOWN       # map pixels / town units per step; beyond that, it is a jump
-        whole = e.part == ENGINE.PART_FIELD and getattr(self, 'mode', None) == MODE_PP          # pixel perfect world map: the drawing puts the camera and the sprites on whole map pixels (round of each coordinate)
+        if pr is None or a >= 1.0 or pr['key'] != (e.part, e.game_map) or pr.get('ret', False) != (getattr(e, 'loading', None) is not None): return Game._follower_offsets(self, saved, 1.0)      # (the frame that lifts the loading hold is not interpolated from the camera of the hold)
+        battle = e.part == ENGINE.PART_BATTLE; foes = {f.slot for f in self.engine.targets.foes} if battle else ()
+        threshold = 24.0 if e.part == ENGINE.PART_FIELD else BATTLE_JUMP if battle else CAM_JUMP_TOWN       # map pixels / battle / town units per step; beyond that, it is a jump
+        whole = e.part == ENGINE.PART_FIELD and getattr(self, 'mode', None) == MODE_PP          # pixel perfect world map: the drawing puts the camera and the sprites on the screen's own pixels (round of each coordinate)
         flat = e.part == ENGINE.PART_FIELD                                     # world map: (x, y, height) in map pixels; the height (the balloon: 20 over the sea, 60 over land) is a depth for the stacking, never a movement
         def between(q, c):
             if q is None or c is None or len(q) != len(c): return None
             n = 2 if flat and len(c) > 2 else len(c)                          # (the balloon's height changing between two steps no longer made it skip its interpolation: it trembled at the coast)
             d = max(abs(x - y) for x, y in zip(q[:n], c[:n]))
             if d == 0 or d > threshold: return None
-            if whole: return tuple(x + whole_pixels((y - x) * a) for x, y in zip(q[:n], c[:n])) + tuple(c[n:])          # (the way covered since the step, not each coordinate, goes to whole pixels: a diagonal moves on both axes at the same frame)
+            if whole: return tuple(x + whole_pixels((y - x) * a, self.field_pixel) for x, y in zip(q[:n], c[:n])) + tuple(c[n:])          # (the way covered since the step, not each coordinate, goes to whole pixels: a diagonal moves on both axes at the same frame)
             return tuple(x + (y - x) * a for x, y in zip(q[:n], c[:n])) + tuple(c[n:])
         for k, sp in e.sprites.items():
             v = between(pr['sp'].get(k), sp['pos'])
@@ -779,6 +781,13 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
             if q is None or q[0] != getattr(e, 'models', {}).get(k): continue   # (another model in the slot: from its own first position)
             v = between(q[1], mm.get('pos'))
             if v is not None: saved.append((mm, 'pos', mm['pos'], False)); mm['pos'] = v
+            v = pieces_between(q[2], mm['v'], a) if k in foes else None
+            if v is not None: saved.append((mm, 'v', mm['v'], False)); mm['v'] = v
+        if battle:
+            for name_str in ('cam_pos', 'cam_rot'):
+                v = between(pr[name_str], getattr(e, name_str))
+                if v is not None: saved.append((e, name_str, getattr(e, name_str), True)); setattr(e, name_str, v)
+            return saved
         cam = self._interpolate_camera(pr, a) if e.part != ENGINE.PART_FIELD else None          # (town: the target, and the camera around it when it rotates; world map: map camera, further down)
         if cam is not None:
             for name_str, v in zip(('cam_pos', 'cam_target'), cam): saved.append((e, name_str, getattr(e, name_str), True)); setattr(e, name_str, v)
@@ -970,6 +979,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         if eng.ui.damage:                                   # damage numbers on monsters (HoppingNumber): one per hit
             for ch, h, dm in eng.ui.damage: self.damage_count.append(dict(ch=ch, h=h, dm=dm, t0=eng.frames))
             eng.ui.damage = []
+        self.marks_step(eng)                                # whom the commands aim at, the enemies' state (window/battle_marks.py)
         if os.environ.get('DQ_FLAG') and self.n % int(os.environ['DQ_FLAG']) == 0: print('FLAG n=%d %#x part=%s msg=%s menu=%s cam=%s>%s' % (self.n, eng.flags(), eng.state.part, eng.msg_visible, eng.active_menu(), None if eng.state.cam_pos is None else tuple(round(float(x), 2) for x in eng.state.cam_pos), None if eng.state.cam_target is None else tuple(round(float(x), 2) for x in eng.state.cam_target)), flush=True)
         if eng.state.part == ENGINE.PART_FIELD and eng.state.field is not None: self._advance_patterns()
         self.sound.image = self.n
@@ -1097,10 +1107,11 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         if not field and not is_battle and e.part != ENGINE.PART_BESTIARY and background_gradient(e.top_background, e.bottom_background): self._paint_background_gradient(e.top_background, e.bottom_background)       # town: BackColor gradient background (not the bestiary's: the town's sky left over, see backdrop.py)
         if not field and not is_battle: self._draw_backdrop(e, background, background_gradient(e.top_background, e.bottom_background))          # casino, bestiary on a black background: the blurred scenery of the place just left
         aspect = self.width / max(1, self.height)
+        self._follow_zoom(e)
         if field: M, dh, w, h = self._field_camera(e, aspect); self._update_field(e)
         elif is_battle:
             M, M_scenery = self._battle_camera(e, self._scene_viewport); dh = np.array([1.0, 0, 0]); w, h = SPRITE_L * SPRITE_SCALE, SPRITE_H * SPRITE_SCALE
-            if self.mode == MODE_PP: M, k_pp, at_pp = whole_scale(M, self._scene_viewport, self.whole_battle)          # (the monsters at a whole scale)
+            if self.mode == MODE_PP: M = whole_scale(M, self._scene_viewport, self.whole_battle)          # (the monsters at a whole scale)
             self._M_battle = M
         else:
             M, cam3d = self._town_camera(e, aspect)
@@ -1127,7 +1138,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
             pw, ph = f.get('pw', 1.0), f.get('ph', 1.0)                       # boat panel: 0.8 x 0.8 versus 0.48 x 0.64 for a character
             sleeping = bool(s.get('sleeping')) and not field and not is_battle and cam3d is not None          # lying character (packet 16): drawn flat by lying_pose, see further down
             u0, u1, v0, v1 = HD.uv_cell(f, col, row)                                 # cell (col, row) of the atlas (original or HD), gutters excluded
-            p = np.array([(whole_pixels(s['pos'][0]) if pp else s['pos'][0]) / CH_PX, 0.04 + rank.get(slot, 0) * 0.0005, (whole_pixels(s['pos'][1]) if pp else s['pos'][1]) / CH_PX]) if field else np.array(s['pos'], float)       # world map: flat sprite (top view), the hero (slot 0) above the others
+            p = np.array([(whole_pixels(s['pos'][0], self.field_pixel) if pp else s['pos'][0]) / CH_PX, 0.04 + rank.get(slot, 0) * 0.0005, (whole_pixels(s['pos'][1], self.field_pixel) if pp else s['pos'][1]) / CH_PX]) if field else np.array(s['pos'], float)       # world map: flat sprite (top view), the hero (slot 0) above the others
             if cam3d is not None:
                 # Chara.normalBillboard: the panel (0.48 x 0.64) takes the camera's rotation, so it faces the screen (not squashed by the tilt); its vertices
                 # are offset in depth (bottom 0.185, top 0.65 toward the camera, Chara.SystemInit): once on screen it behaves like a standing character for the z-buffer
@@ -1171,7 +1182,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
                     oc = s.get('shadow_field')                      # packet 15, bit 14: the engine gives the shadow's position on the world map (the balloon: further south than its feet); otherwise the shadow is under the feet
                     if oc is not None and len(oc) >= 2:
                         dx, dy = shadow_offset(self._shadow_steps.get(slot), (oc[0] - s['pos'][0], oc[1] - s['pos'][1]))          # the shadow at the balloon's own place plus the engine's offset (see shadow_offset)
-                        po = np.array([p[0] + (whole_pixels(dx) if pp else dx) / CH_PX, p[1], p[2] + (whole_pixels(dy) if pp else dy) / CH_PX])
+                        po = np.array([p[0] + (whole_pixels(dx, self.field_pixel) if pp else dx) / CH_PX, p[1], p[2] + (whole_pixels(dy, self.field_pixel) if pp else dy) / CH_PX])
                     else: po = p
                     shadows.append((slot, po, al))
         icons = self._icons(e, field, is_battle, dh, cam3d)
@@ -1191,16 +1202,12 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
             gl.glDisable(gl.GL_CULL_FACE); gl.glDepthMask(gl.GL_FALSE)         # DssaMonster* shaders: ZWrite Off, Cull Off, ZTest LEqual
             monster_meshes = self._battle_meshes(e)             # rewrites the vertices of the monsters/effects ("dirty" buffers: not yet sent to the GPU)
             self._linked_domain = None                         # forces the rebind + commit() on the 1st draw: otherwise the monsters come out with the previous frame's data
-            def paint(meshes):                                  # ("Pixel perfect": on the monsters' own pixels, render/pixel_layer.py)
-                if not meshes: return
-                if pp: self.prog['mvp'] = tuple(float(x) for x in self.pixel_layer.begin(M, self._scene_viewport, k_pp, at_pp, region).T.ravel())
+            def paint(meshes):
                 for tex, tw, th, vl, shader, hd in meshes:
                     self.prog['crisp'] = 0.0 if hd else (2.0 if (pp or not self.smoothing) else 1.0)           # enlarged texture: soft mipmap filtering; original: sharp pixels (nearest neighbor if smoothing is off)
                     if shader == 3: gl.glDisable(gl.GL_DEPTH_TEST)                 # DssaCharaTransparent: ZTest Always
                     self.prog['tsize'] = (float(tw), float(th)); self._paint(tex, vl)
                     if shader == 3: gl.glEnable(gl.GL_DEPTH_TEST)
-                if pp:
-                    self.prog.stop(); self.pixel_layer.end(region); self._linked_domain = None; self.prog.use(); self.prog['mvp'] = tuple(float(x) for x in M.T.ravel())
             cut = next((i for i, m in enumerate(monster_meshes) if m[4] == 3), len(monster_meshes)) if e.fbx else len(monster_meshes)
             paint(monster_meshes[:cut])
             if e.fbx: self._paint_fbx(e, True); paint(monster_meshes[cut:])          # 3D models with the Effect0 shader (Transparent+300 = 3300): after the monsters (2100 to 2200), before DssaCharaTransparent (3850)
@@ -1293,7 +1300,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
             if e.black_screen is not None: gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear()
         elif ef_c is not None and self.capture_sim is not None and getattr(self.capture_sim, 'live_capture', False) and self.capture_sim.render_active:
             self._drawing_kind = 'screen effect (live)'; self._capture_live(self.capture_sim)          # DQ VI Pegasus: the scene just drawn is captured again, the effect replaces it
-        self._draw_damage(e)
+        self._draw_marks(e); self._draw_damage(e)
         self._update_message(); self._draw_name_entry(); self._draw_message(); self._draw_menus(); self._draw_title(); self._draw_fade(); self._draw_license(); self._draw_saves()          # ("Touchez l'ecran" and the copyright under the front fade, like the game's windows)
         self.dt_drawing += (time.perf_counter() - t_start - self.dt_drawing) * 0.1
         if e.effect is not None and not self.effect_tex_ready: self._clone_screen(); self.effect_tex_ready = True       # capture of the game screen, without the help lines

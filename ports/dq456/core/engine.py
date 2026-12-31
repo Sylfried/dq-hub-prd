@@ -23,6 +23,7 @@ from ports.dq456.core.legacy_state import OLD_ATTRIBUTES, renamed_attributes as 
 from ports.dq456.core.history import Sensor
 from ports.dq456.world.fbx import AnimPlayer
 from ports.dq456.battle.battle_history import BattleSensor
+from ports.dq456.battle.targets import AIM, Targets
 from ports.dq456.render import capture_effects as EF
 from ports.dq456.persistence.write_dir import atomic_write
 from ports.dq456.persistence.game_rules import FIRST_PORT_UID
@@ -1029,6 +1030,7 @@ class Engine:
         self._reward_hooks()
         self.cheats = CH2.CheatsV2(self) if ENGINE_V2 else CH.Cheats(self)
         self.challenges = CHL2.ChallengesV2(self) if ENGINE_V2 else CHL.Challenges(self)
+        self.targets = Targets(self)
         self._damage_hooks()
         self._encounter_hooks()
         self._casino_hooks()
@@ -3100,6 +3102,7 @@ class Engine:
         if self.input_log is not None:                                                                    # (battle being recorded for its replay)
             if not self._menus_this_step: self._menu_active = self.active_menu()                         # (which menu the player was answering: the replay sends the choice to that one)
             self._menus_this_step.append((port,) + tuple(args))
+        if port == AIM: self.targets.received(*args); return                                         # (a target chosen: the port's own)
         c = self.core
         a = list(struct.unpack('<%dh' % SHORTS_STACK, c.mem(self.buf1, 2 * SHORTS_STACK)))
         n = len(args); idx = a[64] or 65

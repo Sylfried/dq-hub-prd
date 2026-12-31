@@ -322,6 +322,7 @@ class MenusMixin:
         Engine-cursor menu (message 2: columns x rows, e.g. Yes / No): the keys are passed to it, it moves its cursor (messages 4) and confirms;
         left/right on a single column = previous/next. Touch menu (buttons with no engine cursor): local cursor moved according to the position of the buttons, A = touch."""
         eng = self.engine; f = eng.ui.f[port]
+        if self.aim_keys(port, decl): return                            # (the enemy aimed at: window/battle_marks.py)
         if decl: self.hover_node = None                                # a key: the cursor takes control again (whole row highlighted)
         dirs = tuple((bit, ENGINE.MENU_DIRS[bit]) for bit in (ENGINE.UP, ENGINE.DOWN, ENGINE.LEFT, ENGINE.RIGHT))
         wnd = self.ui_g.f.get(port) if self.ui_g else None
@@ -369,7 +370,7 @@ class MenusMixin:
         elif decl & ENGINE.A and cur == BTN_LANGUAGE and self._is_start_menu(port): self.sound.play_sfx(SFX_BUTTON); self.open_language_screen()          # language plate: never sent to the engine
         elif decl & ENGINE.A and isinstance(cur, tuple):
             if cur[0] == CANCEL and cur[1] in wnd.N: self._touch_node(port, wnd.N[cur[1]])          # (a row with only its arrows: nothing to confirm, left / right change it)
-        elif decl & ENGINE.A: eng.send_menu(port, 1, cur, 0x10); self.menu_to_release = port; self.sound.play_sfx(SFX_BUTTON)
+        elif decl & ENGINE.A: self.aim_chosen(port); eng.send_menu(port, 1, cur, 0x10); self.menu_to_release = port; self.sound.play_sfx(SFX_BUTTON)
         elif decl & ENGINE.B: q = self._port_for_gamepad(port, 0x20); eng.send_menu(q, 1, -1, 0x20); self.menu_to_release = q
 
     @staticmethod

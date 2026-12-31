@@ -3,7 +3,7 @@ import math, os, sys
 import numpy as np
 import pyglet
 from ports.dq456.core import engine as ENGINE
-from ports.dq456.window.constants import GROUP_SLOTS, WINDOW_MARGIN
+from ports.dq456.window.constants import BATTLE_JUMP, GROUP_SLOTS, WINDOW_MARGIN
 
 
 def useful_zone():
@@ -66,9 +66,10 @@ def restore_fullscreen_optimizations():
     return done
 
 
-def whole_pixels(v):
-    """`v` rounded to the nearest whole number, halves away from zero: symmetric (whole_pixels(-v) == -whole_pixels(v)), so two coordinates moving by the same amount in opposite directions change at the same frame."""
-    return math.copysign(math.floor(abs(v) + 0.5), v)
+def whole_pixels(v, k=1):
+    """`v`, in pixels of the game that take k of the screen's each, rounded to the nearest pixel of the screen, halves away from zero: symmetric (whole_pixels(-v) == -whole_pixels(v)), so two coordinates
+    moving by the same amount in opposite directions change at the same frame."""
+    return math.copysign(math.floor(abs(v) * k + 0.5), v) / k
 
 
 def shadow_offset(steps, now):
@@ -106,6 +107,19 @@ def portrait_base_height(aspect):
     if a >= 1.0: return long_side / a
     if a > 1.0 / long_side: return long_side
     return 1.0 / a
+
+
+def pieces_between(before, now, a):
+    """A monster's pieces (four corners each: (u, v, x, y, z)) between two steps (a: 0 to 1): those that show the same part of its picture on their way; the others, those that jump, turn at once
+    (60 degrees and more) or are mirrored where they are now. None: nothing of it moves."""
+    if before is None or before is now or len(before) != len(now) or before == now: return None
+    p, q = np.array(before, float), np.array(now, float)
+    way = ((p[:, :2] == q[:, :2]).all(1) & (np.abs(q[:, 2:] - p[:, 2:]) < BATTLE_JUMP).all(1)).reshape(-1, 4).all(1)
+    for side in (1, 2):
+        m, n = (c.reshape(-1, 4, 5)[:, side, 2:] - c.reshape(-1, 4, 5)[:, 0, 2:] for c in (p, q)); way &= (m * n).sum(1) >= 0.5 * np.sqrt((m * m).sum(1) * (n * n).sum(1))
+    way = way.repeat(4)
+    q[way, 2:] = p[way, 2:] + (q[way, 2:] - p[way, 2:]) * a
+    return q
 
 
 def screen_column(width, height, area=(450.0, 800.0)):

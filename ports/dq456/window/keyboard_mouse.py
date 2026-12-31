@@ -195,6 +195,7 @@ class KeyboardMouseMixin:
         key_list = [(h[2], -i, port, h) for i, port in enumerate(eng.input_menus()) for h in [self._button_under(port, x, y)] if h]      # all the menus that wait for input: the frontmost button, then the most recent window
         if key_list:
             _, _, port, h = max(key_list, key=lambda t: t[:2]); self.press_state = (port, h[0], h[1]); self.press_node = h[3]; button_sfx(h[1]) and self.sound.play_sfx(SFX_BUTTON); return
+        if self.aim_click(x, y): return                                                    # an enemy, while a target is chosen
         if eng.msg_visible: self.click_a = True                                      # touching the message = next page
 
     def _section_last(self, eng):
@@ -237,7 +238,7 @@ class KeyboardMouseMixin:
         if not self.ui_render or self.press_state: return
         eng = self.engine
         key_list = [(h[2], -i, port, h) for i, port in enumerate(eng.input_menus()) for h in [self._button_under(port, x, y)] if h and (h[0] >= 0 or self._is_button(port, h[3]))]
-        if not key_list: self.hovered = None; return                  # outside a button: the last hovered element alone stays highlighted (the engine's cursor is there too); cleared by on_mouse_leave or a key
+        if not key_list: self.hovered = None; self.aim_hover(x, y); return                  # outside a button: the last hovered element alone stays highlighted (the engine's cursor is there too); cleared by on_mouse_leave or a key
         _, _, port, h = max(key_list, key=lambda t: t[:2]); f = eng.ui.f[port]; self.hover_node = (port, h[3])
         if h[0] < 0: self.hovered = None                              # button with no number (back, page arrows): only the element lights up, the menu's cursor does not move
         elif f.get('grid'): self.hovered = [port, h[0], 0] if f['cur'] != h[0] else None
@@ -305,6 +306,7 @@ class KeyboardMouseMixin:
         if direct:
             self.direct_keys |= direct; return                                    # MenuPortItem.Update: a button marked direct (MenuParts + 0x4d) adds its gamepad key to the game's keys (TouchPad.m_externalToggle) instead of sending a message
         if h and h[0] == b and port in self.engine.input_menus():
+            if pad & 0x10: self.aim_chosen(port)
             self.engine.send_menu(port, 1, b, pad); self.menu_to_release = port
             f = self.engine.ui.f.get(port)
             if f: f['cur'] = b

@@ -246,9 +246,12 @@ input[type=range] { accent-color: var(--accent); width: 220px; }
 .gparts button[aria-current] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); } .gparts button[aria-current] .jcount { color: inherit; }
 .gpmeter { grid-column: 2; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--surface2); overflow: hidden; } .gparts button:is(:hover, [aria-current]) .gpmeter { background: color-mix(in srgb, var(--accent) 26%, transparent); } .gpmeter > i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .gparts .newdot { position: absolute; top: 6px; left: 28px; }
+.glwhole { flex: none; display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin: 6px 4px 0; padding: 8px 8px 12px; border-bottom: var(--bw) solid var(--line); font: 600 calc(15px * var(--k, 1))/1.2 var(--font); }
+.glwhole b { font-size: calc(20px * var(--k, 1)); color: var(--accent); font-variant-numeric: tabular-nums; } .glwhole .gpmeter { grid-column: 1 / -1; height: 9px; margin-top: 8px; border-radius: 5px; } .glwhole .gpmeter > i { border-radius: 5px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--text))); }
 @container gbody (max-width: 1080px) {
   .gparts { width: 64px; padding: 8px 6px; margin-left: 20px; } .gparts h3 { height: 0; margin: 5px 6px; overflow: hidden; border-top: var(--bw) solid var(--line); } .gparts h3:first-child { display: none; }
   .gparts button { grid-template: 1fr auto / 1fr; justify-items: center; padding: 6px; } .gparts button > svg { grid-row: auto; } .gpn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .gpmeter { grid-column: auto; width: 28px; }
+  .glwhole { grid-template-columns: 1fr; justify-items: center; margin: 2px 0 0; padding: 4px 0 8px; } .glwhole span { display: none; } .glwhole b { font-size: calc(15px * var(--k, 1)); } .glwhole .gpmeter { width: 40px; height: 6px; margin-top: 4px; }
 }
 /* the score of the game shown, under its version */
 .glscore { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 20px; margin-left: auto; font-size: calc(14px * var(--k, 1)); font-variant-numeric: tabular-nums; } .glscore > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .glscore svg { width: 18px; height: 18px; color: var(--accent); }
@@ -935,7 +938,7 @@ del { color: var(--dim); }
 .mplist button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 4px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: 600 calc(14px * var(--k, 1))/1.25 var(--font); text-align: left; cursor: pointer; }
 .mplist button > i { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--surface2); color: var(--accent); } .mplist button > i + span { flex: 1; min-width: 0; }
 .mplist button:hover { background: var(--surface2); } .mplist button[aria-current] { background: color-mix(in srgb, var(--accent) 18%, transparent); } .mplist button:is(:hover, [aria-current]) > i { background: var(--surface); }
-.mphold { flex: none; border-top: 1px solid var(--line); } .mphold ul { list-style: none; margin: 0; padding: 0 10px 4px; } .mphold li { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: calc(14px * var(--k, 1)); } .mphold li > i { flex: none; display: grid; place-items: center; width: 24px; height: 24px; } .mphold li > i > img { image-rendering: pixelated; zoom: calc(max(1, round(var(--dpr, 1), 1)) / var(--dpr, 1)); } .mphold li > i > canvas { width: calc(16px * var(--px, 1)); height: calc(16px * var(--px, 1)); image-rendering: pixelated; } .mphold li.taken { color: var(--muted); } .mphold li.taken > i { opacity: .4; }
+.mphold { flex: none; border-top: 1px solid var(--line); } .mphold ul { list-style: none; margin: 0; padding: 0 10px 4px; } .mphold li { --i: calc(40px * max(1, round(.8 * var(--dpr, 1), 1)) / var(--dpr, 1)); display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: calc(14px * var(--k, 1)); } .mphold li > i { flex: none; display: grid; place-items: center; width: var(--i); height: var(--i); } .mphold li > i > img { width: 100%; height: 100%; image-rendering: pixelated; } .mphold li > i > svg { color: var(--muted); } .mphold li > i > canvas { width: calc(16px * max(1, round(1.6 * var(--dpr, 1), 1)) / var(--dpr, 1)); image-rendering: pixelated; } .mphold li.taken { color: var(--muted); } .mphold li.taken > i { opacity: .4; }
 .mphold li > i + span, .mphold li > span:first-child { flex: 1; }
 @container (max-height: 560px) { .mpside > .inp, .mphold { display: none; } }
 /* (what is left to take, what is taken, the lands not explored) */
@@ -976,9 +979,10 @@ del { color: var(--dim); }
 .glchest { position: absolute; left: 0; top: 0; padding: 0; border: 0; border-radius: 2px; background: transparent; cursor: pointer; pointer-events: auto; }
 .glchest:hover, .glchest:focus-visible { outline: 2px solid var(--accent); box-shadow: 0 0 0 3px rgba(0, 0, 0, .6), inset 0 0 0 999px rgba(255, 255, 255, .12); }
 .glnpc.inert, .glchest.inert { pointer-events: none; cursor: default; }      /* (a journal: nothing answers but what can be revealed, Reveal on) */
-/* (what answers: framed with Reveal alone, or the keyboard on it) */
-.mpstage:not(.glrevealing) :is(.glhot, .glchest):not(:focus-visible) { outline: none; box-shadow: none; }
-/* a journal's chests: what is left to take, what is taken (.mpdot's colours) */
+/* (what answers: framed in a journal, with Reveal elsewhere, or the keyboard on it) */
+.mpstage:not(.glrevealing, .gljournal) :is(.glhot, .glchest):not(:focus-visible) { outline: none; box-shadow: none; }
+/* a journal's containers: what is left to take, what is taken (.mpdot's colours) */
+.glrevealing .glchest { outline: 2px solid rgba(255, 255, 255, .85); box-shadow: 0 0 0 3px rgba(0, 0, 0, .5); } .gljournal .glchest { outline: 2px solid #D9822B; box-shadow: 0 0 0 3px rgba(0, 0, 0, .5); } .gljournal .glchest[data-rv=taken] { outline-color: #8A95A3; } .gljournal .glchest:is(:hover, :focus-visible) { outline-color: var(--accent); }
 .glrv { display: none; }
 .gljournal .glchest .glrv { position: absolute; top: -9px; right: -10px; display: grid; place-items: center; box-sizing: border-box; width: 20px; height: 16px; border: 2px solid #fff; border-radius: 5px;
   background: #D9822B; color: #1B1206; font: 700 11px/1 var(--font); box-shadow: 0 1px 4px rgba(0, 0, 0, .55); }
@@ -1154,24 +1158,27 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .giq { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; font-size: 54px; line-height: 1; color: var(--dim); }   /* (an item not known yet) */
 .gimonbox > .giq { position: absolute; inset: 0; width: auto; height: auto; font-size: clamp(90px, 14cqh, 160px); }   /* (one not known: its question mark in the middle) */
 .gimonbox canvas.m4cv { image-rendering: auto; }
-.ftstage { position: absolute; inset: 0 0 auto; height: 100%; overflow: hidden; }
-.gibun { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; } .gibgs { display: contents; } .gibun > .btn { flex: none; display: inline-flex; align-items: center; gap: 7px; } .gibun > .glform { order: 1; }
+/* the picture of a battle, the game's whole one, as large as its room lets it be (fights.js ftWhole: --fw, --fh; --beside, --under: what the rest of the room keeps) */
+:is(.gibs, .gps, .glqstage) .gimonbox { flex: none; width: var(--fw); height: var(--fh); background: var(--surface2); }
+.ftbox { position: absolute; left: 0; top: 0; overflow: hidden; } .ftstage { position: absolute; inset: 0 0 auto; height: 100%; overflow: hidden; } .ftstage.playing > canvas:not(.ftcv) { visibility: hidden; }
+.gibun { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-height: 42px; padding: 12px 14px; } .gibun:empty { display: none; }
 .slbox { position: relative; display: flex; flex: 1 1 200px; min-width: 0; }
 .slmore { position: absolute; top: 0; bottom: 0; left: 0; width: 28px; border: 0; background: none; color: var(--text); font-size: 24px; line-height: 1; cursor: pointer; } .slmore + .slmore { left: auto; right: 0; } .slmore[hidden] { display: none; }
 .slide { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 var(--l, 0px), #000 calc(100% - var(--r, 0px)), transparent); }   /* (one line, scrolled sideways: app.js slideRow) */
-.gibg { flex: none; width: 96px; height: 54px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--surface); cursor: pointer; opacity: .72; transition: opacity .15s; }
+.gibgrow { flex: 0 1 auto; min-height: 0; overflow: auto; display: grid; grid: auto-flow max-content / repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; padding: 4px 14px 14px; }      /* (the sceneries: small pictures of the game's own shape) */
+.gibg { aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--surface); cursor: pointer; opacity: .72; transition: opacity .15s; }
 .gibg img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gibg:hover, .gibg[aria-checked=true] { opacity: 1; }
 .gibg[aria-checked=true] { box-shadow: 0 0 0 3px var(--accent); }
 .gibg:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
-.ftacts { display: grid; gap: 8px; padding: 0 16px 12px; } .ftacts:empty { padding: 0; } .ftrow { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 36px; } .ftwho { flex: none; width: 128px; font-weight: 600; } .ftrow .slide { min-width: 0; }
-.ftact { flex: none; display: inline-flex; align-items: center; gap: 6px; } .ftact svg { fill: currentColor; } .ftact.on { background: var(--accent); color: var(--on-accent, var(--bg)); }
+.ftacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin-right: auto; }
+.ftact { display: inline-flex; align-items: center; gap: 8px; } .ftact svg { flex: none; fill: currentColor; } .ftact small { font-size: .85em; opacity: .75; font-variant-numeric: tabular-nums; } .ftacts .ftact.on.on { background: var(--accent); color: var(--on-accent, var(--bg)); }
 .gimonbox.ftclick { cursor: pointer; }
 .ftnames { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 /* a window of the game's (its frame painted behind it: fights.js glPlate; --s: a pixel of it on the page) */
 .gwin { position: absolute; box-sizing: border-box; min-width: calc(110 * var(--s)); padding: calc(10 * var(--s)) calc(11 * var(--s)); color: #fff; font-size: calc(var(--f, 13) * var(--s)); line-height: 1; white-space: nowrap; isolation: isolate; }
 .gwin > canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; } .gwin small { display: block; font-size: inherit; text-align: right; }
-.gibgtime { flex: none; margin-left: auto; }
+.gibgtime { flex: none; }
 .gihead .ginum { color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(15px * var(--k, 1)); }
 .gimonbox { position: relative; overflow: hidden; }
 .gimonbox canvas { position: absolute; image-rendering: pixelated; }
@@ -1188,7 +1195,7 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .gitab td { height: 44px; box-sizing: border-box; padding: 4px 10px; border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); } .gitab tbody tr:first-child td { border-top: 0; }
 .gitab :is(th, td):first-child { padding-left: 18px; } .gitab td[data-c=n] { color: var(--muted); font-variant-numeric: tabular-nums; } .gitab td:is([data-c=buy], [data-c=sell]) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gitab td > .giicon { display: block; } .gitab td > span:not(.giicon, .giwear) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gitab th { box-sizing: border-box; } [data-c=n] { width: 64px; } [data-c=icon] { width: calc(20px + max(32px, 32px / var(--dpr, 1))); } [data-c=name] { width: 240px; } [data-c=fx] { width: 230px; } [data-c=buy], [data-c=sell] { width: 98px; } [data-c=wear] { width: calc(60px + 10 * (2px + max(16px, 32px / var(--dpr, 1)))); }
+.gitab th { box-sizing: border-box; } [data-c=n] { width: 64px; } [data-c=icon] { width: calc(20px + max(32px, 32px / var(--dpr, 1))); } [data-c=name] { width: 240px; } [data-c=fx] { width: 230px; } [data-c=buy], [data-c=sell] { width: 98px; } [data-c=have] { width: 124px; } [data-c=wear] { width: calc(60px + 10 * (2px + max(16px, 32px / var(--dpr, 1)))); }
 .girow { cursor: pointer; scroll-margin-top: 44px; } .girow:not(.open):hover td { background: color-mix(in srgb, var(--surface2) 60%, transparent); }
 .girow.unmet td { color: var(--dim); } .girow.unmet .giicon { filter: brightness(0) invert(.5); } .girow.glmanual :is(.gibtn, td > span, p, li, dd) { font-style: italic; }
 .gibtn { max-width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; } .girow:hover .gibtn { color: var(--accent); }
@@ -1197,6 +1204,7 @@ td[data-c=name] > svg { margin-left: 10px; vertical-align: -2px; color: var(--ac
 .girow.open td { height: auto; padding: 0; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); box-shadow: inset 4px 0 0 var(--accent); }
 .gicard { box-sizing: border-box; display: flex; align-items: flex-start; gap: 22px; overflow: hidden; padding: 18px 20px 22px 18px; cursor: default; }
 .gicard > .ginum { flex: none; min-width: 26px; padding-top: 4px; color: var(--muted); text-align: left; cursor: pointer; } .gicard > .giicon { --z: 3; transform-origin: 0 0; cursor: pointer; } .gicard > div { flex: 1; min-width: 0; }
+.gistate { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: -4px 0 -4px 10px; padding: 0; border: var(--bw) solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); vertical-align: middle; cursor: pointer; } .gistate:hover { border-color: var(--accent); color: var(--accent); } .gistate[aria-pressed=true] { background: #f2c14e; border-color: #f2c14e; color: #2a1f00; }
 .gicard h3 { margin: 0; font-size: calc(20px * var(--k, 1)); line-height: 1.25; } .gicard .gibtn { padding: 0; font-weight: 700; } .gicard p { margin: 6px 0 0; line-height: 1.5; } .gicard section p { margin: 0; }
 .giparts { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px 36px; margin-top: 16px; } .gicard h4 { margin: 0 0 6px; font-size: calc(13px * var(--k, 1)); color: var(--accent); }
 .gicard ul { margin: 0; padding: 0; list-style: none; line-height: 1.55; } .gicard dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 18px; margin: 0; } .gicard dd { margin: 0; font-variant-numeric: tabular-nums; }
@@ -1245,15 +1253,15 @@ td[data-c=name] > svg { margin-left: 10px; vertical-align: -2px; color: var(--ac
 .gledpos { position: absolute; left: 14px; bottom: 10px; z-index: 2; font: 600 calc(12px * var(--k, 1)) var(--font); color: var(--muted); white-space: pre; pointer-events: none; text-shadow: 0 1px 2px var(--bg); }
 /* nothing shown half drawn: a picture once loaded (app.js: pictures; the page before its fonts: its places loading, above) */
 #app img { transition: opacity .15s; }
-#app img:not(.ok) { opacity: 0; }
+#app img.coming { opacity: 0; }
 #app .bgwait { background-image: none !important; }
 /* the hero on the maps: walked, or where the latest save left him */
 .glnpc.glme { pointer-events: none; z-index: 1; }
 /* Dragon Quest IV's maps (maps4.js): the picture, what answers over it, the party chosen */
 .m4cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.m4way { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid rgba(255, 255, 255, .85); border-radius: 50%;
+.m4act { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid rgba(255, 255, 255, .85); border-radius: 50%;
   background: rgba(0, 0, 0, .45); color: #fff; cursor: pointer; pointer-events: auto; }
-.m4way:hover, .m4way:focus-visible { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.m4act:hover, .m4act:focus-visible { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
 .m4tag { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); padding: .15em .55em; border-radius: 4px; background: rgba(0, 0, 0, .62); color: #fff; font: 600 var(--tagfs, 13px)/1.3 var(--font); white-space: nowrap; pointer-events: none; }
 .m4place:is(:hover, :focus-visible) { z-index: 1; }
 .mpstage:not(.glrevealing) .m4place.dim:not(:hover, :focus-visible) .m4tag { display: none; }      /* (a place the game does not name) */
@@ -1346,62 +1354,66 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .glshelf .gisheet.unmet .gihead h3 { color: var(--dim); }
 .glshelfl { box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--cell, 240px)), 1fr)); grid-auto-rows: max-content; gap: 2px 6px; align-content: start; min-height: 0; overflow: auto; padding: 10px 8px; overscroll-behavior: contain; }
 .glshelfl .glirow { grid-template-columns: 2.4em minmax(0, 1fr); } .glshelfl button.glirow { padding: 4px 6px; } .glshelfl button.glirow.glmanual { padding-right: 28px; }
-.glshelfl.measured { justify-items: start; } .glshelfl.measured button.glirow { width: max-content; grid-template-columns: 2.4em max-content; }
+.glshelfl .glirow:has(> .glthere) { grid-template-columns: 2.4em minmax(0, 1fr) auto; }
+.glshelfl.measured { justify-items: start; } .glshelfl.measured button.glirow { width: max-content; grid-template-columns: 2.4em max-content; } .glshelfl.measured button.glirow:has(> .glthere) { grid-template-columns: 2.4em max-content max-content; }
 .glshelfl button.glirow:not(:hover, [aria-pressed=true]) { background: none; }
 .glshelfl h3.glirow { display: block; grid-column: 1 / -1; position: sticky; top: -10px; z-index: 1; padding-top: 8px; background: var(--surface); }
 .glshelfl h3.glirow:not(:first-child) { margin-top: 12px; }
 .ginum { text-align: right; font-variant-numeric: tabular-nums; }
 /* the bestiary (glossary.js glBeasts): the monster on its scenery, its figures and where it is met at its right (a narrow page: under it) */
 :is([data-shelf=monsters], [data-shelf=allies], [data-shelf=skills]) > .glsh { --list: 470px; }
-.glshelf .gisheet.gibeast { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 440px; gap: 16px; padding: 0; overflow: visible; }
+.glshelf .gisheet.gibeast { display: grid; grid-template: minmax(0, 1fr) / max-content minmax(0, 1fr); gap: 16px; padding: 0; overflow: visible; }
 .gibeast > :is(.gibs, .gibside, .alleft) { max-height: 100%; overflow: auto; } .gibeast > :is(.gibside, .alleft) { margin: -14px; padding: 14px; max-height: calc(100% + 14px); }      /* (each side scrolls alone; the room of its shadows) */
-.gibs { align-self: start; } .gibeast:has(> .jdock) { grid-template-rows: minmax(0, 1fr) auto; } .gibeast:has(> .jdock) > .gibs { grid-row: 1 / 3; } .gibeast > .jdock { grid-column: 2; margin: 0; padding: 8px; } .jdock .jmbox.jmbox { margin: 0; }      /* (its music under its figures) */
-.gibs .gimonbox { aspect-ratio: 1.69; width: 100%; min-height: 200px; max-height: calc(100cqh - 132px); background: var(--surface2); }     /* (as high for every one: they all keep the same scale) */
+.gibs { align-self: start; display: flex; flex-direction: column; } .gibeast > .gibs { box-sizing: content-box; width: var(--fw); overflow: hidden; } .gibeast:has(> .jdock) { grid-template-rows: minmax(0, 1fr) auto; } .gibeast:has(> .jdock) > .gibs { grid-row: 1 / 3; } .gibeast > .jdock { grid-column: 2; margin: 0; padding: 8px; } .jdock .jmbox.jmbox { margin: 0; }      /* (its music under its figures) */
+.glshelf { --beside: 380px; --under: 170px; }
 .gibside { display: grid; gap: 16px; align-content: start; min-width: 0; } .gibside > .panel { margin: 0; padding: 16px 18px; } .gibside > section h3 { margin-bottom: 8px; font-size: calc(16px * var(--k, 1)); } .gibwith > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .gifacts.gifacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .gifacts > div { min-width: 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface2); } .gifacts dt { font-size: calc(12.5px * var(--k, 1)); color: var(--muted); }
 .gifacts dd { min-height: 26px; display: flex; align-items: center; font-size: calc(17px * var(--k, 1)); font-weight: 700; text-align: left; }
-.glshelf .gisheet.gibeast.nes.nes { grid-template-columns: max-content minmax(0, 1fr); } .nes .gimonbox { min-height: 0; max-height: none; aspect-ratio: auto; }     /* (Dragon Warrior, Dragon Quest: as big as its battle's window: glBeasts) */
+.glshelf .gisheet.gibeast.nes.nes { grid-template-columns: max-content minmax(0, 1fr); } .nes .gibs.gibs { width: auto; }     /* (Dragon Warrior, Dragon Quest: as big as its battle's window: glBeasts) */
 .gires h4 { margin: 14px 0 6px; font-size: calc(13px * var(--k, 1)); color: var(--accent); } .gires dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; line-height: 1.4; } .gires dl > div { display: contents; }
 .gires dt { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; } .gires dd { margin: 0; text-align: left; }
-.nes [data-stays=skills] { display: grid; grid-template-columns: max-content 1fr; } .nes [data-stays=skills] > .gimonbox { grid-column: 1 / -1; } .nes [data-stays=skills] > .ftacts { padding: 12px 16px; }      /* (its scenery and what is played: one line) */
 .nes .gifacts.gifacts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); } .nes .gibside > .panel { width: 100%; max-width: 760px; box-sizing: border-box; }
-@container shelves (max-width: 1900px) { :is([data-shelf=monsters], [data-shelf=allies], [data-shelf=skills]) > .glsh { --list: 232px; } .glshelf .gisheet.gibeast { grid-template-columns: minmax(0, 1fr) 360px; } }
-@container shelves (max-width: 1250px) { .glshelf .gisheet.gibeast { grid-template: none / minmax(0, 1fr); grid-auto-rows: max-content; overflow: auto; } .gibeast.gibeast > :is(.gibs, .jdock) { grid-area: auto; } .gibeast > :is(.gibs, .gibside, .alleft) { max-height: none; margin: 0; padding: 0; overflow: visible; } .gibs .gimonbox { max-height: 58cqh; } .gifacts.gifacts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container shelves (min-width: 3000px) { [data-shelf=monsters] > .glsh { --list: 1150px; } .glshelf .gisheet.gibeast { grid-template-columns: minmax(0, 1fr) 520px; } }
+@container shelves (max-width: 1900px) { :is([data-shelf=monsters], [data-shelf=allies], [data-shelf=skills]) > .glsh { --list: 232px; } }
+@container shelves (max-width: 1250px) { .glshelf .gisheet.gibeast { grid-template: none / minmax(0, 1fr); grid-auto-rows: max-content; overflow: auto; } .gibeast.gibeast > :is(.gibs, .jdock) { grid-area: auto; } .gibeast > :is(.gibs, .gibside, .alleft) { max-height: none; margin: 0; padding: 0; overflow: visible; } .glshelf { --beside: 0px; } .gifacts.gifacts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container shelves (min-width: 3000px) { [data-shelf=monsters] > .glsh { --list: 1150px; } }
 /* the companions and the skills (allies.js): the list by headings, the one chosen on the scenery of a battle, what is known of it at its right */
 [data-shelf=allies] .glshelf .gisheet.gibeast { grid-template-columns: minmax(0, 1fr) minmax(460px, 46%); }
+/* (what the adventure followed has, or did, by itself: a mark, or how many) */
+.glthere { flex: none; display: inline-flex; align-items: center; color: var(--accent); font-size: calc(13px * var(--k, 1)); font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: middle; } .glirow > .glthere { margin-left: auto; } :is(h3, b) > .glthere { margin-left: 8px; } .gladv { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
 .glshelfl h3.alhead { grid-column: 1 / -1; position: sticky; top: -10px; z-index: 1; margin: 12px 0 2px; padding: 8px 6px 4px; font-size: calc(14px * var(--k, 1)); color: var(--accent); background: var(--surface); } .glshelfl h3.alhead:first-child { margin-top: 0; }
 .alchips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .alchip { display: inline-flex; align-items: center; gap: 8px; } .alchip .giicon { margin: -4px 0 -4px -6px; }
 .gibf .gihead .giicon { align-self: center; } .gibf h4 { margin-top: 16px; } .gibf h4 + .gifacts { margin-top: 0; }
-/* (one's icon, its face: 96 pixels of the screen, or so) */
-.alface { --d: calc(96px * max(1, round(.8 * var(--dpr, 1), 1)) / var(--dpr, 1)); flex: none; display: grid; place-items: center; box-sizing: border-box; width: var(--d); height: var(--d); padding: 0; overflow: hidden; border: 0; border-radius: 12px; background: #1d1d2a; } button.alface { cursor: pointer; } button.alface:hover { background: #2c2c3e; }
-.alface i { width: calc(var(--w) * var(--k) * 1px); height: calc(var(--w) * var(--k) * 1px); background: var(--icons) calc(var(--x) * var(--k) * -1px) calc(var(--y) * var(--k) * -1px) / calc(1024px * var(--k)) auto; } .alface > * { image-rendering: pixelated; }
+/* (one's face: a pixel of the game a whole number of the screen's, under it the same smoothed; pressed, that one shows) */
+.alface { --s: round(calc(112px / var(--w, 48)), calc(1px / var(--dpr, 1))); position: relative; flex: none; display: grid; place-items: center; box-sizing: border-box; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: #1d1d2a; } button.alface { cursor: pointer; }
+.alface > * { grid-area: 1 / 1; display: block; width: calc(var(--w) * var(--s)); height: calc(var(--w) * var(--s)); image-rendering: pixelated; } .alface > .fine { image-rendering: auto; opacity: 0; } .alface[aria-pressed=true] > .fine { opacity: 1; } .alface[aria-pressed=true] > .pixels { opacity: 0; } .alface:not(.still) > img { transition: opacity .25s; } button.alface:hover { box-shadow: 0 0 0 2px var(--accent); }
+.alhd { --s: max(calc(1px / var(--dpr, 1)), round(down, calc(26px / var(--w, 48)), calc(1px / var(--dpr, 1)))); flex: none; width: calc(var(--w) * var(--s)); height: calc(var(--w) * var(--s)); image-rendering: pixelated; border-radius: 4px; }
 .gifacts.gifacts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 10px; }
-/* (where one is shown, its looks: a picture of each) */
-.albar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 16px 0; } .albar .opt { min-height: 36px; padding: 4px 12px; }
-.allooks { display: flex; flex-wrap: wrap; gap: 6px; } .allooks button { display: grid; place-items: center; min-width: 48px; height: 58px; padding: 2px 4px; border: 2px solid transparent; border-radius: var(--radius); background: var(--surface2); cursor: pointer; } .allooks button:hover { border-color: var(--line); } .allooks button[aria-checked=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); } .allooks canvas { image-rendering: pixelated; }
-.alplate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin: 12px 16px 14px; padding: 8px 18px; border: 3px solid #fff; border-radius: 8px; background: #0a0a12; color: #fff; font-size: calc(17px * var(--k, 1)); box-shadow: 0 0 0 2px #0a0a12; }
-.alplate .giicon { --z: 2.4; } .alplate b { font-variant-numeric: tabular-nums; } .alwho { font-weight: 700; margin-right: auto; }
+.alleft > .gibf { padding: 16px 18px; }
+.alplate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 14px; padding: 12px 20px 12px 12px; border: 3px solid #fff; border-radius: 10px; background: #0a0a12; color: #fff; font-size: calc(16px * var(--k, 1)); box-shadow: 0 0 0 2px #0a0a12; }
+.alwho { flex: 1 1 150px; min-width: 0; } .alwho h3 { margin: 0; font-size: calc(24px * var(--k, 1)); overflow-wrap: anywhere; color: inherit; } .alwho span { color: #b9bccb; font-size: calc(14px * var(--k, 1)); }
+.alplate.alplate dl { display: grid; grid-template-columns: auto; gap: 4px; margin: 0; } .alplate.alplate dl div { display: flex; justify-content: space-between; gap: 22px; padding: 0; border: 0; } .alplate dt { color: #b9bccb; } .alplate dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .allevel { display: flex; align-items: center; gap: 14px; margin-top: 12px; } .allevel input { flex: 1; min-width: 0; } .allevel b { min-width: 2ch; font-size: calc(22px * var(--k, 1)); text-align: right; font-variant-numeric: tabular-nums; }
-.alcurves { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; margin-top: 12px; }
-.alcurve { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 12px 0; border-radius: var(--radius); background: var(--surface2); overflow: hidden; }
-.alcurve > span { font-size: calc(12.5px * var(--k, 1)); color: var(--muted); align-self: end; } .alcurve > b { font-size: calc(18px * var(--k, 1)); font-variant-numeric: tabular-nums; }
-.alcurve svg { grid-column: 1 / -1; display: block; width: 100%; height: 54px; } .alcurve .area { fill: color-mix(in srgb, var(--accent) 22%, transparent); } .alcurve .line { fill: none; stroke: var(--accent); stroke-width: 2.4; vector-effect: non-scaling-stroke; }
-.alcurve i { position: absolute; bottom: calc(var(--up, 0) * 54px * 30 / 35 + 54px * 2 / 35 - 6px); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--surface2); }
+/* (a statistic's curve, a card each; the one pressed: larger, over the others, its levels and its values told) */
+.alcurves { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; margin-top: 12px; }
+.alcurve { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 8px; padding: 8px 12px; border: 0; border-radius: var(--radius); background: var(--surface2); color: var(--text); font: inherit; text-align: left; cursor: pointer; } .alcurve:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface2)); }
+.alcurve > span:first-child { font-size: calc(13px * var(--k, 1)); color: var(--muted); } .alcurve > b { font-size: calc(18px * var(--k, 1)); font-variant-numeric: tabular-nums; }
+.alplot { grid-column: 1 / -1; position: relative; height: 54px; } .alplot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; } .alplot .area { fill: color-mix(in srgb, var(--accent) 22%, transparent); } .alplot .line { fill: none; stroke: var(--accent); stroke-width: 2.4; vector-effect: non-scaling-stroke; } .alplot .rule { display: none; fill: none; stroke: var(--line); vector-effect: non-scaling-stroke; }
+.alplot i { position: absolute; width: 12px; height: 12px; margin: 0 0 -6px -6px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--surface2); } .alplot em { display: none; position: absolute; font-style: normal; font-size: calc(12.5px * var(--k, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.alcurve[aria-pressed=true] { grid-column: 1 / -1; order: -1; padding: 14px 18px 34px; cursor: default; } .alcurve[aria-pressed=true] > span:first-child { font-size: calc(16px * var(--k, 1)); color: var(--text); font-weight: 700; } .alcurve[aria-pressed=true] > b { font-size: calc(26px * var(--k, 1)); }
+[aria-pressed=true] > .alplot { height: 250px; margin: 14px 6px 0 40px; cursor: crosshair; } [aria-pressed=true] > .alplot :is(em, .rule) { display: block; } .alplot .y { right: 100%; margin: 0 8px -.6em 0; } .alplot .x { top: 100%; margin-top: 8px; transform: translateX(-50%); }
 .allearns.allearns { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 2px 14px; } .allearns.allearns li { display: flex; align-items: center; gap: 10px; min-height: 38px; margin: 0; padding: 0; white-space: nowrap; } .alleft { display: grid; gap: 16px; align-content: start; min-width: 0; } .alleft > .alpart { margin: 0; padding: 16px 18px; } .allearns .muted { flex: none; min-width: 6.2em; }
-.alwear + .alwear { margin-top: 12px; } .alwear > div { display: flex; flex-wrap: wrap; gap: 4px; } .alwear .giicon { display: block; } .alwear button { padding: 4px; color: var(--text); font: inherit; border: 0; border-radius: var(--radius); background: var(--surface2); cursor: pointer; } .alwear button:not(:has(.giicon)) { padding: 6px 12px; } .alwear button:hover { background: color-mix(in srgb, var(--accent) 26%, var(--surface2)); }
+.alwear + .alwear { margin-top: 12px; } .alwear > div { display: flex; flex-wrap: wrap; gap: 4px; } .alwear .giicon { display: block; } .alwear button { padding: 4px; color: var(--text); font: inherit; border: 0; border-radius: var(--radius); background: var(--surface2); cursor: pointer; } .alwear button:not(:has(.giicon)) { padding: 6px 12px; } .alwear button.on { box-shadow: inset 0 0 0 2px var(--accent); } .alwear button:hover { background: color-mix(in srgb, var(--accent) 26%, var(--surface2)); }
 .alranks { margin: 0; padding: 0; list-style: none; } .alranks li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; border-top: 1px solid var(--line); } .alranks li:first-child { border: 0; } .alranks b { display: block; }
 /* (DQ VI: one's vocations, how far in each, and what the one chosen does to its statistics) */
-.aljlog { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .aljobs2 { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(0, 1.35fr); gap: 18px; align-items: start; }
-.aljl { display: grid; gap: 2px; } .aljl > * { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: 600 calc(14px * var(--k, 1))/1.2 var(--font); text-align: left; } .aljl button { cursor: pointer; } .aljl button:hover { background: var(--surface2); } .aljl button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.aljl button > span:first-child { flex: 1; } .aljl em { font-style: normal; font-weight: 600; font-size: calc(12px * var(--k, 1)); color: var(--accent); } .alpips { flex: none; display: flex; gap: 2px; } .alpips i { width: 6px; height: 12px; border-radius: 2px; background: var(--line); } .alpips .on { background: var(--accent); }
+.aljobs2 { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 18px; align-items: start; }
+.aljl { display: grid; gap: 2px; } .aljl h4 { margin: 10px 0 2px; padding: 0 10px; color: var(--accent); } .aljl h4:first-child { margin-top: 0; } .aljl > :not(h4) { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--text); font: 600 calc(14px * var(--k, 1))/1.2 var(--font); text-align: left; } .aljl button { cursor: pointer; } .aljl button:hover { background: var(--surface2); } .aljl button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.aljl button > span:first-child { flex: 1; } .aljl em { font-style: normal; font-weight: 600; font-size: calc(12px * var(--k, 1)); color: var(--accent); } .alstars { flex: none; font-size: calc(24px * max(1, round(.8 * var(--dpr, 1), 1)) / var(--dpr, 1)); line-height: 1; letter-spacing: 0; color: #f2c14e; } .alstars i { font-style: normal; color: var(--line); }
 .aljfx h4 { margin: 0; } .aljfx > p { margin: 2px 0 0; } .alradar { display: block; width: 100%; max-width: 380px; margin: 6px auto 0; } .alradar text { font: 600 10.5px var(--font); fill: var(--text); } .alradar line, .alradar .rim { fill: none; stroke: var(--line); stroke-width: 1; } .alradar .base { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-dasharray: 4 3; } .alradar .with { fill: color-mix(in srgb, var(--accent) 24%, transparent); stroke: var(--accent); stroke-width: 2; }
 .alkey { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; font-size: calc(12.5px * var(--k, 1)); color: var(--muted); } .alkey span::before { content: ""; display: inline-block; width: 18px; margin-right: 7px; border-top: 2px dashed var(--muted); vertical-align: 4px; } .alkey .with::before { border-top: 3px solid var(--accent); }
 .aljfx dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 2px 18px; margin: 10px 0 12px; } .aljfx dl div { display: flex; align-items: baseline; gap: 8px; min-height: 28px; border-bottom: 1px solid var(--line); } .aljfx dt { flex: 1; font-size: calc(13px * var(--k, 1)); } .aljfx dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; } .aljfx dd span::after { content: " →"; } .aljfx dd i { font-style: normal; font-size: calc(12.5px * var(--k, 1)); color: var(--muted); } .aljfx .up i { color: var(--accent); font-weight: 700; }
 @container shelves (max-width: 900px) { .aljobs2 { grid-template-columns: minmax(0, 1fr); } }
 .aljob { align-self: start; padding: 16px 18px; } .alpart h3 { margin-bottom: 8px; font-size: calc(16px * var(--k, 1)); }
-.alstage canvas { image-rendering: pixelated; } .gimonbox + .ftacts { padding-top: 12px; }
 @container shelves (max-width: 1250px) { [data-shelf=allies] .glshelf .gisheet.gibeast { grid-template-columns: minmax(0, 1fr); } }
 /* the shops (shops.js): their places in the order of the story, one under the other, all those of a place side by side, the places' index at their right */
 .glgrid.glstores { display: block; container-type: size; }
@@ -1457,15 +1469,16 @@ button.gsgood:not(:disabled) { cursor: pointer; } button.gsgood:not(:disabled):i
 .gpd:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface2)); } .gpd[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 26%, var(--surface2)); } .gpd.glmanual > span:first-child { font-style: italic; }
 .gplv.boss { background: var(--accent); color: var(--on-accent); }
 .gpsheet { position: relative; min-width: 0; min-height: 0; } .gps { position: relative; box-sizing: border-box; display: flex; flex-direction: column; max-height: 100%; overflow: hidden; } .gps button:not(.glpress) { position: relative; z-index: 1; }
-.gps .gimonbox { flex: none; aspect-ratio: 1.69; width: 100%; min-height: 170px; max-height: 58cqh; background: var(--surface2); cursor: pointer; }      /* (as the bestiary's: .gibs) */
+.gpsheet { --under: 330px; } .gpup { flex: none; display: flex; flex-wrap: wrap; } .gps .gimonbox.gpfoes { width: 100%; height: 40cqh; }
 .gppic > .giq { position: absolute; inset: 0; width: auto; height: auto; font-size: 56px; }
 .gpfoes { display: flex; align-items: center; justify-content: center; gap: 10px; } .gps .gpfoes { cursor: default; background: #0b0d12; } .gpfoes canvas { position: static; display: block; image-rendering: pixelated; } .gpfoes > span { position: relative; }
-.gpin { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; padding: 14px 18px 16px; } .gpin h3 { margin: 0; font-size: calc(20px * var(--k, 1)); line-height: 1.25; } .gpin h4 { margin: 0 0 4px; font-size: calc(13px * var(--k, 1)); color: var(--accent); } .gps.glmanual h3 { font-style: italic; } .gps:has(> .alone) .gptop { padding-right: 0; }
-.gptop { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-bottom: 14px; } .gptop p { margin: 3px 0 0; }
+.gpin { flex: 1 1 180px; box-sizing: border-box; min-width: 0; max-height: var(--fh); overflow: auto; padding: 12px 14px; } .gpin h3 { margin: 0 0 6px; padding-right: 34px; font-size: calc(18px * var(--k, 1)); line-height: 1.25; } .gpin p { margin: 0 0 4px; font-size: calc(14px * var(--k, 1)); }
+:is(.gpin, .gpbody) h4 { margin: 12px 0 4px; font-size: calc(13px * var(--k, 1)); color: var(--accent); } .gps.glmanual h3 { font-style: italic; }
+.gpin .gprow { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 4px 0; } .gpin .gpline { grid-area: 2 / 1 / auto / 3; height: 4px; }
 .gpdark { filter: brightness(0); }
-.gpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.gpbody { min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 14px 26px; } .gpbody:not(.one) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); } .gpbody > section { display: flex; flex-direction: column; min-height: 0; } .gpbody .gprows { min-height: 0; overflow: auto; }      /* (each list scrolls alone) */
-.gprows { list-style: none; margin: 0; padding: 0; }
+.gpways { margin-left: 14px; font-weight: 400; } .gpbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 0; } .gplands { flex-wrap: wrap; }
+.gpbody { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 14px 14px; } .gplist { min-height: 0; overflow: auto; display: grid; grid: auto-flow max-content / repeat(auto-fill, minmax(min(100%, 330px), 1fr)); align-items: start; gap: 0 26px; }
+.gprows.gprows { list-style: none; margin: 0; padding: 0; } .gpsame { margin: 6px 0; } .gpsame > .gprow { font-weight: 700; } .gpsame > .gprows.gprows { margin-left: 13px; padding-left: 5px; border-left: 2px solid var(--line); }
 .gprow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 22%) 4.2em; gap: 12px; align-items: center; width: 100%; box-sizing: border-box; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; font-size: calc(14px * var(--k, 1)); }
 .gprow.gptold { grid-template-columns: minmax(0, 1fr) auto; } button.gprow { cursor: pointer; } button.gprow:hover { background: var(--surface2); } button.gprow[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .gpwho { display: inline-block; margin-right: 14px; } .gpwho em { font-style: normal; color: var(--muted); margin-left: 5px; font-size: .92em; }
@@ -1479,7 +1492,7 @@ button.gsgood:not(:disabled) { cursor: pointer; } button.gsgood:not(:disabled):i
 .gpp { position: absolute; bottom: 5px; transform: translateX(-50%); padding: 0 6px; border-radius: var(--pill); background: rgba(10, 14, 22, .74); color: #fff; font: 600 calc(11.5px * var(--k, 1))/18px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .gpfoes .gpp { left: 50%; bottom: -4px; } .gpp.gpplus { left: auto; right: 6px; bottom: auto; top: 34px; z-index: 1; transform: none; }
 .gpcb > .gplv { position: absolute; top: 8px; right: 8px; } .gpc > .glpress.alone { inset: 8px auto auto 8px; }
 .gpct { display: block; padding: 9px 14px 12px; line-height: 1.35; } .gpct > * { display: block; } .gpct b { font-size: calc(15px * var(--k, 1)); } .gpcb:hover .gpct b { color: var(--accent); } .gpc.glmanual .gpct b { font-style: italic; }
-@container zones (max-width: 900px) { .gpm { grid-template: none / minmax(0, 1fr); } .gppick { order: 0; } .gpbody:not(.one) { grid-template: none / minmax(0, 1fr); } .gpbody .gprows { overflow: visible; } }
+@container zones (max-width: 900px) { .gpm { grid-template: none / minmax(0, 1fr); } .gppick { order: 0; } .gplist { overflow: visible; } }
 /* (the minigames and the casino: tables, fights) */
 .mgs .glshelfl { grid-template-columns: minmax(0, 1fr); } .mgs .glshelfl .giname > span { white-space: normal; }
 .mgbody { container-type: inline-size; } .mgbody > div > section:first-child { margin-top: 14px; }
@@ -1522,11 +1535,11 @@ button.gsgood:not(:disabled) { cursor: pointer; } button.gsgood:not(:disabled):i
 .glqstage canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
 .glqstage.sound { flex-direction: column; gap: 22px; padding: 30px 24px 22px; background: var(--surface2); } .glqstage.playing .glqbars i { animation: glqbeat .5s ease-in-out var(--d) infinite alternate; } @keyframes glqbeat { from { transform: scaleY(.35); } }
 .glqplay { display: flex; align-items: center; gap: 14px; width: min(640px, 100%); } .glqplay > :nth-child(2) { flex: 1; } .glqplay > span:last-child { font-variant-numeric: tabular-nums; }
-.glqstage:is(.place, .cast, .fight) { position: relative; height: clamp(260px, 54vh, 620px); padding: 0; overflow: hidden; } .glqstage:is(.place, .cast) canvas { position: absolute; } .glqstage:is(.cast, .fight) .gimonbox { width: 100%; height: 100%; }
+.glqstage:is(.place, .cast, .fight) { position: relative; height: clamp(260px, 54vh + 38px, 800px); padding: 0; overflow: hidden; } .glqstage:is(.place, .cast) canvas { position: absolute; } .glqstage:is(.cast, .fight) { background: none; } .glqstage:is(.cast, .fight) .gimonbox { border-radius: var(--radius); }
 /* (a monster to find: the black of its shape, edged with white so that it shows on any scenery; a detail of it under a lens; its picture's blocks; those to compare: their names over them) */
 .glqstage canvas.glqdark { filter: brightness(0) drop-shadow(0 0 1.5px rgba(255, 255, 255, .9)); transition: opacity .4s; } .glqstage canvas.glqgone { opacity: 0; }
 .glqstage canvas.glqlens { background: var(--surface2); border-radius: 6px; box-shadow: 0 0 0 4px #fff, 0 0 0 7px #101828, 0 14px 34px rgba(0, 0, 0, .55); }
-.glqfoes.gimonbox { display: grid; grid-template-columns: repeat(var(--cols), max-content); place-content: center; gap: 48px 10px; } .glqfoes:has(> span + span) { padding-top: 40px; box-sizing: border-box; } .gpfoes .gwin > canvas { position: absolute; }
+.glqstage .glqfoes.gimonbox { width: 100%; height: 100%; background: #000; display: grid; grid-template-columns: repeat(var(--cols), max-content); place-content: center; gap: 48px 10px; } .glqfoes:has(> span + span) { padding-top: 40px; box-sizing: border-box; } .gpfoes .gwin > canvas { position: absolute; }
 .glqstage .ftnames .gwin { min-width: 0; padding: calc(8 * var(--s)) calc(10 * var(--s)); } .btn.glqreplay { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: inline-flex; align-items: center; gap: 7px; background: var(--surface); }
 .glqstage.things { flex-wrap: wrap; align-content: center; gap: 18px; min-height: clamp(240px, 40vh, 420px); padding: 24px; background-size: cover; background-position: 50% 40%; } .glqstage.things .gwin { position: relative; display: grid; justify-items: center; align-content: center; gap: calc(8 * var(--s)); min-width: calc(90 * var(--s)); padding: calc(14 * var(--s)) calc(16 * var(--s)); } .glqstage.things .giicon { --z: var(--icon); }
 .glqstage.things .gwin b { font-weight: 400; } .glqstage.things .said { max-width: min(860px, 100%); white-space: normal; line-height: 1.45; text-align: center; } .gwin.ftclick { cursor: pointer; }

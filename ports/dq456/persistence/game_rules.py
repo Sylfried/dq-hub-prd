@@ -25,7 +25,7 @@ from ports.dq456.persistence.write_dir import atomic_write
 FOLDER = 'rules'
 FORMAT = 1
 FIRST_PORT_UID = 0x100
-DIFFICULTY_KEYS = ('difficulty',) + RG.RATE_KEYS + ('level_up_heal', 'battle_end_heal', 'battle_end_revive')
+DIFFICULTY_KEYS = ('difficulty',) + RG.RATE_KEYS + ('level_up_heal', 'battle_end_heal', 'battle_end_revive', 'auto_target', 'show_effect', 'show_state', 'show_hp')
 CHEAT_KEYS = ('random_encounters', 'lasting_cheats')
 DEATHS = ('leader_down',) + (('monster_death',) if GM.profile().key == 'dq5' else ()) + ('permadeath',)          # (what a death costs)
 CHALLENGES = ('no_purchases', 'no_weapons', 'no_armor', 'no_items', 'no_magic', 'no_church', 'no_bank') + {'dq5': ('no_recruit', 'recruit_limit'), 'dq6': ('vocations',)}.get(GM.profile().key, ()) + DEATHS          # (what is done without, then what a death costs)

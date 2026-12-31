@@ -20,6 +20,11 @@ intro...) around turns black. When the map in memory changes, the game shows it 
 out of the town on the screen): the last map drawn stays, moved with the scroll, until the new map matches the NES picture better than
 it (a town's edge of grass also matches the grass of the overworld: the new map's grass replaced the town around it).
 
+At another zoom than the NES's ("Zoom level"), the map is drawn nearer or farther, the whole window filled with it, and the game's
+windows and battles are drawn apart, over it, at their own size: the game notes in its window buffer (WinBufRAM) the tiles of the
+screen they cover. It notes them before it draws them, and clears them before the map is drawn again: a tile is theirs as long as
+the screen shows it (`_covered`).
+
 When no map is loaded (the title, the adventure logs...), each row of the NES picture goes on to the window's edges with its 16
 edge pixels (the title's banner, made of a 2-tile pattern, then spans the whole width; black rows stay black).
 
@@ -44,6 +49,10 @@ CHAR_X, CHAR_Y, NT_BLOCK_X, NT_BLOCK_Y = 0x3A, 0x3B, 0x4A, 0x4B
 MAP_WIDTH, MAP_HEIGHT, MAP_TYPE, COVER_DATA, COVER_STATUS = 0x13, 0x14, 0x16, 0x17, 0x19
 MAP_NUMBER, MOD_SPELLS, PLAYER_FLAGS, ENEMY = 0x45, 0xCF, 0xDF, 0xE0
 CHAR_X_PIXELS, CHAR_Y_PIXELS, NPC_COUNTER, SPRITE_RAM, PLAYER_SPRITES = 0x90, 0x92, 0x8D, 0x200, 4
+WINDOWS, NO_WINDOW = slice(0x400, 0x7C0), 0xFF      # WinBufRAM: the tiles of the game's windows and battles, 30 rows of 32 tiles of the screen
+PLAYER_BLOCK = (128, 112)             # where the screen shows the player's block when it does not move
+LATE = 12                             # frames the game takes at most to draw a window it has noted, or the map again after one
+MAP_BANK, MAP_BANK_JP = 1, 0          # the CHR bank of the map's tiles (the title, the last battle: others)
 NPC_DATA, NPCS = 0x51, 20              # per NPC: X block (and type), Y block (and facing), offset while moving (X, Y nibbles)
 NPC_SCREEN = (128, 0x6F)              # the game's screen position of a map pixel: its offset from the player's, plus these
 DOORS_AND_CHESTS = (0x0C, 0x2C)       # in the cartridge RAM ($600C-$602B): opened doors, taken chests (the Japanese: in the zero page)
@@ -61,11 +70,12 @@ HEIGHT = BOTTOM - TOP
 WIDTH = 256
 TV_ASPECT = 8 / 7                     # shape of a NES pixel on a television
 WHOLE = 0.06                          # how far from it a pixel of 6 by 5, 7 by 6... may be
-MAX_COLUMNS, MAX_ROWS = 768, 720      # extended picture: at most one NES screen on each side (the NPCs are found one screen away)
+MAX_COLUMNS, MAX_ROWS = 1792, 1680    # extended picture: at most three NES screens on each side
 
 
-def layout(width, height, display):
-    """(pixel size, pixel shape, columns, rows) of the picture in a window of `width` x `height`, for the display settings.
+def layout(width, height, display, zoom=1.0):
+    """(pixel size, pixel shape, columns, rows) of the picture in a window of `width` x `height`, for the display settings, at a
+    `zoom` of the map (its pixels then always whole, of the shape nearest to the one chosen).
 
     The base of both pictures is the NES picture as a television showed it: 256 x 224 NES pixels (the top and bottom 8 lines were
     hidden), at the largest pixel size at which it fits, a whole number of the window's pixels each way (a television's shape: the
@@ -78,10 +88,13 @@ def layout(width, height, display):
     across = round(tall * aspect)
     if tall and abs(across / tall / aspect - 1) < WHOLE and across * WIDTH <= width:
         pixel, aspect = tall, across / tall
+    if zoom != 1.0:
+        tall = max(1, round(pixel * zoom))
+        pixel, aspect = tall, max(1, round(tall * aspect)) / tall
     columns, rows = WIDTH, lines
     if display["picture"] == "extended":            # (even margins: the NES picture in the middle)
-        columns = max(WIDTH, min(MAX_COLUMNS, math.ceil(width / (pixel * aspect) - 1e-6)))
-        rows = max(lines, min(MAX_ROWS, math.ceil(height / pixel - 1e-6)))
+        columns = max(WIDTH if zoom <= 1.0 else 2, min(MAX_COLUMNS, math.ceil(width / (pixel * aspect) - 1e-6)))
+        rows = max(lines if zoom <= 1.0 else 2, min(MAX_ROWS, math.ceil(height / pixel - 1e-6)))
         columns, rows = columns + columns % 2, rows + rows % 2
     return pixel, aspect, columns, rows
 
@@ -106,18 +119,23 @@ class WideView:
         self.caches = {}                 # signature -> its cache: a value of the signature seen again finds its blocks (in towns the game
                                          # uses some of those bytes for other things too: they come and go)
         self.grid = None                 # blocks of a rectangle of the map: (cover status, left, top, array)
+        self.sheet = None                # such a rectangle drawn: (its blocks, the CHR bank, its colour indices)
         self.signature = None
         self.active = False
         self.matching = False            # this frame's blocks match the NES picture
         self.misses = 0
         self.last = None                 # the last map drawn from memory: (columns, rows, place, blocks, NPC sprites, scroll, map)
         self.pending = self.shown = None # console memory when the game made its NPC sprites; that of the sprites shown
+        self.windows = None              # the game's windows and battle, when the picture leaves them out: RGBA (HEIGHT, WIDTH, 4)
+        self.tiles_covered = None        # the tiles of the screen they cover: (noted, since that frame, shown, the tile last shown)
+        self.clear = None                # the last NES picture without a window: (scroll, map, colour indices)
+        self.map_bank = MAP_BANK_JP if versions.japanese(machine) else MAP_BANK
         script.chain(machine, NPC_SPRITES, self._game_makes_npc_sprites, bank=CODE_BANK)
         machine.on_oam_dma = self._sprites_shown
 
     def reset(self):
         """Forget the console's past (a savestate was loaded)."""
-        self.pending = self.shown = self.last = None
+        self.pending = self.shown = self.last = self.windows = self.tiles_covered = self.clear = None
         self.active, self.misses = False, 0
 
     def _game_makes_npc_sprites(self, cpu):
@@ -188,13 +206,33 @@ class WideView:
         quarter = ((dy >> 3) & 1)[:, None] * 2 + ((dx >> 3) & 1)[None, :]
         return self.gfx[blocks, quarter], self.gfx[blocks, 4] & 3, dx & 7, dy & 7
 
-    def _map_indices(self, xs, ys, place=None, grid=None):
-        """Colour indices of the map at the screen columns `xs` and rows `ys` (NES pixels)."""
-        tiles, palettes, px, py = self._tiles(xs, ys, place, grid)
+    def _drawn(self, grid):
+        """A rectangle of blocks drawn, in colour indices: kept until the blocks or the CHR bank change."""
         ppu = self.machine.ppu
         bank = self.machine.mapper.chr_slots[(ppu.ctrl >> 4) & 1] * 256
-        pixels = ppu.tiles[bank + tiles, py[:, None], px[None, :]]
-        return np.where(pixels == 0, 0, palettes * 4 + pixels).astype(np.uint8)
+        if self.sheet is None or self.sheet[0] is not grid[3] or self.sheet[1] != bank:
+            blocks = grid[3]
+            rows, columns = blocks.shape
+            pixels = ppu.tiles[bank + self.gfx[blocks][..., :4]].reshape(rows, columns, 2, 2, 8, 8).transpose(0, 2, 4, 1, 3, 5)
+            palettes = (self.gfx[blocks][..., 4] & 3)[:, None, None, :, None, None] * 4
+            drawn = np.where(pixels == 0, 0, palettes + pixels).astype(np.uint8).reshape(rows * 16, columns * 16)
+            self.sheet = blocks, bank, drawn
+        return self.sheet[2]
+
+    def _map_indices(self, xs, ys, place=None, grid=None):
+        """Colour indices of the map at the screen columns `xs` and rows `ys` (NES pixels, one after another)."""
+        x0, y0, cx, cy = place or self._place()
+        if grid is None:
+            self._blocks(cx + ((xs[[0, -1]] - x0) >> 4), cy + ((ys[[0, -1]] - y0) >> 4))
+            grid = self.grid
+        drawn = self._drawn(grid)
+        left, top = (cx - grid[1]) * 16 + int(xs[0]) - x0, (cy - grid[2]) * 16 + int(ys[0]) - y0
+        if left >= 0 and top >= 0 and top + len(ys) <= drawn.shape[0] and left + len(xs) <= drawn.shape[1]:
+            return drawn[top:top + len(ys), left:left + len(xs)]
+
+        def inside(at, size):                           # (beyond a map no longer in memory: its edge blocks)
+            return np.where(at < 0, at % 16, np.where(at >= size, size - 16 + at % 16, at))
+        return drawn[inside(np.arange(top, top + len(ys)), drawn.shape[0])[:, None], inside(np.arange(left, left + len(xs)), drawn.shape[1])[None, :]]
 
     def _screen_tiles(self, xs, ys):
         """The name table tiles the NES shows at the screen columns `xs` and rows `ys` (NES pixels)."""
@@ -249,18 +287,38 @@ class WideView:
             if self.misses > PATIENCE:
                 self.active = False
 
+    def shows_map(self):
+        """The screen is the map's, with the game's windows and battles on it (else a picture of its own: the title, the last battle)."""
+        return bool(self.machine.ram[MAP_NUMBER]) and self.machine.mapper.chr_slots[(self.machine.ppu.ctrl >> 4) & 1] == self.map_bank
+
+    def _covered(self):
+        """The tiles of the screen the game's windows and battle cover, as the screen shows them now (30 rows of 32)."""
+        ram, ppu = self.machine.ram, self.machine.ppu
+        rows, columns = (ram[NT_BLOCK_Y] * 2 - 14 + np.arange(30)) % 30, (ram[NT_BLOCK_X] * 2 - 16 + np.arange(32)) % 64
+        tables = np.asarray(self.machine.mapper.mirroring, dtype=np.int32)[columns >> 5] * 0x400
+        table = np.frombuffer(ppu.ciram, dtype=np.uint8)[tables[None, :] + rows[:, None] * 32 + (columns & 31)[None, :]]
+        buffer = np.frombuffer(bytes(ram[WINDOWS]), dtype=np.uint8).reshape(30, 32)
+        noted, frame = buffer != NO_WINDOW, self.machine.frame
+        was, since, shown, tile = self.tiles_covered or (noted, np.full((30, 32), frame - LATE), noted, table)
+        since = np.where(noted != was, frame, since)
+        late = frame - since >= LATE
+        shown = np.where(noted, shown | (table == buffer) | late, shown & (table == tile) & ~late)
+        self.tiles_covered = noted, since, shown, np.where(shown & noted, table, tile)
+        return shown
+
     # --- the people ---
 
-    def _npc_views(self, area, ram):
+    def _npc_views(self, area, ram, middle=False):
         """The views the NPC sprites around are made from, with NPCs inside `area` (NES pixels: left, top, right, bottom), found
         from the NPCs' positions in `ram` with a margin (the game's routine then decides exactly): (camera shift x, shift y, the
-        sprites kept above this y). One screen away in the 8 directions; and the NES picture's top edge seen 16 lines higher: no NES
+        sprites kept above this y). The screens around the NES picture (`middle`: its own too); and the NES picture's top edge seen 16 lines higher: no NES
         sprite starts above its line 1, so the top row of an NPC at the edge is drawn from there."""
         char_x, char_y = ram[CHAR_X_PIXELS] | (ram[CHAR_X_PIXELS + 1] << 8), ram[CHAR_Y_PIXELS] | (ram[CHAR_Y_PIXELS + 1] << 8)
         views = {}
-        for sx in (-1, 0, 1):
-            for sy in (-1, 0, 1):
-                if sx or sy:
+        across, down = max(1, math.ceil(-area[0] / 256)), max(1, math.ceil(-area[1] / 240))
+        for sx in range(-across, across + 1):
+            for sy in range(-down, down + 1):
+                if sx or sy or middle:
                     views[(256 * sx, 240 * sy, 239)] = (256 * sx, 240 * sy, 256 * sx + 256, 240 * sy + 240)
             views[(256 * sx, -EDGE, EDGE)] = (256 * sx, -EDGE, 256 * sx + 256, TOP)
         regions = {}
@@ -279,19 +337,22 @@ class WideView:
                       if left < nx + 16 and nx < right and top < ny + 17 and ny < bottom}
         return found
 
-    def _npc_sprites(self, area):
+    def _npc_sprites(self, area, middle=False):
         """The NPC sprites the NES picture lacks in `area` (NES pixels: left, top, right, bottom): around it, and the top rows at its
-        top edge; (y, tile, attribute, x) in NES pixels (negative left of and above the NES picture)."""
+        top edge (`middle`: inside it too, those under the game's windows with them); (y, tile, attribute, x) in NES pixels
+        (negative left of and above the NES picture)."""
         base = self.shown                               # the memory of the moment the NES's own sprites were made, if made on this map
         if not base or base[MAP_NUMBER] != self.machine.ram[MAP_NUMBER]:
             base = bytes(self.machine.ram)              # (the overworld has no NPC: the game no longer makes their sprites there)
         if base[NPC_COUNTER] == 0xFF:                   # no NPC on this map
             return []
         sprites = []
-        for dx, dy, keep in sorted(self._npc_views(area, base)):
+        for dx, dy, keep in sorted(self._npc_views(area, base, middle)):
 
             def setup(ram, dx=dx, dy=dy):               # that memory, the player moved that way
                 ram[:] = base
+                if middle:
+                    ram[WINDOWS] = bytes([NO_WINDOW]) * 960
                 for address, delta in ((CHAR_X_PIXELS, dx), (CHAR_Y_PIXELS, dy)):
                     value = (ram[address] | (ram[address + 1] << 8)) + delta
                     ram[address], ram[address + 1] = value & 0xFF, (value >> 8) & 0xFF
@@ -318,28 +379,63 @@ class WideView:
         if right < columns:
             out[top:bottom, right:] = self._map_indices(xs[right:], ys[top:bottom], place, grid)
 
-    def _nes_picture(self):
-        """The original picture: the NES's own, its clean part (256 x 224), nothing computed around it. The map drawn around is
-        forgotten (the extended picture starts again from the game's memory when it is chosen)."""
-        self.last, self.active, self.misses, self.signature = None, False, 0, None
+    def nes_picture(self, clip=True):
+        """The NES's own picture, its clean part (256 x 224), nothing computed around it. `clip`: the game's choice of hiding its
+        leftmost 8 columns stays."""
         ppu = self.machine.ppu
-        out = ppu.background_view()[TOP:BOTTOM]
-        ppu.draw_sprites(out, ppu.oam_sprites(), y_offset=-TOP)
+        out = ppu.background_view(clip)[TOP:BOTTOM]
+        ppu.draw_sprites(out, ppu.oam_sprites(), y_offset=-TOP, clip=clip)
         return ppu.colours(out)
 
-    def picture(self, columns, rows, original=False):
-        """RGB (rows, columns, 3), at least 256 x 224: the clean part of the NES picture in the middle, the map around. `original`:
-        the 4:3 picture (256 columns): the game's choice of hiding its leftmost 8 columns stays."""
+    def _lift_windows(self, center, sprites, place):
+        """The game's windows and battle out of the NES picture (its colour indices `center`, its `sprites`): kept in `windows`,
+        their sprites with them (the game draws none of the map's over a window). Under them, the map: the one of `place` (see
+        `_map_indices`: place and grid), or None, where the port draws no map (a dungeon: only the torch's light is seen there),
+        the last picture without a window, if nothing moved since. -> (center, the map's sprites)."""
+        covered = self._covered()
+        if not covered.any():
+            self.windows, self.clear = None, (self._here(), center)
+            return center, sprites
+        ppu, (x0, y0) = self.machine.ppu, self._player_on_screen()
+        moved = y0 - PLAYER_BLOCK[1], x0 - PLAYER_BLOCK[0]                 # (a blow shakes the screen)
+        hidden = np.roll(np.repeat(np.repeat(covered, 8, axis=0), 8, axis=1), moved, (0, 1))
+        over = [s for s in sprites if hidden[min(s[0] + 5, 239), min(s[3] + 4, 255)]]
+        own = center.copy()
+        ppu.draw_sprites(own, over)
+        alpha = np.where(hidden | (own != center), 255, 0).astype(np.uint8)
+        self.windows = np.dstack((ppu.colours(own), alpha))[TOP:BOTTOM]
+        if place is not None:
+            under = self._map_indices(np.arange(256), np.arange(240), *place)
+        elif self.clear and self.clear[0] == self._here():
+            under = np.roll(self.clear[1], moved, (0, 1))
+        else:
+            under = 0
+        return np.where(hidden, under, center).astype(np.uint8), [s for s in sprites if s not in over]
+
+    def _here(self):
+        ram = self.machine.ram
+        return ram[MAP_NUMBER], ram[NT_BLOCK_X], ram[NT_BLOCK_Y]
+
+    def picture(self, columns, rows, original=False, apart=False):
+        """RGB (rows, columns, 3): the clean part of the NES picture in the middle, the map around (smaller than 256 x 224: the
+        middle of it). `original`: the 4:3 picture (256 columns): the game's choice of hiding its leftmost 8 columns stays.
+        `apart`: the game's windows and battle left out of it, kept in `windows`."""
+        if columns < WIDTH or rows < HEIGHT:
+            wide, high = max(columns, WIDTH), max(rows, HEIGHT)
+            left, top = (wide - columns) // 2, (high - rows) // 2
+            return self.picture(wide, high, original, apart)[top:top + rows, left:left + columns]
         ppu, ram = self.machine.ppu, self.machine.ram
         ox, oy = origin(columns, rows)
+        self.windows = None
         if original and (columns, rows) == (WIDTH, HEIGHT):
-            return self._nes_picture()
+            self.last, self.active, self.misses, self.signature = None, False, 0, None       # (the extended picture starts again from the game's memory when it is chosen)
+            return self.nes_picture()
         try:
             self._update_active()
         except RuntimeError:
             self.active = False
         out = np.zeros((rows, columns), dtype=np.uint8)
-        npcs = []
+        npcs, sprites = [], ppu.oam_sprites()
         around = bool(self.active and ppu.mask & 0x08 and ram[MAP_TYPE] != MAP_DUNGEON)
         top, bottom, right = oy + TOP, oy + BOTTOM, ox + 256
         last = self.last if self.last and self.last[:2] == (columns, rows) else None
@@ -370,6 +466,11 @@ class WideView:
                 npcs, around = [], False
         repeat = not ram[MAP_NUMBER] and not original and bool(ppu.mask & 0x08)
         center = ppu.background_view(clip=original or not (around or repeat))
+        if apart:
+            place = None if not around or (use_last and not kept) else (kept, grid) if use_last else (None, None)
+            center, sprites = self._lift_windows(center, sprites, place)
+            if self.windows is not None and around and not use_last:
+                npcs = self._npc_sprites((-ox, -oy, columns - ox, rows - oy), middle=True)
         out[top:bottom, ox:right] = center[TOP:BOTTOM]
         if repeat:                                      # (no map: title, adventure logs... each row goes on with its 16 edge pixels)
             if ox > 0:
@@ -380,7 +481,7 @@ class WideView:
             out[:, ox:ox + 8] = 0                       # (the game hides its leftmost 8 columns)
         if around:
             ppu.draw_sprites(out, npcs, x_offset=ox, y_offset=oy, clip=original, oam=False)
-            ppu.draw_sprites(out, ppu.oam_sprites(), x_offset=ox, y_offset=oy, clip=original)
+            ppu.draw_sprites(out, sprites, x_offset=ox, y_offset=oy, clip=original)
         else:                                           # nothing around: the sprites stay in the NES picture's clean part
-            ppu.draw_sprites(out[top:bottom, ox:right], ppu.oam_sprites(), y_offset=-TOP)
+            ppu.draw_sprites(out[top:bottom, ox:right], sprites, y_offset=-TOP)
         return ppu.colours(out)

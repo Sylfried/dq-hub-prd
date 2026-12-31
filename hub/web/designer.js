@@ -135,7 +135,7 @@ function glEditor(fresh) {
   // the sight: z screen pixels a pixel of the game, the map's top left at x, y (in the box)
   const size = () => [box.clientWidth, box.clientHeight];
   const fit = () => {
-    const [vw, vh] = size(), top = 64, z = Math.max(zMin, Math.min(GL_MAP_Z * 2, (vw - 80) / (ed.w * 16), (vh - top - 50) / (ed.h * 16)));
+    const [vw, vh] = size(), top = 64, z = Math.max(zMin, Math.min(glMapOne([vw, vh]) * 2, (vw - 80) / (ed.w * 16), (vh - top - 50) / (ed.h * 16)));
     ed.view = { z, x: (vw - ed.w * 16 * z) / 2, y: top + (vh - top - ed.h * 16 * z) / 2 };
   };
   const cellAt = (ev) => {
@@ -187,7 +187,7 @@ function glEditor(fresh) {
     } else if (hover && inside(hover) && !drag && !space) frame([hover[0], hover[1], hover[0], hover[1]], false);
     // the zoom's bar and percentage
     bar.value = String((Math.log(z) - Math.log(zMin)) / (Math.log(zMax) - Math.log(zMin)));
-    zv.textContent = Math.round(z / GL_MAP_Z * 100) + " %";
+    zv.textContent = Math.round(z / glMapOne(size()) * 100) + " %";
   };
   const status = () => {
     const who = hover && inside(hover) && npcAt(hover[0], hover[1]) >= 0 ? models.get(ed.npcs[npcAt(hover[0], hover[1])].model) : null;
@@ -387,7 +387,7 @@ function glEditor(fresh) {
   // the zoom: the bar, the wheel toward the pointer, 100 % in the middle
   const zoomAt = (z, px, py) => { const v = ed.view; z = Math.max(zMin, Math.min(zMax, z)); ed.view = { z, x: px - (px - v.x) * z / v.z, y: py - (py - v.y) * z / v.z }; draw(); };
   bar.oninput = () => { const [vw, vh] = size(), lo = Math.log(zMin), hi = Math.log(zMax); zoomAt(Math.exp(lo + (hi - lo) * +bar.value), vw / 2, vh / 2); };
-  zv.onclick = () => { const [vw, vh] = size(); zoomAt(GL_MAP_Z, vw / 2, vh / 2); };
+  zv.onclick = () => { const [vw, vh] = size(); zoomAt(glMapOne([vw, vh]), vw / 2, vh / 2); };
   box.onwheel = (ev) => { if (ev.target !== cv) return; const r = box.getBoundingClientRect(); wheelView(ev, (k) => zoomAt(ed.view.z * k, ev.clientX - r.left, ev.clientY - r.top), (dx, dy) => { ed.view.x += dx; ed.view.y += dy; draw(); }); };
   // the pointer on the map
   cv.oncontextmenu = (ev) => ev.preventDefault();
@@ -471,7 +471,7 @@ function glEditor(fresh) {
     else if (ev.key === "Escape" && (ed.pasting || ed.sel || !pal.hidden || !mapPop.hidden)) { if (!pal.hidden || !mapPop.hidden) shut(); else if (ed.pasting) ed.pasting = false; else { ed.sel = null; state(); } draw(); }
     else if (k >= "1" && k <= String(GL_ED_TOOLS.length) && k.length === 1) tool(GL_ED_TOOLS[+k - 1][0]);
     else if (k === "g") toggleGrid();
-    else if (k === "+" || k === "=" || k === "-" || k === "0") { const [vw, vh] = size(); zoomAt(k === "0" ? GL_MAP_Z : ed.view.z * (k === "-" ? 1 / 1.2 : 1.2), vw / 2, vh / 2); }
+    else if (k === "+" || k === "=" || k === "-" || k === "0") { const [vw, vh] = size(); zoomAt(k === "0" ? glMapOne([vw, vh]) : ed.view.z * (k === "-" ? 1 / 1.2 : 1.2), vw / 2, vh / 2); }
     else if (ev.key === " ") { if (!ev.repeat) { space = true; box.classList.add("panning"); draw(); } }
     else return false;
     return true;
