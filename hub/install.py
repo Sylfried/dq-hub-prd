@@ -9,14 +9,20 @@ from . import __version__
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS = ROOT / "requirements.txt"
-PREPARED = DATA / "cache" / "prepared.txt"           # (the last version of the hub that prepared what its pages and its games need: hub/prepare.py)
+PREPARED = DATA / "cache" / "prepared.txt"           # (what it was prepared for, last: wanted())
 
 _installing = threading.Lock()
 
 
+def wanted():
+    """What the hub is prepared for (hub/prepare.py): its version, the player's games (their files, as large as they are)."""
+    games = DATA / "games"
+    return "\n".join([__version__, *sorted(f"{f.relative_to(games).as_posix()} {f.stat().st_size}" for f in games.rglob("*") if f.suffix not in ("", ".txt", ".json", ".tmp") and f.is_file())])
+
+
 def todo():
-    """Something to install or to prepare before the hub opens: its first start, a new version, its cache deleted."""
-    return not ready() or not PREPARED.is_file() or PREPARED.read_text("utf-8") != __version__
+    """Something to install or to prepare before the hub opens: its first start, a new version, a game added, its cache deleted."""
+    return not ready() or not PREPARED.is_file() or PREPARED.read_text("utf-8") != wanted()
 
 
 def install_modules(again=False):

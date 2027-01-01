@@ -96,7 +96,6 @@ class Api:
         self.quit, self.front, self.ui = threading.Event(), False, {}     # (its page in hub/__main__.py's window: shell)
         self.devtools = False                                    # (F1's debugger: WebView2's developer tools asked for, shell)
         self.booted = threading.Event()                          # (the page's first view: the warm-up after it)
-        self.warming = threading.Lock()
         self.calls, self.last_call, self.calls_lock = 0, 0.0, threading.Lock()     # (the page's calls under way: the warm-up waits for none, idle)
 
     def asked(self, n):
@@ -112,10 +111,6 @@ class Api:
             time.sleep(0.2)
 
     def warm(self):
-        with self.warming:                                       # (asked again by a game added: after the one under way)
-            self._warm()
-
-    def _warm(self):
         """What the pages show read before they are opened (everything loaded from the start, every
         count there at once): the font of the library's game windows, each game's sounds and Bonus, then the checks of its translations in the hub's language
         (seconds each; a few texts at a time, between the pages' own calls). Nothing of it but what changed since the last time."""
@@ -173,11 +168,6 @@ class Api:
                         quietly(project.levels, k)
             with self.work:
                 quietly(self.workshop.check_counts, game, mine)
-
-    def _add_files(self, job, **args):
-        out = library.add_files(job, **args)
-        threading.Thread(target=self.warm, daemon=True).start()     # (what the pages of the games added show)
-        return out
 
     def pick(self, title, types, multiple=True):
         """Paths chosen by the player in a file dialog ([] when cancelled)."""
@@ -320,7 +310,7 @@ class Api:
                 raise LookupError("unknown task " + task)
             if task == "play":
                 library.set_settings(last_game=args["game"])
-            return jobs.start(args.pop("title", task), self._add_files if task == "add_files" else TASKS[task], lasting=task == "play", **args)
+            return jobs.start(args.pop("title", task), TASKS[task], lasting=task == "play", **args)
         if name == "job_status":
             return jobs.status(args["id"], args.get("since", 0))
         if name == "job_cancel":

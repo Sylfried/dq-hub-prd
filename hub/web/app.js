@@ -909,6 +909,13 @@ function hubReload() {
   fetch("/api/hub_reload", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(here()) })
     .then((r) => r.json()).then((r) => { if (!r || !r.ok || !r.result) { APP.busy = 0; location.reload(); } else hubScreen("launch.reloading"); }).catch(() => { APP.busy = 0; location.reload(); });
 }
+// A game's files added (refused: those that were not): the hub opens again by its loading screen, which prepares it (hub/install.py wanted); false: another task runs, at the next start then
+async function gameAdded(refused) {
+  if (APP.busy) return false;
+  if (refused.length) { toast(t("refused", { why: refused.join(" · ") }), true); await new Promise((r) => setTimeout(r, 4000)); }      // (read before the page goes)
+  hubReload();
+  return true;
+}
 // (reloaded only once the hub is another one, started again: a ping lost while it was busy reloaded the page again and again)
 function findHub(again) {
   if (APP.left) return;

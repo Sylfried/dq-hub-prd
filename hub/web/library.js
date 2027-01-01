@@ -161,6 +161,7 @@ async function playGame(key, language, slot = 0) {
 async function provideFiles(g, version) {
   const [platform, game] = g.key.split("/");
   const r = await api("import_files", { platform, game, version, title: t("provide") });
+  if (r.imported.length && await gameAdded(r.refused)) return false;
   if (r.imported.length) toast(t("imported", { names: r.imported.join(", ") }));
   if (r.refused.length) toast(t("refused", { why: r.refused.join(" · ") }), true);
   return r.imported.length > 0;
@@ -867,7 +868,7 @@ const SHEET = {
     box.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => api("open_folder", { path: b.dataset.open || g.folder })));
     const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
     box.querySelectorAll("[data-import]").forEach((b) => (b.onclick = async () => { if (await provideFiles(g, b.dataset.import)) this.refresh(g); }));
-    on("extract", async () => { try { await runJob("get_apks", { n: +g.id.slice(2) }, t("phone.get.apks")); } catch (e) { return; } this.refresh(g); });
+    on("extract", async () => { try { await runJob("get_apks", { n: +g.id.slice(2) }, t("phone.get.apks")); } catch (e) { return; } if (!await gameAdded([])) this.refresh(g); });
     const pictures = (r) => {                                            // (the sheet, its box and the library's tile show them at once)
       g.artwork = r;
       const brief = LIB.data.platforms.find((x) => x.id === g.platform).games.find((x) => x.id === g.id);
@@ -918,6 +919,7 @@ const SHEET = {
       try {
         await runJob(task, args, b.textContent);
         if (task === "install") alert(t("phone.install.done"));
+        if (task === "get_apks" && await gameAdded([])) return;
       } catch (e) { /* shown in the task window */ }
       if ($("phone-box")) { this.phone(g); this.phoneSaves(g); }
     }));

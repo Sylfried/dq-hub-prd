@@ -279,7 +279,7 @@ class Hub:
         return "browser" if "--browser" in self.args else "app" if "--app" in self.args or not self.console else None
 
     def prepare(self):
-        """What this version of the hub needs before it starts (install.todo), said on its window's screen: its modules, then what it makes from the
+        """What this version of the hub and the games added need before it starts (install.todo), said on its window's screen: its modules, then what it makes from the
         player's files (hub/prepare.py, in a process of its own, its errors in data/logs/hub-prepare.log)."""
         def step(what, part=None):
             if not self.closed:
@@ -403,17 +403,18 @@ class Hub:
     def life(self):
         """Until the hub ends: its page shown (in the window, else by hub/server.py), hub/server.py started again at each
         reload. -> "window" when the page should be in a window this process has not made yet (made on the main thread)."""
-        if self.proc is None:                           # (something to install or to prepare first: run)
-            try:
-                self.prepare()
-            except Exception as e:                      # (the hub opens all the same: it makes what is missing as it runs)
-                note(f"prepare: {e!r}")
-                if self.work is not None:
-                    self.work.kill()
-            if self.closed:
-                return None
-            self.start()
         while True:
+            if self.proc is None:                       # (its first start, or a reload)
+                if self.window is not None and self.mode() == "app" and install.todo():      # (something to install or to prepare first)
+                    try:
+                        self.prepare()
+                    except Exception as e:              # (the hub opens all the same: it makes what is missing as it runs)
+                        note(f"prepare: {e!r}")
+                        if self.work is not None:
+                            self.work.kill()
+                if self.closed:
+                    return None
+                self.start()
             ready = self.ready or self.wait_ready()
             here = bool(ready and ready["mode"] == "app" and self.shell)
             if here and self.window is None:
@@ -456,7 +457,7 @@ class Hub:
                 self.window.load_html(screen(text("launch.reloading", self.language), self.look))
             elif self.window is not None and not self.closed:
                 hub.let_front()                         # (to the browser: it takes the focus as it opens)
-            self.start()
+            self.proc = self.ready = None
 
     def windowed(self):
         """The hub in this process's window, until it closes (or the hub ends) -> the hub's code."""

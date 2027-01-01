@@ -210,7 +210,7 @@ APP.views.welcome = {
   bind(first) {
     const again = () => { LIB.info = {}; GL.lib = null; GL.dataKey = ""; GL.kept = {}; return this.show([], first); };
     const done = async (r) => {                              // (what was found, then the list again)
-      if (!r) return;
+      if (!r || (r.added.length && await gameAdded(r.refused))) return;
       if (r.added.length) toast(t("imported", { names: r.added.map((x) => x.name).join(", ") })); else toast(r.refused.length ? t("refused", { why: r.refused.join(" · ") }) : t("add.none"), true);
       await again();
     };

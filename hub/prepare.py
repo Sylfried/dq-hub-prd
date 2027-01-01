@@ -1,14 +1,14 @@
-"""What the hub and its games make from the player's files, made before the hub opens (its first start, then once a version: hub/__main__.py, on its loading
+"""What the hub and its games make from the player's files, made before the hub opens (its first start, then once a version and as games are added: hub/__main__.py, on its loading
 screen), so that every page is quick from the start: the games' original menus, each game's patched files, the texts the translator reads, what the pages show
-(the games' fonts and pictures, DQ IV, V and VI's maps and monsters). What is already made is skipped quickly; what the player adds later, the hub makes
-as it runs (hub/server.py warm).
+(the games' fonts and pictures, DQ IV, V and VI's maps and monsters). What is already made is skipped quickly; what is
+missing all the same, the hub makes as it runs (hub/server.py warm).
 
     python -m hub.prepare       a line a step: how far it is, what it makes
 """
 import contextlib, os, subprocess, sys, time, types
 from pathlib import Path
 
-from . import SLIMES, __version__, install
+from . import SLIMES, install
 
 NAMES = {4: "DQ IV", 5: "DQ V", 6: "DQ VI"}
 
@@ -50,18 +50,36 @@ def maps(key):
             time.sleep(1)
 
 
+def sounds(platform, game):
+    """The musics and sounds of Dragon Warrior or Dragon Quest, played once by the console's own chip. -> how far it is"""
+    from . import jukebox
+    tracks = jukebox.tracks(platform, game)["tracks"]
+    for n, x in enumerate(tracks, 1):
+        jukebox.sound(platform, game, x["id"])
+        yield n / len(tracks)
+
+
+def checks(work, game, language):
+    """The checks of a game's translation, the translator's filters."""
+    from translation import sources
+    from translation.pack import pack_path
+    if sources.ready(game) and pack_path(game, language).is_file() and not work.checked(game, language):
+        work.check_counts(game, language)
+
+
 def steps(language):
     """[(about how many seconds the first time, what it makes, as the loading screen says it, its function: what it gives one after another, if anything: how far it is, from 0 to 1)]"""
     from translation import sources
     from translation.workshop import Workshop, language_name
-    from . import bonus, gallery, gallery4, games, library, media, medals, titles
+    from . import bonus, gallery, gallery4, games, jukebox, library, media, medals, titles
     text, work = library.ui_texts(language), Workshop()
     say = lambda key, **names: text["launch." + key].format(**names)                             # noqa: E731
     mine = {n: games.status(f"mobile/dq{n}") for n in NAMES}
     out = [(120, say("menus", game=NAMES[n]), lambda n=n: menus(n, sys.stderr)) for n, st in mine.items() if st["play"] and os.name == "nt"]
     out += [(25, say("patch", game=NAMES[n], language=language_name(code)), lambda g=st["game"], c=code: (games.build(g, c, games.patched_dir(g, c)), titles.shown(g, c)))
             for n, st in mine.items() for code in st["patch_languages"]]
-    out += [(2, say("texts"), lambda g=g: sources.build_new(g)) for g in sorted(sources.translatable()) if g != "hub/ui"]
+    texts = [g for g in sorted(sources.translatable()) if g != "hub/ui"]
+    out += [(2, say("texts"), lambda g=g: sources.build_new(g)) for g in texts]
     pages = [lambda g=g, k=k: work.game_font(g, k) for g, k in (("nes/dq1", "nes"), ("famicom/dq1", "famicom"), *((f"mobile/dq{n}", "message") for n in NAMES))]
     pages += [media.loading_covers]                        # (the loading screen's bands of covers, then its slimes)
     pages += [lambda g=g, n=n: gallery.slime(g, n) for g, family in SLIMES.items() for n in family]
@@ -71,6 +89,8 @@ def steps(language):
             out.append((70, say("maps", game=NAMES[n]), lambda k=st["game"]: maps(k)))
     out += [(5, say("pages"), lambda g=g, a=a: gallery.answer(a, g["platform"], g["game"], language)) for g in gallery.games() if g["ready"] for a in gallery.ANSWERS]
     out += [(5, say("pages"), lambda k=k: medals.sheet(k)) for k in bonus.MODULES]         # (the achievements' pictures)
+    out += [(60, say("pages"), lambda g=g: sounds(g["platform"], g["game"])) for g in jukebox.games() if g["ready"] and g["key"] in jukebox.NES_GAMES]
+    out += [(15, say("texts"), lambda g=g: checks(work, g, language)) for g in texts]
     many = max(1, min(8, (os.cpu_count() or 1) - 2))         # (all that their battles show, recorded by several engines at once, so that nothing is waited for on the pages)
     return out + [(2400 // many if len(list(gallery4.view_file(st["game"], "*").parent.glob(gallery4.view_file(st["game"], "*").name))) < 500 else 5, say("battles", game=NAMES[n]),
                    lambda k=st["game"]: gallery.record(k, language, many)) for n, st in mine.items() if gallery4._dq456_ready(st["game"])]
@@ -83,7 +103,7 @@ def main():
     _quietly(gallery4.tidy)
     if not library.settings().get("language"):                  # (the hub's language settled now, as it would choose it: what is made in it is ready)
         library.set_settings(language=system_language())
-    todo, done = steps(library.settings()["language"]), 0
+    wanted, todo, done = install.wanted(), steps(library.settings()["language"]), 0
     for seconds, what, make in todo:
         print(f"{100 * done // sum(s[0] for s in todo):3} % {what}", flush=True)
         with contextlib.redirect_stdout(sys.stderr):         # (its output is its progress, read by the loading screen)
@@ -94,7 +114,7 @@ def main():
             print(f"{what}: {r!r}", file=sys.stderr, flush=True)
         done += seconds
     install.PREPARED.parent.mkdir(parents=True, exist_ok=True)
-    install.PREPARED.write_text(__version__, "utf-8")
+    install.PREPARED.write_text(wanted, "utf-8")
 
 
 if __name__ == "__main__":
