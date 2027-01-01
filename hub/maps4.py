@@ -898,8 +898,8 @@ EXTRA_EXITS, LINK_WORLDS, LINK_NONE = 400, (2, 9), 4            # cmn::ExtraMapL
 
 
 class _Engine:
-    def __init__(self, key):
-        self.key, self.lock, self.proc = key, threading.Lock(), None
+    def __init__(self, key, n=0):                            # (n: one of several at work at once: gallery.record)
+        self.key, self.n, self.lock, self.proc = key, n, threading.Lock(), None
 
     def ask(self, question):
         with self.lock:
@@ -928,19 +928,31 @@ class _Engine:
             if self.proc is None or self.proc.poll() is not None:
                 self.proc = self.start()
 
+    def stop(self):
+        with self.lock:
+            if self.proc is not None:
+                self.proc.kill()
+                self.proc.wait()
+                self.proc = None
+
     def start(self):
-        apk, name = _apk(self.key).parent, self.key.replace("/", "-")
+        apk, name, more = _apk(self.key).parent, self.key.replace("/", "-"), f"-{self.n}" if self.n else ""
         if not importlib.util.find_spec("unicorn") or not (apk / "split_config.arm64_v8a.apk").is_file():
             return None
-        folder = sources.DATA / "cache" / "gallery" / name / "engine"
+        folder = sources.DATA / "cache" / "gallery" / name / f"engine{more}"
         folder.mkdir(parents=True, exist_ok=True)
         (sources.DATA / "logs").mkdir(parents=True, exist_ok=True)
-        with open(sources.DATA / "logs" / f"{name}-maps.log", "w", encoding="utf-8") as notes:
+        with open(sources.DATA / "logs" / f"{name}-maps{more}.log", "w", encoding="utf-8") as notes:
             return subprocess.Popen([sys.executable, "-u", "-m", "ports.dq456.core.map_state", str(apk), str(folder), self.key[7:]], cwd=sources.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes,
-                                    text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                    text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | (getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if self.n else 0))
 
 
 ENGINES = {key: _Engine(key) for key in WORLDS}
+OWN = threading.local()                                       # (engine: the one of this thread: gallery.record)
+
+
+def engine(key):
+    return getattr(OWN, "engine", None) or ENGINES[key]
 
 
 def state(key, map, adventure=None, at=None, step=None, time=None):

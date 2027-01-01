@@ -338,6 +338,7 @@ document.addEventListener("DOMContentLoaded", () => new MutationObserver((all) =
 // A list to choose from under its button (a language, a file...): items [{value, label, sub}]; pick(value) once chosen.
 // An item {add: true} is an action at the end of the list, always in sight (a language added).
 // An item {head: "..."} names the part of the list that follows it.
+// An item's icon: what shows before it.
 // multi: several values at once (current: the list of those chosen); each click changes them, the list stays open.
 function dropdown(anchor, items, current, pick, multi) {
   const box = document.createElement("div");
@@ -346,7 +347,7 @@ function dropdown(anchor, items, current, pick, multi) {
   let chosen = multi ? [...(current || [])] : current;
   const on = (v) => (multi ? chosen.includes(v) : v === chosen);
   box.innerHTML = `<div class="menu panel${multi ? " multi" : ""}" role="listbox" ${multi ? 'aria-multiselectable="true"' : ""} style="left:${Math.round(r.left)}px; min-width:${Math.round(r.width)}px">${items.map((it) => it.head ? `<div class="mhead lbl" role="presentation">${esc(it.head)}</div>` :
-    `<button type="button" role="option" class="mitem${it.add ? " madd" : ""}" data-v="${esc(it.value)}" aria-selected="${on(it.value)}">${multi ? '<span class="box"></span>' : ""}<span class="strong">${esc(it.label)}</span>${it.sub ? `<span class="muted small ${it.subCls || ""}">${esc(it.sub)}</span>` : ""}</button>`).join("")}</div>
+    `<button type="button" role="option" class="mitem${it.add ? " madd" : ""}" data-v="${esc(it.value)}" aria-selected="${on(it.value)}">${multi ? '<span class="box"></span>' : ""}${it.icon || ""}<span class="strong">${esc(it.label)}</span>${it.sub ? `<span class="muted small ${it.subCls || ""}">${esc(it.sub)}</span>` : ""}</button>`).join("")}</div>
     <button type="button" data-act="close" hidden></button>`;
   $("app").appendChild(box);
   const menu = box.querySelector(".menu"), below = window.innerHeight - r.bottom;
@@ -428,19 +429,21 @@ const EASE = "cubic-bezier(.3, .7, .2, 1)";
 // Another sheet in a place: the one that was there fades over it; what both have (data-stays: a scene and its scenery) goes on as it is, nothing of it blinks -> it
 function swap(place, html) {
   const old = place.firstElementChild, size = old && { width: old.offsetWidth + "px", height: old.offsetHeight + "px", left: old.offsetLeft + "px", top: old.offsetTop - place.scrollTop + "px" }, y = old && old.scrollTop;
-  const stays = old ? [...old.querySelectorAll("[data-stays]")].map((x) => [x, x.offsetWidth, x.offsetHeight]) : [];
+  const next = old && Object.assign(document.createElement("div"), { innerHTML: html }).firstElementChild, both = next ? [...old.querySelectorAll("[data-stays]")].map((x) => [x, next.querySelector(`[data-stays="${x.dataset.stays}"]`)]).filter(([, to]) => to) : [];
+  if (both.length) {                                          // (the same sheet, all but what both have drawn again in it: nothing ever covers a scene that goes on)
+    both.forEach(([x, to]) => to.replaceWith(x));
+    for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of next.attributes) old.setAttribute(name, value);
+    while (place.lastChild !== old) place.lastChild.remove();
+    old.replaceChildren(...next.childNodes); place.scrollTop = old.scrollTop = 0;
+    if (!noMotion()) for (const x of old.children) if (!both.some(([y]) => x === y)) x.animate([{ opacity: .2 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+    return old;
+  }
   while (place.lastChild && place.lastChild !== old) place.lastChild.remove();
   place.insertAdjacentHTML("afterbegin", html);
   place.scrollTop = 0;
   const el = place.firstElementChild;
   if (!old) return el;
-  for (const [x, w, h] of stays) {
-    const to = el.querySelector(`[data-stays="${x.dataset.stays}"]`), hole = x.cloneNode(false);
-    if (!to) continue;
-    hole.removeAttribute("data-stays"); x.replaceWith(hole); to.replaceWith(x);
-    Object.assign(hole.style, { boxSizing: "border-box", width: w + "px", height: h + "px" });      // (what is under it in the one that goes stays where it is)
-    (hole.closest(".gibs, .panel") || hole).style.visibility = "hidden";
-  }
   const scene = !!M4.cv && M4.cv.isConnected && place.contains(M4.cv);
   if (scene) M4.again();
   if (noMotion()) { old.remove(); return el; }
@@ -468,13 +471,13 @@ function runName(box, el) {
   });
   if (all.length) box._run = { el, all };
 }
-// The mark of what is chosen in a list slides from the one chosen before to it: its own look, whatever the theme, drawn between the list and its texts
+// The mark of what is chosen in a list slides from the one chosen before to it (but where the things themselves come to the middle: data-turns): its own look, whatever the theme, drawn between the list and its texts
 function glide(box, sel) {
   const held = box.closest(".holding");
   if (held) { (held._glides ||= new Map()).set(box, sel); return; }      // (out of sight: it slides with what comes, hold)
   const el = box.isConnected && box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]))`), was = box._mark;
   runName(box, el);
-  if (!el || !el.offsetWidth) { box._mark = null; return; }
+  if (!el || !el.offsetWidth || box.dataset.turns) { box._mark = null; return; }
   const a = box.getBoundingClientRect(), r = el.getBoundingClientRect(), at = { x: r.left - a.left + box.scrollLeft - box.clientLeft, y: r.top - a.top + box.scrollTop - box.clientTop, w: r.width, h: r.height };
   if (box._gliding && Math.abs(box._mark.x - at.x) + Math.abs(box._mark.y - at.y) < 1) return;
   box._mark = { ...at, el, who: JSON.stringify(el.dataset) };
@@ -858,7 +861,7 @@ const hashParts = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boo
 const viewOf = (parts) => { const v = APP.views[parts[0]]; return !v || (v === APP.views.gallery && parts.length < 3) ? "home" : v === APP.views.gallery ? "library" : parts[0]; };
 function route() {
   const parts = hashParts(), name = viewOf(parts);
-  const nav = ["home", "welcome"].includes(name) ? "library" : name, v = APP.views[name];
+  const nav = ["home", "welcome"].includes(name) ? "library" : name === "library" ? "" : name, v = APP.views[name];
   if (APP.current !== name) { SIDE.only = null; SIDE.go = null; }        // (the translator's own games and clicks: its own)
   APP.current = name; APP.args = parts.slice(1);
   $("app").dataset.view = name;

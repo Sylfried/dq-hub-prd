@@ -23,11 +23,12 @@ ASKS = {10: (1, 2), 11: (1, 3), 12: (2, 4), 13: (3, 4), 14: (6, 7, 8), 15: (5, 9
 ANY, SCROLLS = {16: (10, 13, 14, 15)}, {17: 0xFE, 18: 0xFF}  # (the hero's: one of them for the hero of the game, all for the others)
 
 # in the order they join (DQ V's monsters after them, in the order of the bestiary)
-ORDER = {4: (1, 3, 12, 4, 5, 6, 7, 16, 17, 8, 9, 19, 20, 21, 22, 23, 25), 5: (1, 2, 3, 16, 5, 6, 7, 17, 4, 9, 10, 11, 12, 13, 14, 58, 59, 82), 6: (1, 2, 3, 4, 5, 7, 8, 6, 9, *range(23, 30))}
+ORDER = {4: (1, 3, 12, 4, 5, 6, 7, 16, 17, 8, 9, 19, 20, 21, 22, 23, 25), 5: (1, 2, 3, 16, 5, 6, 7, 17, 4, 9, 10, 11, 13, 14, 12, 58, 59, 82), 6: (1, 2, 3, 5, 4, 7, 8, 6, 9, *range(23, 30))}
 YOUNG = {5: (3, 6, 16)}                                      # (those one meets again grown up)
 UNNAMED = {202: 64}                                          # (DQ IV: a spell without a name out of battle, the one of battle it is)
 # what the party's actions show in a battle: the monster they are shown on, the nearest to a dummy; the action's kind in its row; the kinds that hurt, that knock down, that send away (DQ IV's: its
 # number), that heal, that bring back to life (those that do it without being of that kind), that cure
+OUT = {4: ("mlout1", "dob1"), 5: ("caout2", "daf1"), 6: ("c01uout", "d01uin1")}      # (where what is used out of a battle is seen: a town, a cave with monsters about; the world: that of the town)
 DUMMY, KIND = {4: 29, 5: 80, 6: 25}, {4: 0x38, 5: 0x36, 6: 0x44}
 HURTS, KILLS, SENDS, ZAP4, CURES, DRAINS = 1, 3, {5: 11, 6: 11}, 23, (2, 4, 7), 6
 REVIVES, REVIVE_ALL, CURES_ILLS = 4, {4: (63,), 5: (63,)}, 7
@@ -155,7 +156,7 @@ def listing(key, lang):
     about = sound_contexts.game_texts(key, lang, [s["about"] for s in can if s["about"]])
     look = lambda m: {"face": face(key, m["icon"]), **{k: m[k] for k in ("n", "icon", "monster", "sheet", "first", "last", "guest", "rows")}, "name": up(names.get(m["name"])), "names": [names[k] for k in m["names"] if names.get(k)],      # noqa: E731
                       "young": m["n"] in YOUNG.get(v, ()), "joins": gallery56.joins(key, m["monster"]) if m["names"] else None}
-    return {"allies": [look(m) for m in all_], "arms": [[n, int(reach(key, f"c{n}") == 1), int(bool(n and _use(key, n)))] for n in arms(key)], "dummy": dummy(key),      # (BaseAction::checkActorKaishin: no critical hit against several)
+    return {"allies": [look(m) for m in all_], "arms": [[n, int(reach(key, f"c{n}") == 1), int(bool(n and _use(key, n)))] for n in arms(key)], "dummy": dummy(key), "out": OUT[_v(key)],      # (BaseAction::checkActorKaishin: no critical hit against several)
             "things": [n for n in range(1, len(_table(key, "item"))) if n not in arms(key) and _use(key, n)],
             "skills": [{**s, "shows": _effect(key, s["n"]), "name": up(names.get(s["name"])), "about": gallery4._dq4_words(about.get(s["about"]))} for s in can],      # (shows: its effect, if it has one)
             "jobs": [{**j, "name": up(names.get(j["name"])), "ranks": [[names.get(k), won, fight, out] for k, won, fight, out in j["ranks"]]} for j in work]}

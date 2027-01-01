@@ -58,12 +58,19 @@ function glShelf(box, rows, o) {
     o.pick(rows[k], el);
     const press = el.querySelector(".glpress"), r = rows[k];
     if (press) press.onclick = () => (r.known ? glHide(r.b) : glUnveil(r.b));
-    setTimeout(async () => { for (const j of [k + 1, k - 1, k + 2]) if (rows[j] && k === at && place.isConnected) await read(j).catch(() => {}); }, 300);      // (those beside it, read ahead: nothing to wait for then)
+    setTimeout(async () => {                                // (those beside it, then all the others, the nearest first, read ahead: nothing to wait for then)
+      for (const j of rows.map((_, j) => j).sort((a, b) => Math.abs(a - k) - Math.abs(b - k))) {
+        if (k !== at || !place.isConnected || GL.data !== of) return;
+        await read(j).catch(() => {});
+        if (Math.abs(j - k) < 3 && o.near) await o.near(rows[j]);
+        await new Promise((ok) => requestIdleCallback(ok, { timeout: 200 }));
+      }
+    }, 300);
   };
-  const read = (k, html = card(rows[k])) => Promise.all([o.ready && o.ready(rows[k]), picturesOf(html)]);
+  const of = GL.data, read = (k, html = card(rows[k])) => Promise.all([o.ready && o.ready(rows[k]), picturesOf(html)]);
   list.forEach((x, k) => {
     x.onclick = () => { if (k !== at) { const html = card(rows[k]); onceReady(side, read(k, html), () => go(k, false, html)); } };
-    x.onpointerenter = () => { clearTimeout(side.over); side.over = setTimeout(() => k !== at && place.isConnected && read(k).catch(() => {}), 60); };      // (the one under the pointer too)
+    x.onpointerenter = () => { clearTimeout(side.over); side.over = setTimeout(() => { if (k === at || !place.isConnected || GL.data !== of) return; read(k).catch(() => {}); if (o.near) o.near(rows[k]); }, 30); };      // (the one under the pointer too)
   });
   if (rows.length) go(Math.max(0, o.at), true);
   arrowList(side, "button.glirow", (x) => x.click(), "grid");
@@ -347,7 +354,7 @@ function glBeastSheet(m, num) {
   const beside = [...new Set((glTeams().get(m) || { fights: [] }).fights.flatMap((z) => z.line))].map((n) => gpCard(n)).filter((n) => !foes.some((x) => x.n === n));
   return glBeastParts(foes.map((x) => [x === m ? num : "", glName(x), facts(x), glResists(x), x.n]), B.scenes ? glBattleHtml("battle") : glPictureHtml("", top),
     (beside.length ? `<section class="gibwith"><h3 aria-level="2">${esc(t("gl.view.with"))}</h3><div>${[...new Set(beside)].map((n) => `<button type="button" class="btn small" data-n="${n}">${esc(glName(gpMonster(n)))}</button>`).join("")}</div></section>` : "")
-    + gpMetHtml(foes.flatMap((x) => (x.looks || x.stances ? x.forms : [x.n])))) + `<div class="jdock" data-stays="music"></div>`;      // (its battle's music: jukebox.js jbMini)
+    + gpMetHtml(foes.flatMap((x) => (x.looks || x.stances ? x.forms : [x.n]))));
 }
 // what goes through of each spell against it, by its resistance (hub/odds.py): the damage of those that hurt, how often the others work
 function glResists(m) {
@@ -399,7 +406,11 @@ function glBeasts(fresh) {
     glFight(place, men, map);
     card.music = () => glBattleMusic(all, form % all.length, now);
     glMusic(card.music());
-    if (form % all.length < all.length - 1) ftView(f.n, all[form % all.length + 1].n);      // (its change of form, ready)
+    if (form % all.length < all.length - 1) {                 // (its change into the next one, then that one, ready)
+      const b = battle(m, form + 1);
+      ftView(f.n, b.f.n).then((v) => v && v.scene && ftToldReady(v.scene));
+      glSceneReady(b, ftMoves(b.men, b.now && b.now.row, m.stances ? m.forms : null)).catch(() => {});
+    }
   };
   glShelf(box, rows, { tab: "monsters", look: B.scenes ? "gibeast" : "gibeast nes", most: 221, sheet: (r) => (r.known ? glBeastSheet(r.m, r.num) : glBeastUnknown(r.num)), at: rows.findIndex((r) => GL.beast && GL.beast.key === GL.key && r.m.n === GL.beast.n),
     ready: (r) => { if (!r.known || !B.scenes) return null; const b = battle(r.m, 0, null); return glSceneReady(b, ftMoves(b.men, b.now && b.now.row, r.m.stances ? r.m.forms : null)); },

@@ -1,7 +1,7 @@
 """Dragon Quest IV, V and VI's part of the gallery (hub/gallery.py): their monsters, their battles' scenery, their places, items, boss fights,
 pictures, read from the player's own files (what DQ V and VI keep elsewhere than DQ IV: hub/gallery56.py)."""
 
-import functools, json, re, struct
+import functools, json, re, struct, threading
 
 from translation import sources
 
@@ -440,9 +440,9 @@ DQ4_KEPT = {"monsters": 10, "sold": 2, "found": 1, "given": 1, "games": 3, "grou
 
 def tidy():
     """What an older version of the hub kept and nothing reads any more (drawn or recorded otherwise since: another number in its name), deleted."""
-    now, cache = (TAKES, *SCENES, f"view{VIEWS}", SHEETS), sources.DATA / "cache"
+    now, cache = (TAKES, *SCENES, f"view{VIEWS}", f"said{VIEWS}", SHEETS), sources.DATA / "cache"
     for f in (cache / "gallery").glob("mobile-*/*"):
-        if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view|sheet)\d|res-h\d", f.name) and f.name.split("-")[0] not in now:
+        if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view|said|sheet)\d|res-h\d", f.name) and f.name.split("-")[0] not in now:
             f.unlink()
     for f in (*(cache / "gallery").glob("slime-*.png"), *(cache / "gallery").glob("slime2-*.png"), cache / "hub-battles.json"):
         f.unlink(missing_ok=True)
@@ -572,7 +572,7 @@ def _dq4_monsters(key, apk, libs):
 
 # --- what a monster does in its battle, as the game's own engine plays it (the port's core/battle_view.py, in the process of hub/maps4.py): its actions, a boss's changes of
 # form, a monster's of a fight of the story among those it is met with, each recorded once, kept (VIEWS: raised when what is recorded changes) ---
-VIEWS = 6
+VIEWS = 7
 
 
 def _action_row(key, n):
@@ -606,11 +606,11 @@ def dq4_view(key, n, to=None, fight=None):
     if to is not None and not told and to not in PLAYED.get(key, known):
         return zlib.compress(b"null")
     if told:
-        got = maps4.ENGINES[key].ask({"between": told, "sizes": _view_sizes(key)})
+        got = maps4.engine(key).ask({"between": told, "sizes": _view_sizes(key)})
         return got and _keep_view(f, {**got, "scene": {"map": told[0], **got["scene"], "moment": {**maps4.moment(got["scene"]["moment"]), "exits": {}}}})
     chain = next(({c, *later} for c, later in CHANGES[key].items() if to in later), ())
     row, sizes = next((z["row"] for z in fights if len(z["line"]) == 1 and z["line"][0] in chain), None), _view_sizes(key)      # (a boss's change: in its own fight)
-    got = maps4.ENGINES[key].ask({"view": n, "fight": fight, "sizes": sizes} if line else {"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "row": row, "sizes": sizes})
+    got = maps4.engine(key).ask({"view": n, "fight": fight, "sizes": sizes} if line else {"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "row": row, "sizes": sizes})
     return got and _keep_view(f, got if line else {**{k: got[k] for k in ("cells", "solids") if k in got}, **(got["changes"][0] if to else {"acts": got["acts"]})})
 
 
@@ -626,8 +626,55 @@ def dq4_cast(key, name):
     if f.is_file():
         return f.read_bytes()
     more = {"adds" if how == "a" else "pick": int(which)} if how else {}
-    got = maps4.ENGINES[key].ask({"view": allies.dummy(key), "party": {**allies.turn(key, what, aim), **more}, "sizes": _view_sizes(key)})
+    got = maps4.engine(key).ask({"view": allies.dummy(key), "party": {**allies.turn(key, what, aim), **more}, "sizes": _view_sizes(key)})
     return got and _keep_view(f, got)
+
+
+def dq4_out(key, name):
+    """What an action ("f<it>-<where: 0 a town, 1 a cave, 2 a world>") says and sounds out of a battle: one act, as dq4_view gives a monster's; those of the game asked together, a few seconds."""
+    from . import allies, maps4
+    f = view_file(key, name)
+    if not f.is_file():
+        town, cave = allies.OUT[allies._v(key)]
+        casts, (world, place) = [s["n"] for s in allies.listing(key, "en-us")["skills"] if s["sort"] == "away"], maps4.outside(key)[town]
+        got = maps4.engine(key).ask({"casts": casts, "places": [[town, None], [cave, None], [f"world{world}", 0x7000 | place]]})
+        if not got:
+            return None
+        for where, rows in enumerate(got["casts"]):
+            for n, act in zip(casts, rows):
+                _keep_view(view_file(key, f"f{n}-{where}"), {"cells": [], "acts": [act]})
+    return f.read_bytes() if f.is_file() else None
+
+
+def said(key, lang):
+    """{a view (dq4_view's, dq4_cast's name): [[what the game's window says, one message after another] an action]} of those recorded, in the language the game shows for this one of the hub (NOBODY: what its
+    hero is called), written by the game's own engine; kept, those not read yet added. An action of the party's is its first member's who has it."""
+    import zlib
+    from . import allies, games, maps4
+    with _SAID:
+        f, patched = _kept_folder(key) / f"said{VIEWS}-{lang}.json", lang in games.status(key)["patch_languages"]
+        stamp = games._stamp(key, lang) if patched else ""
+        kept = json.loads(f.read_text("utf-8")) if f.is_file() else {}
+        if kept.get("stamp") != stamp:
+            kept = {"stamp": stamp, "views": {}}
+        views, first = kept["views"], f"view{VIEWS}-"
+        new = sorted(x.name[len(first):-2] for x in f.parent.glob(first + "*.z") if x.name[len(first):-2] not in views) if f.parent.is_dir() else []
+        if new:
+            has = {f"s{s['n']}": s["by"][0][0] for s in allies.listing(key, "en-us")["skills"] if s["by"]}
+            folder = str(games.build(key, lang, games.patched_dir(key, lang))) if patched else None
+            for i in range(0, len(new), 100):
+                rows, ask = {}, []
+                for name in new[i:i + 100]:
+                    got, who = json.loads(zlib.decompress(view_file(key, name).read_bytes())) or {}, has.get(re.sub("^f", "s", name.split("-")[0]), 1) if name[0] in "swcuf" else None
+                    rows[name] = [[[n, [[*m[:3], who, *m[4:]] if who and m[2] == PARTY_NAME and m[3] == 1 else m for m in made]] for _, n, made in (x for x in a.get("said", ()) if len(x) > 1)] for a in got.get("acts", ())]
+                    ask += [x for a in rows[name] for x in a]
+                texts = iter((maps4.engine(key).ask({"said": ask, "language": lang, "folder": folder, "hero": NOBODY}) or {}).get("said") or [None] * len(ask))
+                views.update({name: [[next(texts) for _ in a] for a in acts] for name, acts in rows.items()})
+            f.write_text(json.dumps(kept, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        return views
+
+
+_SAID, NOBODY, PARTY_NAME = threading.Lock(), "\u00a4", 0x5000000   # (PARTY_NAME: what makes a name of the party in a message, the port's core/battle_view.py MEMBER; 1: who acts)
 
 
 def view_file(key, name):
@@ -645,7 +692,7 @@ def _view_sizes(key):
 
 def _keep_view(f, got):
     import zlib
-    out = zlib.compress(json.dumps(got, separators=(",", ":")).encode(), 6)
+    out = zlib.compress(json.dumps({"name": f.name[len(f"view{VIEWS}-"):-2], **got}, separators=(",", ":")).encode(), 6)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(out)
     return out

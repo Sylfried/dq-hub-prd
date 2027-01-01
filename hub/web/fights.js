@@ -3,7 +3,7 @@
 "use strict";
 
 const FT = { kept: new Map() };
-const FT_FPS = 30, FT_BEGINS = 33, FT_KEEP = 24, FT_HEARD = 2000;            // (ms the sounds of an action are waited for at most)
+const FT_FPS = 30, FT_BEGINS = 33, FT_KEEP = 400, FT_HEARD = 2000;            // (ms the sounds of an action are waited for at most)
 const ftName = (a) => { const n = (GL.data.actions || {})[a]; return !n ? t("jb.sfx.k.special") : n.startsWith("k.") ? t("jb.sfx." + n) : n; };
 // what a monster does (its number, or b<row>.<which of them> in a fight of the story), or its change into the form `to`: its pictures ready, its sounds on their way (heard); null without the engine
 function ftView(n, to) {
@@ -16,12 +16,38 @@ function ftView(n, to) {
     d.img = new Map(await Promise.all(all.map(async (x) => [x, await picture(`/gallery/${GL.key}/res.m${String(x).padStart(3, "0")}.png`)])));
     d.cells.forEach((c) => { const pic = d.img.get(c[0]); if (pic) { c[1] -= pic.width * Math.floor(c[1] / pic.width); c[2] -= pic.height * Math.floor(c[2] / pic.height); } });      // (a texture goes on beyond its edges: Psaro's other colours)
     d.heard = atMost(Promise.all([...new Set([...(d.acts || [d]), ...(d.scene ? [d.scene] : [])].flatMap((a) => a.sounds.map((s) => Math.abs(s[1]))))].map((s) => glFetchSound(ftSound(s)))), FT_HEARD);
+    await ftWords(d).catch(() => {});
     return d;
   }).catch(() => null);
   FT.kept.set(id, v);
   for (const old of FT.kept.keys()) if (FT.kept.size > FT_KEEP) FT.kept.delete(old); else break;
   return v;
 }
+// what the game's window says meanwhile (a view's `said`: [[a frame, ...]], [a frame] alone: it closes): its texts, in the language the game shows, read once a game, again for a view recorded since; the
+// party's first who has what is shown is who does it, the party's by their names in the adventure followed (FT_HERO, their number after it; "$": where a name may be cut: hub/gallery4.py NOBODY)
+const FT_HERO = /\u00a4(\d*)/g, ftTexts = (again) => { const k = GL.key + LANG; if (again || FT.said !== k) { FT.said = k; FT.texts = fetch(`/gallery/${GL.key}/said.${LANG}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})); } return FT.texts; };
+async function ftWords(view) {
+  if (!(view.acts || []).some((a) => (a.said || []).length)) return;
+  const all = (await ftTexts())[view.name] || (await ftTexts(true))[view.name] || [], named = (_, n) => { const a = alOf(+n || 1); return a ? alCalled({ ...a, young: false }) : GL_UNKNOWN; };
+  view.acts.forEach((a, i) => { let n = 0; a.words = (a.said || []).map(([at, ...what]) => [at, what.length ? ((all[i] || [])[n++] || "").replace(FT_HERO, named).replaceAll("$", "") : null]); });
+}
+// the game's message window over a battle's picture, its shape the game's (the port's ui_layout), its letters as high as those of the names over the monsters (ftNames); closed without a text
+const FT_WIN = { w: 452, h: 111, foot: 14, letter: 24 };
+function ftSay(place, text) {
+  const { k, W, H } = place.fight || ftWhole(place), old = place.querySelector(".ftsaid");
+  if (!text) { if (old) old.remove(); return; }
+  const u = k * .8 * 13 / FT_WIN.letter, d = devicePixelRatio || 1, el = old || Object.assign(document.createElement("div"), { className: "ftsaid", innerHTML: "<canvas></canvas><p></p>" });
+  if (!old) {
+    el.setAttribute("role", "status"); el.style.cssText = `--u: ${u}px; font-family: "${glFamily()}", serif`;
+    Object.assign(el.style, { left: Math.round((W - FT_WIN.w * u) / 2) + "px", top: Math.round(H - (FT_WIN.foot + FT_WIN.h) * u) + "px", width: FT_WIN.w * u + "px", height: FT_WIN.h * u + "px" });
+    place.append(el);
+    const w = Math.round(FT_WIN.w * u * d), h = Math.round(FT_WIN.h * u * d), frame = picture(`/gallery/${GL.key}/window.png`), draw = (x) => glPlate(el.firstChild, x, w, h, Math.round(12 * u * d));
+    if (frame.img) draw(frame.img); else frame.then(draw);
+  }
+  el.lastChild.textContent = text;
+}
+// (said as it goes: what is next on `words`, at the frame i)
+const ftSays = (place, words, i) => { while (words.length && words[0][0] <= i) ftSay(place, words.shift()[1]); };
 const ftRun = (n, to) => ftView(n, to).then((v) => v && v.heard.then(() => v));      // (to play it: its sounds too)
 const ftSound = (n) => "SE" + String(n).padStart(4, "0");
 // The size of a battle's picture: the game's whole one (B.w x B.h of its pixels), each of them a whole number of the screen's, as big as its room lets it be once what goes beside and under it has its
@@ -89,7 +115,7 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
   if (!run.frames.length) return ftHear(place, run);
   const F = place.fight, d = devicePixelRatio || 1, K = F.k * d, W = Math.round(F.W * d), H = Math.round(F.H * d), cv = document.createElement("canvas"), g = cv.getContext("2d");
   const troop = view.troop, one = troop ? 0 : who, [X, Y] = F.men[one].px.map((v, j) => v - (troop ? troop[0][j + 1] * K : 0));      // (where what was recorded has its middle: the feet of the one that acts, or of its fight's first)
-  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], heard = new Set(), t0 = performance.now(), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
+  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], words = [...(run.words || [])], heard = new Set(), t0 = performance.now(), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
   cv.className = "ftcv"; Object.assign(cv.style, { left: 0, top: 0, width: F.W + "px", height: F.H + "px" });
   const own = new Set(F.men.map(({ m }) => +(/m(\d+)\.png/.exec(m.atlas) || [])[1])), rest = GL.data.battle.camera;
   const paint = (i, a = 1) => {
@@ -119,6 +145,7 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
       cancelAnimationFrame(place.ftraf); place.ftraf = 0; place.ftend = null;
       if (!whole) heard.forEach((x) => x.stop());
       else if (kept) return done(whole);
+      ftSay(place);
       if (F.camera) F.look(null);
       if (alike) F.men.forEach(({ p }) => { p.off = false; glPaint(p, Math.max(0, p.shown)); });
       else { F.men.forEach(({ p }, i) => { p.off = false; if (i !== who) glPaint(p, Math.max(0, p.shown)); }); glRest(F.men[who].p); glPaint(F.men[who].p, F.men[who].p.step ? F.men[who].p.step.frames[0] : 0); }      // (its moves at rest from their start, as the game does after an action)
@@ -132,18 +159,20 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
       while (sounds.length && sounds[0][0] <= i) glSound(ftSound(sounds.shift()[1]), heard);
       while (musics.length && musics[0][0] <= i) glMusic("BGM" + String(musics.shift()[1]).padStart(2, "0"));
       if (i >= run.frames.length) return end(true);
+      ftSays(place, words, i);
       paint(i, at - i);
       place.ftraf = requestAnimationFrame(tick);
     };
     place.ftraf = requestAnimationFrame(tick);
   });
 }
-// an action nothing of which is seen: its sounds alone, those there going on as they are
+// an action nothing of which is seen: its sounds and its words alone, those there going on as they are
 function ftHear(place, run) {
-  const heard = new Set(), last = Math.max(0, ...run.sounds.map(([n]) => n)) - (run.sounds[0] || [0])[0];
+  const words = run.words || [], all = [...run.sounds, ...words].map(([n]) => n), first = all.length ? Math.min(...all) : 0, last = Math.max(first, ...all) - first, after = (n, does) => setTimeout(does, (n - first) * 1000 / FT_FPS), heard = new Set();
   return new Promise((done) => {
-    const late = run.sounds.map(([n, s]) => setTimeout(() => glSound(ftSound(s), heard), (n - run.sounds[0][0]) * 1000 / FT_FPS)), end = (whole) => { clearTimeout(over); late.forEach(clearTimeout); place.ftend = null; if (!whole) heard.forEach((x) => x.stop()); done(whole); };
-    const over = setTimeout(() => end(true), last * 1000 / FT_FPS + 500);
+    const late = [...run.sounds.map(([n, s]) => after(n, () => glSound(ftSound(s), heard))), ...words.map(([n, text]) => after(n, () => ftSay(place, text)))];
+    const end = (whole) => { clearTimeout(over); late.forEach(clearTimeout); place.ftend = null; ftSay(place); if (!whole) heard.forEach((x) => x.stop()); done(whole); };
+    const over = setTimeout(() => end(true), last * 1000 / FT_FPS + (words.length ? 0 : 500));
     place.ftend = () => end(false);
   });
 }
@@ -200,11 +229,12 @@ const ftCalled = (men, i) => { const alike = men.filter(([m]) => m.n === men[i][
 async function ftActs(place, bar, men, row, stances) {
   const want = (place.ftwant = {}), kinds = ftKinds(men), moves = ftMoves(men, row, stances);
   waitFor(atMost(moves, FT_HEARD));
-  bar.innerHTML = ""; place.onclick = null; place.title = ""; place.classList.remove("ftclick");
+  place.onclick = null; place.title = ""; place.classList.remove("ftclick");
   const all = await moves;
-  if (place.ftwant !== want || !bar.isConnected || !all.length) return;
+  if (place.ftwant !== want || !bar.isConnected) return;
   const own = men.map((_, i) => all.filter((x) => kinds[x.k].includes(i))), next = men.map(() => 0);
-  bar.innerHTML = own.map((x, i) => (x.length ? `<button type="button" class="btn ftact" data-i="${i}">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(men.length > 1 ? ftCalled(men, i) : t("gl.view.act.button"))}</span></button>` : "")).join("");
+  redraw(bar, own.map((x, i) => (x.length ? `<button type="button" class="btn ftact" data-i="${i}">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(men.length > 1 ? ftCalled(men, i) : t("gl.view.act.button"))}</span></button>` : "")).join(""));
+  if (!all.length) return;
   const buttons = new Map([...bar.children].map((b) => [+b.dataset.i, b])), say = (i) => { const { name } = own[i][next[i]]; buttons.get(i).title = name[0].toUpperCase() + name.slice(1); };
   const play = async (i) => {
     const b = buttons.get(i);
@@ -220,13 +250,13 @@ async function ftActs(place, bar, men, row, stances) {
   place.classList.add("ftclick"); place.title = t("gl.view.act");
   place.onclick = (ev) => play(ftWhich(place, men, ev));
 }
+// (all of such a scene read: its map, who is there, its musics)
+const ftToldReady = (s) => Promise.all([m4Load(s.map), ...[...new Set([...s.moment.people.map((p) => p.h), ...s.shapes.map(([m]) => "m" + String(m).padStart(3, "0"))])].map((h) => m4Sheet(h).ready), ...(glMusicOn() ? s.musics.filter(([, n]) => n !== null).map(([, n]) => glMusicBuffer("BGM" + String(n).padStart(2, "0"))) : [])].map((p) => Promise.resolve(p).catch(() => null)));
 // What a boss's change of form is told by between two battles (hub/gallery4.py TOLD): the map it is played on, seen from where its camera goes, nobody's words; then the next battle begins, black until
 // it is drawn (glFight). A click or Escape: at its end
 async function ftTold(place, s) {
   const F = place.fight, box = F.box, d = s.moment, people = d.people.map((p) => m4One(p, null)), black = () => csDark(box, true, 0), heard = new Map();
-  await black();
-  const S = await m4Load(s.map).catch(() => null);
-  await Promise.all([...people.map((p) => m4Sheet(p.h)), ...new Set(s.shapes.map(([m]) => m4Sheet("m" + String(m).padStart(3, "0"))))].map((x) => x.ready));
+  const [[S]] = await Promise.all([ftToldReady(s), black()]);
   if (!S || F !== place.fight || !place.isConnected) return;
   const shapes = s.shapes.map(([m, flat, pieces]) => ({ m, flat: !!flat, loop: [[1, pieces]] })), still = m4Still(S, s.views[0].slice(0, 16), () => [F.W, F.H], d, people), skips = csSkips(box), veil = box.querySelector(".glblack");
   let over = false;
@@ -242,7 +272,7 @@ async function ftTold(place, s) {
       still.look(seen.slice(0, 16), seen[16]);
       veil.hidden = !dark; veil.style.opacity = dark;
       while (sounds.length && sounds[0][0] <= i) { const n = sounds.shift()[1], id = Math.abs(n); if (n > 0) glSound(ftSound(n), heard.set(id, new Set()).get(id)); else (heard.get(id) || []).forEach((x) => x.stop()); }
-      while (musics.length && musics[0][0] <= i) { const n = musics.shift()[1]; glMusic(n === null ? null : "BGM" + String(n).padStart(2, "0")); }
+      while (musics.length && musics[0][0] <= i) { const n = musics.shift()[1]; if (n === null) glHush(); else glMusic("BGM" + String(n).padStart(2, "0")); }
       requestAnimationFrame(tick);
     };
     tick(t0);

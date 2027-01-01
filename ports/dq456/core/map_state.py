@@ -12,6 +12,10 @@ apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder o
 
 {log, standing: true} -> how the adventure stands (Worker.standing).
 
+{said: [[a message's number, what it is made of (core/battle_view.py)]], language, folder: of its patched files or none, hero: what its hero is called} -> {said: [their texts]}
+
+{casts: [an action], places: [[a map or world<n>, the exit arrived by]]} -> {casts: [a place: [an action: {said, sounds}]]} (core/field_cast.py).
+
 Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes} or {view, fight, sizes}; {between, sizes}).
 
 The log is only read, from a copy; nothing is ever saved. What it does, and when, goes to its error output."""
@@ -113,9 +117,8 @@ class Worker:
             if not todo and (e.state.part == WORLD and e.state.symbols if world else e.state.loaded_maps > before): break
         e.step_calls = None
 
-    def fight(self, first, row=None, groups=None):
-        """A battle against one monster, groups of them or the fight of the story of a row, from the same state each time."""
-        from ports.dq456.core import battle_view
+    def ground(self):
+        """The game just begun, in the same state each time."""
         from ports.dq456.persistence import savestates
         if self.fights is None:
             self.start(); self.run(SETTLED)
@@ -123,7 +126,28 @@ class Worker:
                 if self.engine.state.game_map != ANY_MAP: self.run(SETTLED); self.go(ANY_MAP, None); self.run(SETTLED)
             self.fights = savestates.snapshot(self.engine)
         else: savestates.apply(self.engine, self.fights)
-        self.battle = self.dummy = None; battle = battle_view.OF[self.key](self.engine, self.CAT)
+        self.battle = self.dummy = None
+
+    def cast(self, q):
+        """(the module's question: what each action does out of a battle, in each place)"""
+        from ports.dq456.core import battle_view, field_cast
+        from ports.dq456.persistence import savestates
+        self.ground(); view, out = battle_view.OF[self.key], []
+        if getattr(self.engine, 'caster', None) is None: self.engine.caster = field_cast.Caster(self.engine, self.key, battle_view.TEXTS.get(self.key, '_ZN4ardq7TextAPI'), battle_view.MACRO)
+        for name, at in q['places']:
+            self.ground(); self.call(self.CAT.SET_EVENT_FLAG, view.STEP); self.call(self.CAT.SET_EVENT_PARTY, view.STEP)
+            self.go(name, at); self.run(SETTLED)
+            who = self.call('_ZN6status11PartyStatus15getPlayerStatusEi', self.engine.core.export('_ZN6status7g_PartyE'), 0) + view.STATUS
+            for fn in ('8setMpMaxE', '5setMpE'): self.call(battle_view.INFO + fn + view.SHORT, who, 500)
+            kept = savestates.snapshot(self.engine); rows = []
+            for action in q['casts']: savestates.apply(self.engine, kept); rows.append(self.engine.caster.cast(action))
+            out.append(rows)
+        return {'casts': out}
+
+    def fight(self, first, row=None, groups=None):
+        """A battle against one monster, groups of them or the fight of the story of a row, from the same state each time."""
+        from ports.dq456.core import battle_view
+        self.ground(); battle = battle_view.OF[self.key](self.engine, self.CAT)
         battle.start(first, row, groups); self.battle = battle
 
     def view(self, q):
@@ -150,6 +174,8 @@ class Worker:
     def answer(self, q):
         if 'view' in q: return self.view(q)
         if 'between' in q: return self.between(q)
+        if 'said' in q: return {'said': self.said(q)}
+        if 'casts' in q: return self.cast(q)
         if self.engine is None or self.fights is not None: self.start(); self.battle = self.fights = None
         self.load(q['log'])
         if q.get('standing'): return self.standing()
@@ -160,6 +186,28 @@ class Worker:
         if q.get('time') is not None: self.call(TIME[self.key][0], e.core.export(TIME[self.key][1]), q['time'])
         if q.get('go', True): self.go(name, q.get('at')); self.run(SETTLED)
         return self.state()
+
+    def said(self, q):
+        """(the module's question: the game's own function writes each text, in the language played)"""
+        from ports.dq456 import games as GM, language as LG
+        from ports.dq456.core import battle_view, history, language_files as LF
+        from ports.dq456.persistence import savestates
+        if self.engine is None: self.start()
+        e = self.engine; c, kept, out = e.core, savestates.snapshot(e), []; text = battle_view.TEXTS.get(self.key, '_ZN4ardq7TextAPI')
+        try:
+            e.set_language(LF.LanguageFiles.read(q['language'], self.apk, q['folder'], GM.profile().library) if q.get('folder') else None, LG.engine_language(q['language']))
+            at = c.scratch('said', 8192); get, made = c.export(text + '10getMessageEPcS%d_i' % (self.key != 'dq4')), c.export(text + '9setMACRO0Eiiiii') + battle_view.MACRO
+            hero = c.scratch('hero', 64); c.mem_w(hero, q['hero'].encode()[:60] + b'\0'); self.call(text + '11setHeroNameEPc', hero)
+            for n in range(1, WAIT_MOST[self.key]) if self.key != 'dq4' else ():             # (DQ V, VI keep everyone's name, in the language the game began in: theirs is the hero's mark and their number)
+                if n > 1: c.mem_w(hero, f"{q['hero']}{n}".encode() + b'\0')
+                self.call('_ZN6status10PlayerData13setNameStringEPc', c.export('_ZN6status13PlayerDataAll11playerData_E') + WAITS[self.key][0] * n, hero)
+            c.mem_w(hero, q['hero'].encode()[:60] + b'\0')
+            for n, macros in q['said']:
+                self.call(text + '10resetMacroEv'); c.mem_w(at, bytes(16))
+                for m in macros: c.call(made, *(v & 0xffffffff for v in m), label='macro')
+                c.call(get, at, at + 4096, n, label='message'); out.append(history.clean(c.read_cstr(at).decode('utf-8', 'replace')))
+        finally: e.set_language(None, 1); savestates.apply(e, kept)
+        return out
 
     def memory_clear(self, name, size):
         core = self.engine.core; core.uc.mem_write(core.export(name), bytes(size))

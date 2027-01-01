@@ -650,7 +650,7 @@ function glMsgDraw(lines, screen, shown, k = 1, back = null) {   // -> a canvas,
   }
   g.font = `${8 * k}px "gf-nes"`; g.textBaseline = "top";
   lines.forEach((line, i) => {
-    [...line].forEach((ch, j) => { if (left-- > 0) g.fillText(ch, (ox + 8 + j * 8) * k, (oy + 8 + i * 8) * k); });
+    [...line].forEach((ch, j) => { if (left-- > 0) g.fillText(ch === "'" ? "’" : ch, (ox + 8 + j * 8) * k, (oy + 8 + i * 8) * k); });
   });
   return cv;
 }

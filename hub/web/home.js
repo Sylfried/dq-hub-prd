@@ -12,7 +12,7 @@ async function playFrom(key) {
 }
 
 // --- the launcher: a game chosen among those of a list (the player's, his favourites, a family, every one), in a wheel, a grid or a list, its picture behind, from where it is played and its parts opened ---
-const HOME = { list: [], at: null, asked: 0 };
+const HOME = { list: [], at: null, asked: 0, kept: {} };      // (kept: how each game played here stands, read before the page shows: nothing comes late)
 const HOME_VIEWS = { wheel: '<path d="M8 5h8v14H8zM5 7.500v9M2.500 9.500v5M19 7.500v9M21.500 9.500v5"/>', grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', list: '<path d="M4 6h9M4 10.500h9M4 15h9M4 19.500h9M16 6h4.500v13.500H16z"/>' };
 const HOME_PICS = ["cover", "logo", "screen"];
 const HOME_PARTS = ["journal", "achievements", "maps", "allies", "skills", "items", "monsters", "jukebox"];      // (the shortcuts of a game played here)
@@ -30,7 +30,11 @@ APP.views.home = {
     LIB.data = GL.lib = SIDE.lib; APP.settings = SIDE.lib.settings;
     const mine = playerGames().filter((g) => g.status === "playable");
     if (!mine.length) return APP.views.welcome.show([], true);
-    await Promise.all(mine.map((g) => gameInfo(g.key).catch(() => null)));
+    await Promise.all(mine.map(async (g) => {
+      const [platform, game] = g.key.split("/"), [, play, bonus] = await Promise.all([gameInfo(g.key), api("play_options", { platform, game }), api("bonus_state", { platform, game, lang: LANG })].map((p) => p.catch(() => null)));
+      HOME.kept[g.key] = { play, bonus };
+      await atMost(Promise.all([homeShown(g), homeArt(g, "logo"), homeScreens(g)[0]].filter(Boolean).map(picture)), 1500);
+    }));
     if (APP.views[APP.current] !== this) return;
     HOME.at = store("hub.home.at") || (mine.find((g) => g.key === APP.settings.last_game) || mine[0]).key;
     if (HOME.ran !== APP.settings.last_game) { HOME.ran = APP.settings.last_game; if (HOME.ran) HOME.at = HOME.ran; }      // (back from a game: on it)
@@ -57,7 +61,7 @@ APP.views.home = {
   // the games of the list, as it is shown
   fill() {
     const box = $("launch"), stage = $("l-stage"), view = homeView();
-    box.dataset.view = view; box.dataset.pic = homePic(); box.style.setProperty("--lsize", store("hub.home.size") || "1");
+    stage.dataset.turns = view === "wheel" ? 1 : ""; box.dataset.view = view; box.dataset.pic = homePic(); box.style.setProperty("--lsize", store("hub.home.size") || "1");
     if (!HOME.list.some((g) => g.key === HOME.at)) HOME.at = (HOME.list[0] || {}).key;
     stage.innerHTML = HOME.list.map((g) => {
       const img = homeShown(g);
@@ -74,7 +78,15 @@ APP.views.home = {
       if (act && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { ev.preventDefault(); act(); } else arrows(ev);
     };
     $("launch").querySelector(".lkeys").innerHTML = [[view === "list" ? "↑ ↓" : "← →", "home.k.choose"], ["↵", "play"], ["I", "home.open"], ["F", "home.k.fav"], ["Ctrl K", "search"]].map(([k, l]) => `<span><kbd>${k}</kbd>${esc(t(l))}</span>`).join("");
+    this.room();
     this.choose(HOME.at, true);
+  },
+  // as much room under the games as what is said of one of them ever takes: the others never move when another is chosen
+  room() {
+    const box = $("l-info");
+    box.style.minHeight = "";
+    if (homeView() === "wheel") box.style.minHeight = Math.max(...playerGames().filter((g) => HOME.kept[g.key]).map((g) => { this.info(g); return box.offsetHeight; }), 0) + "px";
+    box.replaceChildren();
   },
   step(d) { const i = HOME.list.findIndex((g) => g.key === HOME.at), g = HOME.list[Math.max(0, Math.min(HOME.list.length - 1, i + d))]; if (g && g.key !== HOME.at) this.choose(g.key); return true; },
   choose(key, first) {
@@ -92,13 +104,14 @@ APP.views.home = {
     const now = stage.querySelector('[aria-selected="true"]');
     if (homeView() !== "wheel") now.scrollIntoView({ block: first ? "center" : "nearest" });
     if (stage.contains(document.activeElement)) now.focus({ preventScroll: true });
-    this.back(g); this.info(g);
-    clearTimeout(HOME.timer);                                 // (what it takes to play it: once one stays on it)
-    HOME.timer = setTimeout(() => this.ready(g), first ? 0 : 160);
+    this.back(g); this.info(g, !first);
+    clearTimeout(HOME.timer);                                 // (what is known of a game not played here: once one stays on it)
+    if (!HOME.kept[key]) HOME.timer = setTimeout(async () => { await gameInfo(key).catch(() => null); if (HOME.at === key && $("launch") && homeScreens(g).length) this.back(g); }, 160);
   },
   // what is behind: a picture of the game, then a film of it, silent
-  back(g) {
+  async back(g) {
     const box = $("launch").querySelector(".lback"), shots = homeScreens(g), img = homeIs("back") ? shots[0] || homeArt(g, "cover") : "", film = homeIs("video") && !noMotion() && ((LIB.info[g.key] || {}).videos || [])[0];
+    if (img && !(await picture(img)) || HOME.at !== g.key || !box.isConnected) return;
     const old = [...box.children], layer = document.createElement("div");
     layer.className = "llayer" + (shots.length ? "" : " soft");
     if (img) layer.style.backgroundImage = `url('${img}')`;
@@ -111,27 +124,33 @@ APP.views.home = {
       layer.append(v);
     }, 1200);
   },
-  info(g) {
-    const logo = homeArt(g, "logo"), fav = homeFavs().includes(g.key), played = g.status === "playable";
+  info(g, fades) {
+    const box = $("l-info"), was = fades && !noMotion() && box.childElementCount ? box.cloneNode(true) : null, logo = homeArt(g, "logo"), fav = homeFavs().includes(g.key), played = g.status === "playable";
     const big = homeShown(g);
     $("l-info").innerHTML = `${big ? `<img class="lbig" src="${big}" alt="" draggable="false">` : ""}<div class="lmain"><h2 class="t">${logo && homePic() !== "logo" ? `<img src="${logo}" alt="${esc(listTitle(g))}">` : esc(listTitle(g))}</h2><p class="muted">${esc([platformName(g), g.released && released(g.released), !played && t(g.status === "files" ? "side.files" : "st." + g.status)].filter(Boolean).join(" · "))}</p>
         <div class="lplay">${played ? PLAY_BAR() : g.status === "files" ? `<a class="btn btn-a" href="#/welcome">${esc(t("add.files"))}</a>` : ""}</div>
         <div class="lacts"><a class="btn" href="#/library/${g.key}" data-pad="Y" data-hint="${esc(t("home.open"))}">${esc(t("home.open"))}</a><button type="button" class="btn" id="l-fav" aria-pressed="${fav}">${lineIcon(`<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"${fav ? ' fill="currentColor"' : ""}/>`, 16)}<span>${esc(t(fav ? "home.fav.off" : "home.fav.on"))}</span></button></div></div>
       ${played ? `<div class="lside"><div class="hbars" id="l-bars"></div><nav class="lparts" aria-label="${esc(t("key.section"))}">${HOME_PARTS.map((k) => `<a class="lpart" href="#/library/${g.key}/${k}" title="${esc(t("gl." + k))}">${lineIcon(TILE_ICONS[k], 20)}<span>${esc(t("gl." + k))}</span></a>`).join("")}</nav></div>` : ""}`;
     $("l-fav").onclick = () => this.fav();
-    if (played) { const info = LIB.info[g.key], code = info && gameLanguage(g.key, info.languages.map((l) => l.code)); SHEET.buttons(g, info, code); }
+    if (played) this.stands(g);
     refreshHints();
+    if (!was) return;
+    document.querySelectorAll(".linfo.going").forEach((x) => x.remove());      // (what was said fades over what is: what is the same in both does not move; its ids kept, its look goes by them, and the new ones come first)
+    was.classList.add("going"); was.inert = true;
+    Object.assign(was.style, { position: "absolute", left: box.offsetLeft + "px", top: box.offsetTop + "px", width: box.offsetWidth + "px", height: box.offsetHeight + "px", margin: 0 });
+    box.after(was);
+    was.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "ease-out", fill: "forwards" }).onfinish = () => was.remove();
   },
-  async ready(g) {
-    if (g.status !== "playable") { await gameInfo(g.key).catch(() => null); if (HOME.at === g.key && $("launch") && homeScreens(g).length) this.back(g); return; }
-    const [platform, game] = g.key.split("/"), [play, bonus] = await Promise.all([api("play_options", { platform, game }).catch(() => null), api("bonus_state", { platform, game, lang: LANG }).catch(() => null)]), info = LIB.info[g.key];
-    if (HOME.at !== g.key || !$("l-bars") || !info) return;
+  // how a game played here stands: what goes on from where, its journal, its achievements
+  stands(g) {
+    const { play, bonus } = HOME.kept[g.key] || {}, info = LIB.info[g.key];
+    if (!info) return;
     LIB.play = { ...LIB.play, [g.key]: play };
     const code = gameLanguage(g.key, info.languages.map((l) => l.code)), J = bonus && bonus.journal, A = bonus ? bonus.achievements : [], count = (list) => list.filter((x) => x.done).length;
     const bar = (label, n, of) => (of ? `<div class="hbar"><span>${esc(label)}</span><span class="muted">${esc(t("count.of", { n, all: of }))}</span><i style="--w:${100 * n / of}%"></i></div>` : "");
     $("l-bars").innerHTML = (J ? bar(t("gl.journal"), count(J.steps), J.steps.length) : "") + bar(t("gl.achievements"), count(A), A.length);
     SHEET.buttons(g, info, code);
-    $("langrow").hidden = !info.port; SHEET.language(info, code); await SHEET.playOptions(info);
+    $("langrow").hidden = !info.port; SHEET.language(info, code); SHEET.playOptions(info);
   },
   play() { const b = $("main"); if (b && !b.disabled && b.offsetParent) b.click(); else this.open(); return true; },
   open() { if (HOME.at) go("#/library/" + HOME.at); return true; },

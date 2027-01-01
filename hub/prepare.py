@@ -5,7 +5,7 @@ as it runs (hub/server.py warm).
 
     python -m hub.prepare       a line a step: how far it is, what it makes
 """
-import contextlib, os, subprocess, sys, time
+import contextlib, os, subprocess, sys, time, types
 from pathlib import Path
 
 from . import SLIMES, __version__, install
@@ -51,7 +51,7 @@ def maps(key):
 
 
 def steps(language):
-    """[(about how many seconds the first time, what it makes, as the loading screen says it, its function)]"""
+    """[(about how many seconds the first time, what it makes, as the loading screen says it, its function: what it gives one after another, if anything: how far it is, from 0 to 1)]"""
     from translation import sources
     from translation.workshop import Workshop, language_name
     from . import bonus, gallery, gallery4, games, library, media, medals, titles
@@ -70,7 +70,10 @@ def steps(language):
         if gallery4._dq456_ready(st["game"]):
             out.append((70, say("maps", game=NAMES[n]), lambda k=st["game"]: maps(k)))
     out += [(5, say("pages"), lambda g=g, a=a: gallery.answer(a, g["platform"], g["game"], language)) for g in gallery.games() if g["ready"] for a in gallery.ANSWERS]
-    return out + [(5, say("pages"), lambda k=k: medals.sheet(k)) for k in bonus.MODULES]         # (the achievements' pictures)
+    out += [(5, say("pages"), lambda k=k: medals.sheet(k)) for k in bonus.MODULES]         # (the achievements' pictures)
+    many = max(1, min(8, (os.cpu_count() or 1) - 2))         # (all that their battles show, recorded by several engines at once, so that nothing is waited for on the pages)
+    return out + [(2400 // many if len(list(gallery4.view_file(st["game"], "*").parent.glob(gallery4.view_file(st["game"], "*").name))) < 500 else 5, say("battles", game=NAMES[n]),
+                   lambda k=st["game"]: gallery.record(k, language, many)) for n, st in mine.items() if gallery4._dq456_ready(st["game"])]
 
 
 def main():
@@ -85,6 +88,8 @@ def main():
         print(f"{100 * done // sum(s[0] for s in todo):3} % {what}", flush=True)
         with contextlib.redirect_stdout(sys.stderr):         # (its output is its progress, read by the loading screen)
             r = _quietly(make)
+        if isinstance(r, types.GeneratorType):
+            r = _quietly(lambda: [print(f"{int(100 * (done + part * seconds) / sum(s[0] for s in todo)):3} % {what}", flush=True) for part in r] and None)
         if isinstance(r, Exception):
             print(f"{what}: {r!r}", file=sys.stderr, flush=True)
         done += seconds

@@ -8,8 +8,6 @@ const CS = {
   dark: 29, sound: { zoom: "SE0571", night: "SE0573", whistle: "SE0572", bump: "SE0332", spell: "SE0306" } };
 // what each of these spells does here, by its number in the game: the others with a cost are heard, the abilities are silent
 const CS_SPELLS = { "mobile/dq4": { 203: "zoom", 204: "evac", 208: "night", 216: "whistle" }, "mobile/dq5": { 129: "zoom", 130: "evac", 134: "night", 139: "whistle" }, "mobile/dq6": { 179: "zoom", 180: "evac", 191: "whistle" } };
-// where they are seen: a town, a cave, and the place of a world the town is at; who casts them
-const CS_AT = { "mobile/dq4": ["mcout1", "dfb1a", 100], "mobile/dq5": ["caout2", "dmb1", 201], "mobile/dq6": ["c01uout", "d04db1", 200] };
 const csSkip = () => noMotion() || !!M4.skip, csWait = (steps) => (csSkip() ? null : new Promise((r) => setTimeout(r, steps / 0.03)));
 
 // who is drawn, moved by the flight under way: each goes where its leader was, then up; down again, one after another
@@ -173,62 +171,94 @@ async function csTravel(to, at) {
   if (GL.kind === "maps" && M4.shown && M4.shown.id !== to) await on_foot();
 }
 
-// --- a spell on the Skills tab: who casts it, where it is used (a town, a cave, a world: `where`, 0 to 2) ---
+// --- a spell on the Skills tab: who casts it, where it is used (a town, a cave, a world: `where`, 0 to 2), what the game says and sounds of it there (its view "f<it>-<where>": hub/gallery4.py dq4_out) ---
 const csKind = (s) => (CS_SPELLS[GL.key] || {})[s.n];
-const csWhere = (s) => ({ zoom: [0, 2, 1], evac: [1], night: [0, 2] }[csKind(s)] || [1, 2, 0]);      // (the first: where it is seen at first)
-async function csShow(box, where) {
-  const want = (M4.want = {}), run = (M4.run = {}), here = () => M4.want === want && box.isConnected, [town, cave, sheet] = CS_AT[GL.key], id = where === 1 ? cave : where ? "world" + GL.data.maps4.outside[town][0] : town, world = where === 2;
-  let S;
-  try { m4Gl(); await m4Worlds(); [S] = await Promise.all([m4Load(id), m4Sheet(sheet).ready]); } catch (e) { return null; }
+const CS_FIRST = { zoom: 0, evac: 1, night: 2, whistle: 1 };   // (where it is seen at first: where it does something; the others: where the one before was)
+const csSheetOf = (s) => (alOf(((s.by || [])[0] || [1])[0]) || GL.data.allies[0]).sheet;
+const csRead = () => new Promise((r) => setTimeout(r, 1300));  // (a message's time on the screen)
+// the open ground nearest to a map's way in: away from its walls, its ways out and its people (none: the best there is)
+function csGround(S, from, people) {
+  const quiet = { ...S, acts: [] }, outs = S.stage.exits.map((e) => (e.flat ? { x: e.mid[0], z: e.mid[2] } : m4Before(S, e))), far = (list, p) => Math.min(...list.map((o) => Math.hypot(o.x - p.x, o.z - p.z)), 9);
+  const step = .35, key = (p) => `${Math.round(p.x / step)},${Math.round(p.z / step)}`, seen = new Set([key(from)]), line = [{ ...from }], walls = (p) => Math.min(2, ...S.walls(p.x, p.z).filter((w) => m4Tall(w, p.y)).map((w) => m4Touch(w, p.x, p.z)[2]));
+  let best = from, most = -1;
+  for (let i = 0; i < line.length && i < 1200; i++) {
+    const p = line[i], good = Math.min(walls(p), far(outs, p) / 3, far(people, p) / 2, (Math.hypot(from.x, from.z) - Math.hypot(p.x, p.z)) / 3);      // (towards the middle of the map: past its edges the ground goes on, nothing drawn)
+    if (good > most) { most = good; best = p; }
+    if (good >= 1) break;
+    for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]]) { const q = { ...p }; m4Walk(quiet, q, dx, dz); if (!seen.has(key(q))) { seen.add(key(q)); line.push(q); } }
+  }
+  return { ...best, a: 0 };
+}
+// a place ready to be drawn: a map, or a world before the place `at` of it; set(moment): as it is then
+async function csScene(box, id, at, sheet) {
+  const S = await m4Load(id), world = S.world >= 0, set = (moment) => { if (world) m4WorldReset(S, moment); else m4Reset(S, moment); S.of = M4.shown = null; };      // (the Maps tab draws its own again)
+  set(null);
+  const all = world ? [] : (S.stage.people[1] || []).filter((p) => !p.when.length), me = { ...(world ? m4Below(S, S.w.places.find((p) => p.id === at)) : csGround(S, m4Arrival(S, null), all)), a: 0 };
+  const people = all.filter((p) => Math.hypot(p.x - me.x, p.z - me.z) > 1).map((p) => m4One({ h: p.h, x: p.x, y: p.y, z: p.z, a: p.d / 4 }, null));
+  const size = () => m4Room(box), V = { at: { x: me.x, y: world ? me.y - 12 : me.y + 0.5, z: me.z }, tilt: M4_TILT }, zoom = world ? glWhole(2) * M4_WVIEW / size()[1] : m4Whole(2, size()[1]);
+  return { id, at, world, set, P: m4Painter(S, V, { zoom, yaw: 0 }, size, { people, line: () => csAloft([[sheet, me]], world), lit: () => true, near: () => null }) };
+}
+async function csShow(box, where, sheet) {
+  const want = (M4.want = {}), run = (M4.run = {}), here = () => M4.want === want && box.isConnected, { out: [town, cave], maps4 } = GL.data;
+  const sky = maps4.outside[where === 1 ? cave : town];
+  let all;
+  try { m4Gl(); await m4Worlds(); await m4Sheet(sheet).ready; all = [await csScene(box, where === 2 ? "world" + sky[0] : [town, cave][where], sky[1], sheet)]; if (where !== 2) all.push(await csScene(box, "world" + sky[0], sky[1], sheet)); } catch (e) { return null; }
   if (!here()) return null;
   M4.cast = null; M4.skip = false;
-  const set = (moment) => { if (world) m4WorldReset(S, moment); else m4Reset(S, moment); S.of = M4.shown = null; };      // (the Maps tab draws its own again)
-  set(null);
-  const me = world ? m4Below(S, S.w.places.find((p) => p.id === GL.data.maps4.outside[town][1])) : m4Arrival(S, null);
-  if (!world) for (let i = 0; i < 12; i++) m4Walk(S, me, Math.sin(me.a * M4_TWO) * 0.25, -Math.cos(me.a * M4_TWO) * 0.25);      // (a few steps in)
-  me.a = 0;
-  const people = world ? [] : (S.stage.people[1] || []).filter((p) => !p.when.length && Math.hypot(p.x - me.x, p.z - me.z) > 1).map((p) => m4One({ h: p.h, x: p.x, y: p.y, z: p.z, a: p.d / 4 }, null));
-  const size = () => m4Room(box), V = { at: { x: me.x, y: world ? me.y - 12 : me.y + 0.5, z: me.z }, tilt: M4_TILT }, zoom = world ? glWhole(2) * M4_WVIEW / size()[1] : m4Whole(2, size()[1]);
-  const P = m4Painter(S, V, { zoom, yaw: 0 }, size, { people, line: () => csAloft([[sheet, me]], world), lit: () => true, near: () => null });
-  let last = performance.now(), night = false;
+  let now = all[0], last = performance.now(), night = false;
+  M4.again = () => now.P.draw(performance.now(), 0);        // (of the two, the one shown)
   box.prepend(M4.cv);
-  const tick = (now) => {
+  const tick = (at) => {
     if (M4.run !== run || !M4.cv.isConnected) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now;
-    csTick(dt); P.look(); P.draw(noMotion() ? 0 : now, noMotion() ? 0 : dt);
+    const dt = Math.min(0.1, (at - last) / 1000);
+    last = at;
+    csTick(dt); now.P.look(); now.P.draw(noMotion() ? 0 : at, noMotion() ? 0 : dt);
     requestAnimationFrame(tick);
   };
   tick(last);
   return async (s) => {                                       // (played: from there back to the same place)
-    const kind = csKind(s), ok = () => M4.run === run && box.isConnected;
+    const kind = csKind(s), ok = () => M4.run === run && box.isConnected, view = await ftView(`f${s.n}-${where}`), act = view && view.acts[0], words = act ? act.words.map(([, text]) => text) : [], does = words.length < 2;
+    const back = async () => { await csWait(36); await csDark(box, true); if (ok()) now = all[0]; await csDark(box, false); };
+    (act ? act.sounds : []).forEach(([, n]) => glSound(ftSound(n)));
+    for (const text of words) if (ok()) { ftSay(box, text); await csRead(); }
+    ftSay(box, null);
+    if (!ok() || !does) return;
     if (kind === "zoom") {
       glSound(CS.sound.zoom);
       if (where === 1) { setTimeout(() => ok() && glSound(CS.sound.bump), CS.bump.up / 0.03); await csFly("bump", [sheet], CS.bump.end); return; }
-      await csFly("up", [sheet], (world ? CS.world : CS.town).end); await csDark(box, true);
+      await csFly("up", [sheet], (now.world ? CS.world : CS.town).end); await csDark(box, true);
+      if (!ok()) return;
+      now = all.at(-1);
       const landed = csFly("down", [sheet], Math.ceil(CS.down.from / CS.down.by), -6);
       await Promise.all([csDark(box, false), landed]);
-    } else if (kind === "evac" || kind === "night") {
-      const told = kind === "night" && !night ? m4Told({ map: id, at: world ? 0x7000 | GL.data.maps4.outside[town][1] : null, step: m4Step(), time: 4 }).catch(() => null) : null;
-      glSound(kind === "night" ? CS.sound.night : CS.sound.spell);
+      if (now !== all[0]) await back();
+    } else if (kind === "evac") {
+      await csEffect(box, kind);
+      if (!ok()) return;
+      now = all[1]; await csDark(box, false); await back();
+    } else if (kind === "night") {
+      const told = night ? null : m4Told({ map: now.id, at: now.world ? 0x7000 | now.at : null, step: m4Step(), time: 4 }).catch(() => null);
+      glSound(CS.sound.night);
       await csEffect(box, kind, night);
-      if (kind === "night") { const m = await told; night = !night; if (ok()) set(night && m ? { ...m, people: [] } : null); }
+      const m = await told;
+      night = !night;
+      if (ok()) now.set(night && m ? { ...m, people: [] } : null);
       await csDark(box, false);
-    } else if (kind === "whistle" || (s.spell && s.mp)) { glSound(kind ? CS.sound.whistle : CS.sound.spell); await csWait(20); }
+    } else if (kind === "whistle") { await csEffect(box, "battle"); await csWait(20); await csDark(box, false); }      // (a battle begins)
   };
 }
 // its sheet's picture (place), its button, where it is seen: kept from one spell to the next
 const csHtml = () => `<div class="gibs" data-stays="casts"><div class="gimonbox"></div><div class="gibun"><div class="ftacts"></div><div class="opts cswhere" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}"></div></div></div>`;
 function csSheet(place, card, s) {
-  const acts = card.querySelector(".ftacts"), bar = card.querySelector(".cswhere"), all = csWhere(s), heard = csKind(s) || (s.spell && s.mp);
+  const acts = card.querySelector(".ftacts"), bar = card.querySelector(".cswhere"), sheet = csSheetOf(s);
+  [0, 1, 2].forEach((n) => ftView(`f${s.n}-${n}`));
   const show = (where) => {
     ftWhole(place);
-    if (!place.cs || place.cs.where !== where || !place.contains(M4.cv)) { place.cs = { where }; place.cs.play = csShow(place, where); }
+    if (!place.cs || place.cs.where !== where || place.cs.sheet !== sheet || !place.contains(M4.cv)) { place.cs = { where, sheet }; place.cs.play = csShow(place, where, sheet); }
     bar.querySelectorAll(".opt").forEach((o) => o.setAttribute("aria-checked", +o.dataset.at === where));
   };
-  bar.innerHTML = all.map((n) => `<button type="button" role="radio" class="opt" data-at="${n}">${esc(t(n === 2 ? "gl.map4.world" : "gl.sk.at." + n))}</button>`).join("");
-  bar.hidden = all.length < 2;
-  acts.innerHTML = `<button type="button" class="btn ftact">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(t("gl.sk.play"))}</span></button><span class="muted">${esc(["zoom", "evac", "night"].includes(csKind(s)) ? "" : t(heard ? "gl.sk.unseen" : "gl.sk.silent"))}</span>`;
+  if (!bar.childElementCount) { bar.innerHTML = [0, 1, 2].map((n) => `<button type="button" role="radio" class="opt" data-at="${n}">${esc(t(n === 2 ? "gl.map4.world" : "gl.sk.at." + n))}</button>`).join(""); arrowList(bar, ".opt", (x) => x.click(), true); }
+  if (!acts.childElementCount) acts.innerHTML = `<button type="button" class="btn ftact">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(t("gl.sk.play"))}</span></button>`;
   const b = acts.firstChild, cast = async () => {
     if (b.classList.contains("on") || place.cs.busy) return;
     b.classList.add("on"); place.cs.busy = true;
@@ -239,7 +269,91 @@ function csSheet(place, card, s) {
   b.onclick = place.onclick = cast;
   place.classList.add("ftclick"); place.title = t("gl.sk.play");
   bar.querySelectorAll(".opt").forEach((o) => (o.onclick = () => { if (!place.cs.busy) show(+o.dataset.at); }));
-  if (all.length > 1) arrowList(bar, ".opt", (x) => x.click(), true);
-  show(place.cs && all.includes(place.cs.where) ? place.cs.where : all[0]);
+  show(CS_FIRST[csKind(s)] ?? (place.cs ? place.cs.where : 0));
   ftSized(place, () => show(place.cs.where));
+}
+
+// --- Dragon Warrior's, Dragon Quest's, as their program plays them (DoCastSpell, CheckMP, the battle's: docs/research.md): the console's screen whole, its map around, its messages under; in a battle or not,
+// in a town, a cave (dark around the hero) or on the world ---
+const NS = { at: [["brecconary", [7, 15]], ["mountain_cave1", [2, 7]], ["world", [46, 45]]], out: [29, 57], home: [42, 43], fight: [80, 32], letter: 2, read: 80, sound: { cast: "SE18", hit: "SE08", light: "SE19", wing: "SE02", out: "SE03" } };
+const nsRoll = ([a, b]) => a + Math.floor(Math.random() * (b - a + 1));
+// what it does there -> [how it ends, the message said after the cast's, if any] (GL.data.battle.texts.said: hub/gallery.py DW_BATTLE_TEXTS); "never": refused before it is cast
+function nsDoes(n, fight, where) {
+  if (fight) return [3, 5, 6, 7].includes(n) ? ["never", "never"] : n === 1 || n === 9 ? ["hit", "hurt"] : n === 2 ? ["", "asleep"] : n === 4 ? ["", "stopped"] : ["", ""];
+  const does = { 0: "heal", 8: "heal", 7: "repel", 3: where === 1 && "light", 5: where === 1 && "out", 6: where !== 1 && "home" }[n];
+  return does ? [does, ""] : ["", "none"];
+}
+function nsScene(place, foe) {
+  const B = GL.data.battle, L = glMsgLayout(), d = devicePixelRatio || 1, S = { fight: true, where: 2, run: null, lines: [], light: 0 }, cv = document.createElement("canvas"), g = cv.getContext("2d");
+  let back, k = 1;
+  const draw = (shown, behind = back) => {
+    if (S.lines.length) g.drawImage(glMsgDraw(S.lines, true, shown, k, behind), 0, 0);
+    else { g.imageSmoothingEnabled = false; g.drawImage(behind, 0, -GL_MSG_CROP * k, behind.width * k, behind.height * k); }
+  };
+  // the screen behind the messages: the map around the hero, black beyond what lights a cave, the battle's window over it (pal: the enemy's colours, 1 as it is hurt)
+  const behind = (pal = 0) => {
+    const c = glMsgBack(S.map, { at: S.at, dir: "down" }).cv, x = c.getContext("2d"), r = 16 * S.light;
+    if (S.map === NS.at[1][0]) { const lit = x.getImageData(128 - r, 112 - r, 16 + 2 * r, 16 + 2 * r); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height); x.putImageData(lit, 128 - r, 112 - r); }
+    if (S.fight) { const sc = B[S.where === 1 ? "dungeon" : "outside"], b = Object.assign(document.createElement("canvas"), { width: sc.w, height: sc.h }); glPaintBattle(b.getContext("2d"), sc, { ...foe, frames: [{ ...foe.frames[0], pal }] }); x.drawImage(b, ...NS.fight); }
+    return c;
+  };
+  const grey = () => {
+    const c = Object.assign(document.createElement("canvas"), { width: back.width, height: back.height }), x = c.getContext("2d"), mono = new Map(Object.entries(GL.data.mono).map(([a, b]) => [glRgb(a).join(), glRgb(b)])), img = back.getContext("2d").getImageData(0, 0, c.width, c.height);
+    for (let i = 0; i < img.data.length; i += 4) img.data.set(mono.get(`${img.data[i]},${img.data[i + 1]},${img.data[i + 2]}`) || [0, 0, 0], i);
+    x.putImageData(img, 0, 0);
+    return c;
+  };
+  S.reset = () => { [S.map, S.at] = NS.at[S.where]; S.light = 0; S.lines = []; back = behind(); draw(); };
+  S.set = (fight, where) => { S.run = null; S.fight = fight; S.where = where; S.reset(); };
+  S.size = () => {
+    const room = place.closest(".gisheet"), w = L.screen[0] * 8, h = L.screen[1] * 8 - 2 * GL_MSG_CROP, near = glSnap(Math.min((room.clientWidth - 270) / w, ($("gl-grid").clientHeight - 142) / h));
+    k = Math.max(1, Math.round(near * d)); cv.width = w * k; cv.height = h * k;
+    place.style.width = cv.style.width = w * near + "px"; place.style.height = cv.style.height = h * near + "px";
+    if (back) draw();
+  };
+  S.play = async (s) => {
+    const run = (S.run = {}), ok = () => S.run === run && cv.isConnected, wait = (n) => (noMotion() ? null : new Promise((r) => setTimeout(r, n * 1000 / 60))), [does, then] = nsDoes(s.n, S.fight, S.where), said = B.texts.said;
+    const amount = nsRoll(s.hits), values = { blank: "", hero: L.font && !alMine(alOf(1)).length ? "ゆうしゃ" : alCalled(alOf(1)), spell: s.name, enemy: foe.name, amount, points: amount === 1 ? " Point" : " Points" };
+    const say = async (key) => {
+      const more = glMsgPages(said[key].replace(/\{(\w+)\}/g, (all, x) => values[x] ?? "")).flat(), count = (lines) => lines.reduce((n, l) => n + l.length, 0);
+      S.lines = [...S.lines, ...more].slice(-L.rows);
+      for (let n = count(S.lines) - count(more); n < count(S.lines) && ok() && !noMotion(); n++) { draw(n); await wait(NS.letter); }
+      if (ok()) draw();
+    };
+    const go = async (at, sound) => { await csDark(place, true, 16); glSound(sound); if (!ok()) return; [S.map, S.at] = ["world", at]; S.lines = []; back = behind(); draw(); await wait(20); await csDark(place, false, 16); await wait(NS.read); };
+    await say(does === "never" ? "never" : "cast");
+    if (ok() && does !== "never") {
+      glSound(NS.sound.cast);
+      const dull = grey();                                     // (BWScreenFlash: eight times two frames as it is, three in greys)
+      for (let i = 0; i < 8 && ok() && !noMotion(); i++) { draw(null); await wait(2); if (ok()) draw(null, dull); await wait(3); }
+      if (ok()) { draw(); await wait(20); }
+      if (ok() && does === "hit") { glSound(NS.sound.hit); for (let i = 0; i < 10 && ok(); i++) { back = behind((i + 1) % 2); draw(); await wait(i % 2 ? 2 : 3); } }
+      for (; does === "light" && S.light < 3 && ok(); await wait(20)) { S.light++; glSound(NS.sound.light); back = behind(); draw(); }
+      if (ok() && does === "out") await go(NS.out, NS.sound.out);
+      if (ok() && does === "home") await go(NS.home, NS.sound.wing);
+      if (ok() && then) await say(then);
+    }
+    if (ok()) await new Promise((r) => setTimeout(r, NS.read * 1000 / 60));
+    if (ok()) { S.run = null; S.reset(); }
+  };
+  place.replaceChildren(cv);
+  S.size();
+  return S;
+}
+function csNesSheet(place, card, s, foe) {
+  const acts = card.querySelector(".ftacts"), bar = card.querySelector(".cswhere"), S = (place.ns ||= nsScene(place, foe)), works = (fight, where) => !["never", "none"].includes(nsDoes(s.n, fight, where)[1]);
+  const show = (fight, where) => { if (!S.map || fight !== S.fight || where !== S.where) S.set(fight, where); card.querySelectorAll(".cswhere .opt").forEach((o) => o.setAttribute("aria-checked", o.dataset.at ? +o.dataset.at === S.where : !!+o.dataset.fight === S.fight)); };
+  if (!bar.childElementCount) {
+    const one = (attr, n, text) => `<button type="button" role="radio" class="opt" data-${attr}="${n}">${esc(text)}</button>`;
+    bar.insertAdjacentHTML("beforebegin", `<div class="opts cswhere" role="radiogroup" aria-label="${esc(t("dw.at.battle"))}">${one("fight", 1, t("dw.at.battle"))}${one("fight", 0, t("gl.sk.away"))}</div>`);
+    bar.innerHTML = [0, 1, 2].map((n) => one("at", n, t(n === 2 ? "gl.map4.world" : "gl.sk.at." + n))).join("");
+    acts.innerHTML = `<button type="button" class="btn ftact">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(t("gl.sk.play"))}</span></button>`;
+    card.querySelectorAll(".cswhere").forEach((x) => arrowList(x, ".opt", (o) => o.click(), true));
+  }
+  card.querySelectorAll(".cswhere .opt").forEach((o) => (o.onclick = () => { if (!S.run) show(...(o.dataset.at ? [S.fight && o.dataset.at !== "0", +o.dataset.at] : [o.dataset.fight === "1", o.dataset.fight === "1" && !S.where ? 2 : S.where])); }));      // (no battle in a town)
+  const b = acts.firstChild, cast = async () => { if (S.run) return; b.classList.add("on"); await S.play(s); b.classList.remove("on"); };
+  b.onclick = place.onclick = cast;
+  place.classList.add("ftclick"); place.title = t("gl.sk.play");
+  show(...[[S.fight, S.where], [true, 2], [false, 1], [false, 0]].find((x) => works(...x)));
+  ftSized(place, S.size);
 }

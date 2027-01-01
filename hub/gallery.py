@@ -39,12 +39,12 @@ where `at` says, its CHR ROM as Dragon Warrior's four banks); what differs, belo
 has no shores, its Dragonlord's true form and its title screen are its own. Its names: Dragon Warrior's in the hub's language
 (the same game: the pack of nes/dq1, else the English of the player's Dragon Warrior ROM when it is there).
 """
-import base64, functools, gzip, io, json, re, struct
+import base64, collections, functools, gzip, io, json, queue, re, struct, threading, time, zlib
 
 from translation import sources
 from translation.pack import Pack, fields, pack_path
 
-from . import allies, encounters, gallery4, jukebox, tips
+from . import allies, encounters, gallery4, jukebox, maps4, tips
 
 GAMES = ("famicom/dq1", "nes/dq1")
 FPS = 60.0988                                            # the NES's frames a second (the durations are in frames)
@@ -341,6 +341,7 @@ DW_STATS, DW_STATS_AT = ("hp", "atk", "def", "gold", "exp"), (2, 0, 1, 7, 6)
 DW_BATTLE_TEXTS = {
     "str": "window.status.02", "agi": "window.status.03", "lv": "window.popup.01", "hp": "window.popup.02", "mp": "window.popup.03", "gold": "window.popup.04", "exp": "window.popup.05",
     "spell_names": ["spell.%02d" % i for i in range(10)],
+    "said": {"cast": "dialog.04.00", "none": "dialog.04.03", "never": "dialog.15.09", "hurt": "dialog.15.06", "asleep": "dialog.15.12", "stopped": "dialog.15.13"},      # (the spells': hub/web/casts.js)
     "items": [["item.17.1", "item.17.2"], ["item.19.1", "item.19.2"], ["item.25.1", "item.25.2"], ["item_b.02.1", "item_b.02.2"],
               ["item_b.00.1", "item_b.00.2"], ["item.26.1", "item.26.2"], ["item_b.01.1", "item_b.01.2"]]}
 DW_BATTLE_ITEMS = ("herb", "scale", "flute", "ring", "belt", "harp", "necklace")
@@ -1158,7 +1159,7 @@ def models(platform, game, lang="en-us"):
                 if m.get("name") in DQ_PLACES:
                     m["place"] = DQ_PLACES[m["name"]]
     if battle:
-        text = lambda v: [text(x) for x in v] if isinstance(v, list) else _text(words, v, english)
+        text = lambda v: [text(x) for x in v] if isinstance(v, list) else {k: text(x) for k, x in v.items()} if isinstance(v, dict) else _text(words, v, english)
         battle["texts"] = {k: text(v) for k, v in battle["texts"].items()}
     things = _named(json.loads(json.dumps(_dw_items(raw, battle["hero"]))), words, english) if raw and battle else []
     said = tips.listing(f"{platform}/{game}", lambda keys: {k: _name(words, [k + ".1", k + ".2"] if k.startswith("item") else [k], english) for k in keys})
@@ -1181,7 +1182,9 @@ def answer(name, platform, game, lang="en-us"):
 
 def view(key, name):
     """What the page plays on a battle's picture (hub/web/fights.js ftView), recorded the first time: a monster's actions ("12"), its change into its next form ("12.13"), those of a monster of a fight of
-    the story ("b5.1"), what the party does ("s7-1", a weapon's "w7-0", "c7-0", an item's "u7-2": gallery4.dq4_cast)."""
+    the story ("b5.1"), what the party does ("s7-1", a weapon's "w7-0", "c7-0", an item's "u7-2": gallery4.dq4_cast), out of a battle ("f203-1": dq4_out)."""
+    if name[0] == "f":
+        return gallery4.dq4_out(key, name)
     if name[0] in "swcu":
         return gallery4.dq4_cast(key, name)
     fight, n = re.fullmatch(r"(?:b(\d+)\.)?([\d.]+)", name).groups()
@@ -1194,10 +1197,61 @@ def views(key, lang):
     beasts = [m for m in data["models"] if m["kind"] in ("monsters", "forms")]
     chains = [m["forms"] for m in beasts if m.get("forms") and not m.get("looks") and not m.get("stances")]
     names = [*(m["n"] for m in beasts), *(f"{a}.{b}" for c in chains for a, b in zip(c, c[1:])),
+             *[f"f{s['n']}-0" for s in data["skills"] if s["sort"] == "away"][:1],      # (all of them at once)
              *(f"b{z['row']}.{i}" for z in data["groups"]["zones"] if len(z.get("line") or ()) > 1 for i in range(len(z["line"]))),
              *(f"{what}-{aim}" for what in (*(f"s{s['n']}" for s in data["skills"] if s["fight"]), *(how + str(n) for n, hard, use in data["arms"] for how, has in (("w", True), ("c", hard), ("u", use)) if has),
                                             *(f"u{n}" for n in data["things"])) for aim in {1: range(4), 2: (0, 2)}.get(allies.reach(key, what), (0,)))]
     return [n for n in dict.fromkeys(map(str, names)) if not gallery4.view_file(key, n.replace(".", "-")).is_file()]
+
+
+def record(key, lang, many=1, wait=None):
+    """Those of views() recorded, with what the draws may add to each (gallery4.dq4_cast), by `many` engines at once; wait(): called between two of them. -> how much is done, from 0 to 1, as it goes"""
+    todo, left, out, busy = collections.deque(views(key, lang)), threading.Lock(), queue.Queue(), set()
+    names = set(todo)
+
+    def work(n):
+        maps4.OWN.engine = maps4._Engine(key, n)
+        try:
+            while True:
+                with left:
+                    name = todo.popleft() if todo else None
+                    if name is None and not busy:
+                        return
+                    if name:
+                        busy.add(name)
+                if name is None:
+                    time.sleep(.05)                          # (one of the others may still add some)
+                    continue
+                try:
+                    if wait:
+                        wait()
+                    data = view(key, name)
+                    if data and name[0] in "swcu" and name.count("-") == 1:
+                        got = json.loads(zlib.decompress(data))
+                        more = [f"{name}-p{i}" for i in range(got["picks"] or 0)] or [f"{name}-a{i}" for i in range(1, 1 << len(got["adds"]))]
+                        with left:
+                            todo.extend(x for x in more if not gallery4.view_file(key, x).is_file())
+                            names.update(todo)
+                except Exception:                            # (this one: asked again by the page)
+                    pass
+                finally:
+                    with left:
+                        busy.discard(name)
+                    out.put(name)
+        finally:
+            maps4.OWN.engine.stop()
+            out.put(None)
+    if todo:
+        threads, done = [threading.Thread(target=work, args=(n + 1,), daemon=True) for n in range(many)], 0
+        for t in threads:
+            t.start()
+        while threads:
+            if out.get() is None:
+                threads.pop()
+            else:
+                done += 1
+                yield done / len(names)
+    gallery4.said(key, lang)
 
 
 def _read(platform, game):
@@ -1564,8 +1618,9 @@ def picture(platform, game, name):
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
         return maps4.file(key, name[3:])
+    if name.startswith("said."):
+        return json.dumps(gallery4.said(key, name[5:].removesuffix(".json")), ensure_ascii=False, separators=(",", ":")).encode(), "application/json"
     if name.startswith("view."):
-        import zlib
         data = view(key, name[5:].removesuffix(".json"))
         if data is None:
             raise LookupError(name)

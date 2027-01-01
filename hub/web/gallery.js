@@ -184,7 +184,10 @@ function glTabs() {
 // have Libre too: maps.js glFile), kept in this browser; the last one played by default ---
 const glLog = () => { const all = glLogs(), of = (id) => all.find((a) => a.id === id); return of(store("hub.gallery.journal." + GL.key)) || of(((GL.saves || {}).latest || [])[0]) || all[0] || null; };
 function glSource(id) {                                     // (one chosen, or Libre)
-  if (id === "free") GL.source = id; else { store("hub.gallery.journal." + GL.key, id); if (GL.kind === "maps" || GL.source !== "free") GL.source = null; }
+  if (id === "free") {                                        // (DQ IV, V, VI: at the end of its story, its world whole in the sight)
+    GL.source = id;
+    if (GL.data.maps4) { store(m4Kept("chapter"), m4Chapters().at(-1)); store(m4Kept("step"), ""); M4.free = null; }
+  } else { store("hub.gallery.journal." + GL.key, id); if (GL.kind === "maps" || GL.source !== "free") GL.source = null; }
   Object.assign(GL, { walkKey: null, opened: null, mapId: null }); M4.key = null;
 }
 // how it stands (hub/progress.py standing): asked once, again when it is saved; the parts that tell it wait for it (glCards)

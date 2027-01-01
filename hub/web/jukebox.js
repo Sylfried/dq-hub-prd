@@ -253,7 +253,7 @@ function jbControls(p) {
 function jbBind(p) {
   $(p + "-prev").onclick = () => jbStep(-1);
   $(p + "-next").onclick = () => jbStep(1);
-  $(p + "-play").onclick = () => (p === "jbm" && jbOwn() ? glMapToggle() : jbToggle());
+  $(p + "-play").onclick = () => (p === "jbm" && jbOffers() ? glMusicPlay() : jbToggle());
   $(p + "-mode").onclick = jbMode;
   $(p + "-speed").onclick = () => jbSpeedMenu($(p + "-speed"));
   $(p + "-mute").onclick = () => { JB.muted = !JB.muted; jbAudio(); jbShow(); };
@@ -392,13 +392,14 @@ function jbRows(fresh) {
 function jbShow() {
   const tr = JB.cur, sub = (tr && jbGame(JB.curKey).title) || "";        // (the mini player's: its game)
   const R = jbRegion(), own = jbOwnLoop(), len = jbLength(), m = JB.mode;
+  if (tr) store("hub.player.on", JB.playing || JB.wait ? "1" : "0");       // (whether what a part proposes plays by itself: maps.js glMusicOn)
   jbMini();
   for (const p of PLAYERS) {
     if (!$(p + "-play")) continue;
-    const mapOff = p === "jbm" && jbMapOff();                  // (the maps, none playing: the map's music to play)
+    const mapOff = p === "jbm" && jbOffers();                  // (none chosen: what the part shown proposes, to play)
     $(p + "-title").textContent = tr ? jbName(tr, JB.curKey) : mapOff ? glMapTrackName() : t("jb.pick");
     if (tr) $(p + "-title").dataset.own = jbOwnKey(tr, JB.curKey); else delete $(p + "-title").dataset.own;
-    if (p === "jbm") { $(p + "-sub").textContent = mapOff ? jbGame(GL.key).title || "" : sub; if (jbHeardOnly()) $(p + "-title").textContent = t("video.volume"); }
+    if (p === "jbm") $(p + "-sub").textContent = mapOff ? jbSub() : sub;
     const pp = $(p + "-play");
     pp.innerHTML = JB.wait ? JB_SPIN : JB.playing ? JB_ICON.pause : JB_ICON.play;
     pp.title = t(JB.wait ? "jb.loading" : JB.playing ? "video.pause" : "video.play"); pp.setAttribute("aria-label", pp.title); pp.dataset.hint = pp.title;
@@ -462,21 +463,62 @@ function jbProgress() {
   jbArm();
 }
 
-// The mini player, wherever the jukebox is not shown while a sound is chosen: a tab at the bottom right, which opens. Every setting of a music is there (2026-12-30, his rule).
-// On the maps, at the foot of their panel (maps.js glStage), and in the bestiary, under a monster's figures: always there, their music without previous and next, its play / pause on the tab too
-// (glMapToggle); none playing: the map's, the battle's music named. A question of a quiz that is heard: the volume alone.
-const jbOwn = () => (typeof GL === "undefined" ? null : GL.kind === "maps" ? document.querySelector("#gl-stage .mpbar") && $("gl-mapmusic") : GL.kind === "monsters" ? document.querySelector(".gisheet:not(.going) .jdock") : null);      // (where it goes there)
-const jbMapOff = () => !!jbOwn() && !JB.cur;
-const jbHeardOnly = () => typeof GL !== "undefined" && GL.kind === "quiz" && !JB.cur && !!GL.quiz && !GL.quiz.over && ["sound", "cast"].includes(GL.quiz.qs[GL.quiz.i].stage.kind);
+// The player, one everywhere (2027-01-01, his rule): in a game's sheet always, whatever its tab (the jukebox's own place has its own), on the other pages while a sound is chosen. A tab that opens; held, it
+// is moved anywhere around the sheet (never over its header nor the menu), kept there. What a part proposes (a map's music, a battle's: maps.js glMusic) takes the place of what plays; nothing chosen: what it proposes, named.
+const jbSheet = () => typeof GL !== "undefined" && APP.views[APP.current] === APP.views.gallery && !!GL.tracks && GL.tracks.key === GL.key && !!$("gl-grid");
+const jbOffers = () => !JB.cur && jbSheet();
+const JB_AT = { x: "right", y: "bottom", dx: 24, dy: 14 };     // (from the corner nearest to it, so that it opens towards the middle)
+const jbAt = () => { try { return { ...JB_AT, ...JSON.parse(store("hub.player.at")) }; } catch (e) { return JB_AT; } };
+// where it may go: the sheet under its header, the window's foot aside (the gamepad's buttons)
+function jbArea() {
+  const r = $("view").getBoundingClientRect(), grid = jbSheet() && $("gl-grid").getBoundingClientRect(), pad = $("app").dataset.pad ? 45 : 0;
+  return { left: Math.max(0, r.left), top: grid ? Math.min(grid.top, innerHeight / 2) : Math.max(0, r.top), right: Math.min(innerWidth, r.right), bottom: innerHeight - pad };
+}
+function jbPut(m, at = jbSheet() ? jbAt() : JB_AT) {
+  const A = jbArea(), w = m.offsetWidth, h = m.offsetHeight, most = (v, room) => Math.max(0, Math.min(v, room));
+  const dx = most(at.dx, A.right - A.left - w), dy = most(at.dy, A.bottom - A.top - h);
+  Object.assign(m.style, { left: at.x === "left" ? A.left + dx + "px" : "auto", right: at.x === "left" ? "auto" : innerWidth - A.right + dx + "px", top: at.y === "top" ? A.top + dy + "px" : "auto", bottom: at.y === "top" ? "auto" : innerHeight - A.bottom + dy + "px" });
+  document.documentElement.style.setProperty("--jroom", at.x === "right" && at.y === "bottom" && at.dy < 60 && !m.hidden ? m.firstChild.offsetHeight + at.dy + 10 + "px" : "0px");      // (at its first place: the lists under it end above it)
+}
+function jbMoves(m) {
+  const put = (x, y) => {                                     // (its corner on the page)
+    const A = jbArea(), w = m.offsetWidth, h = m.offsetHeight, left = x - A.left, top = y - A.top, right = A.right - x - w, bottom = A.bottom - y - h;
+    const at = { x: left < right ? "left" : "right", y: top < bottom ? "top" : "bottom", dx: Math.max(0, Math.round(Math.min(left, right))), dy: Math.max(0, Math.round(Math.min(top, bottom))) };
+    store("hub.player.at", JSON.stringify(at)); jbPut(m, at);
+  };
+  m.onpointerdown = (ev) => {
+    if (ev.button || ev.target.closest("input, a, .jmbox button")) return;
+    const r = m.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top, all = new AbortController(), on = (k, fn) => addEventListener(k, fn, { signal: all.signal });
+    on("dragstart", (e) => e.preventDefault());               // (the browser's own drag, of what was under it: it would take the pointer)
+    on("pointermove", (e) => {
+      if (!m.classList.contains("moving") && Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) < 5) return;
+      if (!m.classList.contains("moving")) { m.classList.add("moving"); m.setPointerCapture(ev.pointerId); }
+      put(e.clientX - dx, e.clientY - dy);
+    });
+    const end = () => {                                       // (moved: not pressed)
+      all.abort();
+      if (!m.classList.contains("moving")) return;
+      m.classList.remove("moving");
+      const no = (e) => { e.stopPropagation(); e.preventDefault(); };
+      addEventListener("click", no, true); setTimeout(() => removeEventListener("click", no, true));
+    };
+    on("pointerup", end); on("pointercancel", end);
+  };
+  m.onkeydown = (ev) => {                                     // (Shift and the arrows: moved by the keyboard)
+    const d = ev.shiftKey && { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key], r = d && m.getBoundingClientRect();
+    if (!d || ev.target.matches("input")) return;
+    ev.preventDefault(); ev.stopPropagation(); put(r.left + 40 * d[0], r.top + 40 * d[1]);
+  };
+}
+addEventListener("resize", () => { const m = $("jb-mini"); if (m && !m.hidden) jbPut(m); });
 function jbMini() {
   let m = $("jb-mini");
-  const dock = jbOwn(), map = !!dock, off = map && !JB.cur, heard = jbHeardOnly();
-  const show = (!!JB.cur || map || heard) && !jbOnPage();
+  const off = jbOffers(), show = (!!JB.cur || off) && !jbOnPage();
   if (!m && show) {
     const c = jbControls("jbm");
     m = document.createElement("div");
     m.className = "jmini"; m.id = "jb-mini";
-    m.innerHTML = `<div class="jmtab"><button type="button" class="btn icon ghost small jmtabplay" id="jbm-tabplay"></button><button type="button" class="jmtabopen" id="jbm-tab" title="${esc(t("jb.mini.open"))}">${EQ}${JB_SPIN}<span class="jmtabnames"><span class="jmtabname" id="jbm-tabname"></span><span class="jmtabsub muted small" id="jbm-tabsub"></span></span>${JB_ICON.up}</button></div>
+    m.innerHTML = `<div class="jmtab"><button type="button" class="btn icon ghost small jmtabplay" id="jbm-tabplay"></button><button type="button" class="jmtabopen" id="jbm-tab" title="${esc(t("jb.mini.open"))}"><span class="jmtabnames"><span class="jmtabname" id="jbm-tabname"></span><span class="jmtabsub muted small" id="jbm-tabsub"></span></span>${EQ}${JB_SPIN}${JB_ICON.up}</button></div>
       <section class="jmbox panel" aria-label="${esc(t("nav.jukebox"))}">
         <div class="jmhead">${EQ}<div class="jmnames"><span class="strong" id="jbm-title"></span><span class="muted small" id="jbm-sub"></span></div>
           <a class="btn icon ghost small" id="jbm-go" title="${esc(t("jb.goto"))}" aria-label="${esc(t("jb.goto"))}">${JB_ICON.go}</a>
@@ -486,34 +528,28 @@ function jbMini() {
         <div class="jmctl"><div class="jctl">${c.buttons}</div>${c.volume}</div>
       </section>`;
     $("app").appendChild(m);
-    jbBind("jbm");
+    jbBind("jbm"); jbMoves(m);
     $("jbm-tab").onclick = () => { JB.miniOpen = true; jbShow(); $("jbm-play").focus(); };
-    $("jbm-tabplay").onclick = () => $(jbHeardOnly() ? "jbm-mute" : "jbm-play").click();
+    $("jbm-tabplay").onclick = () => $("jbm-play").click();
     $("jbm-fold").onclick = () => { JB.miniOpen = false; jbMini(); $("jbm-tab").focus(); };
-    $("jbm-stop").onclick = jbStop;
+    $("jbm-stop").onclick = () => { store("hub.player.on", "0"); jbStop(); };
     return jbShow();                                               // (its buttons as the sound is: jbShow comes back here)
   }
   if (!m) return;
-  const at = dock || $("app");
-  if (m.parentNode !== at) at.append(m);
   m.hidden = !show;
   m.classList.toggle("open", JB.miniOpen);
-  m.classList.toggle("map", map); m.classList.toggle("heard", heard);
   m.classList.toggle("playing", JB.playing); m.classList.toggle("loading", JB.wait);
+  jbPut(m);
   if (!show) return;
   const tp = $("jbm-tabplay");
-  if (heard) {
-    $("jbm-tabname").textContent = t("video.volume");
-    tp.innerHTML = JB.muted ? JB_ICON.off : JB_ICON.on; tp.title = t(JB.muted ? "video.sound.on" : "video.sound.off"); tp.setAttribute("aria-label", tp.title);
-    return;
-  }
-  const name = off ? glMapTrackName() : jbName(JB.cur, JB.curKey);
-  $("jbm-tabname").textContent = name;
-  $("jbm-tabsub").textContent = off || (JB.curKey === GL.key && JB.cur.id === GL.music) ? t(GL.kind === "monsters" ? "gl.view.music" : "gl.music") : jbGame(JB.curKey).title || "";
+  $("jbm-tabname").textContent = off ? glMapTrackName() : jbName(JB.cur, JB.curKey);
+  $("jbm-tabsub").textContent = jbSub();
   tp.innerHTML = JB.playing ? JB_ICON.pause : JB_ICON.play;
   tp.title = t(JB.playing ? "video.pause" : "video.play"); tp.setAttribute("aria-label", tp.title);
-  if (!off) $("jbm-go").href = "#/library/" + JB.curKey + "/jukebox";
+  $("jbm-go").href = "#/library/" + (off ? GL.key : JB.curKey) + "/jukebox";
 }
+// (under its name: what it is there for, a map's, a battle's; else its game)
+const jbSub = () => (typeof GL !== "undefined" && GL.musicWant && (!JB.cur || (JB.curKey === GL.key && JB.cur.id === GL.musicWant)) ? t(GL.kind === "monsters" ? "gl.view.music" : "gl.music") : jbGame(JB.cur ? JB.curKey : GL.key).title || "");
 
 async function jbLoad(k) {
   if (k !== JB.key || JB.tracksLang !== LANG) { JB.key = k; JB.tracks = []; }      // (the titles are in the hub's language)

@@ -60,7 +60,7 @@ const GL_SITE_ICONS = { town: "M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5", castle
 const GL_SITE_HEADS = { town: "gl.site.towns", castle: "gl.site.towns", cave: "gl.site.caves", tower: "gl.site.caves", place: "gl.site.others" }, GL_TAKES = ["chest", "jar", "drawer", "ground", "other"], GL_CHEST = 12, GL_BRICK = 4;      // (Dragon Warrior's chest: its block)
 function glStage() {
   if (!$("gl-stage")) $("gl-grid").innerHTML = `<aside class="panel mpside" id="gl-side" aria-label="${esc(t("gl.maps.go"))}"><div class="mptop"></div>
-    <input type="search" class="inp" placeholder="${esc(t("gl.site.find"))}" aria-label="${esc(t("gl.site.find"))}" hidden><div class="mplist"></div><section class="mphold"></section><div id="gl-mapmusic"></div></aside><div class="panel mpstage" id="gl-stage"></div>`;
+    <input type="search" class="inp" placeholder="${esc(t("gl.site.find"))}" aria-label="${esc(t("gl.site.find"))}" hidden><div class="mplist"></div><section class="mphold"></section></aside><div class="panel mpstage" id="gl-stage"></div>`;
   return $("gl-stage");
 }
 // what several places hold together: {a kind of container: [those taken, all of them]}
@@ -239,11 +239,10 @@ function glMapsSide(m) {
   glMapSide({ menus: [[t("gl.site.adventure"), glFileMenu()], [t("mg.col.place"), glMapMenu(m)]], sites, here, go, at: on || (m && { name: glMapName(m), have: glHold(sites.map((s) => s.have)) }) });
   const side = $("gl-side"), sel = side.querySelector(".glmsel"), file = side.querySelector(".glsave");
   sel.onchange = () => go(sel.value);
-  if (file) file.onchange = () => {                          // (a journal: the world, whole in the sight; Libre: where the game starts)
+  if (file) file.onchange = () => {                          // (the world, whole in the sight)
     glSource(file.value);
-    const at = glFile() ? null : glMapOf(GL.data.maps.start.map);
-    GL.mapId = at ? at.id : GL.data.maps.groups[0].maps[0].id;
-    GL.mapWhole = !at; GL.mapView = null; glShowMap(true);
+    GL.mapId = GL.data.maps.groups[0].maps[0].id;
+    GL.mapWhole = true; GL.mapView = null; glShowMap(true);
   };
 }
 // nothing explored yet: the menus alone, and what to do
@@ -371,7 +370,7 @@ async function glSound(id, heard) {
 }
 // a jingle of the game: the map's music paused meanwhile, then on again (as the game does); done once it has ended
 async function glJingle(id) {
-  const ours = JB.playing && JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
+  const ours = JB.playing && glMusicMine();
   if (ours) jbPause();
   await glSound(id);
   if (ours && JB.cur && JB.cur.id === GL.music && !JB.playing) jbToggle();
@@ -392,46 +391,45 @@ function glGameFontReady() {
   if (!document.fonts) return Promise.resolve();
   return Promise.race([document.fonts.load(`8px "${glFamily()}"`, GL.key === "famicom/dq1" ? "Hあ" : undefined).catch(() => {}), new Promise((ok) => setTimeout(ok, 8000))]);
 }
-// A map's music: the game's, in the jukebox's player (its mini player, its volume), looping as
-// in the game; the same music from one map to the next goes on; on with the map bar's button (kept; off by default),
-// stopped when the maps are left; its own volume (an upright bar under the button, the pointer on
-// it; half by default, kept), times the jukebox's. GL.music: the one the gallery plays. (A battle
-// plays its own.)
-const glMusicKept = () => (GL.kind === "monsters" ? "hub.gallery.fightmusic" : "hub.gallery.mapmusic"), glMusicOn = () => store(glMusicKept()) === "1";      // (the bestiary's: its battles')
-const glMapVolume = () => { const v = parseFloat(store("hub.gallery.mapvolume")); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5; };
-// the map's music named (the mini player, the music off); played or paused from the mini player (no
-// button of its own on the map nor in the bestiary), paused: the next ones silent too
-function glMapToggle() {
-  const mine = JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
-  store(glMusicKept(), mine && JB.playing ? "0" : "1");
-  if (mine) jbToggle(); else glMusic(GL.musicWant);
-}
+// What a part proposes: a map's music, a battle's, in the one player (jukebox.js jbMini): it takes the place of what plays there and goes on from one place to the next that has the same; paused, or nothing
+// chosen: named, to play (glMusicPlay). A part that proposes none leaves what plays alone. GL.musicWant: what is proposed; GL.music: the one played for it.
+const glMusicOn = () => JB.playing || JB.wait || (!JB.cur && store("hub.player.on") === "1");
+const glMusicMine = () => !!JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
+const glMusicTracks = async (key = GL.key) => {
+  const [platform, game] = key.split("/");
+  if (!GL.tracks || GL.tracks.key !== key) GL.tracks = { key, lang: LANG, list: (await api("jukebox_tracks", { platform, game, lang: LANG })).tracks };
+  if (!JB.games.length) JB.games = await api("jukebox");      // (the player names the game)
+};
 const glMapTrackName = () => {
   const tr = GL.musicWant && GL.tracks && GL.tracks.key === GL.key && GL.tracks.list.find((x) => x.id === GL.musicWant);
-  return tr ? jbName(tr, GL.key) : t(GL.kind === "monsters" ? "gl.view.music" : "gl.music");
+  return tr ? jbName(tr, GL.key) : t("nav.jukebox");
 };
-async function glMusic(id) {
+const glMusics = (id) => GL.tracks.list.filter((x) => x.kind === "music" && (x.id === id || !GL.seen || GL.seen.musics.includes(x.n) || unlocked(GL.key, "jukebox") || glOwned("music." + x.n)));      // (those known, `id` too)
+// the player's button, nothing chosen: what is proposed, else the game's first music known
+function glMusicPlay() {
+  store("hub.player.on", "1");
+  const first = glMusics()[0];
+  if (GL.musicWant || first) glMusicGo(GL.musicWant || first.id);
+}
+async function glMusicGo(id) {
+  const key = GL.key;
+  try { await glMusicTracks(key); } catch (e) { return; }
+  const all = glMusics(id), i = all.findIndex((x) => x.id === id);
+  if (i < 0 || GL.key !== key || (GL.musicWant && GL.musicWant !== id)) return;
+  GL.music = id;
+  jbPlay(i, all, key);
+}
+function glMusic(id) {
   if (typeof JB === "undefined") return;
   GL.musicWant = id;
-  const mine = () => JB.cur && JB.curKey === GL.key && JB.cur.id === GL.music;
-  const key = GL.key, [platform, game] = key.split("/");
-  const tracks = async () => {
-    if (!GL.tracks || GL.tracks.key !== key) GL.tracks = { key, lang: LANG, list: (await api("jukebox_tracks", { platform, game, lang: LANG })).tracks };
-    if (!JB.games.length) JB.games = await api("jukebox");                      // (the mini player names the game)
-  };
-  if (!id || !glMusicOn()) {                    // (paused: the mini player names the map's music, to play)
-    if (mine()) jbStop();
-    GL.music = null; jbShow();
-    if (id) tracks().then(() => { if (GL.musicWant === id) jbShow(); }, () => {});
-    return;
-  }
-  if (JB.cur && JB.curKey === GL.key && JB.cur.id === id) { GL.music = id; return; }
-  try { await tracks(); } catch (e) { return; }
-  const tr = GL.tracks.list.find((x) => x.id === id);
-  if (!tr || GL.musicWant !== id || GL.key !== key || !glMusicOn()) return;
-  GL.music = id;
-  jbPlay(0, [{ ...tr, gain: (tr.gain || 1) * glMapVolume() }], key);
+  if (!id) return jbShow();
+  if (JB.cur && JB.curKey === GL.key && JB.cur.id === id) { GL.music = id; return jbShow(); }
+  if (glMusicOn()) return glMusicGo(id);
+  if (JB.cur) jbStop(); else jbShow();
+  glMusicTracks().then(() => { if (GL.musicWant === id) jbShow(); }, () => {});
 }
+// (the game stops its music there: a castle that takes off, a scene)
+function glHush() { GL.musicWant = null; if (glMusicMine()) { jbStop(); store("hub.player.on", "1"); } }
 
 // What lives on a map, as at the start of the game (hub/gallery.py): its characters stepping in
 // place as the game draws them (the two frames of their walk every 16 frames, all together; a guard on duty never), the
@@ -542,10 +540,26 @@ async function glShowMap(fresh, at, from) {
   glMaps(fresh, at, from);
 }
 
+// what is under the pointer lit in its own shape, in gold (the game's towns are white): what its blocks show but their background (the colour most of their edges have), or all of them when there is none
+function glShaped(b, map, { x, y, w = 1, h = 1 }) {
+  b.onpointerleave = () => b.querySelectorAll(".glshape").forEach((e) => e.remove());
+  b.onpointerenter = () => {
+    const from = map(), cv = Object.assign(document.createElement("canvas"), { className: "glshape", width: 16 * w, height: 16 * h }), g = cv.getContext("2d");
+    if (!from) return;
+    b.onpointerleave();
+    g.drawImage(from, -16 * (x + 1), -16 * (y + 1));
+    const all = g.getImageData(0, 0, cv.width, cv.height), px = new Uint32Array(all.data.buffer), many = new Map();
+    px.forEach((c, i) => { const a = i % cv.width, r = Math.floor(i / cv.width); if (!a || !r || a === cv.width - 1 || r === cv.height - 1) many.set(c, (many.get(c) || 0) + 1); });
+    const [back] = [...many].sort((p, q) => q[1] - p[1])[0], on = px.map((c) => (c === back ? 0 : 0x7352D0FF)), lit = on.filter((c) => c).length;
+    px.set(lit > px.length / 8 ? on : on.fill(0x4052D0FF)); g.putImageData(all, 0, 0);
+    b.prepend(cv);
+  };
+}
 function glMaps(fresh, at, from) {
   const box = glStage(), M = GL.data.maps, all = M.groups.flatMap((g) => g.maps), W = GL.walk;
   if (!glFile() && !glEnded()) { glMapsNone(box); return; }       // (no adventure, Libre not open yet)
   glGameState();
+  if (!GL.mapId && !glFile() && !W.shown) GL.mapWhole = true;  // (Libre, at first: the world, whole in the sight)
   let m = glMapOf(GL.mapId) || (W.shown && glMapOf(W.map)) || all[0];                  // (by default: the hero's map)
   if (!glExplored(m)) m = (W.shown && glMapOf(W.map) && glExplored(glMapOf(W.map)) ? glMapOf(W.map) : all.find(glExplored));
   if (!m) { glMapsNone(box); return; }
@@ -866,6 +880,7 @@ function glMaps(fresh, at, from) {
   };
   GL.mapGo = leave;                                         // (the list of the places at its left too)
   spots.forEach((s, i) => (s.onclick = () => leave(hots[i])));
+  [[spots, hots], [chestEls, chests], [doorEls, doors]].forEach(([els, of]) => els.forEach((b, i) => of[i].ring || glShaped(b, () => plane.querySelector(".glmapcv"), of[i])));
   box.onwheel = (ev) => {
     if (ev.target.closest(".mpbar, .mpkey")) return;
     const r = box.getBoundingClientRect();

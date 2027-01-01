@@ -4,11 +4,11 @@ fought for itself, nothing is saved, no adventure log is needed. Asked to the pr
 
   {view: a monster, stances: [the numbers whose actions it plays (its own by default)], changes: [[the form it changes from, the one it changes into]],
    sizes: {a texture m<n>: [its width, its height]}}
-  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds, troop: what it does with others of its kind alone: them]}], changes: [{to: the form, frames, sounds,
+  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds, said, troop: what it does with others of its kind alone: them]}], changes: [{to: the form, frames, sounds,
    musics: [[a frame, the music that begins then]]}]}
   {view: a monster, party: {kind: BLOW, SPELL or ITEM, n: a weapon (0: bare hands), an action or an item, aim: which of two groups of two of the monster, ally: for another one of the party alone, hard: a critical hit, adds: which of the
    additions drawn come (a bit each), pick: which of its outcomes, needs: DEAD, ILL: the others of the party}, sizes}
-  -> {cells, acts: [{frames, sounds}], troop, adds: [out of how many each addition comes once], picks: how many outcomes it has}
+  -> {cells, acts: [{frames, sounds, said}], troop, adds: [out of how many each addition comes once], picks: how many outcomes it has}
   {view: which of its monsters, fight: a row of the encounters, sizes}: a fight of the story as its script starts it, the actions of one of the monsters met together
   -> {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}
 
@@ -20,6 +20,8 @@ frames (none: nothing moves, its sounds alone): [[pieces, camera, fade, solids, 
 the screen when the camera is at rest, its opacity]] in the order they are drawn; one of its monsters as at rest is a single one: [-1 - which of them, how much larger, its feet: x, y, its opacity] (the page draws it at the
 moment of its own moves: none jumps when an action begins or ends); camera: the matrix the battle's scenery is seen with, by columns, none when it is the one at rest; fade: [r, g, b, opacity] over everything, or none.
 sounds: [[a frame, a sound effect's number]].
+said: what the game's message window says meanwhile: [[a frame, a message's number in the game's files, what its text is made of: [the calls of TextAPI::setMACRO*]]], [a frame] alone: the window closes (the text itself, in the
+language asked: core/map_state.py `said`).
 solids: the effects' 3D models (tornadoes, ice): [[which of the answer's `solids`, its color, its picture's placement: scale and offset, its corners on the screen: x, y...]]; the answer's: [{w, h, picture: RGBA rows from
 the top, in base64, uv: its corners in it, tri: its triangles' corners, in the order they are drawn}]."""
 import base64
@@ -53,6 +55,9 @@ LOOP, LOOP_MOST = 60, 600                                    # a monster's moves
 COMMANDS, ROUND, ROUND_END = 3, 4, 5                         # the battle's tasks: the commands asked for, a round played, its end
 BLOW, SPELL, ITEM = 0, 2, 3                                  # a command's kind
 DEAD, ILL = 'dead', 'ill'                                    # what the others of the party are in for an action to be of some use
+TEXTS = {'dq4': '_ZN7TextAPI'}                               # (whose functions make a message's text, DQ V's and VI's: ardq::TextAPI)
+MACRO = 0x14                                                 # what every setMACRO* goes on with, after its own first instructions: (slot, form, kind, value, letter, more)
+MEMBER = 0x5000000                                           # (a macro's kind: the name of one of the party)
 WEAK = 250                                                   # (of 1000 HP)
 ACTORS_AT_MOST, AFTER, LOOK, AGAIN, DRAWN_MOST = 16, 8, 30, 20, 3000   # (the steps kept after the last move, the last sound of a turn, one that left another monster there; how many times the same draw is given the same answer; how many are answered in a turn)
 INFO, MEMBERS = '_ZN6status14HaveStatusInfo', ('_ZNK6status11PartyStatus8getCountEv', '_ZN6status11PartyStatus8getCountEv')
@@ -120,6 +125,7 @@ class View:
         self.first, self.fight, self.actor = self.FIRST, None, 0          # (the monster alone in it; the fight's row, none: one monster alone; the monster that acts)
         self.models, self.solids = {}, {}; engine.fbx_clips = lambda no: {k: {'dur': c['dur'], 'wrap': c['wrap']} for k, c in (self.model(no).clips if self.model(no) else {}).items()}      # (the effects' 3D models; the engine is told when one is over)
         self.cells = {}; self.feet, self.scale, self.rest = np.zeros(2), 1.0, None      # (the screen's place of its feet, a pixel of its texture there, its scenery's camera: at rest)
+        self.said, self.macros, self.n = [], [], 0           # (the messages of what is recorded; what the next one is made of; the frame recorded)
         self.loops, self.who, self.over, self.kept = {}, {}, False, None                         # (what each monster shows at rest: {its number: {a mesh: its opacity}}; the monsters by the mesh each has; whether the turn played is over; the battle each is played from)
 
     def call(self, name, *args):
@@ -137,6 +143,7 @@ class View:
     def start(self, first, row=None, groups=None):
         """Against one monster alone, set up by the game itself (where it stands, how high it flies), groups of them ([(a monster, how many)]), or the fight of the story of a row."""
         e = self.e; c = e.core; self.first, self.fight = first, row
+        c.mem_w(c.export('_ZN6status8g_OptionE') + 5, b'\0')  # (OptionStatus.battleSpeed: a message waits as little as it can, as at the port's normal speed)
         self.call(self.catalog.SET_EVENT_FLAG, self.STEP); self.call(self.catalog.SET_EVENT_PARTY, self.STEP)
         stage, name = c.export(self.catalog.BATTLE_MAP[self.key][0]), c.scratch('battle map', 32)
         c.mem_w(name, SCENERY + b'\0'); self.call(self.catalog.BATTLE_MAP[self.key][1 if row is None else 2], stage, name)
@@ -264,6 +271,14 @@ class View:
 
         def can(v):                                          # (the place lends itself to it)
             if v.luck is not None: leave(1)
+
+        number = lambda i: struct.unpack('<i', struct.pack('<I', get(X[i]) & 0xffffffff))[0]      # noqa: E731
+        def says(v): v.said.append([v.n, number(0), [list(m) for m in v.macros]])
+        def closes(v):
+            if v.said and len(v.said[-1]) > 1: v.said.append([v.n])
+        text = TEXTS.get(self.key, '_ZN4ardq7TextAPI'); made = export(text + '9setMACRO0Eiiiii') + MACRO
+        for at, fn in ((made, lambda v: v.macros.append([number(i) for i in range(6)])), (export(text + '10resetMacroEv'), lambda v: v.macros.clear()), (export('_Z9ui_MsgAddib'), says), (export('_Z11ui_MsgClosev'), closes)):
+            c.uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, a, size, user, fn=fn: fn(e.viewer), None, at, at)
         for name, fn in (*((n, can) for n in c.elf.exports if PLACED.search(n)), (self.WORKS, works), (self.ACTOR + '5setupEv', begins), (self.ACTOR + self.PLAYS, others), (manager + '14getBattleActorEi', first),
                          (self.CHOOSE + self.SELECT, chosen), (next(n for n in RAND if export(n)), draws)):
             c.uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, at, size, user, fn=fn: fn(e.viewer), None, export(name), export(name))
@@ -301,8 +316,8 @@ class View:
             return n >= ended[0] + (LOOK if self.monster()[2] != number else 0)      # (another monster now: some time to see it)
         try: got = self.record(over, until is not None)
         finally: self.ours = self.luck = None
-        frames = got['frames']; moved = [n for n, f in enumerate(frames) if f != self.plain]; heard = [n for n, _ in got['sounds']]
-        frames = frames[:max(moved + heard, default=-1) + AFTER] if moved else []; return {'frames': frames, 'sounds': got['sounds']}      # (nothing seen: its sounds alone)
+        frames = got['frames']; moved = [n for n, f in enumerate(frames) if f != self.plain]; heard = [n for n, _ in got['sounds']]; said = self.said
+        frames = frames[:max(moved + heard + [n + 1 - AFTER for n, *_ in said], default=-1) + AFTER] if moved else []; return {'frames': frames, 'sounds': got['sounds'], 'said': said}      # (nothing seen: its sounds and its words alone)
 
     def six(self, monster):
         """[(an action, its kind)]: what it chooses from."""
@@ -330,7 +345,7 @@ class View:
                 got = self.play(who, begin, self.drawn_for())
                 if self.choice is not None: break
             if self.choice is None: self.refused.append(action)
-            elif got['frames'] or len(got['sounds']) > 1: acts.append({'of': monster, 'action': action, **got})
+            elif got['frames'] or len(got['sounds']) > 1 or got['said']: acts.append({'of': monster, 'action': action, **got})
         return acts
 
     def answer_party(self, kind, n, sizes, aim=0, ally=False, hard=False, adds=0, pick=None, needs=None):
@@ -454,9 +469,9 @@ class View:
 
     def record(self, stop, pass_=False):
         """The frames of what was just asked, until `stop`(how many) and nothing plays any more; pass_: the messages that wait for the player passed."""
-        e, frames, sounds = self.e, [], []; self.who = self.slots()
+        e, frames, sounds = self.e, [], []; self.who = self.slots(); self.said = []
         for n in range(LONGEST * (1 + pass_)):
-            k = ENGINE.A if pass_ and e.msg_visible and n % 10 == 0 else 0
+            k = ENGINE.A if pass_ and e.msg_visible and n % 10 == 0 else 0; self.n = n
             e.step(k, k)
             sounds += [[n, v] for t, v in e.state.sounds if t == 35 and v > 0 and 'assets/sound/SE%04d.akb' % v in e.core.fs.names]; e.state.sounds = []      # (one the game asks for and has not: silent)
             rows, scenery = self.pieces(); moves = [struct.unpack('<i', self.e.core.mem(self.monster(i)[0] + MONSTER_ANIM, 4))[0] if self.monster(i)[0] else 0 for i in range(len(self.troop))]

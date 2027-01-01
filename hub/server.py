@@ -152,6 +152,12 @@ class Api:
             for n in family:
                 self.idle()
                 quietly(gallery.slime, game, n)
+        def wait():
+            self.idle()
+            while games.playing():
+                time.sleep(2)
+        for key in gallery4.DQ456_GALLERY:                       # (what their battles play that the preparation has not recorded: a game added since, never beside one played)
+            quietly(lambda: [None for _ in gallery.record(key, mine, 2, wait)])
         for n in (4, 5, 6):
             quietly(prepare.rooms, n)
         with self.work:
@@ -167,12 +173,6 @@ class Api:
                         quietly(project.levels, k)
             with self.work:
                 quietly(self.workshop.check_counts, game, mine)
-        for key in gallery4.DQ456_GALLERY:                       # (all that their battles play, recorded once and for all: a long time, one at a time, between the page's calls, never beside a game)
-            for name in quietly(gallery.views, key, mine) or ():
-                self.idle()
-                while games.playing():
-                    time.sleep(2)
-                quietly(gallery.view, key, name)
 
     def _add_files(self, job, **args):
         out = library.add_files(job, **args)
