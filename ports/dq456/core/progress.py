@@ -38,6 +38,9 @@ from ports.dq456.persistence.write_dir import atomic_write
 
 FORMAT = 1
 FILE = 'progress.json'
+# a member's own statistics, its equipment left out, in HaveStatus: where each is, its size (strength, agility, resilience, wisdom, luck or style, HP and MP at most)
+STATISTICS = {'dq4': ((0x1c, 2), (0x20, 1), (0x1e, 2), (0x21, 1), (0x2a, 1), (0x24, 2), (0x28, 2)), 'dq5': ((0x28, 2), (0x34, 1), (0x2a, 2), (0x35, 1), (0x36, 1), (0x2e, 2), (0x32, 2)),
+              'dq6': ((0x28, 2), (0x38, 2), (0x2a, 2), (0x3a, 2), (0x3c, 2), (0x2e, 2), (0x34, 2))}
 CHECK_EVERY = 30
 G_PARTY, ORIGINAL, G_STORY, G_STAGE, G_GAME = ('_ZN6status7g_PartyE', '_ZN6status9PartyData15originalPlayer_E', '_ZN6status7g_StoryE',
                                               '_ZN6status7g_StageE', '_ZN6status6g_GameE')
@@ -93,6 +96,7 @@ class Progress:
         self.happened = self._no_facts()                          # what happened since the last check, whether the adventure had done it before or not
         self.explored, self.worlds, self._tile, self._worlds_changed = set(), {}, None, False      # the adventure's: its maps; world -> its tiles explored (a bit each)
         self.opened = {}                                          # the adventure's: map -> its objects opened or broken (their numbers), a container with nothing in it too (the game keeps the others alone)
+        self.seeds, self.seeds_since, self._stats = [], None, {}   # the adventure's: what its seeds gave (_seeds), noted from that play time on (none: not yet), the statistics at the last check
         self.times = {}                                           # the adventure's: fact -> when it first came (seconds since 1970); none for what was loaded with it (`priming`)
         self.changed = False
         self.steps = 0
@@ -133,6 +137,9 @@ class Progress:
         record_ = record if isinstance(record, dict) and not new else {}
         self.explored = set() if new else {m for m in record_["maps"] if isinstance(m, str)} if isinstance(record_.get("maps"), list) else set(self.maps)      # (kept before: all those seen)
         self.worlds, self._tile, self._worlds_changed = self._worlds_of(record_.get("worlds")), None, False
+        seeds = record_.get("seeds") if isinstance(record_.get("seeds"), list) else None
+        self.seeds, self._stats = [list(x) for x in seeds or () if isinstance(x, list) and len(x) == 4 and all(isinstance(v, (int, float)) for v in x)], {}
+        self.seeds_since = 0 if new else record_.get("seeds_since") if seeds is not None and isinstance(record_.get("seeds_since"), (int, float)) else None
         opened = record_.get("opened") if isinstance(record_.get("opened"), dict) else {}
         self.opened = {m: {i for i in v if isinstance(i, int)} for m, v in opened.items() if isinstance(v, list)}
         if new: return
@@ -143,7 +150,7 @@ class Progress:
 
     def loaded(self):
         """A savestate loaded: what it holds unlocks nothing."""
-        self._cursed = frozenset(); self.steps = CHECK_EVERY - 1          # (checked at the next step)
+        self._cursed = frozenset(); self._stats = {}; self.steps = CHECK_EVERY - 1          # (checked at the next step)
         if self.mine is not None and self.priming != 'untold': self.priming = 'held'
 
     def set_texts(self, language, texts):
@@ -156,8 +163,25 @@ class Progress:
         self.mine_changed = False
         record = {"facts": self._kept(self.mine), "done": sorted(self.done), "times": dict(self.times)}
         record.update(maps=sorted(self.explored), opened={m: sorted(v) for m, v in self.opened.items()}, worlds={str(n): base64.b64encode(zlib.compress(bytes(b))).decode() for n, b in self.worlds.items()})
+        if self.seeds_since is not None: record.update(seeds=self.seeds, seeds_since=self.seeds_since)
         self._worlds_changed = False
         return record
+
+    def _seeds(self, engine, members):
+        """The seeds eaten: a statistic higher out of a battle with the level unchanged, [the game's play time, the member, which of STATISTICS, by how much]; those of a later moment than now (an older save
+        taken again) forgotten. shortcut: an adventure kept in two logs that went each its own way shares one list, a list a log if he plays so."""
+        now = play_seconds(engine)
+        if now is None or engine.state.part == _part_battle(engine): return
+        if self.seeds_since is None: self.seeds_since = round(now); self.mine_changed = True
+        kept = [x for x in self.seeds if x[0] <= now + 1]
+        if len(kept) < len(self.seeds): self.seeds, self.mine_changed = kept, True
+        was, self._stats = self._stats, {}
+        for n, hs in members:
+            raw = bytes(engine.core.mem(hs, 0x40)); here = [int.from_bytes(raw[at:at + size], 'little') for at, size in STATISTICS[self.game]]; level = raw[engine.cheats.LEVEL]
+            self._stats[n] = (level, here)
+            if was.get(n, (None,))[0] != level: continue
+            for i, (a, b) in enumerate(zip(was[n][1], here)):
+                if b > a: self.seeds.append([round(now), n, i, b - a]); self.mine_changed = True
 
     def _worlds_of(self, kept):
         """The tiles of the worlds as kept in a file -> as kept here, what is not valid dropped."""
@@ -391,6 +415,7 @@ class Progress:
         for n in range(8 * SWITCHES_SIZE):
             if switches >> n & 1: self._fact("switches", n)
         members = self._members(engine)
+        if self.mine is not None and self.priming is None: self._seeds(engine, members)
         owned, cursed = set(), set()
         for n, hs in members:
             self._fact("joined", n); self._fact("joined", "%d@%d" % (n, chapter))
@@ -439,7 +464,7 @@ class Progress:
         at, slots = ACTIONS[self.game]; v = struct.unpack('<%dH' % (3 * slots), engine.core.mem(info + at, 6 * slots))
         known = {a or b for a, b in zip(v[::3], v[1::3])} - {0}
         for n in known: self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
-        who = 1 if member in self.A.HEROES else member
+        who = 1 if member in self.A.HEROES else getattr(self.A, 'row', int)(member)
         if who in getattr(self.A, 'KNOWN', ()):
             for n in known: self._event("knows.%d.%d" % (who, n))
 

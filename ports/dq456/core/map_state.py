@@ -306,8 +306,8 @@ class Worker:
         finally: self.engine = self.battle = self.fights = None                                     # (in the middle of a story of its own)
 
     def standing(self):
-        """How an adventure stands, its log loaded: {gold, party: [{n: a character's number, name, level (0: a guest, who grows no more), exp, now: [its HP, its MP], stats: [strength, agility, resilience, wisdom, luck
-        (DQ VI: style), HP and MP at most], worn, has: the items it wears, all it carries, knows: the actions it learnt, icon: DQ V's, VI's (its look at that moment), job, jobs: DQ VI's vocation (0: none) and [[the rank it reached in one, the
+        """How an adventure stands, its log loaded: {played: its play time (seconds), gold, party: [{n: a character's number, name, level (0: a guest, who grows no more), exp, now: [its HP, its MP], stats: [strength, agility, resilience, wisdom, luck
+        (DQ VI: style), HP and MP at most], shown: what its sheet in the menus says, its equipment and its vocation in it: [the five first of them, attack, defence], worn, has: the items it wears, all it carries, knows: the actions it learnt, icon: DQ V's, VI's (its look at that moment), job, jobs: DQ VI's vocation (0: none) and [[the rank it reached in one, the
         battles won in it]]}], waits: the same of those who joined it but are not with it (DQ V, VI), bag: {item: how many}, book: {monster: [times beaten, times its item was obtained]}}"""
         from ports.dq456.core import challenges_v2 as C2, progress as P1, progress_v2 as P2
         from ports.dq456.debug.book import DQ4_MONSTERS, ENTRY, PAGES
@@ -323,6 +323,7 @@ class Worker:
             else: at, many = P1.ACTIONS[key]; v = struct.unpack('<%dH' % (3 * many), c.mem(info + at, 6 * many)); knows = sorted({a or b for a, b in zip(v[::3], v[1::3])} - {0})
             out = {'n': n, 'name': ch.name(n), 'level': 0 if ch.guest(n) else c.mem(hs + ch.LEVEL, 1)[0], 'exp': struct.unpack('<I', c.mem(hs + 8, 4))[0], 'now': [get('getHp', hs), get('getMp', hs)],
                    'stats': [get(k, hs) for k in ('getAttack', 'getAgility', 'getDefence', 'getWisdom', last, 'getHpMax', 'getMpMax')],
+                   'shown': [c.call(X('_ZN6status14HaveStatusInfo%d%sEi' % (len(k), k)), info, 0, label=k) & 0xffff for k in ('getStrength', 'getAgility', 'getProtection', 'getWisdom', last, 'getAttack', 'getDefence')],
                    'worn': [i for i in c.mem(info + P1.WORN, WORN4) if i] if old else [i for i, _, w in has if w], 'has': [i for i, _, _ in has], 'knows': knows}
             if not old: out['icon'] = get('getIconIndex', hs)
             if key == 'dq6':
@@ -342,7 +343,7 @@ class Worker:
         br = X(P1.RESULT); pages = range(PAGES[key])
         monster = (lambda p: struct.unpack('<H', c.mem(br + DQ4_MONSTERS + 2 * p, 2))[0]) if old else (lambda p: c.call(X(P2.PAGE_MONSTER), br, p, label='getMonsterIndex') & 0xffffffff)
         counts = {p: struct.unpack('<2H', c.mem(br + ENTRY * p, 4)) for p in pages}
-        return {'gold': struct.unpack('<I', c.mem(party + (P1.GOLD if old else ch.GOLD), 4))[0], 'party': [one(n, hs) for n, hs in members], 'waits': [away(n) for n in waits],
+        return {'played': P1.play_seconds(self.engine), 'gold': struct.unpack('<I', c.mem(party + (P1.GOLD if old else ch.GOLD), 4))[0], 'party': [one(n, hs) for n, hs in members], 'waits': [away(n) for n in waits],
                 'bag': {str(i): n for i, n, _ in slots(party + (P1.BAG if old else ch.SACK))}, 'book': {str(monster(p)): list(v) for p, v in counts.items() if any(v)}}
 
     def members(self):

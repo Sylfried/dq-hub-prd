@@ -13,8 +13,8 @@ STORAGE = {"mobile/dq5": 999, "mobile/dq6": 9999}             # (the number of t
 # (ShopList::getDataIndex: 64 rows a town, a price and an item; the inn's first row: the price of a night, a person)
 SERVICES = {1: ("inn", 0), 2: ("save", None), 3: ("arms", 2), 4: ("armour", 8), 5: ("tools", 14), 6: ("general", 20), 7: ("prizes", 26), 8: ("inn", 32), 9: ("save", None),
             10: ("arms", 34), 11: ("armour", 40), 14: ("prizes", 58), 15: ("medals", None), 16: ("bank", None), 17: ("coins", None)}
-OWN_SERVICES = {"mobile/dq5": {12: ("general", 52), 13: ("tools", 46), 22: ("keeper", None), 23: ("party", None)},
-                "mobile/dq6": {12: ("tools", 46), 13: ("general", 52), 19: ("party", None), 20: ("naming", None), 22: ("smith", None), 23: ("abbey", None)}}
+OWN_SERVICES = {"mobile/dq5": {12: ("general", 52), 13: ("tools", 46), 22: ("keeper", None), 23: ("party", None), 24: ("tombola", None), 25: ("museum", None), 26: ("museum", None)},
+                "mobile/dq6": {12: ("tools", 46), 13: ("general", 52), 19: ("party", None), 20: ("naming", None), 21: ("jobhelp", None), 22: ("smith", None), 23: ("abbey", None), 24: ("mastery", None)}}
 SLOTS = 6
 COIN = 20                                                     # (a casino's coin: MaterielMenu_COINSALEROOM_ROOT::menuSetup)
 SECTIONS = {"mobile/dq5": (("shop_index_1", "shop_data_1"), ("shop_Index_2", "shop_data_2"), ("shop_index_3", "shop_data_3")), "mobile/dq6": (("shop_index", "shop_data"),)}

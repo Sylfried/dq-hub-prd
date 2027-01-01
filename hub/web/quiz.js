@@ -247,7 +247,7 @@ function glQuiz(fresh) {
   box.style.backgroundImage = "";
   const Q = GL.quiz && GL.quiz.key === GL.key ? GL.quiz : null;
   if (Q && !Q.over) glQuizAsk(box, Q); else glQuizHome(box, Q);
-  jbMini();                                                   // (the volume of what is heard)
+  jbShow();                                                   // (the volume of what is heard)
   if (fresh) box.scrollTop = 0;
 }
 // The quizzes' page: their list, the one chosen (what it asks about, its options), then its best scores and how a set is scored

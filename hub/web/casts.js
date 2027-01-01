@@ -175,7 +175,6 @@ async function csTravel(to, at) {
 const csKind = (s) => (CS_SPELLS[GL.key] || {})[s.n];
 const CS_FIRST = { zoom: 0, evac: 1, night: 2, whistle: 1 };   // (where it is seen at first: where it does something; the others: where the one before was)
 const csSheetOf = (s) => (alOf(((s.by || [])[0] || [1])[0]) || GL.data.allies[0]).sheet;
-const csRead = () => new Promise((r) => setTimeout(r, 1300));  // (a message's time on the screen)
 // the open ground nearest to a map's way in: away from its walls, its ways out and its people (none: the best there is)
 function csGround(S, from, people) {
   const quiet = { ...S, acts: [] }, outs = S.stage.exits.map((e) => (e.flat ? { x: e.mid[0], z: e.mid[2] } : m4Before(S, e))), far = (list, p) => Math.min(...list.map((o) => Math.hypot(o.x - p.x, o.z - p.z)), 9);
@@ -220,7 +219,7 @@ async function csShow(box, where, sheet) {
     const kind = csKind(s), ok = () => M4.run === run && box.isConnected, view = await ftView(`f${s.n}-${where}`), act = view && view.acts[0], words = act ? act.words.map(([, text]) => text) : [], does = words.length < 2;
     const back = async () => { await csWait(36); await csDark(box, true); if (ok()) now = all[0]; await csDark(box, false); };
     (act ? act.sounds : []).forEach(([, n]) => glSound(ftSound(n)));
-    for (const text of words) if (ok()) { ftSay(box, text); await csRead(); }
+    for (const text of words) if (ok()) { ftSay(box, text); await ftPass(box); }
     ftSay(box, null);
     if (!ok() || !does) return;
     if (kind === "zoom") {
@@ -259,7 +258,9 @@ function csSheet(place, card, s) {
   };
   if (!bar.childElementCount) { bar.innerHTML = [0, 1, 2].map((n) => `<button type="button" role="radio" class="opt" data-at="${n}">${esc(t(n === 2 ? "gl.map4.world" : "gl.sk.at." + n))}</button>`).join(""); arrowList(bar, ".opt", (x) => x.click(), true); }
   if (!acts.childElementCount) acts.innerHTML = `<button type="button" class="btn ftact">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(t("gl.sk.play"))}</span></button>`;
+  if (acts.childElementCount < 2) ftHand(acts);
   const b = acts.firstChild, cast = async () => {
+    if (place.ftpass) return place.ftpass();
     if (b.classList.contains("on") || place.cs.busy) return;
     b.classList.add("on"); place.cs.busy = true;
     const now = place.cs, play = await now.play;
@@ -273,9 +274,9 @@ function csSheet(place, card, s) {
   ftSized(place, () => show(place.cs.where));
 }
 
-// --- Dragon Warrior's, Dragon Quest's, as their program plays them (DoCastSpell, CheckMP, the battle's: docs/research.md): the console's screen whole, its map around, its messages under; in a battle or not,
+// --- Dragon Warrior's, Dragon Quest's, as their program plays them (DoCastSpell, CheckMP, the battle's: docs/research.md): the console's screen whole, its messages under: the map around the hero, or a battle alone, as large;
 // in a town, a cave (dark around the hero) or on the world ---
-const NS = { at: [["brecconary", [7, 15]], ["mountain_cave1", [2, 7]], ["world", [46, 45]]], out: [29, 57], home: [42, 43], fight: [80, 32], letter: 2, read: 80, sound: { cast: "SE18", hit: "SE08", light: "SE19", wing: "SE02", out: "SE03" } };
+const NS = { at: [["brecconary", [7, 15]], ["mountain_cave1", [2, 7]], ["world", [46, 41]]], out: [29, 57], home: [42, 43], rows: 4, letter: 2, read: 80, sound: { cast: "SE18", hit: "SE08", light: "SE19", wing: "SE02", out: "SE03" } };
 const nsRoll = ([a, b]) => a + Math.floor(Math.random() * (b - a + 1));
 // what it does there -> [how it ends, the message said after the cast's, if any] (GL.data.battle.texts.said: hub/gallery.py DW_BATTLE_TEXTS); "never": refused before it is cast
 function nsDoes(n, fight, where) {
@@ -286,15 +287,22 @@ function nsDoes(n, fight, where) {
 function nsScene(place, foe) {
   const B = GL.data.battle, L = glMsgLayout(), d = devicePixelRatio || 1, S = { fight: true, where: 2, run: null, lines: [], light: 0 }, cv = document.createElement("canvas"), g = cv.getContext("2d");
   let back, k = 1;
+  const wide = () => (S.fight ? 2 * B.outside.w : L.screen[0] * 8);      // (a battle's picture: two pixels of the screen's a pixel)
   const draw = (shown, behind = back) => {
-    if (S.lines.length) g.drawImage(glMsgDraw(S.lines, true, shown, k, behind), 0, 0);
+    if (S.fight) {
+      g.imageSmoothingEnabled = false; g.drawImage(behind, 0, 0, cv.width, cv.height);
+      if (S.lines.length) {                                    // (its window on four lines alone: the enemy stays in sight)
+        const m = glMsgDraw(S.lines, false, shown, k), x = (cv.width - m.width) >> 1, edge = 8 * k, high = edge + 8 * NS.rows * k, y = cv.height - high - 2 * edge;
+        g.drawImage(m, 0, 0, m.width, high, x, y, m.width, high); g.drawImage(m, 0, m.height - edge, m.width, edge, x, y + high, m.width, edge);
+      }
+    } else if (S.lines.length) g.drawImage(glMsgDraw(S.lines, true, shown, k, behind), 0, 0);
     else { g.imageSmoothingEnabled = false; g.drawImage(behind, 0, -GL_MSG_CROP * k, behind.width * k, behind.height * k); }
   };
-  // the screen behind the messages: the map around the hero, black beyond what lights a cave, the battle's window over it (pal: the enemy's colours, 1 as it is hurt)
+  // the screen behind the messages: a battle (pal: the enemy's colours, 1 as it is hurt), else the map around the hero, black beyond what lights a cave
   const behind = (pal = 0) => {
+    if (S.fight) { const sc = B[S.where === 1 ? "dungeon" : "outside"], b = Object.assign(document.createElement("canvas"), { width: sc.w, height: sc.h }); glPaintBattle(b.getContext("2d"), sc, { ...foe, frames: [{ ...foe.frames[0], pal }] }); return b; }
     const c = glMsgBack(S.map, { at: S.at, dir: "down" }).cv, x = c.getContext("2d"), r = 16 * S.light;
     if (S.map === NS.at[1][0]) { const lit = x.getImageData(128 - r, 112 - r, 16 + 2 * r, 16 + 2 * r); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height); x.putImageData(lit, 128 - r, 112 - r); }
-    if (S.fight) { const sc = B[S.where === 1 ? "dungeon" : "outside"], b = Object.assign(document.createElement("canvas"), { width: sc.w, height: sc.h }); glPaintBattle(b.getContext("2d"), sc, { ...foe, frames: [{ ...foe.frames[0], pal }] }); x.drawImage(b, ...NS.fight); }
     return c;
   };
   const grey = () => {
@@ -303,25 +311,26 @@ function nsScene(place, foe) {
     x.putImageData(img, 0, 0);
     return c;
   };
-  S.reset = () => { [S.map, S.at] = NS.at[S.where]; S.light = 0; S.lines = []; back = behind(); draw(); };
+  S.reset = () => { [S.map, S.at] = NS.at[S.where]; S.light = 0; S.lines = []; back = behind(); S.size(); };
   S.set = (fight, where) => { S.run = null; S.fight = fight; S.where = where; S.reset(); };
   S.size = () => {
-    const room = place.closest(".gisheet"), w = L.screen[0] * 8, h = L.screen[1] * 8 - 2 * GL_MSG_CROP, near = glSnap(Math.min((room.clientWidth - 270) / w, ($("gl-grid").clientHeight - 142) / h));
+    const room = place.closest(".gisheet"), w = wide(), h = L.screen[1] * 8 - 2 * GL_MSG_CROP, near = glSnap(Math.min((room.clientWidth - 270) / w, ($("gl-grid").clientHeight - 142) / h));
     k = Math.max(1, Math.round(near * d)); cv.width = w * k; cv.height = h * k;
     place.style.width = cv.style.width = w * near + "px"; place.style.height = cv.style.height = h * near + "px";
     if (back) draw();
   };
   S.play = async (s) => {
     const run = (S.run = {}), ok = () => S.run === run && cv.isConnected, wait = (n) => (noMotion() ? null : new Promise((r) => setTimeout(r, n * 1000 / 60))), [does, then] = nsDoes(s.n, S.fight, S.where), said = B.texts.said;
-    const amount = nsRoll(s.hits), values = { blank: "", hero: L.font && !alMine(alOf(1)).length ? "ゆうしゃ" : alCalled(alOf(1)), spell: s.name, enemy: foe.name, amount, points: amount === 1 ? " Point" : " Points" };
+    const amount = nsRoll(s.hits), values = { blank: "", hero: L.font && alCalled(alOf(1)) === alKind(alOf(1)) ? "ゆうしゃ" : alCalled(alOf(1)), spell: s.name, enemy: foe.name, amount, points: amount === 1 ? " Point" : " Points" };
     const say = async (key) => {
       const more = glMsgPages(said[key].replace(/\{(\w+)\}/g, (all, x) => values[x] ?? "")).flat(), count = (lines) => lines.reduce((n, l) => n + l.length, 0);
-      S.lines = [...S.lines, ...more].slice(-L.rows);
+      S.lines = [...S.lines, ...more].slice(S.fight ? -NS.rows / (L.line || 1) : -L.rows);
       for (let n = count(S.lines) - count(more); n < count(S.lines) && ok() && !noMotion(); n++) { draw(n); await wait(NS.letter); }
       if (ok()) draw();
     };
     const go = async (at, sound) => { await csDark(place, true, 16); glSound(sound); if (!ok()) return; [S.map, S.at] = ["world", at]; S.lines = []; back = behind(); draw(); await wait(20); await csDark(place, false, 16); await wait(NS.read); };
     await say(does === "never" ? "never" : "cast");
+    if (ok() && ftByHand(place) && (does !== "never" && (does || then))) await ftPass(place);
     if (ok() && does !== "never") {
       glSound(NS.sound.cast);
       const dull = grey();                                     // (BWScreenFlash: eight times two frames as it is, three in greys)
@@ -333,7 +342,7 @@ function nsScene(place, foe) {
       if (ok() && does === "home") await go(NS.home, NS.sound.wing);
       if (ok() && then) await say(then);
     }
-    if (ok()) await new Promise((r) => setTimeout(r, NS.read * 1000 / 60));
+    if (ok()) await ftPass(place, NS.read * 1000 / 60);
     if (ok()) { S.run = null; S.reset(); }
   };
   place.replaceChildren(cv);
@@ -348,10 +357,11 @@ function csNesSheet(place, card, s, foe) {
     bar.insertAdjacentHTML("beforebegin", `<div class="opts cswhere" role="radiogroup" aria-label="${esc(t("dw.at.battle"))}">${one("fight", 1, t("dw.at.battle"))}${one("fight", 0, t("gl.sk.away"))}</div>`);
     bar.innerHTML = [0, 1, 2].map((n) => one("at", n, t(n === 2 ? "gl.map4.world" : "gl.sk.at." + n))).join("");
     acts.innerHTML = `<button type="button" class="btn ftact">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(t("gl.sk.play"))}</span></button>`;
+    ftHand(acts);
     card.querySelectorAll(".cswhere").forEach((x) => arrowList(x, ".opt", (o) => o.click(), true));
   }
   card.querySelectorAll(".cswhere .opt").forEach((o) => (o.onclick = () => { if (!S.run) show(...(o.dataset.at ? [S.fight && o.dataset.at !== "0", +o.dataset.at] : [o.dataset.fight === "1", o.dataset.fight === "1" && !S.where ? 2 : S.where])); }));      // (no battle in a town)
-  const b = acts.firstChild, cast = async () => { if (S.run) return; b.classList.add("on"); await S.play(s); b.classList.remove("on"); };
+  const b = acts.firstChild, cast = async () => { if (place.ftpass) return place.ftpass(); if (S.run) return; b.classList.add("on"); await S.play(s); b.classList.remove("on"); };
   b.onclick = place.onclick = cast;
   place.classList.add("ftclick"); place.title = t("gl.sk.play");
   show(...[[S.fight, S.where], [true, 2], [false, 1], [false, 0]].find((x) => works(...x)));

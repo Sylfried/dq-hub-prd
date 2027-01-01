@@ -391,6 +391,14 @@ def _own(key, kind):
     of = rest[0] if rest else None
     if key not in gallery4.DQ456_GALLERY:
         return None
+    if what == "level_of" and len(rest) > 1:                   # (a companion's own: a monster as it fights, large)
+        m = next(m for m in allies.members(key) if m["n"] == allies.member(key, of[0] if isinstance(of, tuple) else of))
+        if m["monster"]:
+            return f"m{m['monster']}"
+        of = m["n"]
+        what = "joined"
+    if what in ("event", "events") and re.match(r"(knows|jobs)\.\d", of):
+        of, what = int(of.split(".")[1]), "joined"
     if what == "beaten":
         return f"m{of}"
     if what in ("owned", "owned_any"):
@@ -700,7 +708,7 @@ def draw(game, line, look=("shield", "blue", "rays", "silver", ())):
 # each section's medal: its shape, its colour, its pattern
 SECTIONS = {"chapter_1": ("shield", "pink", "rays"), "chapter_2": ("shield", "violet", "chevron"), "chapter_3": ("shield", "orange", "checks"), "chapter_4": ("shield", "teal", "waves"), "chapter_5": ("shield", "green", "rays"),
             "chapter_6": ("shield", "night", "lozenges"), "story": ("shield", "blue", "rays"), "town": ("arch", "green", "bricks"), "casino": ("token", "violet", "checks"), "games": ("token", "violet", "checks"),
-            "jobs": ("shield", "teal", "quarters"), "battles": ("hex", "red", "rays"), "levels": ("star", "sky", "fine"), "collection": ("round", "gold", "fine"), "feats": ("octagon", "blue", "lozenges"),
+            "jobs": ("shield", "teal", "quarters"), "battles": ("hex", "red", "rays"), "levels": ("star", "sky", "fine"), "companions": ("star", "green", "rays"), "collection": ("round", "gold", "fine"), "feats": ("octagon", "blue", "lozenges"),
             "difficulty": ("hex", "blood", "flames"), "challenges": ("pennon", "ash", "bend"), "randomizer": ("diamond", "violet", "checks")}
 WORTH = ((5, "bronze"), (15, "silver"), (30, "gold"), (1000, "royal"))      # (points: a metal)
 ROMAN = ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
@@ -716,7 +724,10 @@ def _look(key, section, name, points, kind):
     elif kind[0] == "chapter":
         more += ["+laurel", "+ribbon:" + ROMAN[kind[1] - 1]]
     elif kind[0] in ("level", "level_of"):
-        more += ["+ribbon:" + str(kind[1] if kind[0] == "level" else 99)]
+        more += ["+ribbon:" + str(kind[1] if kind[0] == "level" else kind[2] if len(kind) > 2 else 99)]
+    elif section == "companions":
+        shape, colour, pattern = ("arch", "violet", "lozenges") if kind[0] == "events" else ("shield", "teal", "quarters")
+        more += ["+sparks"] if kind[0] == "events" else ["+laurel", "+crown"]
     elif kind[0].startswith("owned") and shape == "shield":
         more += ["+sparks"]
     elif kind[0] in ("count", "events") and points >= 30:

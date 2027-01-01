@@ -1,12 +1,11 @@
-// The jukebox (a tab of the library: #/library/<platform>/<game>/jukebox; gallery.js): the music and sounds of a game, read from the player's own files
+// The jukebox (a tab of each game: #/library/<platform>/<game>/jukebox, gallery.js; every game's, those heard: #/jukebox, below): the music and sounds of a game, read from the player's own files
 // (hub/jukebox.py), by kind (music, jingles and fanfares, ambiences, sound effects), played as in the game: with their
-// loop, at the volume the game gives them. The sound goes on from page to page: elsewhere, a mini player at the bottom
-// right (a tab that opens); while it plays, the videos have no sound, and giving a video its sound pauses it.
+// loop, at the volume the game gives them. The sound goes on from page to page, its player in the menu on the left (jbMini); while it plays, the videos have no sound, and giving a video its sound pauses it.
 "use strict";
 
 const JB = { games: [], key: null, kind: "music", tracks: [], loading: 0, wait: false, rate: 1,
              ctx: null, master: null, own: null, src: null, fade: null, buf: null, cur: null, curKey: null, queue: [], started: 0, base: 0, playing: false,
-             cache: new Map(), coming: new Map(), raf: 0, vol: +(store("hub.jukebox.volume") ?? 1), muted: false, miniOpen: false };
+             cache: new Map(), coming: new Map(), raf: 0, vol: +(store("hub.jukebox.volume") ?? 1), muted: false, every: false, bonus: null };      // (every: the page of every game's shown)
 const KINDS = ["music", "jingles", "ambience", "effects"];
 const CACHE_SECONDS = 600;                                 // decoded sounds kept (their total length), the last ones played
 const PLAYERS = ["jb", "jbm"];                             // the page's player and the mini player: the same buttons (ids jb-..., jbm-...)
@@ -220,16 +219,16 @@ function jbTick() {
 // --- the tab: the game's sounds by kind, all of them on one page, the record beside them, the player under them ---
 const jbList = () => JB.tracks.filter((x) => x.kind === JB.kind && jbHeard(x));
 // What was heard playing (hub/progress.py): the others, a row without a name and without a sound; all of them when the jukebox is shown whole.
-const jbAll = () => !JB.seen || unlocked(JB.key, "jukebox") || (GL.key === JB.key && glOfficial("jukebox"));
+const jbGiven = () => !!JB.bonus && (!!(JB.bonus.official || {}).jukebox || (JB.bonus.opened || []).includes("jukebox")), jbAll = () => !JB.seen || unlocked(JB.key, "jukebox") || jbGiven();
 const jbSeenId = (x) => (x.id.startsWith("BGM") ? ["musics", x.n] : ["sounds", x.n + seenSoundBase(JB.seen)]);
 // (heard in the game, not played in the hub yet: new)
 const jbNew = (x) => { const [k, n] = jbSeenId(x); return !!(JB.seen && JB.viewed && JB.seen[k].includes(n) && !JB.viewed[k].includes(n)); };
 // (or shown by hand: its key, music.<n> or sound.<n>)
 const jbBonus = (x) => (x.id.startsWith("BGM") ? "music." : "sound.") + x.n;
 const jbPlayed = (x) => !!JB.seen && (x.id.startsWith("BGM") ? JB.seen.musics.includes(x.n) : JB.seen.sounds.includes(x.n + seenSoundBase(JB.seen)));
-const jbHeard = (x) => jbAll() || jbPlayed(x) || (GL.key === JB.key && !!GL.bonus && glOwned(jbBonus(x)));
+const jbHeard = (x) => jbAll() || jbPlayed(x) || unlocked(JB.key, jbBonus(x));
 // (there only because the tab was unlocked by hand: it comes in, and goes out when hidden again; bonus.js glCame)
-const jbByHand = (x) => !!JB.seen && GL.key === JB.key && glByHand("jukebox", jbPlayed(x), jbBonus(x));
+const jbByHand = (x) => !!JB.seen && !JB.every && GL.key === JB.key && glByHand("jukebox", jbPlayed(x), jbBonus(x));
 const jbCame = (x) => (GL.key === JB.key && glCame(jbBonus(x), jbByHand(x)) ? " glreveal" : "");
 
 // The buttons of a player (the page's: "jb"; the mini player's: "jbm"): previous, play or pause, next, where the sound
@@ -253,7 +252,7 @@ function jbControls(p) {
 function jbBind(p) {
   $(p + "-prev").onclick = () => jbStep(-1);
   $(p + "-next").onclick = () => jbStep(1);
-  $(p + "-play").onclick = () => (p === "jbm" && jbOffers() ? glMusicPlay() : jbToggle());
+  $(p + "-play").onclick = () => (p !== "jbm" || JB.cur ? jbToggle() : jbOffers() ? glMusicPlay() : jbGoTo());
   $(p + "-mode").onclick = jbMode;
   $(p + "-speed").onclick = () => jbSpeedMenu($(p + "-speed"));
   $(p + "-mute").onclick = () => { JB.muted = !JB.muted; jbAudio(); jbShow(); };
@@ -267,7 +266,8 @@ function jbBind(p) {
 
 // The jukebox in its place (gallery.js)
 const jbOnPage = () => !!document.getElementById("jb-list");
-function jbMount(box, k) {
+function jbMount(box, k, every = false) {
+  JB.every = every;
   const c = jbControls("jb");
   box.innerHTML = `<div class="jbody"><div class="jlist" id="jb-list"></div>
     <div class="jvinyl" id="jb-vinyl" aria-hidden="true"><div class="jdeck"><div class="jdiscw" title="${esc(t("jb.scratch"))}"><div class="jdisc"><div class="jlabel"></div></div></div>${JB_ARM_SVG}</div><div class="jvtitle strong"></div><div class="jvsub muted small"></div></div></div>
@@ -357,7 +357,7 @@ function jbRows(fresh) {
   const on = JB.cur && JB.curKey === JB.key ? JB.cur.id : "";
   if (fresh || box.dataset.key !== JB.key) {
     box.dataset.key = JB.key;
-    const own = GL.key === JB.key;
+    const own = GL.key === JB.key && !JB.every;
     const row = (x) => {
       const b = jbBonus(x), hand = jbByHand(x), name = esc(jbName(x, JB.key));
       if (!jbHeard(x)) return `<button type="button" class="jrow unheard${jbCame(x)}" data-v="${b}" title="${esc(t("bonus.unveil"))}"><span class="jn">${x.n}</span><span class="jname mystery">${GL_UNKNOWN}</span><span class="jeye">${glIcon(GL_EYE_ICON, 15)}</span></button>`;
@@ -365,9 +365,9 @@ function jbRows(fresh) {
         clock(x.loop ? x.loop[1] : x.seconds)}</span></button>${hand ? `<button type="button" class="btn icon ghost small jhide" data-b="${b}" title="${esc(t("bonus.hide"))}" aria-label="${esc(t("bonus.hide"))} : ${name}">${glIcon(GL_NOEYE_ICON, 15)}</button>` : ""}</div>`;
     };
     box.innerHTML = KINDS.map((k) => {
-      const all = JB.tracks.filter((x) => x.kind === k), heard = all.filter(jbHeard).length, shown = all.filter((x) => !own || glShows(jbHeard(x)));
+      const all = JB.tracks.filter((x) => x.kind === k), heard = all.filter(jbHeard).length, shown = all.filter((x) => (own ? glShows(jbHeard(x)) : jbHeard(x)));
       return shown.length ? `<section class="panel jsec"><h3 aria-level="2">${esc(t("jb." + k))}<span class="jcount">${heard}/${all.length}</span>${newDot(all.some(jbNew))}</h3><div class="jcols">${shown.map(row).join("")}</div></section>` : "";
-    }).join("") || `<p class="muted">${esc(t("find.none"))}</p>`;
+    }).join("") || `<p class="muted">${esc(t(own ? "find.none" : "jb.unheard"))}</p>`;
     // (the next and the previous: those heard of its kind)
     const play = (id) => { const x = JB.tracks.find((y) => y.id === id); JB.kind = x.kind; jbPlay(jbList().indexOf(x)); };
     box.querySelectorAll(".jrow:not(.unheard)").forEach((b) => (b.onclick = () => (JB.cur && JB.curKey === JB.key && b.dataset.id === JB.cur.id && JB.buf ? jbToggle() : play(b.dataset.id))));
@@ -390,21 +390,21 @@ function jbRows(fresh) {
 
 // The players: the sound chosen (its name, its game), play or pause, where it is, the volume; the videos follow.
 function jbShow() {
-  const tr = JB.cur, sub = (tr && jbGame(JB.curKey).title) || "";        // (the mini player's: its game)
+  const tr = JB.cur;
   const R = jbRegion(), own = jbOwnLoop(), len = jbLength(), m = JB.mode;
   if (tr) store("hub.player.on", JB.playing || JB.wait ? "1" : "0");       // (whether what a part proposes plays by itself: maps.js glMusicOn)
   jbMini();
   for (const p of PLAYERS) {
     if (!$(p + "-play")) continue;
     const mapOff = p === "jbm" && jbOffers();                  // (none chosen: what the part shown proposes, to play)
-    $(p + "-title").textContent = tr ? jbName(tr, JB.curKey) : mapOff ? glMapTrackName() : t("jb.pick");
+    $(p + "-title").textContent = tr ? jbName(tr, JB.curKey) : mapOff ? glMapTrackName() : t(p === "jbm" ? "jb.nothing" : "jb.pick");
     if (tr) $(p + "-title").dataset.own = jbOwnKey(tr, JB.curKey); else delete $(p + "-title").dataset.own;
-    if (p === "jbm") $(p + "-sub").textContent = mapOff ? jbSub() : sub;
+    if (p === "jbm") { $(p + "-sub").textContent = mapOff || tr ? jbSub() : ""; for (const id of ["prev", "next", "stop"]) $(`${p}-${id}`).disabled = !tr; }
     const pp = $(p + "-play");
     pp.innerHTML = JB.wait ? JB_SPIN : JB.playing ? JB_ICON.pause : JB_ICON.play;
     pp.title = t(JB.wait ? "jb.loading" : JB.playing ? "video.pause" : "video.play"); pp.setAttribute("aria-label", pp.title); pp.dataset.hint = pp.title;
     pp.setAttribute("aria-busy", JB.wait ? "true" : "false");
-    pp.disabled = !tr && !JB.tracks.length && !mapOff;
+    pp.disabled = p === "jb" && !tr && !JB.tracks.length;
     $(p + "-seek").disabled = !JB.buf;
     $(p + "-mute").innerHTML = JB.muted ? JB_ICON.off : JB_ICON.on;
     $(p + "-mute").title = t(JB.muted ? "video.sound.on" : "video.sound.off"); $(p + "-mute").setAttribute("aria-label", $(p + "-mute").title);
@@ -463,90 +463,23 @@ function jbProgress() {
   jbArm();
 }
 
-// The player, one everywhere (2027-01-01, his rule): in a game's sheet always, whatever its tab (the jukebox's own place has its own), on the other pages while a sound is chosen. A tab that opens; held, it
-// is moved anywhere around the sheet (never over its header nor the menu), kept there. What a part proposes (a map's music, a battle's: maps.js glMusic) takes the place of what plays; nothing chosen: what it proposes, named.
+// The player, one everywhere, in the menu on the left under its entry (2027-01-01, his rule): what plays, where it is, its buttons; its name opens every game's jukebox on its game. What a part proposes
+// (a map's music, a battle's: maps.js glMusic) takes the place of what plays; nothing chosen: what it proposes, named.
 const jbSheet = () => typeof GL !== "undefined" && APP.views[APP.current] === APP.views.gallery && !!GL.tracks && GL.tracks.key === GL.key && !!$("gl-grid");
 const jbOffers = () => !JB.cur && jbSheet();
-const JB_AT = { x: "right", y: "bottom", dx: 24, dy: 14 };     // (from the corner nearest to it, so that it opens towards the middle)
-const jbAt = () => { try { return { ...JB_AT, ...JSON.parse(store("hub.player.at")) }; } catch (e) { return JB_AT; } };
-// where it may go: the sheet under its header, the window's foot aside (the gamepad's buttons)
-function jbArea() {
-  const r = $("view").getBoundingClientRect(), grid = jbSheet() && $("gl-grid").getBoundingClientRect(), pad = $("app").dataset.pad ? 45 : 0;
-  return { left: Math.max(0, r.left), top: grid ? Math.min(grid.top, innerHeight / 2) : Math.max(0, r.top), right: Math.min(innerWidth, r.right), bottom: innerHeight - pad };
-}
-function jbPut(m, at = jbSheet() ? jbAt() : JB_AT) {
-  const A = jbArea(), w = m.offsetWidth, h = m.offsetHeight, most = (v, room) => Math.max(0, Math.min(v, room));
-  const dx = most(at.dx, A.right - A.left - w), dy = most(at.dy, A.bottom - A.top - h);
-  Object.assign(m.style, { left: at.x === "left" ? A.left + dx + "px" : "auto", right: at.x === "left" ? "auto" : innerWidth - A.right + dx + "px", top: at.y === "top" ? A.top + dy + "px" : "auto", bottom: at.y === "top" ? "auto" : innerHeight - A.bottom + dy + "px" });
-  document.documentElement.style.setProperty("--jroom", at.x === "right" && at.y === "bottom" && at.dy < 60 && !m.hidden ? m.firstChild.offsetHeight + at.dy + 10 + "px" : "0px");      // (at its first place: the lists under it end above it)
-}
-function jbMoves(m) {
-  const put = (x, y) => {                                     // (its corner on the page)
-    const A = jbArea(), w = m.offsetWidth, h = m.offsetHeight, left = x - A.left, top = y - A.top, right = A.right - x - w, bottom = A.bottom - y - h;
-    const at = { x: left < right ? "left" : "right", y: top < bottom ? "top" : "bottom", dx: Math.max(0, Math.round(Math.min(left, right))), dy: Math.max(0, Math.round(Math.min(top, bottom))) };
-    store("hub.player.at", JSON.stringify(at)); jbPut(m, at);
-  };
-  m.onpointerdown = (ev) => {
-    if (ev.button || ev.target.closest("input, a, .jmbox button")) return;
-    const r = m.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top, all = new AbortController(), on = (k, fn) => addEventListener(k, fn, { signal: all.signal });
-    on("dragstart", (e) => e.preventDefault());               // (the browser's own drag, of what was under it: it would take the pointer)
-    on("pointermove", (e) => {
-      if (!m.classList.contains("moving") && Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) < 5) return;
-      if (!m.classList.contains("moving")) { m.classList.add("moving"); m.setPointerCapture(ev.pointerId); }
-      put(e.clientX - dx, e.clientY - dy);
-    });
-    const end = () => {                                       // (moved: not pressed)
-      all.abort();
-      if (!m.classList.contains("moving")) return;
-      m.classList.remove("moving");
-      const no = (e) => { e.stopPropagation(); e.preventDefault(); };
-      addEventListener("click", no, true); setTimeout(() => removeEventListener("click", no, true));
-    };
-    on("pointerup", end); on("pointercancel", end);
-  };
-  m.onkeydown = (ev) => {                                     // (Shift and the arrows: moved by the keyboard)
-    const d = ev.shiftKey && { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key], r = d && m.getBoundingClientRect();
-    if (!d || ev.target.matches("input")) return;
-    ev.preventDefault(); ev.stopPropagation(); put(r.left + 40 * d[0], r.top + 40 * d[1]);
-  };
-}
-addEventListener("resize", () => { const m = $("jb-mini"); if (m && !m.hidden) jbPut(m); });
+const jbGoTo = () => go("#/jukebox" + (JB.cur || jbOffers() ? "/" + (JB.cur ? JB.curKey : GL.key) : ""));
 function jbMini() {
-  let m = $("jb-mini");
-  const off = jbOffers(), show = (!!JB.cur || off) && !jbOnPage();
-  if (!m && show) {
+  const m = $("jb-mini");
+  if (!m.firstChild) {
     const c = jbControls("jbm");
-    m = document.createElement("div");
-    m.className = "jmini"; m.id = "jb-mini";
-    m.innerHTML = `<div class="jmtab"><button type="button" class="btn icon ghost small jmtabplay" id="jbm-tabplay"></button><button type="button" class="jmtabopen" id="jbm-tab" title="${esc(t("jb.mini.open"))}"><span class="jmtabnames"><span class="jmtabname" id="jbm-tabname"></span><span class="jmtabsub muted small" id="jbm-tabsub"></span></span>${EQ}${JB_SPIN}${JB_ICON.up}</button></div>
-      <section class="jmbox panel" aria-label="${esc(t("nav.jukebox"))}">
-        <div class="jmhead">${EQ}<div class="jmnames"><span class="strong" id="jbm-title"></span><span class="muted small" id="jbm-sub"></span></div>
-          <a class="btn icon ghost small" id="jbm-go" title="${esc(t("jb.goto"))}" aria-label="${esc(t("jb.goto"))}">${JB_ICON.go}</a>
-          <button type="button" class="btn icon ghost small" id="jbm-stop" title="${esc(t("jb.stop"))}" aria-label="${esc(t("jb.stop"))}">${JB_ICON.stop}</button>
-          <button type="button" class="btn icon ghost small" id="jbm-fold" title="${esc(t("jb.mini.close"))}" aria-label="${esc(t("jb.mini.close"))}">${JB_ICON.down}</button></div>
-        ${c.seek}
-        <div class="jmctl"><div class="jctl">${c.buttons}</div>${c.volume}</div>
-      </section>`;
-    $("app").appendChild(m);
-    jbBind("jbm"); jbMoves(m);
-    $("jbm-tab").onclick = () => { JB.miniOpen = true; jbShow(); $("jbm-play").focus(); };
-    $("jbm-tabplay").onclick = () => $("jbm-play").click();
-    $("jbm-fold").onclick = () => { JB.miniOpen = false; jbMini(); $("jbm-tab").focus(); };
+    m.innerHTML = `<button type="button" class="jmopen" id="jbm-open" title="${esc(t("jb.goto"))}"><span class="jmnames"><span class="strong" id="jbm-title"></span><span class="muted small" id="jbm-sub"></span></span>${EQ}${JB_SPIN}</button>
+      ${c.buttons}${c.seek}${c.volume}<button type="button" class="btn icon ghost" id="jbm-stop" title="${esc(t("jb.stop"))}" aria-label="${esc(t("jb.stop"))}">${JB_ICON.stop}</button>`;
+    jbBind("jbm");
+    $("jbm-open").onclick = jbGoTo;
     $("jbm-stop").onclick = () => { store("hub.player.on", "0"); jbStop(); };
     return jbShow();                                               // (its buttons as the sound is: jbShow comes back here)
   }
-  if (!m) return;
-  m.hidden = !show;
-  m.classList.toggle("open", JB.miniOpen);
   m.classList.toggle("playing", JB.playing); m.classList.toggle("loading", JB.wait);
-  jbPut(m);
-  if (!show) return;
-  const tp = $("jbm-tabplay");
-  $("jbm-tabname").textContent = off ? glMapTrackName() : jbName(JB.cur, JB.curKey);
-  $("jbm-tabsub").textContent = jbSub();
-  tp.innerHTML = JB.playing ? JB_ICON.pause : JB_ICON.play;
-  tp.title = t(JB.playing ? "video.pause" : "video.play"); tp.setAttribute("aria-label", tp.title);
-  $("jbm-go").href = "#/library/" + (off ? GL.key : JB.curKey) + "/jukebox";
 }
 // (under its name: what it is there for, a map's, a battle's; else its game)
 const jbSub = () => (typeof GL !== "undefined" && GL.musicWant && (!JB.cur || (JB.curKey === GL.key && JB.cur.id === GL.musicWant)) ? t(GL.kind === "monsters" ? "gl.view.music" : "gl.music") : jbGame(JB.cur ? JB.curKey : GL.key).title || "");
@@ -574,21 +507,32 @@ async function jbLoad(k) {
       JB.tracks = r.tracks; JB.tracksLang = LANG;
     } catch (e) { box.innerHTML = ""; return; }
   }
-  [JB.seen, JB.viewed] = await Promise.all([seen, viewed]);
+  const bonus = lib ? Promise.resolve(GL.bonus) : api("bonus_state", { platform: g.platform, game: g.game, lang: LANG }).catch(() => null);
+  const got = await Promise.all([seen, viewed, bonus]);
+  if (JB.key !== k) return;
+  [JB.seen, JB.viewed, JB.bonus] = got;
   if (JB.key !== k || !$("jb-list")) return;
   if (typeof glTabs === "function" && GL.key === k && GL.data) glTabs();      // (Bonus's tab: its count)
   box.dataset.key = "";
   jbRows(true); jbShow();
 }
 
-// The former page of the jukebox: its tab in Bonus.
+// Every game's jukebox: the menu lists the games there are, as for the translator; of the one chosen, what was heard or unlocked, played as in its own jukebox
 APP.views.jukebox = {
-  show(args) { location.replace("#/library/" + (args.length >= 2 ? `${args[0]}/${args[1]}/` : JB.curKey ? JB.curKey + "/" : "") + "jukebox"); },
+  hints: () => [["LT", t("key.game")]],
+  pad: { LT: () => sideStep(-1), RT: () => sideStep(1) },
+  async show(args) {
+    JB.games = await api("jukebox").catch(() => JB.games);
+    if (APP.views[APP.current] !== this) return;
+    const can = JB.games.filter((g) => g.ready && !twinOff(g.key)).map((g) => g.key), key = [args.slice(0, 2).join("/"), JB.curKey, store("hub.jukebox.game"), can[0]].find((k) => can.includes(k));
+    SIDE.only = new Set(can); SIDE.go = (k) => go("#/jukebox/" + k);
+    $("view").innerHTML = `<div class="studio"><header class="ghead"><div class="ghrow"><h1 class="t" tabindex="-1">${esc(t("nav.jukebox"))}</h1><span class="stwhat">${esc(key ? jbGame(key).title : "")}</span></div></header><div class="glgrid gljuke" id="jb-page"></div></div>`;
+    if (!key) { $("jb-page").innerHTML = `<div class="jempty"><p class="muted">${esc(t("jb.games.none"))}</p><a class="btn" href="#/welcome">${esc(t("add.title"))}</a></div>`; return; }
+    store("hub.jukebox.game", key);
+    whenShown(() => sideAt(key));
+    return jbMount($("jb-page"), key, true);
+  },
 };
-
-// The mini player follows the pages.
-window.addEventListener("hashchange", () => setTimeout(jbMini));       // (once the page has changed)
-
 // --- the keyboard, as YouTube's, for the sound or video in sight: the sheet's video in the library,
 // else the jukebox's sound. K (Space on the jukebox's page or in a player): play / pause; J / L: 10 s back / on; M: sound
 // off / on; R: again from the start, playing; Shift+P / Shift+N: previous / next; < / >: slower / faster (the jukebox); 0-9: at 0 %-90 %; Home / End: start / end; in a player (its buttons
@@ -621,7 +565,7 @@ document.addEventListener("keydown", (ev) => {
   if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && el.type !== "range") || (el && el.isContentEditable)) return;
   const m = jbMedia();
   if (!m) return;
-  const k = ev.key, low = k.length === 1 ? k.toLowerCase() : k, inPlayer = !!(el && el.closest && el.closest("#jb-player, .jmbox, .vframe"));
+  const k = ev.key, low = k.length === 1 ? k.toLowerCase() : k, inPlayer = !!(el && el.closest && el.closest("#jb-player, .jmini, .vframe"));
   const act = low === "k" || (k === " " && (jbOnPage() || inPlayer)) ? () => m.toggle()
     : low === "j" ? () => m.seek(-10) : low === "l" ? () => m.seek(10) : low === "m" ? () => m.mute() : low === "r" ? () => m.restart()
     : ev.shiftKey && low === "n" ? () => m.step(1) : ev.shiftKey && low === "p" ? () => m.step(-1)

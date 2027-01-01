@@ -166,6 +166,16 @@ CALLED = {"joined": "b1001000", "beaten": "b1002000", "owned": "b1000000", "job"
 SAME_TEXT = {"treasure_c": "treasure", "treasure_b": "treasure", "treasure_a": "treasure", "mortamor": "nimzo"}     # (the dq456 port's DESCRIPTIONS: one text for several)
 
 
+def _companion(key, a, name):
+    """(The start of its texts' keys, the key of its name in the game's messages: none, the hero's) of a companion's own achievement (the dq456 port's `each`), else None."""
+    who = achievements("mobile/dq4").companion(name) if key in DQ456_GAMES else None
+    if who is None:
+        return None
+    what, n = who
+    monster = next(m for i, _, m, _ in a.COMPANIONS if i == n)
+    return (f"achievements.{'spells' if what == 'knows' else what}_hero", None) if n in a.HEROES else (f"achievements.{what}_of", f"b1002000#{monster - 1}" if monster else f"b1001000#{n - (key != 'mobile/dq5')}")
+
+
 def _called(key, kind):
     """(Of what an achievement asks for: its kind in CALLED, the keys of its names in the game's messages), None without a name."""
     how, what = ("job", int(kind[1][4:])) if kind[0] == "event" and str(kind[1]).startswith("job.") else kind[:2]
@@ -198,9 +208,17 @@ def state(platform, game, lang="en-us"):
     named = lambda text: NAMED.sub(lambda m: refs.get(m[1]) or m[2], text)     # noqa: E731  (the game's things: its names)
 
     called = {n: c for n, _, kind in a.LIST for c in [_called(key, kind)] if c}
-    words = _game_names(key, lang, {k for _, keys in called.values() for k in keys})
+    each = {n: c for n, _, _ in a.LIST for c in [_companion(key, a, n)] if c}
+    words = _game_names(key, lang, {k for _, keys in called.values() for k in keys} | {k for _, k in each.values() if k})
+
+    def of_companion(n, kind, more=""):
+        start, ref = each[n]
+        text, who = names.get(start + more) or "", words.get(ref) or ""
+        return text.replace("%s", who[:1].upper() + who[1:]).replace("%d", str(kind[-1]))
 
     def desc(n, kind):
+        if n in each:
+            return of_companion(n, kind, ".desc")
         own = names.get(f"achievements.{SAME_TEXT.get(n, n)}.desc")           # (its own words first: the port's copy may be older)
         said = ", ".join(dict.fromkeys(words[k] for k in called[n][1] if words.get(k))) if not own and n in called else ""
         if said and f"achievements.desc_{called[n][0]}" in names:
@@ -212,7 +230,7 @@ def state(platform, game, lang="en-us"):
         return text % counted[1] if counted else text
     section = None
     sections = {n: (section := a.SECTIONS.get(n, section)) for n, _, _ in a.LIST}       # (the one each is in: the ports' SECTIONS)
-    items = [{"id": n, "section": sections[n], "points": p, "name": named(names.get(f"achievements.{n}", n)), "desc": desc(n, kind),
+    items = [{"id": n, "section": sections[n], "points": p, "name": of_companion(n, kind) if n in each else named(names.get(f"achievements.{n}", n)), "desc": desc(n, kind),
               "done": unlocked.get(n) or official.get("achievements"), "unearned": None if n in unlocked or "achievements" in official else unearned.get(n), "progress": a.progress_of(kind, facts)}
              for n, p, kind in a.LIST]
     beaten = lambda n: n in unlocked or n in unearned      # noqa: E731

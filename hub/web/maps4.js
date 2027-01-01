@@ -14,7 +14,6 @@ const M4_KEEP = 120, M4_FILES = 500;                          // the maps kept r
 const M4_TWO = 2 * Math.PI;
 const M4_WORLD_MUSIC = { 1: 5, 2: 7, 3: 9, 4: 12 }, M4_WAGON_MUSIC = 20;
 const M4_SOUND = { exit: "SE0305", door: "SE0309", found: "SE0326", words: "SE0300" };      // (a container's: its kind's own, S.stage.sounds)
-const M4_WORDS = 1333;                                         // (from a window of words to the next, the button held: 40 steps of the engine, measured)
 const M4_WELL = 5;                                            // (a way out's number, its high four bits: a well, or its rope below)
 const M4_ROSE = 135, M4_MOST = 4;                             // (DQ IV's; the most who walk together)
 // what is a game's own: its horse and its wagon, how far one behind another on a world, the chapter its other worlds are open from (one each), the icon of some gold, its medal, how fast what is found
@@ -1610,12 +1609,15 @@ function m4Draw(S, fresh, at) {
   // what is lit under the pointer, or by the keyboard (m4Painter glow): a way out to a world is the whole outside
   let hot = null;
   const lights = (els, of) => els.forEach((b, i) => { const on = () => (hot = of(i)), off = () => { if (hot === of(i)) hot = null; }; b.onpointerenter = on; b.onpointerleave = off; b.onfocus = () => b.matches(":focus-visible") && on(); b.onblur = off; });
-  // (the edges one leaves a map by: nothing beyond them, a few steps further; the outside goes where the nearest one leads, as in Dragon Warrior's maps)
+  // (the edges one leaves a map by: nothing beyond them, a few steps further; it is that outside alone, which no one walks on, that is lit and answers, going where the nearest one leads, as in Dragon
+  // Warrior's maps; stairs are their own way out, and a door into a place of this one)
   const edge = (h) => {
     if (h.edge !== undefined) return h.edge;
     const at = [0, 1, 2].map((k) => h.p.map((p) => p[k])), mid = at.map((v) => v.reduce((a, b) => a + b, 0) / v.length), wide = at.map((v) => (Math.max(...v) - Math.min(...v)) / 2);
-    return (h.edge = m4World(m4To(h)) >= 0 || (!h.flat && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => { const p = [mid[0] + x * (wide[0] + 3), mid[1], mid[2] + z * (wide[2] + 3)], [sx, sy, front] = screen(...p), [w, hh] = size(); return front && nothing([sx - w / 2, sy - hh / 2]); })));
+    const g = m4Group(m4To(h)), within = g && g === m4Group(S.id) && g.maps.find((x) => x.id === m4To(h)).label.part !== "out";
+    return (h.edge = !h.flat && !within && (m4World(m4To(h)) >= 0 || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => { const p = [mid[0] + x * (wide[0] + 3), mid[1], mid[2] + z * (wide[2] + 3)], [sx, sy, front] = screen(...p), [w, hh] = size(); return front && nothing([sx - w / 2, sy - hh / 2]); })));
   };
+  if (!world) box.addEventListener("pointermove", () => spots.forEach((b, i) => b.classList.toggle("edge", edge(hots[i]))), { once: true, capture: true });
   lights(spots, (i) => (!world && edge(hots[i]) ? "out" : hots[i])); lights(chestEls, (i) => things[i]);
   let wide = m4Room(box);
   const size = () => wide;                                    // (read once a picture: each reading has the page laid out again)
@@ -1643,6 +1645,7 @@ function m4Draw(S, fresh, at) {
   let resting = 0, began = 0;                                 // (the zoom left alone: pixel perfect)
   const zoomTo = (z, p) => { V.all = false; if (me) me.wide = false; if (!resting) began = V.zoom; V.zoom = kept(z); hold = p || null; V.asked = V.zoom / whole(); clearTimeout(resting); resting = setTimeout(() => { resting = 0; if (M4.run === run) { V.zoom = kept(glSettled(V.zoom, began, one())); V.asked = V.zoom / whole(); } }, 180); };
   const shift = (dx, dy) => {
+    V.to = null;
     if (world) { V.at.x -= dx / cam.k; V.at.y -= dy / cam.k; } else {
       const u = cam.upp, s = Math.max(0.3, Math.sin(V.tilt));
       V.at.x += -cam.right[0] * dx * u + cam.flat[0] * dy * u / s; V.at.z += -cam.right[2] * dx * u + cam.flat[2] * dy * u / s;
@@ -1650,7 +1653,7 @@ function m4Draw(S, fresh, at) {
     clamp();
   };
   const pan = (dx, dy) => { M4.follow = false; shift(dx, dy); };
-  const home = () => { V.all = false; V.asked = 1; V.zoom = whole(); hold = null; V.yaw = Math.round(V.yaw); V.tilt = M4_TILT; if (here) M4.follow = true; else V.at = { ...home.at }; };
+  const home = () => { V.all = false; V.asked = 1; V.zoom = whole(); hold = null; V.yaw = Math.round(V.yaw); V.tilt = M4_TILT; if (here) M4.follow = true; else V.to = { ...home.at }; };
   home.at = { x: start.x, y: start.y, z: start.z };
   // the sight on the party: joined smoothly, then exactly on it (a step's height smoothly)
   let far = null;
@@ -1664,6 +1667,19 @@ function m4Draw(S, fresh, at) {
   box.querySelectorAll("[data-z]").forEach((b) => (b.onclick = () => zoomTo(glZoomStep(V.zoom, +b.dataset.z, one()))));
   zv.onclick = () => zoomTo(whole());
   box.querySelector(".mphome").onclick = home;
+  // the whole map in the sight, in its middle: a world by its size, a map in 3D by what its corners take on the screen
+  box.querySelector(".mpwhole").onclick = () => {
+    const [w, h] = size(), now = ease.zoom, was = V.at;
+    M4.follow = false; hold = null; clearTimeout(resting); resting = 0;
+    if (world) { V.at = { x: S.w.w * 8, y: S.w.h * 8 }; V.zoom = Math.min(w / S.w.w, h / S.w.h) / 16 / (h / M4_WVIEW); } else {
+      const [lo, hi] = S.head.box, corners = [lo[0], hi[0]].flatMap((x) => [lo[2], hi[2]].map((z) => [x, 0, z]));
+      V.at = { x: (lo[0] + hi[0]) / 2, y: 0, z: (lo[2] + hi[2]) / 2 }; ease.zoom = 0.2;
+      for (let i = 0; i < 5; i++) { look(); ease.zoom = Math.min(whole(), ease.zoom / Math.max(...corners.map((c) => { const [x, y] = screen(...c); return Math.max(Math.abs(x / w - .5), Math.abs(y / h - .5)) / .47; }))); }
+      V.zoom = ease.zoom; ease.zoom = now;
+    }
+    V.to = V.at; V.at = was; look();                            // (joined smoothly)
+    V.all = world; V.asked = V.zoom / whole();
+  };
   box.querySelectorAll(".m4turn").forEach((b) => (b.onclick = () => { V.yaw = Math.round(V.yaw * 8 + +b.dataset.d) / 8; }));
   const middle = (ev) => { const r = box.getBoundingClientRect(); return [ev.clientX - r.left - r.width / 2, ev.clientY - r.top - r.height / 2]; };
   box.onwheel = (ev) => { if (!ev.target.closest(".mpbar, .mpkey, .glpop")) wheelView(ev, (k) => zoomTo(glWheeled(V.zoom, k, one()), middle(ev)), pan); };
@@ -1709,12 +1725,7 @@ function m4Draw(S, fresh, at) {
   actEls.forEach((b, i) => (b.onclick = () => { b.blur(); change(acts[i]); }));
   chestEls.forEach((b, i) => {
     b.onclick = (ev) => use(things[i], ev.detail);
-    if (things[i].p) b.onpointerdown = (ev) => {              // (held: the sound of each of his windows, one after another, as when one keeps the button down)
-      if (ev.button) return;
-      glSound(M4_SOUND.words);
-      const beep = setInterval(() => (b.isConnected ? glSound(M4_SOUND.words) : clearInterval(beep)), M4_WORDS);
-      for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, () => clearInterval(beep), { once: true });
-    };
+    if (things[i].p) glTalks(b, M4_SOUND.words);
   });
   const marks = () => {
     const on = glRevealOn();
@@ -1894,6 +1905,7 @@ function m4Draw(S, fresh, at) {
     if (me && me.wide) { const k = r ? m4Lift(r, me.go) : 0, far = whole() / (r ? 1 + (r.big - 1) * k : 1), rest = glWhole(far, one()); V.zoom = k === 1 && rest < whole() ? rest : far; if (!r) me.wide = false; }
     const calm = noMotion() ? 1 : 1 - Math.exp(-dt * 12), was = ease.zoom;
     ease.zoom *= Math.pow(V.zoom / ease.zoom, Math.abs(V.zoom / ease.zoom - 1) < 1e-3 ? 1 : calm); ease.yaw += (V.yaw - ease.yaw) * (Math.abs(V.yaw - ease.yaw) < 1e-4 ? 1 : calm);
+    if (V.to) { let far = 0; for (const k in V.to) { const d = V.to[k] - V.at[k]; V.at[k] += d * calm; far += Math.abs(d); } if (M4.follow || far < 0.01) V.to = null; }
     if (me) me.large = me.wide ? whole() / ease.zoom : 0;      // (what one rides keeps its size meanwhile)
     follow(calm);
     look();

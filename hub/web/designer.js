@@ -576,11 +576,11 @@ function glMsgBack(id, hero, opened) {
   if (!S0) return null;
   const { set, w, h, cells, npcs } = S0, imgs = glEdBlocks(set).imgs;
   for (const xy of opened || []) { const [x, y] = xy.split(",").map(Number); if (x < w && y < h) cells[y * w + x] = M.opened; }
-  // (the world's water drawn with its shores toward the land, as the Designer draws it)
+  // (a scene of the Designer: the world's water drawn with its shores toward the land; the game's own maps hold theirs)
   const wet = (b) => E.wet.includes(b), dry = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !wet(cells[y * w + x]);
   const block = (x, y) => {
     const b = cells[y * w + x];
-    return set === "world" && b === E.water[0] ? E.water[(dry(x, y - 1) ? 1 : 0) + (dry(x - 1, y) ? 2 : 0) + (dry(x + 1, y) ? 4 : 0) + (dry(x, y + 1) ? 8 : 0)] : b;
+    return set === "world" && !S0.map && b === E.water[0] ? E.water[(dry(x, y - 1) ? 1 : 0) + (dry(x - 1, y) ? 2 : 0) + (dry(x + 1, y) ? 4 : 0) + (dry(x, y + 1) ? 8 : 0)] : b;
   };
   const start = S0.entry || [w >> 1, h >> 1];
   const at = hero && hero.at && hero.at[0] < w && hero.at[1] < h ? hero.at : start, [x, y] = at;

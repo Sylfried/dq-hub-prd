@@ -22,6 +22,35 @@ LOW_LEVEL = 30
 SWIFT = 20 * 3600
 POINTS_NAME = 'DQ5M'
 SPELLS = 56                                                   # the spells its characters learn
+# who may join for good, the hero with them, in the order they do, then the recruits in the bestiary's: (the character's number, the last level it reaches, the monster whose name it has, 0: a name of its own, how many
+# things it learns by then)
+COMPANIONS = (
+    (1, 99, 0, 13), (17, 99, 0, 4), (4, 99, 0, 13), (9, 99, 0, 14), (10, 99, 0, 11), (11, 99, 0, 10), (13, 99, 0, 16), (14, 99, 0, 15), (12, 99, 0, 0), (58, 99, 0, 10),
+    (59, 99, 0, 10), (82, 99, 0, 7), (18, 99, 222, 10), (19, 99, 3, 7), (77, 20, 7, 7), (74, 30, 10, 4), (86, 99, 126, 6), (20, 99, 18, 8), (85, 99, 25, 9),
+    (73, 30, 26, 5), (21, 99, 30, 9), (22, 25, 32, 6), (23, 99, 38, 8), (24, 99, 40, 0), (76, 20, 41, 6), (25, 15, 42, 2), (75, 20, 45, 4), (80, 15, 48, 4),
+    (26, 30, 51, 6), (27, 40, 53, 8), (28, 30, 58, 4), (29, 20, 62, 9), (71, 25, 65, 4), (30, 20, 68, 6), (81, 99, 72, 0), (72, 30, 74, 5), (31, 8, 75, 8),
+    (84, 30, 77, 6), (32, 30, 80, 9), (33, 60, 94, 10), (34, 20, 98, 4), (35, 7, 102, 8), (36, 50, 103, 8), (37, 30, 107, 8), (68, 40, 108, 4), (38, 40, 112, 6),
+    (39, 30, 116, 9), (40, 50, 120, 9), (41, 30, 125, 7), (83, 30, 129, 6), (42, 30, 131, 4), (43, 30, 133, 2), (44, 50, 140, 4), (45, 50, 144, 7), (69, 40, 145, 6),
+    (46, 20, 148, 8), (47, 30, 152, 4), (78, 50, 153, 6), (48, 20, 161, 6), (49, 40, 164, 8), (50, 25, 169, 6), (51, 50, 175, 4), (70, 30, 176, 7), (87, 99, 192, 8),
+    (52, 60, 181, 6), (53, 30, 183, 0), (54, 23, 186, 4), (55, 7, 188, 0), (56, 99, 197, 8), (79, 99, 200, 9), (57, 50, 215, 9), (64, 99, 236, 7), (65, 99, 237, 2),
+    (67, 99, 238, 8), (66, 99, 239, 8), (60, 99, 240, 9), (61, 99, 241, 2), (63, 99, 242, 8), (62, 99, 243, 7),
+)
+KNOWN = {n: learns for n, _top, _monster, learns in COMPANIONS}
+FIRST_RECRUIT = 16                                            # (from there three numbers of the engine a character: the three one may have)
+
+
+def row(n): return FIRST_RECRUIT + (n - FIRST_RECRUIT) // 3 if n >= FIRST_RECRUIT else n
+
+
+def numbers(n): return tuple(range(FIRST_RECRUIT + 3 * (n - FIRST_RECRUIT), FIRST_RECRUIT + 3 * (n - FIRST_RECRUIT) + 3)) if n >= FIRST_RECRUIT else (n,)
+
+
+def each():
+    """Each companion's own: its last level (the hero's: level_99), everything it learns."""
+    for n, top, _monster, learns in COMPANIONS:
+        if n != 1: yield "max_%d" % n, 5 if top <= 30 else 10 if top <= 60 else 20, ("level_of", numbers(n), top)
+        if learns: yield "knows_%d" % n, 5 if top <= 30 else 10, ("events", "knows.%d." % n, learns)
+
 
 LIST = (
     # --- the story ---
@@ -94,6 +123,8 @@ LIST = (
     ("level_99", 40, ("level", 99)),
     ("family_99", 60, ("count", "level99", len(LEVEL_99))),
     ("all_spells", 30, ("events", "spell.", SPELLS)),
+    # --- each companion ---
+    *each(),
     # --- everything ---
     ("treasure_c", 5, ("count", "treasures", 150)),
     ("treasure_b", 10, ("count", "treasures", 300)),
@@ -148,7 +179,7 @@ LIST = (
     ("rd_musics", 5, ("end", "rd_musics")),
 )
 # the sections of the list shown: the achievement each one begins with
-SECTIONS = {"gold_orb": "story", "jackpot": "games", "first_victory": "battles", "level_20": "levels", "treasure_c": "collection",
+SECTIONS = {"gold_orb": "story", "jackpot": "games", "first_victory": "battles", "level_20": "levels", "knows_1": "companions", "treasure_c": "collection",
             "no_zenith_sword": "feats", "hard_exp": "difficulty", "ch_no_purchases": "challenges", "rd_items": "randomizer"}
 POINTS = {a: p for a, p, _ in LIST}
 TOTAL = sum(POINTS.values())

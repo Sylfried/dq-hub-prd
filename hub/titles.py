@@ -235,8 +235,17 @@ def _subtitles(n):
 
 
 def picture(key, name):
-    """PNG bytes of a subtitle (its id), None if the game has none of that name."""
+    """PNG bytes of a subtitle (its id), or "logo", the game's English one whole; None if the game has none of that name."""
     n = _n(key)
+    if name == "logo":
+        from PIL import Image
+        sheet, whole = Image.open(io.BytesIO(gallery4._dq4_picture_res(key, LOGO))).convert("RGBA"), pieces(n)
+        out = Image.new("RGBA", tuple(whole["size"]))
+        for u, v, w, h, *at in whole["pieces"]:
+            x, y = math.floor(at[0]), math.floor(at[1])
+            a, b = math.ceil(at[0] + at[2]) - x, math.ceil(at[1] + at[3]) - y      # (no line left between two pieces)
+            out.alpha_composite(sheet.crop((round(u), round(v), round(u + w), round(v + h))).resize((a, b), Image.NEAREST), (x, y))
+        return _png(out.crop(out.getbbox()))
     return _subtitles(n)[name][0] if name in idents(n) else None
 
 

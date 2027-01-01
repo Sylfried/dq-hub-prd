@@ -337,7 +337,7 @@ function glCards(fresh) {
     const box = $("gl-grid");
     if (box) { box.className = "glgrid"; box.innerHTML = `<p class="muted glerr">${esc(String((e && e.message) || e))}</p>`; }
   }
-  setTimeout(jbMini);                                       // (the maps: always there; elsewhere: as the sound is)
+  setTimeout(jbShow);                                       // (the maps: always there; elsewhere: as the sound is)
   if (held) Promise.resolve(drawn).then(() => {             // (what was chosen with the keyboard keeps its focus, or the next one to reveal takes it)
     const v = `[data-v="${held.dataset.v}"]`, again = (pressed && grid.querySelector(v + " .glpress")) || grid.querySelector(`${v} .glpress, button${v}`) || grid.querySelector(".glpress");
     if (again && !grid.contains(document.activeElement)) again.focus({ preventScroll: true });
@@ -352,8 +352,8 @@ function glCardsDraw(fresh) {
   if (GL.kind !== "play") { if (LIB.big) SHEET.closeUp(false); stopVideo(); if (box.querySelector("#sheet")) box.innerHTML = ""; }
   if (GL.kind !== "quiz") glQuizStop();
   if (!["maps", "monsters"].includes(GL.kind)) glMusic(null);
-  if (GL.kind === "play") { box.className = "glgrid glplay"; jbMini(); return glPlayTab(); }
-  if (GL.kind === "settings") { box.className = "glgrid glsection"; jbMini(); return glSection(); }
+  if (GL.kind === "play") { box.className = "glgrid glplay"; jbShow(); return glPlayTab(); }
+  if (GL.kind === "settings") { box.className = "glgrid glsection"; jbShow(); return glSection(); }
   box.classList.remove("glsection");                         // (a section left for another tab: its block layout undid the tab's grid)
   box.classList.toggle("glmaps", GL.kind === "maps" && !!(GL.data.maps || GL.data.maps4));
   box.classList.remove("glshelves", "mgs", "alone");                         // (a list and its sheet: glShelf)
@@ -366,7 +366,7 @@ function glCardsDraw(fresh) {
   box.classList.toggle("glbonus", ["achievements", "journal"].includes(GL.kind));
   if (GL.kind === "jukebox") { box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null; box.style.backgroundImage = ""; return jbMount(box, GL.key); }
   if (box.querySelector("#jb-list")) box.innerHTML = "";
-  jbMini();                                                  // (the jukebox left: its mini player)
+  jbShow();                                                  // (the jukebox left: its mini player)
   if (GL.kind === "achievements") { return glAchievements(fresh); }
   if (GL.kind === "journal") { return glJournal(fresh); }
   if (GL.kind === "quiz") { return glQuiz(fresh); }
@@ -487,7 +487,7 @@ async function glFollow() {
   if (GL.key !== key) return;
   const savesChanged = JSON.stringify(saves) !== JSON.stringify(GL.saves);
   [GL.seen, GL.saves, GL.viewed, GL.bonus] = [seen, saves, viewed, points];
-  if (typeof JB !== "undefined" && JB.key === key) { JB.seen = seen; JB.viewed = viewed; }
+  if (typeof JB !== "undefined" && JB.key === key) Object.assign(JB, { seen, viewed, bonus: points });
   glTabs(); if (!PRD) glSp();
   if (GL.kind === "play" && LIB.info[key]) SHEET.playOptions(LIB.info[key], true);     // (a new save: where Continue goes on from)
   const open = document.querySelector(".modal") || ["play", "quiz", "tiles", "jukebox"].includes(GL.kind);
@@ -517,7 +517,7 @@ APP.views.gallery = {
     else if (r.map && GL.kind === "maps" && GL.data.maps && glMapOf(r.map.id)) { GL.mapId = r.map.id; GL.mapView = { z: +r.map.z || 1, x: +r.map.x || 0, y: +r.map.y || 0 }; glShowMap(false); }
   },
   async show(args) {
-    jbMini();
+    jbShow();
     if (!$("gl-grid") || !GL.lib) {                           // (entering the page: the files may have changed)
       let gallery, jukebox;
       [GL.lib, gallery, jukebox] = await Promise.all([api("library"), api("gallery"), api("jukebox")]);

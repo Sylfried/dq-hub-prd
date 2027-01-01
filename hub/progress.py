@@ -653,7 +653,7 @@ def _usual_names(key):
 
 def standing(platform, game, adventure, lang="en-us"):
     """How an adventure stands, as its log has it: {gold, members: {a companion of the gallery's (hub/allies.py): [{name: the one it was given, or none, level, exp, now: [its HP, its MP], stats: [strength, agility,
-    resilience, wisdom, the last (luck, style), HP and MP at most], worn, has: items, knows: actions, face: where its
+    resilience, wisdom, the last (luck, style), HP and MP at most], shown: those of its sheet (none: not in the party), seeds: what seeds gave to each, worn, has: items, knows: actions, face: where its
     face is (hub/allies.py face), waits: not in the party, job, jobs: DQ VI's (the port's core/map_state.py standing)}]}, bag: {an item: how
     many}, book: {a monster: [times beaten, times its item was obtained]}, or none where the game counts none}; None for an adventure without a log."""
     key = f"{platform}/{game}"
@@ -673,7 +673,11 @@ def standing(platform, game, adventure, lang="en-us"):
             name, n = (m["name"] or "").strip(), allies.member(key, m["n"])
             if n in icons:                                   # (who follows without fighting, DQ IV's Rose: no companion)
                 members.setdefault(str(n), []).append({**m, "name": here.get(usual.get(name)) or name or None, "face": allies.face(key, allies.first_face(key) + m["icon"] if "icon" in m else icons[n])})
-        return {"gold": got["gold"], "members": members, "bag": got["bag"], "book": got["book"]}
+        kept = _rules(platform, game, adventure).get("achievements")
+        kept = kept if isinstance(kept, dict) else {}
+        for m in (m for all_ in members.values() for m in all_):      # (what its seeds gave by then, as its port noted them: core/progress.py _seeds)
+            m["seeds"] = [sum(x[3] for x in kept.get("seeds") or () if x[0] <= (got["played"] or 0) + 1 and x[1] == m["n"] and x[2] == i) for i in range(7)]
+        return {"gold": got["gold"], "members": members, "bag": got["bag"], "book": got["book"], "seeds_since": kept.get("seeds_since")}
     if key not in GAMES:
         return None
     found = next((a for a in saves(platform, game)["adventures"] if a["id"] == adventure and a["log"]), None)

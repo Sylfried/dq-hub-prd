@@ -24,12 +24,12 @@ function ftView(n, to) {
   return v;
 }
 // what the game's window says meanwhile (a view's `said`: [[a frame, ...]], [a frame] alone: it closes): its texts, in the language the game shows, read once a game, again for a view recorded since; the
-// party's first who has what is shown is who does it, the party's by their names in the adventure followed (FT_HERO, their number after it; "$": where a name may be cut: hub/gallery4.py NOBODY)
+// party's first who has what is shown is who does it, the party's by their names in the adventure followed as it is said (ftSay; FT_HERO, their number after it; "$": where a name may be cut: hub/gallery4.py NOBODY)
 const FT_HERO = /\u00a4(\d*)/g, ftTexts = (again) => { const k = GL.key + LANG; if (again || FT.said !== k) { FT.said = k; FT.texts = fetch(`/gallery/${GL.key}/said.${LANG}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})); } return FT.texts; };
 async function ftWords(view) {
   if (!(view.acts || []).some((a) => (a.said || []).length)) return;
-  const all = (await ftTexts())[view.name] || (await ftTexts(true))[view.name] || [], named = (_, n) => { const a = alOf(+n || 1); return a ? alCalled({ ...a, young: false }) : GL_UNKNOWN; };
-  view.acts.forEach((a, i) => { let n = 0; a.words = (a.said || []).map(([at, ...what]) => [at, what.length ? ((all[i] || [])[n++] || "").replace(FT_HERO, named).replaceAll("$", "") : null]); });
+  const all = (await ftTexts())[view.name] || (await ftTexts(true))[view.name] || [];
+  view.acts.forEach((a, i) => { let n = 0; a.words = (a.said || []).map(([at, ...what]) => [at, what.length ? ((all[i] || [])[n++] || "").replaceAll("$", "") : null]); });
 }
 // the game's message window over a battle's picture, its shape the game's (the port's ui_layout), its letters as high as those of the names over the monsters (ftNames); closed without a text
 const FT_WIN = { w: 452, h: 111, foot: 14, letter: 24 };
@@ -44,10 +44,23 @@ function ftSay(place, text) {
     const w = Math.round(FT_WIN.w * u * d), h = Math.round(FT_WIN.h * u * d), frame = picture(`/gallery/${GL.key}/window.png`), draw = (x) => glPlate(el.firstChild, x, w, h, Math.round(12 * u * d));
     if (frame.img) draw(frame.img); else frame.then(draw);
   }
-  el.lastChild.textContent = text;
+  el.lastChild.textContent = text.replace(FT_HERO, (_, n) => { const a = alOf(+n || 1); return a ? alCalled({ ...a, young: false }) : GL_UNKNOWN; });
 }
-// (said as it goes: what is next on `words`, at the frame i)
-const ftSays = (place, words, i) => { while (words.length && words[0][0] <= i) ftSay(place, words.shift()[1]); };
+// The messages go on by themselves, a click passing the one shown, or each waits for its click (the button beside the actions: ftHand), as the player likes, kept in this browser; a picture nothing is
+// clicked on (the quiz) never waits
+const FT_READ = 1300, ftByHand = (place) => store("hub.gallery.words") === "click" && place.classList.contains("ftclick");      // (ms: how long the last one stays)
+function ftHand(bar) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small ghost fthand", title: t("gl.view.byhand.d"), textContent: t("gl.view.byhand") }), now = () => b.setAttribute("aria-pressed", store("hub.gallery.words") === "click");
+  b.onclick = () => { store("hub.gallery.words", store("hub.gallery.words") === "click" ? "" : "click"); now(); };
+  now(); bar.append(b);
+}
+// until what is shown is passed: by a click (place.ftpass), else after ms; hand: by the click alone
+function ftPass(place, ms = FT_READ, hand = ftByHand(place)) {
+  return new Promise((done) => {
+    const over = () => { clearTimeout(late); place.ftpass = null; place.classList.remove("ftwaits"); done(); }, late = hand ? 0 : setTimeout(over, ms);
+    place.ftpass = over; place.classList.toggle("ftwaits", hand);
+  });
+}
 const ftRun = (n, to) => ftView(n, to).then((v) => v && v.heard.then(() => v));      // (to play it: its sounds too)
 const ftSound = (n) => "SE" + String(n).padStart(4, "0");
 // The size of a battle's picture: the game's whole one (B.w x B.h of its pixels), each of them a whole number of the screen's, as big as its room lets it be once what goes beside and under it has its
@@ -115,7 +128,7 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
   if (!run.frames.length) return ftHear(place, run);
   const F = place.fight, d = devicePixelRatio || 1, K = F.k * d, W = Math.round(F.W * d), H = Math.round(F.H * d), cv = document.createElement("canvas"), g = cv.getContext("2d");
   const troop = view.troop, one = troop ? 0 : who, [X, Y] = F.men[one].px.map((v, j) => v - (troop ? troop[0][j + 1] * K : 0));      // (where what was recorded has its middle: the feet of the one that acts, or of its fight's first)
-  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], words = [...(run.words || [])], heard = new Set(), t0 = performance.now(), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
+  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], words = [...(run.words || [])], heard = new Set(), last = run.frames.length + (words.length && words.at(-1)[1] ? FT_READ * FT_FPS / 1000 : 0), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
   cv.className = "ftcv"; Object.assign(cv.style, { left: 0, top: 0, width: F.W + "px", height: F.H + "px" });
   const own = new Set(F.men.map(({ m }) => +(/m(\d+)\.png/.exec(m.atlas) || [])[1])), rest = GL.data.battle.camera;
   const paint = (i, a = 1) => {
@@ -140,9 +153,17 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
   F.men.forEach(({ p }) => (p.off = true));
   paint(0);
   F.stage.append(cv); F.stage.classList.add("playing");
+  let t0 = performance.now(), said = null, passed = true;
   return new Promise((done) => {
+    const due = () => (words.length ? words[0][0] : last), frame = (now) => Math.max(0, now - t0) / 1000 * FT_FPS, from = (now, at) => (t0 = now - at * 1000 / FT_FPS);      // (when what is said changes)
+    const pass = () => {                                      // (on to what is said next: what is heard until then is not)
+      const now = performance.now();
+      passed = true;
+      if (said && frame(now) < due()) { from(now, due()); while (sounds.length && sounds[0][0] < due()) sounds.shift(); }
+    };
+    place.ftpass = pass;
     const end = (whole) => {
-      cancelAnimationFrame(place.ftraf); place.ftraf = 0; place.ftend = null;
+      cancelAnimationFrame(place.ftraf); place.ftraf = 0; place.ftend = place.ftpass = null; place.classList.remove("ftwaits");
       if (!whole) heard.forEach((x) => x.stop());
       else if (kept) return done(whole);
       ftSay(place);
@@ -154,27 +175,37 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
     };
     place.ftend = () => end(false);
     const tick = (now) => {
-      const at = Math.max(0, now - t0) / 1000 * FT_FPS, i = Math.floor(at);      // (a frame's time may be a little before t0)
       if (F !== place.fight || !cv.isConnected) return end(false);
+      const waits = said && !passed && ftByHand(place) && frame(now) >= due();
+      if (waits) from(now, due() - 1e-3);
+      place.classList.toggle("ftwaits", !!waits);
+      const at = frame(now), i = Math.floor(at);               // (a frame's time may be a little before t0)
       while (sounds.length && sounds[0][0] <= i) glSound(ftSound(sounds.shift()[1]), heard);
       while (musics.length && musics[0][0] <= i) glMusic("BGM" + String(musics.shift()[1]).padStart(2, "0"));
-      if (i >= run.frames.length) return end(true);
-      ftSays(place, words, i);
-      paint(i, at - i);
+      if (i >= last) return end(true);
+      while (words.length && words[0][0] <= i) { said = words.shift()[1]; passed = false; ftSay(place, said); }
+      if (i < run.frames.length) paint(i, at - i);
       place.ftraf = requestAnimationFrame(tick);
     };
     place.ftraf = requestAnimationFrame(tick);
   });
 }
 // an action nothing of which is seen: its sounds and its words alone, those there going on as they are
-function ftHear(place, run) {
-  const words = run.words || [], all = [...run.sounds, ...words].map(([n]) => n), first = all.length ? Math.min(...all) : 0, last = Math.max(first, ...all) - first, after = (n, does) => setTimeout(does, (n - first) * 1000 / FT_FPS), heard = new Set();
-  return new Promise((done) => {
-    const late = [...run.sounds.map(([n, s]) => after(n, () => glSound(ftSound(s), heard))), ...words.map(([n, text]) => after(n, () => ftSay(place, text)))];
-    const end = (whole) => { clearTimeout(over); late.forEach(clearTimeout); place.ftend = null; ftSay(place); if (!whole) heard.forEach((x) => x.stop()); done(whole); };
-    const over = setTimeout(() => end(true), last * 1000 / FT_FPS + (words.length ? 0 : 500));
-    place.ftend = () => end(false);
-  });
+async function ftHear(place, run) {
+  const all = [...run.sounds.map(([n, what]) => [n, false, what]), ...(run.words || []).map(([n, what]) => [n, true, what])].sort((a, b) => a[0] - b[0] || b[1] - a[1]), heard = new Set();
+  let over = false, said = null, at = all.length ? all[0][0] : 0;
+  place.ftend = () => { over = true; if (place.ftpass) place.ftpass(); };
+  for (const [n, word, what] of all) {
+    const ms = (n - at) * 1000 / FT_FPS, hand = word && said && ftByHand(place);
+    if (ms > 0 || hand) await ftPass(place, ms, hand);
+    if (over) break;
+    at = n;
+    if (word) ftSay(place, (said = what)); else glSound(ftSound(what), heard);
+  }
+  if (!over) await (said ? ftPass(place) : ftPass(place, 500, false));
+  place.ftend = null; ftSay(place);
+  if (over) heard.forEach((x) => x.stop());
+  return !over;
 }
 // The names of the monsters of a battle over them, in windows of the game's as while it asks what to do (all: [[a name, how many of them (none: not said), the middle of their group, how high they
 // reach], from left to right], in the game's pixels); a window's pixel: 0.8 of a monster's (Dragon Warrior, Dragon Quest: as big), a whole number of the screen's; they never cover each other
@@ -223,7 +254,7 @@ function ftWhich(place, men, ev) {
 // together, none: one alone (stances: the numbers it plays the actions of)
 const ftKinds = (men) => [...Map.groupBy(men.keys(), (i) => men[i][0].n).values()].sort((a, b) => !!men[b[0]][0].boss - !!men[a[0]][0].boss || a[0] - b[0]);
 const ftOf = (men, i, row) => (row == null ? men[i][0].n : `b${row}.${i}`);
-const ftMoves = async (men, row, stances) => (await Promise.all(ftKinds(men).map(async (at, k) => (await Promise.all(row == null && stances ? stances.map((n) => ftView(n)) : [ftView(ftOf(men, at[0], row))])).flatMap((v, w) => (v ? v.acts.map((run, i) => ({ k, w, i, name: ftName(run.action) })) : []))))).flat();
+const ftMoves = async (men, row, stances) => (await Promise.all(ftKinds(men).map(async (at, k) => (await Promise.all(row == null && stances ? stances.map((n) => ftView(n)) : [ftView(ftOf(men, at[0], row))])).flatMap((v, w) => (v ? v.acts.map((run, i) => ({ k, w, i, name: run.state ? t("gl.view." + run.state) : ftName(run.action) })) : []))))).flat();
 // (those alike told apart by a letter, as in the game)
 const ftCalled = (men, i) => { const alike = men.filter(([m]) => m.n === men[i][0].n); return glName(men[i][0]) + (alike.length > 1 ? " " + String.fromCharCode(65 + alike.indexOf(men[i])) : ""); };
 async function ftActs(place, bar, men, row, stances) {
@@ -235,9 +266,11 @@ async function ftActs(place, bar, men, row, stances) {
   const own = men.map((_, i) => all.filter((x) => kinds[x.k].includes(i))), next = men.map(() => 0);
   redraw(bar, own.map((x, i) => (x.length ? `<button type="button" class="btn ftact" data-i="${i}">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(men.length > 1 ? ftCalled(men, i) : t("gl.view.act.button"))}</span></button>` : "")).join(""));
   if (!all.length) return;
-  const buttons = new Map([...bar.children].map((b) => [+b.dataset.i, b])), say = (i) => { const { name } = own[i][next[i]]; buttons.get(i).title = name[0].toUpperCase() + name.slice(1); };
+  ftHand(bar);
+  const buttons = new Map([...bar.querySelectorAll("[data-i]")].map((b) => [+b.dataset.i, b])), say = (i) => { const { name } = own[i][next[i]]; buttons.get(i).title = name[0].toUpperCase() + name.slice(1); };
   const play = async (i) => {
     const b = buttons.get(i);
+    if (place.ftpass) return place.ftpass();
     if (!b || place.ftend || place.ftbusy || !place.fight || bar.querySelector(".on")) return;
     const { w, i: at } = own[i][next[i]];
     b.classList.add("on");

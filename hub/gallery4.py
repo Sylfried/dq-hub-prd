@@ -438,8 +438,32 @@ TAKES, SCENES = "take3", ("scene4", "scene6s")               # (what a container
 DQ4_KEPT = {"monsters": 10, "sold": 2, "found": 1, "given": 1, "games": 3, "groups": 7, "holds": 2}
 
 
+ASLEEP = {DQ4: 801485, "mobile/dq5": 801662, "mobile/dq6": 801997}      # (the message of one that sleeps)
+
+
+def _dozed(key):
+    """A monster that slept as its actions were recorded (before 0.16.0, none of them awake): recorded again. -> their names"""
+    import zlib
+    out = []
+    for f in _kept_folder(key).glob(f"view{VIEWS}-*.z"):
+        name = f.name[len(f"view{VIEWS}-"):-2]
+        try:
+            acts = json.loads(zlib.decompress(f.read_bytes())).get("acts", ()) if name.isdigit() else ()
+        except (ValueError, zlib.error):                     # (a file cut short)
+            continue
+        if any("state" not in a and [m[1] for m in a.get("said", ())[:1] if len(m) > 1] == [ASLEEP[key]] for a in acts):
+            f.unlink()
+            out.append(name)
+    for f in _kept_folder(key).glob(f"said{VIEWS}-*.json") if out else ():
+        kept = json.loads(f.read_text("utf-8"))
+        f.write_text(json.dumps({**kept, "views": {k: v for k, v in kept["views"].items() if k not in out}}, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    return out
+
+
 def tidy():
     """What an older version of the hub kept and nothing reads any more (drawn or recorded otherwise since: another number in its name), deleted."""
+    for key in ASLEEP:
+        _dozed(key)
     now, cache = (TAKES, *SCENES, f"view{VIEWS}", f"said{VIEWS}", SHEETS), sources.DATA / "cache"
     for f in (cache / "gallery").glob("mobile-*/*"):
         if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view|said|sheet)\d|res-h\d", f.name) and f.name.split("-")[0] not in now:

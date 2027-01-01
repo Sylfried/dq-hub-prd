@@ -798,7 +798,7 @@ DW_ITEM_NAMES = ["item.%02d" % i for i in range(18)] + ["item.21", "item.18", "i
 DW_FAIRY_WATER, DW_KEYS_MAX = 0x14, 6                    # (FairyDialog: 38 gold, as ItemCostTbl; ChkBuyKey: CMP #$06)
 DW_SERVICES = {0x67: {"kind": "curse", "items": [0x1B, 0x1D]}, 0x6A: {"kind": "mp"},
                0x6C: {"kind": "trade", "give": [0x1F], "take": [0x1C]}, 0x6D: {"kind": "trade", "give": [0x20], "take": [0x1E, 0x1F], "need": [0x19]},
-               0x6E: {"kind": "save"}}
+               0x6E: {"kind": "save"}, 0x6F: {"kind": "love", "give": [0x1A]}}
 # the treasures: an item (its ItemCostTbl index: the treasure's + $0F; Erdrick's sword and tablet apart), gold (its
 # base and the random part added: ChkTrsrGold1-5), the death necklace (1 in 32: AND #$1F; else GetDthNeckGold's gold)
 DW_TREASURE_ITEMS = {0x11: "item.06", 0x17: "item.24"}

@@ -20,8 +20,25 @@ const HOME_FILTERS = { mine: (g) => g.port, fav: (g) => homeFavs().includes(g.ke
 const homeFavs = () => APP.settings.favorites || [];
 const homeView = () => (HOME_VIEWS[store("hub.home.view")] ? store("hub.home.view") : "wheel"), homePic = () => (HOME_PICS.includes(store("hub.home.pic")) ? store("hub.home.pic") : "cover"), homeIs = (key) => store("hub.home." + key) !== "0";
 const homeFilter = () => (HOME_FILTERS[store("hub.home.filter")] ? store("hub.home.filter") : "mine");
-const homeArt = (g, kind) => pic(LIB.info[g.key] || g, kind, "", (APP.settings.game_languages || {})[oneGame(g.key)]);
+const homeArt = (g, kind) => pic(LIB.info[g.key] || g, kind, "", (APP.settings.game_languages || {})[oneGame(g.key)]) || (kind === "logo" && TI_KEYS.includes(g.key) && g.status === "playable" ? `/gallery/${g.key}/title.logo.png` : "");      // (a phone's game has its own logo in its files)
 const homeScreens = (g) => ((LIB.info[g.key] || {}).screens || g.screens || []).map((f) => art(g.key, "screens/" + f));
+// what a card shows: a picture, or (a screen asked, none given) a moment of the game's first film
+const homeFilm = (g) => (homePic() === "screen" && !homeScreens(g).length && ((LIB.info[g.key] || {}).videos || [])[0]) || "";
+const homeLook = (g, more = "") => {
+  const film = homeFilm(g), img = homeShown(g), cls = more && ` class="${more}"`;
+  if (film) return `<video${cls} src="${art(g.key, "videos/" + film)}#t=20" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video>`;
+  if (homePic() === "cover" && (!more || homeView() === "list")) return `<span class="${more || "lboxed"}" data-box="${g.key}"></span>`;
+  return img ? `<img${cls} src="${img}" alt="" loading="lazy" decoding="async" draggable="false">` : more ? "" : `<span class="lbox"><span class="t mark">${esc(g.mark)}</span><span class="t">${esc(listTitle(g))}</span></span>`;
+};
+// the boxes of the cards, as on a game's sheet (library.js box3d): each once it is in sight
+const homeSight = new IntersectionObserver((all) => all.filter((e) => e.isIntersecting).forEach(({ target }) => { homeSight.unobserve(target); homeBox(target).catch(() => {}); }));
+async function homeBox(el) {
+  const g = HOME.list.find((x) => x.key === el.dataset.box), gg = g && (LIB.info[g.key] || g), lang = g && (APP.settings.game_languages || {})[oneGame(g.key)], version = gg && mainVersion(gg);
+  if (!g) return;
+  const net = pic(gg, "net", version, lang), box = boxOf(g.plat, gg, gg.versions, version) || [130, 180, 14], [w, h, d] = box;
+  await Promise.all([net && loadNet(net), homeArt(g, "cover") && picture(homeArt(g, "cover"))]);
+  el.innerHTML = `<span class="stage">${box3d(gg, box, Math.min(el.clientHeight * (d ? .9 : 1) / (d ? Math.max(h, 150) : h), el.clientWidth * (d ? .94 : 1) / (w * (d ? .9 : 1) + d * .5)), version, false, gg.edge || g.plat.edge, gg.material || g.plat.material, lang)}</span>`;
+}
 const homeShown = (g) => (homePic() === "screen" && homeScreens(g)[0]) || (homePic() === "logo" && homeArt(g, "logo")) || homeArt(g, "cover") || homeArt(g, "icon") || "";
 
 APP.views.home = {
@@ -64,13 +81,13 @@ APP.views.home = {
     stage.dataset.turns = view === "wheel" ? 1 : ""; box.dataset.view = view; box.dataset.pic = homePic(); box.style.setProperty("--lsize", store("hub.home.size") || "1");
     if (!HOME.list.some((g) => g.key === HOME.at)) HOME.at = (HOME.list[0] || {}).key;
     stage.innerHTML = HOME.list.map((g) => {
-      const img = homeShown(g);
-      return `<button type="button" role="option" class="lcard${g.status === "playable" ? "" : " off"}" data-key="${g.key}" aria-selected="false" aria-label="${esc(listTitle(g))} (${esc(platformName(g))})"><span class="lpic">${img ? `<img src="${img}" alt="" loading="lazy" decoding="async" draggable="false">` : `<span class="lbox"><span class="t mark">${esc(g.mark)}</span><span class="t">${esc(listTitle(g))}</span></span>`}</span><span class="lname"><span>${esc(listTitle(g))}</span><span class="muted small">${esc(platformName(g))}</span></span>${homeFavs().includes(g.key) ? `<span class="lstar" aria-hidden="true">★</span>` : ""}</button>`;
+      return `<button type="button" role="option" class="lcard${g.status === "playable" ? "" : " off"}" data-key="${g.key}" aria-selected="false" aria-label="${esc(listTitle(g))} (${esc(platformName(g))})"><span class="lpic">${homeLook(g)}</span><span class="lname"><span>${esc(listTitle(g))}</span><span class="muted small">${esc(platformName(g))}</span></span>${homeFavs().includes(g.key) ? `<span class="lstar" aria-hidden="true">★</span>` : ""}</button>`;
     }).join("") || `<p class="muted lnone">${esc(t(homeFilter() === "fav" ? "home.fav.none" : "home.none"))}</p>`;
     stage.querySelectorAll(".lcard").forEach((b) => {
       b.onclick = () => { if (b.dataset.key === HOME.at && view === "wheel") return this.open(); this.choose(b.dataset.key); };
       b.ondblclick = () => this.play();
     });
+    homeSight.disconnect(); stage.querySelectorAll("[data-box]").forEach((x) => homeSight.observe(x));
     arrowList(stage, ".lcard", (x) => this.choose(x.dataset.key), view === "list" ? false : view === "grid" ? "grid" : true);
     const arrows = stage.onkeydown;
     stage.onkeydown = (ev) => {
@@ -126,12 +143,12 @@ APP.views.home = {
   },
   info(g, fades) {
     const box = $("l-info"), was = fades && !noMotion() && box.childElementCount ? box.cloneNode(true) : null, logo = homeArt(g, "logo"), fav = homeFavs().includes(g.key), played = g.status === "playable";
-    const big = homeShown(g);
-    $("l-info").innerHTML = `${big ? `<img class="lbig" src="${big}" alt="" draggable="false">` : ""}<div class="lmain"><h2 class="t">${logo && homePic() !== "logo" ? `<img src="${logo}" alt="${esc(listTitle(g))}">` : esc(listTitle(g))}</h2><p class="muted">${esc([platformName(g), g.released && released(g.released), !played && t(g.status === "files" ? "side.files" : "st." + g.status)].filter(Boolean).join(" · "))}</p>
+    $("l-info").innerHTML = `${homeLook(g, "lbig")}<div class="lmain"><h2 class="t">${logo && homePic() !== "logo" ? `<img src="${logo}" alt="${esc(listTitle(g))}">` : esc(listTitle(g))}</h2><p class="muted">${esc([platformName(g), g.released && released(g.released), !played && t(g.status === "files" ? "side.files" : "st." + g.status)].filter(Boolean).join(" · "))}</p>
         <div class="lplay">${played ? PLAY_BAR() : g.status === "files" ? `<a class="btn btn-a" href="#/welcome">${esc(t("add.files"))}</a>` : ""}</div>
         <div class="lacts"><a class="btn" href="#/library/${g.key}" data-pad="Y" data-hint="${esc(t("home.open"))}">${esc(t("home.open"))}</a><button type="button" class="btn" id="l-fav" aria-pressed="${fav}">${lineIcon(`<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"${fav ? ' fill="currentColor"' : ""}/>`, 16)}<span>${esc(t(fav ? "home.fav.off" : "home.fav.on"))}</span></button></div></div>
       ${played ? `<div class="lside"><div class="hbars" id="l-bars"></div><nav class="lparts" aria-label="${esc(t("key.section"))}">${HOME_PARTS.map((k) => `<a class="lpart" href="#/library/${g.key}/${k}" title="${esc(t("gl." + k))}">${lineIcon(TILE_ICONS[k], 20)}<span>${esc(t("gl." + k))}</span></a>`).join("")}</nav></div>` : ""}`;
     $("l-fav").onclick = () => this.fav();
+    box.querySelectorAll("[data-box]").forEach((x) => homeSight.observe(x));
     if (played) this.stands(g);
     refreshHints();
     if (!was) return;

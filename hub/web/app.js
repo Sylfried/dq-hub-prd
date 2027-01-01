@@ -566,7 +566,7 @@ const skeleton = {
 
 // --- the menu on the left: every main game (a game: its versions on every platform, the catalogue's games of one series), then the spin-offs
 // by family; each shown as on the platform chosen for it (its picture, its title: Dragon Warrior on the NES), with its state; folded, the
-// pictures alone. The translator and the Studio: their own games (SIDE.only, and what a click does there: SIDE.go). The groups and the
+// pictures alone. The translator, the Studio and the jukebox: their own games (SIDE.only, and what a click does there: SIDE.go). The groups and the
 // families open and close; another game shown closes those it is not in and opens its own. ---
 const SIDE = { lib: null, pick: {}, open: new Set(["main"]), only: null, at: null, go: null };
 const STATUS_DOT = { playable: "var(--accent)", files: "var(--muted)", source: "var(--text)", soon: "var(--line)" };
@@ -606,7 +606,7 @@ function sideTile(el, e) { const img = tilePic(e); el.style.backgroundImage = im
 function sideRender(pressed) {      // (pressed: a head was, its list rolls open or closed)
   const box = $("side-games");
   if (!box || !SIDE.lib) return;
-  const mini = $("app").classList.contains("folded"), here = ["library", "translation", "studio"].includes(APP.current);
+  const mini = $("app").classList.contains("folded"), here = ["library", "translation", "studio", "jukebox"].includes(APP.current);
   const all = sideSeries(), first = (s) => s.entries.map((e) => e.released || "9").sort()[0], isOpen = (id) => mini || SIDE.open.has(id);
   const item = (s) => {
     const e = sideEntry(s), img = tilePic(e), on = here && s.entries.some((x) => x.key === SIDE.at);
@@ -872,7 +872,7 @@ function route() {
   const lit = () => {
     document.querySelectorAll(".side .nav[data-nav]").forEach((a) => { if (a.dataset.nav === nav) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     applyTheme(APP.settings);
-    sideRender();                                             // (as the view wants it: the translator's games)
+    sideRender(); jbShow();                                   // (as the view wants it: the translator's games; the player's what the page proposes)
   };
   const show = () => hold($("view"), () => { if (changed && !first) $("view").innerHTML = ""; whenShown(lit); return v.show(APP.args); });
   const turn = (APP.turn = (APP.turn || 0) + 1), showing = first ? show() : painted().then(() => (turn === APP.turn ? show() : null));

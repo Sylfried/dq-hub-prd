@@ -172,7 +172,7 @@ KIND_DESCRIPTIONS = {'joined': N_('achievements.desc_joined'), 'chapter': N_('ac
                      'beaten_all': N_('achievements.desc_beaten'), 'owned_all': N_('achievements.desc_owned'), 'joined_all': N_('achievements.desc_joined'), 'joined_any': N_('achievements.desc_joined')}
 SECTIONS = {'story': N_('achievements.s_story'), 'chapter': N_('achievements.s_chapter'), 'town': N_('achievements.s_town'), 'casino': N_('achievements.s_casino'),
             'games': N_('achievements.s_games'), 'jobs': N_('achievements.s_jobs'), 'battles': N_('achievements.s_battles'), 'levels': N_('achievements.s_levels'),
-            'collection': N_('achievements.s_collection'), 'feats': N_('achievements.s_feats'), 'difficulty': N_('menu.difficulty'), 'challenges': N_('menu.challenges'),
+            'companions': N_('achievements.s_companions'), 'collection': N_('achievements.s_collection'), 'feats': N_('achievements.s_feats'), 'difficulty': N_('menu.difficulty'), 'challenges': N_('menu.challenges'),
             'randomizer': N_('menu.randomizer')}
 
 
@@ -182,7 +182,24 @@ def achievements(): return A.of(GM.profile().key)
 def points_name(): return achievements().POINTS_NAME
 
 
-def title(name): return tr(TITLES.get(name, name))
+# each companion's own: their title and their text, with its name (the hero's have their own words)
+OF_COMPANIONS = {'max': (N_('achievements.max_of'), N_('achievements.max_of_desc')), 'knows': (N_('achievements.knows_of'), N_('achievements.knows_of_desc')), 'jobs': (N_('achievements.jobs_of'), N_('achievements.jobs_of_desc'))}
+OF_HERO = {'knows': (N_('achievements.spells_hero'), N_('achievements.spells_hero_desc')), 'jobs': (N_('achievements.jobs_hero'), N_('achievements.jobs_hero_desc'))}
+
+
+def _companion(name, core, which):
+    """The title (which: 0) or the text (1) of a companion's own achievement, else None."""
+    who = A.companion(name)
+    if who is None: return None
+    what, n = who; of = achievements(); kind = next(k for a, _p, k in of.LIST if a == name); many = kind[2] if what != 'jobs' else None
+    if n in of.HEROES: text = tr(OF_HERO[what][which]); return text % many if '%d' in text else text
+    monster = next(m for i, _top, m, _learns in of.COMPANIONS if i == n)
+    called = (engine_text(core, MONSTER_TEXT if monster else PLAYER_NAME, monster or n) if core is not None else None) or '#%d' % n
+    called = called[:1].upper() + called[1:]; text = tr(OF_COMPANIONS[what][which])
+    return text % ((called, many) if '%d' in text else called)
+
+
+def title(name, core=None): return _companion(name, core, 0) or tr(TITLES.get(name, name))
 
 
 def section(name):
@@ -197,6 +214,7 @@ def description(name, core=None):
     """The achievement's description in the language played; the game's names of the monster, the item or the character it speaks of (TextAPI)."""
     kind = next((k for n, _p, k in achievements().LIST if n == name), None)
     if kind is None: return ''
+    if A.companion(name): return _companion(name, core, 1)
     own = DESCRIPTIONS.get(name)
     if own:
         text = tr(own)
@@ -240,7 +258,7 @@ class AchievementsMixin:
 
     def _achievement_card(self, name, points):
         core = getattr(getattr(self, 'engine', None), 'core', None)
-        self.cards.push(tr('achievements.toast'), title(name), description(name, core), points, [a for a, _, _ in self.progress.list].index(name))
+        self.cards.push(tr('achievements.toast'), title(name, core), description(name, core), points, [a for a, _, _ in self.progress.list].index(name))
 
     def _challenges_taken(self):
         """The adventure's challenges, {name: 'on' / 'abandoned'}, its speedrun with them."""

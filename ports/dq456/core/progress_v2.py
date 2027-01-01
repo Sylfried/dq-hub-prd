@@ -63,6 +63,7 @@ class ProgressV2(PR.Progress):
         self._fact("chapter", chapter)
         owned, cursed = set(), set()
         members = ch.members()
+        if self.mine is not None and self.priming is None: self._seeds(engine, members)
         for n, hs in members:
             self._fact("joined", n); self._fact("joined", "%d@%d" % (n, chapter))
             level = c.mem(hs + ch.LEVEL, 1)[0]
@@ -131,7 +132,9 @@ class ProgressDQ6(ProgressV2):
     def _spells(self, engine, member, info):
         bits = int.from_bytes(engine.core.mem(info + ACTION_BITS, 28), 'little')
         for n in range(1, 224):
-            if bits >> n & 1 and n not in FIELD_FORMS: self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
+            if bits >> n & 1 and n not in FIELD_FORMS:
+                self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
+                if n in self.A.OWN.get(member, ()): self._event("knows.%d.%d" % (member, n))
 
     def _own(self, engine, members, flag):
         c = engine.core; X = c.export
@@ -140,7 +143,9 @@ class ProgressDQ6(ProgressV2):
             if job in JOBS: self._event("vocation")
             done = [j for j in JOBS if levels[j] == MASTERED]
             for j in done: self._event("job.%d" % j)
-            if len(done) == len(JOBS) and n in self.A.PARTY: self._event("master.%d" % n)
+            if len(done) == len(JOBS):
+                self._event("jobs.%d" % n)
+                if n in self.A.PARTY: self._event("master.%d" % n)
         best = struct.unpack('<6H', c.mem(X(CURLING) + CURLING_BEST, 12))
         return {"medals": struct.unpack('<I', c.mem(X(PR.G_PARTY) + MEDALS, 4))[0], "contest": sum(flag(n) for n in CONTEST), "dreams": sum(flag(n) for n in DREAMS),
                 "arena": bin(struct.unpack('<H', c.mem(X(ARENA), 2))[0] & ARENA_WINS).count('1'), "curling": sum(b >= g for b, g in zip(best, CURLING_GOALS))}

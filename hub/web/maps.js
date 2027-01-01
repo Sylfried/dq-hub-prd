@@ -115,7 +115,7 @@ const GL_HOME_ICON = "M12 3v4M12 17v4M3 12h4M17 12h4M12 8.500a3.500 3.500 0 1 0 
 function glMapBar(lens, more) {
   const zoom = (d, icon, name) => `<button type="button" class="btn icon ghost" data-z="${d}" title="${esc(t(name))}" aria-label="${esc(t(name))}">${glIcon(icon, 16)}</button>`;
   return `<div class="mpbar">${zoom(-1, "M5 12h14", "gl.zoom.out")}<button type="button" class="glzv" title="${esc(t("gl.zoom.whole"))}">100 %</button>${zoom(1, "M5 12h14M12 5v14", "gl.zoom.in")}<i></i>${lens ? glLensButton() : ""}
-    <button type="button" class="btn small ghost mphome" title="${esc(t("gl.zoom.reset"))}">${glIcon(GL_HOME_ICON, 17)}<span>${esc(t("gl.map.home"))}</span></button>${more}</div>`;
+    <button type="button" class="btn small ghost mphome" title="${esc(t("gl.zoom.reset"))}">${glIcon(GL_HOME_ICON, 17)}<span>${esc(t("gl.map.home"))}</span></button><button type="button" class="btn small ghost mpwhole">${glIcon("M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", 17)}<span>${esc(t("gl.map.whole"))}</span></button>${more}</div>`;
 }
 // what its colours say, a journal's: what is left to take there, what is taken, the lands still to explore ("left", "taken", "veil")
 const glMapKey = (kinds) => (kinds.length ? `<div class="mpkey">${kinds.map((k) => `<span><i class="mpdot ${k}"></i>${esc(t("gl.key." + k))}</span>`).join("")}</div>` : "");
@@ -368,6 +368,16 @@ async function glSound(id, heard) {
   if (heard) heard.add(src);
   await new Promise((ok) => { src.onended = ok; src.start(); });
 }
+// someone's words: their sound (id()) again and again while he is held down, as the letters come in a window of words
+const GL_TALK = 80;
+function glTalks(el, id) {
+  el.onpointerdown = (ev) => {
+    if (ev.button) return;
+    glSound(id);
+    const beep = setInterval(() => (el.isConnected ? glSound(id) : clearInterval(beep)), GL_TALK);
+    for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, () => clearInterval(beep), { once: true });
+  };
+}
 // a jingle of the game: the map's music paused meanwhile, then on again (as the game does); done once it has ended
 async function glJingle(id) {
   const ours = JB.playing && glMusicMine();
@@ -476,6 +486,7 @@ function glSvcCard(s, G) {
     save: () => note("gl.svc.save.1") + note("gl.svc.save.2"),
     mp: () => note("gl.svc.mp.1"),
     curse: () => rows(s.items) + note("gl.svc.curse.1"),
+    love: () => `<p class="glpsub">${esc(t("gl.svc.trade.give"))}</p>` + rows(s.give) + note("gl.svc.love.1") + note("gl.svc.love.2"),
     trade: () => [["give", s.give], ["take", s.take], ["need", s.need]].filter(([, v]) => v && v.length).map(([k, v]) => `<p class="glpsub">${esc(t("gl.svc.trade." + k))}</p>` + rows(v)).join(""),
   }[s.kind];
   return `<p class="glptitle">${esc(glSvcTitle(s))}</p>${body ? body() : ""}`;
@@ -683,13 +694,14 @@ function glMaps(fresh, at, from) {
   const tell = (o, html) => { if (glRevealOn()) show_(html, o); };
   npcs.forEach((n) => {
     if (!n.service) {                                         // (the others: the beep of their message; a journal: nothing)
-      if (file) n.el.classList.add("inert"); else n.el.onclick = () => { close(); glSound(M.talk); };
+      if (file) n.el.classList.add("inert"); else { glTalks(n.el, M.talk); n.el.onclick = (ev) => { close(); if (!ev.detail) glSound(M.talk); }; }
       return;
     }
-    n.el.onclick = () => {
+    glTalks(n.el, M.talk);                                    // (what it offers: revealed, else its beep only)
+    n.el.onclick = (ev) => {
+      if (!ev.detail) glSound(M.talk);                        // (by the keyboard)
       if (open && open.npc === n) return close();
       close();
-      glSound(M.talk);                                        // (what it offers: revealed, else its beep only)
       if (!glRevealOn()) return;
       n.held = true;
       tell({ npc: n, at: () => [n.x * 16 + n.mx + 8, n.y * 16 + n.my] }, glSvcCard(svcOf(n.service), M.gold));
@@ -808,6 +820,7 @@ function glMaps(fresh, at, from) {
   box.querySelectorAll("[data-z]").forEach((b) => (b.onclick = () => zoomTo(glZoomStep(aim || GL.mapView.z, +b.dataset.z))));
   zv.onclick = () => zoomTo(one());
   box.querySelector(".mphome").onclick = () => { GL.mapZoom = 1; home(true); };
+  box.querySelector(".mpwhole").onclick = () => { const [vw, vh] = size(), z = fitZ(); GL.mapZoom = z / one(); go({ z, x: (vw - z * mw) / 2, y: (vh - z * mh) / 2 }, true); };
   // a change of maps as the game fades: every 4 frames the map, its characters and what is beyond
   // it darker by a step ($10 off each colour), to black; the next one back the same way; the frames, names and cards
   // hidden meanwhile

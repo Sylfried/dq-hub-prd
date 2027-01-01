@@ -14,7 +14,7 @@ Kinds (the facts: core/progress.py):
 - ("beaten", m) / ("beaten_any", (m, ...)) / ("beaten_all", (m, ...)): a battle won with that monster in it (a boss), any or all of them;
 - ("owned", i) / ("owned_any", (i, ...)) / ("owned_all", (i, ...)): an item owned once (in a member's items or the bag);
 - ("message", (mid, ...)): one of these messages shown (its numbers in the game's files: the same scene in several maps); ("messages", (...)): all;
-- ("level", n): the hero's level reached; ("level_of", n): character n at level 99; ("gold", n): gold held at once;
+- ("level", n): the hero's level reached; ("level_of", n): character n at level 99 (then DQ V's and VI's: the numbers it may have, the last level it reaches); ("gold", n): gold held at once;
 - ("event", name): something done once (core/progress.py: victory, excellent, by_a_thread, zoom_all, bare_psaro, foo_chow_two, jackpot, long_shot,
   double_limit, town.<stage>, migrant_town, cursed, uncursed); ("events", prefix, total): that many events of that prefix ("spell.<n>", "knows.<member>.<n>"; DQ V's "tnt.<board>", "kind.<monster>");
 - DQ V's: ("joined_any", (n, ...)) one of these characters;
@@ -234,6 +234,17 @@ def of(game):
     return None
 
 
+def companion(name):
+    """(What a companion's own achievement asks, "max", "knows" or "jobs"; its number) by its identifier (DQ V's and VI's `each`), else None."""
+    what, _, n = name.partition("_")
+    return (what, int(n)) if what in ("max", "knows", "jobs") and n.isdigit() else None
+
+
+def _level_of(kind, facts):
+    levels, top = facts.get("levels", {}), kind[2] if len(kind) > 2 else 99
+    return min(max(levels.get(str(n), 0) for n in (kind[1] if isinstance(kind[1], tuple) else kind[1:2])), top), top
+
+
 def progress_of(kind, facts):
     """(done, total) of an incremental achievement, else None."""
     if kind[0] == "events" and kind[2] > 1:
@@ -241,7 +252,7 @@ def progress_of(kind, facts):
     if kind[0] == "count":
         return min(facts.get("counts", {}).get(kind[1], 0), kind[2]), kind[2]
     if kind[0] in ("level", "level_of"):
-        return (min(facts.get("level", 0), kind[1]), kind[1]) if kind[0] == "level" else (min(facts.get("levels", {}).get(str(kind[1]), 0), 99), 99)
+        return (min(facts.get("level", 0), kind[1]), kind[1]) if kind[0] == "level" else _level_of(kind, facts)
     if kind[0] == "messages":
         seen = facts.get("events", ())
         return sum(1 for m in kind[1] if f"msg.{m}" in seen), len(kind[1])
@@ -275,7 +286,8 @@ def reached(kind, facts):
     if what == "level":
         return facts.get("level", 0) >= kind[1]
     if what == "level_of":
-        return facts.get("levels", {}).get(str(kind[1]), 0) >= 99
+        level, top = _level_of(kind, facts)
+        return level >= top
     if what == "gold":
         return facts.get("gold", 0) >= kind[1]
     if what == "event":

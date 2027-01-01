@@ -330,15 +330,26 @@ class View:
                  'picks': lambda n: pick if sum(r == 'picks' for r, *_ in self.drawn) == 1 else None}
         return lambda rule, n: given[rule](n) if rule in given else None
 
+    def asleep(self, who):
+        """Whether it begins its battle asleep (DQ IV's Estark, a monster that dozes)."""
+        name = '8isEnableE' + self.UNDER[1][:-1]; name = next(n for n in ('_ZNK6status12StatusChange' + name, '_ZN6status12StatusChange' + name) if self.e.core.export(n))
+        return bool(self.call(name, who + self.UNDER[0], self.ILLS[1]) & 1)
+
     def monsters_turns(self, monster, those=None):
-        """Each of its actions that shows something, on its turn (those: these alone); refused: those it may not do as it is there."""
-        acts, seen = [], set()
+        """Each of its actions that shows something, on its turn (those: these alone); refused: those it may not do as it is there. One that begins asleep: its turn as it sleeps, the one it wakes up at, then its actions awake."""
+        acts, seen = [], set(); who = self.monster()[1]; sleeps = self.asleep(who)
+        under = lambda what, *args: self.call('_ZN6status12StatusChange' + what, who + self.UNDER[0], self.ILLS[1], *args)      # noqa: E731
+        def turns(n): self.choice = 0; under('7setTurnE' + self.UNDER[1][:-1] + ('c' if self.key == 'dq4' else 'h'), n)
+        for state, begins in (('asleep', lambda: turns(99)), ('wakes', lambda: turns(1))) if sleeps and those is None else ():
+            got = self.play(who, begins, self.drawn_for())
+            if got['said']: acts.append({'of': monster, 'action': 0, 'state': state, **got})
         for i, (action, kind) in enumerate(self.six(monster)):
             if (action, kind) in seen or those is not None and action not in those: continue
-            seen.add((action, kind)); who = self.monster()[1]
+            seen.add((action, kind))
             for hp, guard, dead in (WEAK, 0, False), (1000, 0, False), (1000, 200, False), *([(1000, 0, True)] if len(self.troop) > 1 else []):      # (some of what it does asks for one of them to be weak, or
                 def begin():                                                                                                                    # none, for the party to have something to lose, for one fallen)
                     self.choice = i
+                    if sleeps: under('7releaseE' + self.UNDER[1][:-1])
                     for m in self.members if guard else (): self.call(INFO + '13setProtectionE' + self.BARE, m + self.STATUS, guard)
                     for k in range(len(self.troop)): self.call(INFO + '5setHpE' + self.SHORT, self.monster(k)[1] + self.STATUS, hp)
                     if dead: self.call(INFO + '8setDeathEv', self.monster(len(self.troop) - 1)[1] + self.STATUS)

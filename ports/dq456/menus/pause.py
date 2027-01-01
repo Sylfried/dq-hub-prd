@@ -943,7 +943,7 @@ class Pause:
             section = AW.section(n)
             if section: put(); lines.append(dict(t='sep', l=section))
             far = n not in pr.unlocked and not reach(n, k)
-            cards.append(dict(t='act', l=AW.title(n), v=value(n), points='%d %s' % (p, pr.A.POINTS_NAME), done=n in pr.unlocked, off=far,
+            cards.append(dict(t='act', l=AW.title(n, core), v=value(n), points='%d %s' % (p, pr.A.POINTS_NAME), done=n in pr.unlocked, off=far,
                               hint=(tr('achievements.out_of_reach') + '   ' if far else '') + AW.description(n, core) + '  (%d %s)' % (p, pr.A.POINTS_NAME)))
         put()
         return lines
