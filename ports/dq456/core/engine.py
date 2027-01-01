@@ -540,8 +540,8 @@ class State:
             elif t == 17 and len(a) >= 2:           # cmd_chara_sleep_near (D133E4): (defNear, offset); Chara.SetSleepNear: height of the lying body
                 self.sleeping_height = PC.packet_height(a[1], GM.profile().key)
             elif t == 18 and a:                     # cmd_chara_pose (D13474): v = character | number << 8: Chara.SetTexture(number) = the character changes sprite sheet (TownCharacterDraw::changePose)
-                s = self.sprites.get(a[0] & 0xff)
-                if s is not None and (a[0] >> 8) >= 0: s['id'] = (a[0] >> 8) | (s['id'] & 4096)
+                s = self.sprites.get(a[0] & 0xff); n = a[0] >> 8 & 0x7f1fff if ENGINE_V2 else a[0] >> 8          # (DQ V / VI: an identifier as cmd_chara_load's; its bit 23 makes the packet negative)
+                if s is not None and n >= 0: s['id'] = n | (s['id'] & 4096)
             elif t == 15 and a:                     # cmd_chara_shadow (D13150): character = v & 0xff; bits 8-9: shadow visible (bit 8); bits 10-11: separate shadow (bit 10); bit 12: shadow position (3 floats,
                 v = a[0]; s = self.sprites.get(v & 0xff)        # SetShadowPosition); bit 13: opacity (SetShadowAlpha); bit 14: shadow position on the world map (SetFieldShadowPosition)
                 if s is not None:

@@ -13,7 +13,7 @@ from the game's data, read here:
   (b1003000, the action's number less one); effects 300 and up are the weapons' (300 + the weapon,
   BattleEffectManager::getWeaponEffectID; an item whose kind is 1 in the item table, DQ IV's in libdq4core.so, DQ V /
   VI leveldata/dq?ds_item_list.dat), the weapon named as the game names the item (b1000000, the item less one);
-- the scripts of the maps (assets/script/*.bin; cmd_set_se: command 98 in DQ IV, 208 in DQ V, 68 in DQ VI, the sound
+- the scripts of the maps (assets/script/*.bin; cmd_set_se: command 98 in DQ IV, 208 in DQ V, 68 in DQ VI, 411 and 78 a second one, the sound
   at + 4): their titles are hub texts too.
 Names in the hub's language: the game's own texts (English, Japanese, Korean, Chinese: the APK's assets/msg), or the
 official texts of the European DS ROM with the language pack's corrections (French, German, Spanish, Italian: the
@@ -28,7 +28,8 @@ from translation import sources
 from translation.pack import Pack, apply_edits, fields, official_key, pack_path
 
 GAMES = {"mobile/dq4": 4, "mobile/dq5": 5, "mobile/dq6": 6}
-SE_COMMAND = {4: 98, 5: 208, 6: 68}                     # cmd_set_se in each game's CommandFunction
+SE_COMMAND = {4: (98,), 5: (208, 411), 6: (68, 78)}      # cmd_set_se in each game's CommandFunction, cmdSetSe2 (a second sound, beside it)
+EFFECT_COMMANDS = {4: (171, 172, 173), 5: (192, 193, 194, 358), 6: (240, 241, 355)}      # the battles' effects a map shows (their number; their own sound with them)
 ATTACK = {4: 71, 5: 71, 6: 70}                          # the action of a plain attack
 SAME_MONSTER = {4: 1000, 5: 0, 6: 0}                     # MonsterAnim: a row of the monster above
 MONSTER_NAME = {4: 0, 5: 1, 6: 1}                        # b1002000: the monster less this
@@ -140,6 +141,14 @@ def _contexts(game):
             messages[i] = struct.unpack_from("<I", r, 0)[0]
             for e in {struct.unpack_from("<H", r, at)[0] for at in ACTION_EFFECTS[n]} - {0}:
                 by_effect.setdefault(e, []).append(i)
+        shown = {}                                          # {an effect: the maps whose scripts show it}
+        for name in sorted(x for x in z.namelist() if x.startswith("assets/script/") and x.endswith(".bin")):
+            for op, raw in _script_commands(z.read(name)):
+                what = struct.unpack_from("<I", raw, 4)[0]
+                if op in SE_COMMAND[n]:
+                    add(what, ("event", name[14:-4]))
+                elif op in EFFECT_COMMANDS[n]:
+                    shown.setdefault(what, []).append(("event", name[14:-4]))
         for r in effects:
             e, se = struct.unpack_from("<H", r, 4)[0], struct.unpack_from("<H", r, 0xa)[0]
             if not se:
@@ -153,15 +162,11 @@ def _contexts(game):
             elif e not in by_effect and weapon(DQ5_WEAPONS.get(e, e - 300) if n == 5 else e - 300):      # (300 + an armour: another effect)
                 add(se, ("weapon", DQ5_WEAPONS.get(e, e - 300) if n == 5 else e - 300))
             elif e not in by_effect and e not in moves:
-                add(se, ("effect", e))
+                for c in shown.get(e, [("effect", e)]):
+                    add(se, c)
         for i, r in enumerate(actions):
             for se in action_sounds(n, i, r):
                 add(se, ("action", i))
-        for name in sorted(z.namelist()):
-            if name.startswith("assets/script/") and name.endswith(".bin"):
-                for op, raw in _script_commands(z.read(name)):
-                    if op == SE_COMMAND[n]:
-                        add(struct.unpack_from("<I", raw, 4)[0], ("event", name[14:-4]))
     return out, messages
 
 

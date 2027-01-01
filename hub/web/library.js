@@ -14,6 +14,7 @@ const speakerIcon = (on, n = 22) => lineIcon('<path d="M4 9h4l5-4v14l-5-4H4z"/>'
 const TILE_ICONS = { journal: '<path d="M6 3h9l4 4v14H6zM9 9h7M9 13h7M9 17h4"/>', maps: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>', achievements: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8"/>',
   items: '<path d="M9 4h6v4l3 3v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-7l3-3zM8 4h8M6 14h12"/>', shops: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5"/>',
   tips: '<path d="M9 18h6M10 21h4M12 3a6.5 6.5 0 0 0-4 11.6c.7.6 1 1.4 1 2.4h6c0-1 .3-1.8 1-2.4A6.5 6.5 0 0 0 12 3z"/>', groups: '<path d="M12 4c1.500 2 4.500 3.800 4.500 7a4.500 4.500 0 0 1-9 0c0-3.200 3-5 4.500-7zM5 14c-1.500.8-2.500 2.300-2.500 4a3 3 0 0 0 3 3h13a3 3 0 0 0 3-3c0-1.700-1-3.200-2.500-4"/>',
+  jobs: '<path d="M12 3l2.600 5.500 6 .8-4.400 4.200 1.100 6L12 16.600 6.700 19.500l1.100-6L3.400 9.300l6-.8z"/>',
   allies: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500M16 4.600a3.300 3.300 0 0 1 0 6M18.500 14.900c1.600.8 2.600 2.400 3 5.100"/>', skills: '<path d="M4 20 14 10M12.500 8.500l3 3M17 3l.9 2.100L20 6l-2.100.9L17 9l-.9-2.100L14 6l2.100-.9zM8 3l.6 1.400L10 5l-1.400.6L8 7l-.6-1.400L6 5l1.400-.6zM19 13l.6 1.400L21 15l-1.400.6L19 17l-.6-1.400L17 15l1.400-.6z"/>',
   monsters: '<path d="M5 4h14v16H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6"/>', jukebox: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>', quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>', tiles: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>' };
 
@@ -135,7 +136,14 @@ const pctTag = (p) => (p == null ? "" : `<span class="${pctCls(p)}">${p} %</span
 
 async function gameInfo(key, fresh) {
   if (fresh || !LIB.info[key]) LIB.info[key] = await api("game", { platform: key.split("/")[0], game: key.split("/")[1] });
+  if (key in TWIN && SIDE.lib && !LIB.info[TWIN[key]]) await gameInfo(TWIN[key]).catch(() => {});      // (its languages are the two sides')
   return LIB.info[key];
+}
+// The languages a game is chosen in (the two sides' of a game on two machines), one chosen: kept, and the page of the side that has it
+const langsOf = (info) => (info.key in TWIN ? [TWIN_KEY, TWIN_JP].flatMap((k) => (LIB.info[k] || { languages: [] }).languages) : info.languages);
+async function chooseLanguage(key, code) {
+  await saveSettings({ game_languages: { ...(APP.settings.game_languages || {}), [oneGame(key)]: code } });
+  if (key in TWIN && key !== twinChosen()) { go(location.hash.replace(key, TWIN[key])); return true; }
 }
 
 // (a game set up and launched, whatever its mode: the loading screen the hub itself starts with, until the game's window shows, its first picture ready: ports/hub_window.py)
@@ -269,7 +277,7 @@ const resumeText = (r) => [r.hero, r.chapter && t("gl.ach.s.chapter", { n: r.cha
 
 // The title of a game in the list: the version of the language chosen for it, when it is one of its versions.
 function listTitle(x) {
-  const code = (APP.settings.game_languages || {})[x.key];
+  const code = (APP.settings.game_languages || {})[oneGame(x.key)];
   const v = (x.versions || []).find((v) => v.languages.includes(code));
   return v ? v.title : x.title;
 }
@@ -405,13 +413,14 @@ const SHEET = {
     $("main-title").hidden = !r;
     $("main-title").onclick = () => playGame(info.key, code);
   },
-  // The game's parts one click away, under its sheet: what each holds and how much of it is found
+  // The game's parts one click away, under its sheet, a column a group of them (gallery.js GL_SECTIONS): what each holds and how much of it is found
   tiles() {
     const box = $("gtiles");
     if (!box || !GL.data) return;
     const have = glKinds().filter((k) => !["play", "settings"].includes(k)), counts = glCounts();
     const sub = (k) => (counts[k] ? t("count.of", { n: counts[k][0], all: counts[k][1] }) : t("tile." + k));
-    const html = have.map((k) => `<a class="gtile" href="#/library/${GL.key}/${k}">${lineIcon(TILE_ICONS[k])}<span><span class="strong">${esc(glTabName(k))}</span><span class="muted small">${esc(sub(k))}</span></span></a>`).join("");
+    const tile = (k) => `<a class="gtile" href="#/library/${GL.key}/${k}">${lineIcon(TILE_ICONS[k])}<span><span class="strong">${esc(glTabName(k))}</span><span class="muted small">${esc(sub(k))}</span></span></a>`;
+    const html = Object.entries(GL_SECTIONS).map(([s, all]) => { const mine = all.filter((k) => have.includes(k)); return mine.length ? `<section><h2 class="lbl">${esc(t("gl.sec." + s))}</h2>${mine.map(tile).join("")}</section>` : ""; }).join("");
     box.hidden = !have.length;
     setHtml(box, html);
   },
@@ -613,10 +622,10 @@ const SHEET = {
     if (!box) return;
     const L = info.languages.find((l) => l.code === code) || info.languages[0];
     const pc = (l) => (l.kind === "version" ? 100 : l.percent);
-    box.innerHTML = `<button type="button" class="btn dd langdd" id="lang-btn" data-pad="Y" data-hint="${esc(t("language"))}" aria-haspopup="listbox" ${info.languages.length < 2 ? "disabled" : ""}>${key("Y")}<span class="two"><span class="cap">${esc(t("game.language"))}</span><span class="tline"><span class="strong">${esc(langName(L.code))}</span>${pctTag(pc(L))}</span></span><span class="caret">▾</span></button>`;
-    $("lang-btn").onclick = () => dropdown($("lang-btn"), info.languages.map((l) => ({ value: l.code, label: langName(l.code), sub: pc(l) == null ? "" : pc(l) + " %", subCls: pctCls(pc(l)) })), L.code,
+    box.innerHTML = `<button type="button" class="btn dd langdd" id="lang-btn" data-pad="Y" data-hint="${esc(t("language"))}" aria-haspopup="listbox" ${langsOf(info).length < 2 ? "disabled" : ""}>${key("Y")}<span class="two"><span class="cap">${esc(t("game.language"))}</span><span class="tline"><span class="strong">${esc(langName(L.code))}</span>${pctTag(pc(L))}</span></span><span class="caret">▾</span></button>`;
+    $("lang-btn").onclick = () => dropdown($("lang-btn"), langsOf(info).map((l) => ({ value: l.code, label: langName(l.code), sub: pc(l) == null ? "" : pc(l) + " %", subCls: pctCls(pc(l)) })), L.code,
       async (c) => {
-        await saveSettings({ game_languages: { ...(APP.settings.game_languages || {}), [info.key]: c } });
+        if (await chooseLanguage(info.key, c)) return;
         if ($("hero")) this.head(this.selected().g, info);
         else await route();                                    // (the first page)
         sideRender();                                          // (the menu's title: the version of the language chosen)
@@ -739,23 +748,22 @@ const SHEET = {
     if (r) { LIB.info[info.key] = { ...info, [kind]: r }; toast(t("media.added")); }
   },
   // The game's settings: the port's (its display, its sound, its keys in a window), what the hub shows of it, then its files, what leaves
-  // the hub and its pictures: a card each, in two columns.
+  // the hub and its pictures: one sheet, a line each, its name at the left.
   async settings(g, box) {
     const st = g.port ? await this.portData(g) : null, code = gameLanguage(g.key, g.languages.map((l) => l.code)), v = versionOf(g, code);
     if (!box.isConnected) return;
-    const card = (title, body, id = "") => (body ? `<section class="panel gcard"${id ? ` id="${id}"` : ""}><h2 class="t">${esc(title)}</h2>${body}</section>` : "");
+    const card = (title, body, id = "") => (body ? `<section class="gfold"${id ? ` id="${id}"` : ""}><h2 class="t">${esc(title)}</h2><div class="gfoldb">${body}</div></section>` : "");
     const btn = (id, label, on = true) => `<button type="button" class="btn small" id="${id}"${on ? "" : " disabled"}>${esc(label)}</button>`;
     const sw = (id, on, label) => `<button type="button" role="switch" class="switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
     const items = st ? st.sections.map((x) => x.items) : [], out = g.port ? this.exported(g, code) : null;
-    const all = glRevealedAll(), some = !all && ((APP.settings.unlocked || {})[g.key] || []).length > 0;
+    const all = glRevealedAll(), some = !all && (byHand(g.key) || []).length > 0;
     const bonus = !GL.bonus ? "" : (GL_REVEAL.every(glOfficial) ? "" : settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
         [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span>${btn("gs-unlock", t("unlock.all"))}</span>`))
       + settingLine(t("ach.cards"), t("ach.cards.d") + " " + t("ach.cards.all"), sw("gs-cards", APP.settings.achievement_cards !== false, t("ach.cards")))
       + settingLine(t("gl.ach.reset"), t("gl.reset.keep"), `<button type="button" class="btn small danger" id="gs-reset">${esc(t("gl.reset"))}</button>`);
-    box.innerHTML = `<div class="gcards"><div>${items[0] ? card(t("tab.display"), items[0].map(settingRow).join(""), "gs-display") : ""}${items[1] ? card(t("tab.sound"), items[1].map(settingRow).join(""), "gs-sound") : ""}${
-        st ? card(t("tab.controls"), settingLine(t("controls.keys"), t("controls.keys.d"), btn("gs-keys", t("configure")))) : ""}${card(t("settings.bonus"), bonus)}</div>
-      <div>${card(t("files.title"), this.files(g))}${g.port ? card(t("take.title"), (out ? settingLine(t(g.platform === "mobile" ? "take.phone" : "take.rom"), out.why, btn("gs-export", out.label, !!out.run)) : "")
-        + settingLine(t("saves"), t("take.saves"), btn("gs-saves", t("saves.extract")))) : ""}${card(t("set.media"), this.pictures(g, code, v))}</div></div>`;
+    box.innerHTML = `<div class="panel gfolds">${items[0] ? card(t("tab.display"), items[0].map(settingRow).join(""), "gs-display") : ""}${items[1] ? card(t("tab.sound"), items[1].map(settingRow).join(""), "gs-sound") : ""}${
+        st ? card(t("tab.controls"), settingLine(t("controls.keys"), t("controls.keys.d"), btn("gs-keys", t("configure")))) : ""}${card(t("settings.bonus"), bonus)}${card(t("files.title"), `<div class="gfoldw">${this.files(g)}</div>`)}${g.port ? card(t("take.title"), (out ? settingLine(t(g.platform === "mobile" ? "take.phone" : "take.rom"), out.why, btn("gs-export", out.label, !!out.run)) : "")
+        + settingLine(t("saves"), t("take.saves"), btn("gs-saves", t("saves.extract")))) : ""}${card(t("set.media"), `<div class="gfoldw">${this.pictures(g, code, v)}</div>`)}</div>`;
     if (items[0]) bindSettings($("gs-display"), g, items[0]);
     if (items[1]) bindSettings($("gs-sound"), g, items[1]);
     const on = (id, f) => { const x = $(id); if (x) x.onclick = f; }, again = () => glCards(false);

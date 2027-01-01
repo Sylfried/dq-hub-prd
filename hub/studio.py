@@ -132,7 +132,7 @@ def _words(text):
     from . import titles
     if not isinstance(text, dict) or not isinstance(text.get("value"), str) or len(text["value"]) > 500:
         raise ValueError("wrong text")
-    return {"value": text["value"], "style": titles._style(text.get("style"), titles.STYLE["tap"])}
+    return {"value": text["value"], "style": titles._drawn(text.get("style"))}
 
 
 def checked(d, smooth=False):

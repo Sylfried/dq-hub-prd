@@ -341,7 +341,7 @@ DW_SIDE, DW_ROWS, DW_CAVES = 15, {0x02: 0x10, 0x03: 0x0D, 0x06: 0x12}, range(0x0
 DW_ODDS = {0x00: 3 / 64, 0x01: 1 / 8, 0x02: 1 / 8, 0x04: 1 / 16, 0x06: 1 / 16, 0x0A: 3 / 64, 0x0B: 1 / 16, 0x0D: 1 / 16}
 DW_LANDS = {0x00: "pl", 0x01: "sd", 0x02: "mt", 0x06: "po", 0x0B: "wd"}
 # the fights of the story (CheckFights): the golem on the world, before a town (EN_GOLEM), the green dragon in a cave, the axe knight in ruins, the Dragonlord on his last floor: (a monster, a map's number or a place of the world)
-DW_FIGHTS = (0x1E, 0x15), (0x21, 0x03), (0x18, (73, 100)), (0x26, 0x06)
+DW_FIGHTS = (0x1E, 0x15), (0x21, 0x03), (0x18, (73, 100)), (0x26, 0x06), (0x27, 0x06)      # (the Dragonlord, then his true form)
 
 
 def dw(prg, at, maps):
@@ -378,6 +378,9 @@ def dw(prg, at, maps):
 
 
 # --- the fights the maps' scripts start (gallery4.DQ4_FIGHT_OPS, gallery56.FIGHTS: + 4 its kind, 1 as an event, + 8 its row): the bosses', and the others of the story ---
+FOLLOWED = {"mobile/dq6": {171: (172, 173)}}                 # the fights another one goes on with, started by no script of a map (Mortamor's next forms, the last one with its hands)
+
+
 def told(key, z, most, floors=None):
     """Each of them: (its row, its kind, the map whose script starts it, its sceneries); most: how many rows there are, floors: {a map: (its battles' scenery, its events' one)}."""
     from .sound_contexts import _script_commands
@@ -413,10 +416,15 @@ def story(key, width):
             f = out.setdefault(row, {"id": f"b{row}", "row": row, "event": kind, "maps": [], "line": line(row), "music": rows[row][0], "scenes": {}})
             f["maps"] += [at] if at and at not in f["maps"] else []
             f["scenes"].update({str(i): s for i, s in enumerate(dict.fromkeys([*f["scenes"].values(), *(sceneries if sceneries[0] else ("btl_pl",))]))})
+    for row, then in FOLLOWED.get(key, {}).items():
+        for r in then if row in out else ():
+            out[r] = {**out[row], "id": f"b{r}", "row": r, "line": line(r), "music": rows[r][0]}
     out = [{**f, "walk": {}, "by": {"a": [[1, [[m, n, n] for m, n in Counter(f["line"]).items()]]]}} for _, f in sorted(out.items()) if f["line"]]
     return out, {m: width(m) for f in out for m in f["line"]}
 
 
+# the fights the game numbers otherwise than they come: {a row: where it comes among the others} (DQ IV: Lord Lionel once his servant has fallen; Aamon after the two of the last dungeon)
+LATER = {gallery4.DQ4: {169: 170.5, 241: 243.5}}
 LAST_CHAPTER = 185                                            # (DQ IV: the row of its fifth chapter's last boss; a boss after it: the sixth)
 
 
@@ -426,7 +434,8 @@ def dated(key, found, groups):
     at random). All in the order of the story: the worlds' zones as they are, the dungeons' (_dungeons), the fights by their rows, the game's own order; those that are no event and whose rows are
     not among those of their chapter's events: after the last one the story had come to at their place."""
     every = [dict(z) for z in found["zones"]]                 # (what is found is kept: never changed)
-    zones, fights = [z for z in every if "line" not in z], sorted((z for z in every if "line" in z), key=lambda z: z["row"])
+    rank = lambda f: LATER.get(key, {}).get(f["row"], f["row"])      # noqa: E731
+    zones, fights = [z for z in every if "line" not in z], sorted((z for z in every if "line" in z), key=lambda z: rank(z))
     of, now, step = {m["id"]: {int(n): s for n, s in g["story"].items()} for g in groups for m in g["maps"]}, 1, 0
     wild = {}
     for z in zones:
@@ -443,12 +452,12 @@ def dated(key, found, groups):
     events = [f for f in fights if f["event"]]
 
     def order(f):
-        around = [next((e for e in side if (e["row"] < f["row"]) == before), None) for side, before in ((reversed(events), True), (events, False))]
+        around = [next((e for e in side if (rank(e) < rank(f)) == before), None) for side, before in ((reversed(events), True), (events, False))]
         if f["event"] or all(e and e["ch"] == f["ch"][:1] for e in around):
-            return f["row"]
-        return max((e["row"] for e in events if e["ch"] == f["ch"][:1] and e["step"] <= f["step"]), default=0) + 0.5
+            return rank(f)
+        return max((rank(e) for e in events if e["ch"] == f["ch"][:1] and e["step"] <= f["step"]), default=0) + 0.5
 
-    fights.sort(key=lambda f: (f["ch"][0], order(f), f["row"]))
+    fights.sort(key=lambda f: (f["ch"][0], order(f), rank(f)))
     return {**found, "zones": [z for z in zones if "maps" not in z] + _dungeons([z for z in zones if "maps" in z], of, lambda m: maps4.place_code(key, m)) + fights}
 
 

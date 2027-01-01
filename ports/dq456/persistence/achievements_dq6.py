@@ -43,6 +43,7 @@ LIST = (
     ("brutus", 10, ("beaten", 216)),
     ("jamirus", 15, ("beaten", 217)),
     ("tests", 15, ("beaten_all", (218, 219, 220))),
+    ("flying_bed", 5, ("message", (31068,))),
     ("spiegel", 15, ("beaten", 221)),
     ("loreleis_harp", 10, ("owned", 241)),
     ("ultimate_key", 5, ("owned", 253)),
@@ -64,6 +65,7 @@ LIST = (
     ("metal_king_sword", 10, ("owned", 21)),
     ("mortamor", 60, ("beaten_any", FINAL)),
     ("nokturnus", 40, ("beaten", 246)),
+    ("nokturnus_mortamor", 50, ("message", (99187,))),        # (Nokturnus beaten fast enough, he beats Mortamor himself)
     # --- the vocations ---
     ("job_1", BASIC, ("event", "job.1")),
     ("job_2", BASIC, ("event", "job.2")),
@@ -160,4 +162,4 @@ SECTIONS = {"spirit_crown": "story", "job_1": "jobs", "jackpot": "games", "first
             "treasure_c": "collection", "no_ramias": "feats", "hard_exp": "difficulty", "ch_no_purchases": "challenges", "rd_items": "randomizer"}
 POINTS = {a: p for a, p, _ in LIST}
 TOTAL = sum(POINTS.values())
-WATCHED = frozenset()
+WATCHED = frozenset(m for _a, _p, k in LIST if k[0] == "message" for m in k[1])     # (the messages the port notes)

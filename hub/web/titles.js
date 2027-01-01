@@ -1,12 +1,16 @@
 // The Studio of Dragon Quest IV, V and VI (hub/titles.py; Dragon Warrior's and Dragon Quest's: studio.js): a language's title screen as the phone shows it, by its three
 // parts, each in its card and on the screen: the subtitle (the phone's, the DS's, or drawn), the "Tap to Start" (the game's picture, written in the game's own letters and
 // effects, or drawn) and the rights (written again). A part is moved, resized and turned on the screen or by its numbers. Each change is saved at once; the port shows it (an
-// option of the Play tab, library.js), the patched files for a phone hold it. Drawn: the Studio's own tools (studio.js), smooth, over the screen itself.
+// option of the Play tab, library.js), the patched files for a phone hold it; each is undone and done again (the hub keeps them: titles.py step). The screen is seen upright or lying, in any
+// shape: the phone's picture in the middle, its whole height, as the port shows it. Drawn: the Studio's own tools (studio.js), smooth, over the screen itself.
 "use strict";
 
 const TI = { key: null, lang: null, data: null, part: "subtitle", imgs: {}, scene: null, dirty: new Set(), sending: null };
 const TI_KEYS = ["mobile/dq4", "mobile/dq5", "mobile/dq6"], TI_PARTS = ["subtitle", "tap", "rights"];
 const TI_W = 450, TI_H = 800;                                 // (the phone's screen)
+const TI_FORMATS = [[9, 16], [3, 4], [1, 1], [4, 3], [16, 10], [16, 9], [21, 9]], TI_SHAPES = [0.4, 3];
+const tiFormat = () => TI.format || (TI.format = JSON.parse(store("hub.studio.format") || "[9,16]")), tiShape = () => tiFormat()[0] / tiFormat()[1];
+const tiWide = () => TI_H * tiShape(), tiLeft = () => (tiWide() - TI_W) / 2;      // (how wide the screen is, where the phone's picture begins on it, in units)
 const tiUrl = (name) => `/gallery/${TI.key}/${name}.png`;
 const tiPicture = (name) => (TI.imgs[name] ||= picture(name.startsWith("data:") ? name : tiUrl(name)));
 const tiNow = (part = TI.part) => TI.data.now[part];
@@ -30,10 +34,14 @@ function tiPage() {
   ST.part = null;
   if (!tiNow()) TI.part = "tap";
   body.innerHTML = `<div class="stbar"><button type="button" class="btn dd langdd" id="ti-pick" aria-haspopup="listbox" title="${esc(t("language"))}"></button>
+      <span class="tisteps"><button type="button" class="btn icon" data-step="1" title="${stTip("gl.ed.undo", "Ctrl+Z")}" aria-label="${stTip("gl.ed.undo")}">${stIcon(GL_ED_ICONS.undo)}</button><button type="button" class="btn icon" data-step="0" title="${stTip("gl.ed.redo", "Ctrl+Y")}" aria-label="${stTip("gl.ed.redo")}">${stIcon(GL_ED_ICONS.redo)}</button></span>
+      <span class="tiformat" role="group" aria-label="${esc(t("ti.format"))}"><span class="opts" role="radiogroup" aria-label="${esc(t("ti.format"))}">${["portrait", "landscape"].map((k) => `<button type="button" role="radio" class="opt" data-way="${k}">${esc(t("ti." + k))}</button>`).join("")}</span>
+        <button type="button" class="btn dd" id="ti-shape" aria-haspopup="listbox" title="${esc(t("ti.format"))}"></button>
+        <input type="number" class="inp" data-side="0" min="1" max="100" step="any" aria-label="${esc(t("ti.width"))}"><span aria-hidden="true">:</span><input type="number" class="inp" data-side="1" min="1" max="100" step="any" aria-label="${esc(t("ti.height"))}"></span>
       <span class="muted small" id="ti-kept" role="status"></span>
       <span class="stbarend"><button type="button" class="btn" id="ti-own">${esc(t("ti.own"))}</button></span></div>
-    <div class="stwork tiwork"><div class="tistage"><div class="tiphone" id="ti-phone"><canvas class="ticv" id="ti-cv" role="img" aria-label="${esc(t("st.title"))}"></canvas><i class="tiguide" id="ti-guide" hidden></i>
-        <div class="tibox" id="ti-box" tabindex="0" role="group">${["nw", "n", "ne", "e", "se", "s", "sw", "w", "turn"].map((h) => `<i class="tih tih-${h}" data-h="${h}"></i>`).join("")}</div></div></div>
+    <div class="stwork tiwork"><div class="tistage" id="ti-stage"><div class="tiphone" id="ti-phone"><canvas class="ticv" id="ti-cv" role="img" aria-label="${esc(t("st.title"))}"></canvas><i class="tiguide" id="ti-guide" hidden></i>
+        <div class="tibox" id="ti-box" tabindex="0" role="group">${["nw", "n", "ne", "e", "se", "s", "sw", "w", "turn"].map((h) => `<i class="tih tih-${h}" data-h="${h}"></i>`).join("")}</div></div><i class="tigrip" id="ti-grip" title="${esc(t("ti.format.free"))}"></i></div>
       <aside class="tiside" id="ti-side"></aside></div>`;
   $("ti-pick").onclick = () => dropdown($("ti-pick"), codes.map((c) => ({ value: c, label: langName(c), sub: TI.data.made[c] ? t("ti.changed") : "" })), TI.lang, async (c) => {
     await tiSync();
@@ -44,20 +52,69 @@ function tiPage() {
   });
   $("ti-pick").innerHTML = `<span class="strong">${esc(langName(TI.lang))}</span><span class="caret">▾</span>`;
   $("ti-own").onclick = async () => { TI.dirty.clear(); for (const p of TI_PARTS) if (tiNow(p) && !tiNow(p).own) TI.data = await tiCall("studio_title_save", { part: p, data: null }); await tiReady(); tiKept(); tiSide(); tiDraw(); };
-  const box = $("ti-phone"), seen = new ResizeObserver(() => (box.isConnected ? tiDraw() : seen.disconnect()));
-  tiSide(); tiHands(box);
-  seen.observe(box);
+  const box = $("ti-phone"), seen = new ResizeObserver(() => (box.isConnected ? tiSize() : seen.disconnect()));
+  tiSide(); tiHands(box); tiShapes();
+  body.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => tiStep(b.dataset.step === "1")));
+  tiSize(); seen.observe($("ti-stage"));
   tiScene(box, () => APP.current === "studio" && ST.key === key && box.isConnected);
 }
+// --- the shape of the screen: upright or lying, one of those known, or any (its two sides, its edge pulled) ---
+function tiShapes() {
+  const F = tiFormat(), known = (f) => TI_FORMATS.findIndex(([a, b]) => Math.abs(a / b - f) < 0.004), set = (w, h) => {
+    const r = Math.min(TI_SHAPES[1], Math.max(TI_SHAPES[0], w / h)), at = known(r);
+    TI.format = at >= 0 ? TI_FORMATS[at] : [w, h].every((v) => v <= 100 && v >= 1) && r === w / h ? [w, h] : [Math.round(r * 900) / 100, 9];
+    store("hub.studio.format", JSON.stringify(TI.format)); tiShapes(); tiSize();
+  }, shape = $("ti-shape"), at = known(F[0] / F[1]), name = ([a, b]) => `${a}:${b}`;
+  document.querySelectorAll("[data-way]").forEach((b) => { const lying = b.dataset.way === "landscape"; b.setAttribute("aria-checked", lying === F[0] > F[1]); b.onclick = () => { if (lying !== F[0] > F[1]) { if (F[0] === F[1]) set(...(lying ? [16, 9] : [9, 16])); else set(F[1], F[0]); } }; });
+  document.querySelectorAll("[data-side]").forEach((i) => { const k = +i.dataset.side; if (document.activeElement !== i) i.value = F[k]; i.onchange = () => { const v = parseFloat(i.value), now = tiFormat(); if (v > 0) set(k ? now[0] : v, k ? v : now[1]); else i.value = F[k]; }; });
+  shape.innerHTML = `<span class="strong">${esc(at >= 0 ? name(TI_FORMATS[at]) : t("ti.format.free"))}</span><span class="caret">▾</span>`;
+  shape.onclick = () => dropdown(shape, TI_FORMATS.map((f, i) => ({ value: i, label: name(f), sub: i ? "" : t("ti.format.phone") })), at, (i) => set(...TI_FORMATS[i]));
+  const grip = $("ti-grip");
+  grip.onpointerdown = (ev) => {
+    ev.preventDefault(); grip.setPointerCapture(ev.pointerId);
+    grip.onpointermove = (e) => {                             // (as wide as it is pulled, the edge in front with it; one of those known taken when near)
+      const room = $("ti-stage").getBoundingClientRect(), high = $("ti-phone").clientHeight, r = 2 * Math.abs(e.clientX - room.left - room.width / 2) / high, near = TI_FORMATS.find(([a, b]) => Math.abs(a / b / r - 1) < 0.03);
+      set(...(near || [Math.round(r * 900) / 100, 9]));
+    };
+    grip.onpointerup = grip.onpointercancel = () => (grip.onpointermove = null);
+  };
+}
+function tiSize() {                                           // (the screen as large as its room, in its shape)
+  const stage = $("ti-stage"), phone = $("ti-phone");
+  if (!stage) return;
+  const css = getComputedStyle(stage), W = stage.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), H = stage.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom), h = Math.max(1, Math.floor(Math.min(H, W / tiShape())));
+  phone.style.width = Math.round(h * tiShape()) + "px"; phone.style.height = h + "px";
+  const grip = $("ti-grip");
+  grip.style.left = phone.offsetLeft + phone.offsetWidth + 4 + "px"; grip.style.top = phone.offsetTop + phone.offsetHeight / 2 + "px";
+  if (TI.still) TI.still.look(tiCamera());
+  tiDraw();
+}
+const tiCamera = () => TI.data.scene.camera.map((v, i) => (i % 4 ? v : v * TI_W / tiWide()));      // (its height stays, more is seen on its sides)
+
+// --- a change undone, or done again: what the hub kept of it ---
+async function tiStep(back) {
+  await tiSync();
+  if (!(back ? TI.data.undo : TI.data.redo)) return;
+  TI.data = await tiCall("studio_title_step", { back });
+  await tiReady(); tiKept(); tiSide(); tiDraw();
+}
+
+addEventListener("keydown", (ev) => {
+  const k = ev.key.toLowerCase(), el = document.activeElement;
+  if (APP.current !== "studio" || !$("ti-side") || !(ev.ctrlKey || ev.metaKey) || !["z", "y"].includes(k) || document.querySelector(".modal") || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type === "text")) return;      // (words being written: the keyboard's own)
+  ev.preventDefault();
+  tiStep(k === "z" && !ev.shiftKey).catch((e) => toast(e.message, true));
+});
+
 // the scene behind: the title's map, seen from the game's camera (no 3D here: the logo alone)
 async function tiScene(box, here) {
-  const run = (M4.run = M4.want = {}), { map, camera, tint } = TI.data.scene;
+  const run = (M4.run = M4.want = {}), { map, tint } = TI.data.scene;
   if (TI.scene) { TI.scene.free(); TI.scene = null; }
   try {
     const S = await m4LoadMap(m4Gl(), map, TI.key);
     if (!here() || M4.run !== run) { S.free(); return; }
-    TI.scene = S;
-    TI.still = m4Still(S, camera, () => m4Room(box), { tint, objects: {}, exits: {}, people: [] });
+    TI.scene = S; m4Widen(S, TI.data.scene.wide);
+    TI.still = m4Still(S, tiCamera(), () => m4Room(box), { tint, objects: {}, exits: {}, people: [] });
     TI.still.show(box);
   } catch (e) { TI.still = null; /* (its place stays dark) */ }
 }
@@ -97,16 +154,16 @@ async function tiDraw() {
   const cv = $("ti-cv"), want = (TI.want = {});
   if (!cv) return;
   tiFrame();
-  const k = cv.clientWidth * (devicePixelRatio || 1) / TI_W, draw = await tiPaint(cv.getContext("2d"), k);
+  const k = cv.clientHeight * (devicePixelRatio || 1) / TI_H, g = cv.getContext("2d"), draw = await tiPaint(g, k);
   if (TI.want !== want || !cv.isConnected) return;
-  cv.width = Math.round(TI_W * k); cv.height = Math.round(TI_H * k);
-  draw(); tiFrame();
+  cv.width = Math.round(tiWide() * k); cv.height = Math.round(TI_H * k);
+  g.translate(tiLeft() * k, 0); draw(); tiFrame();
 }
 function tiFrame() {                                          // the frame of the part chosen, its handles
   const box = $("ti-box"), phone = $("ti-phone"), now = tiNow();
   if (!box) return;
-  const k = phone.clientWidth / TI_W, [x, y, w, h] = tiRect(TI.part);
-  box.style.cssText = `left:${x * k}px;top:${y * k}px;width:${w * k}px;height:${h * k}px;transform:rotate(${now.place.turn}deg)`;
+  const k = phone.clientHeight / TI_H, [x, y, w, h] = tiRect(TI.part);
+  box.style.cssText = `left:${(x + tiLeft()) * k}px;top:${y * k}px;width:${w * k}px;height:${h * k}px;transform:rotate(${now.place.turn}deg)`;
   box.setAttribute("aria-label", t("ti." + TI.part));
 }
 
@@ -114,7 +171,7 @@ function tiFrame() {                                          // the frame of th
 function tiHands(phone) {
   const box = $("ti-box"), guide = $("ti-guide");
   let drag = null;
-  const at = (ev) => { const r = phone.getBoundingClientRect(), k = TI_W / r.width; return [(ev.clientX - r.left) * k, (ev.clientY - r.top) * k]; };
+  const at = (ev) => { const r = phone.getBoundingClientRect(), k = TI_H / r.height; return [(ev.clientX - r.left) * k - tiLeft(), (ev.clientY - r.top) * k]; };
   const inside = (part, [px, py], more = 4) => {
     const [x, y, w, h] = tiRect(part), a = -tiNow(part).place.turn * Math.PI / 180, dx = px - x - w / 2, dy = py - y - h / 2, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a);
     return Math.abs(u) <= w / 2 + more && Math.abs(v) <= h / 2 + more;
@@ -125,7 +182,7 @@ function tiHands(phone) {
     if (!h) {
       const hit = [TI.part, "tap", "subtitle", "rights"].find((x) => tiNow(x) && inside(x, p));
       if (!hit) return;
-      if (hit !== TI.part) tiChoose(hit, true);
+      if (hit !== TI.part || $("ti-side").querySelector(`[data-part="${hit}"]`).hidden) tiChoose(hit);
     }
     ev.preventDefault(); box.focus({ preventScroll: true }); phone.setPointerCapture(ev.pointerId);
     drag = { h, p, rect: tiRect(TI.part), place: { ...tiNow().place } };
@@ -165,9 +222,12 @@ function tiHands(phone) {
   };
 }
 function tiMoved(place) { tiChange(TI.part, { place }, 250); tiNumbers(); }
-function tiChoose(part, show) {
-  TI.part = part;
-  document.querySelectorAll("#ti-side [data-part]").forEach((c) => { c.classList.toggle("on", c.dataset.part === part); if (show && c.dataset.part === part) c.scrollIntoView({ block: "nearest", behavior: noMotion() ? "auto" : "smooth" }); });
+function tiChoose(part) {                                    // (the part shown at the side, framed on the screen; the subtitle of a language with a logo of its own: what is said of it)
+  const has = !!tiNow(part);
+  if (has) TI.part = part;
+  document.querySelectorAll("#ti-side [data-part]").forEach((c) => (c.hidden = !has || c.dataset.part !== part));
+  document.querySelectorAll("#ti-side [data-none]").forEach((c) => (c.hidden = has));
+  document.querySelectorAll("#ti-side [data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === part));
   tiFrame();
 }
 
@@ -192,7 +252,7 @@ async function tiSync() {
       if (TI.lang !== lang || TI.key !== key) return;
       const got = data.now[part];
       await tiPicture(got.png).catch(() => null);
-      TI.data.made = data.made; TI.data.drawings = data.drawings;
+      for (const k of ["made", "drawings", "undo", "redo"]) TI.data[k] = data[k];
       if (now.seq === seq) Object.assign(now, got);
       else if (id === now.id) Object.assign(now, { png: got.png, home: got.home, lacks: got.lacks });      // (changed again meanwhile: its picture all the same, the rest is sent in its turn)
       tiKept(); tiDraw(); tiMark();
@@ -208,11 +268,12 @@ async function tiOwn(part) {                                  // (a part as the 
 }
 
 // --- the cards ---
+const TI_FONTS = ["logo", "title", "message", "menu"];
 const TI_NUMBERS = [["kx", "ti.width", 100, "%"], ["ky", "ti.height", 100, "%"], ["x", "ti.x", 1, ""], ["y", "ti.y", 1, ""], ["turn", "ti.turn", 1, "°"], ["opacity", "st.layer.opacity", 1, "%"]];
 function tiSide() {
   const D = TI.data, side = $("ti-side"), names = (s) => s.languages.map(langName).join(", "), of = (where) => D.subtitles.filter((s) => s.id.startsWith(where + "."));
   if (!side) return;
-  const card = (part, inner, draws) => `<section class="ticard" data-part="${part}" aria-labelledby="ti-h-${part}"><header class="tihead"><h2 class="lbl" id="ti-h-${part}">${esc(t("ti." + part))}</h2><span class="tag" data-changed hidden>${esc(t("ti.changed"))}</span>
+  const card = (part, inner, draws) => `<section class="ticard" data-part="${part}" aria-labelledby="ti-h-${part}"><header class="tihead"><h2 class="sr" id="ti-h-${part}">${esc(t("ti." + part))}</h2><span class="tag" data-changed hidden>${esc(t("ti.changed"))}</span>
       <span class="stbarend">${draws ? `<button type="button" class="btn small" data-draw>${stIcon(ST_ICONS.pencil, 15)}<span></span></button>` : ""}<button type="button" class="btn small ghost" data-back>${esc(t("ti.back"))}</button></span></header>
       ${inner}<div class="tinums">${TI_NUMBERS.map(([k, label, , unit]) => `<label class="tinum"><span class="muted small">${esc(t(label))}${unit ? ` (${unit})` : ""}</span><input type="number" class="inp" data-n="${k}" step="1"></label>`).join("")}
       <label class="check tikeep"><input type="checkbox" data-keep${store("hub.studio.keep") === "0" ? "" : " checked"}><span>${esc(t("ti.keep"))}</span></label></div></section>`;
@@ -222,18 +283,19 @@ function tiSide() {
   const modes = (part, all) => `<div class="opts timodes" role="radiogroup" aria-label="${esc(t("ti." + part))}">${all.map((id) => `<button type="button" role="radio" class="opt" data-id="${id}">${esc(t("ti.mode." + id))}</button>`).join("")}</div>`;
   const colour = (k) => `<label class="btn small ticol" title="${esc(t("ti." + k))}"><input type="color" data-s="${k}" aria-label="${esc(t("ti." + k))}"><i class="stsw" data-w="${k}"></i><span>${esc(t("ti." + k))}</span></label>`;
   const width = (k, max) => `<input type="range" data-s="${k}" min="0" max="${max}" step="0.1" aria-label="${esc(t("ti." + k))}" title="${esc(t("ti." + k))}">`;
-  const look = `<div class="tilook"><label class="field"><span class="lbl">${esc(t("ti.size"))}</span><input type="range" data-s="size" step="0.1" aria-label="${esc(t("ti.size"))}"></label>
-      <label class="field"><span class="lbl">${esc(t("ti.font"))}</span><select class="sel" data-s="font">${["title", "message", "menu"].map((f) => `<option value="${f}">${esc(t("ti.font." + f))}</option>`).join("")}</select></label>
-      <span class="tieffect">${colour("color")}</span><span class="tieffect">${colour("edge")}${width("edge_w", 8)}</span><span class="tieffect">${colour("glow")}${width("glow_w", 10)}</span></div><p class="small tilacks" role="status"></p>`;
-  side.innerHTML = (tiNow("subtitle") ? card("subtitle", group(t("ti.group.mobile"), of("mobile").map((s) => tile(s.id, tiUrl("title." + s.id), names(s), s.id === "mobile.en" ? ["ti.original"] : [])))
-        + group(t("ti.group.ds"), of("ds").map((s) => tile(s.id, tiUrl("title." + s.id), names(s), []))) + drawn("subtitle"), true)
-      : `<section class="ticard"><h2 class="lbl">${esc(t("ti.subtitle"))}</h2><p class="muted small">${esc(t("ti.subtitle.none"))}</p></section>`)
-    + card("tap", `${modes("tap", ["own", "text", ...(D.drawings.tap ? ["drawn"] : [])])}<div class="tiwritten"><input type="text" class="inp" data-text maxlength="60" aria-label="${esc(t("ti.tap"))}">${look}</div>`, true)
+  const look = (part) => `<div class="tilook"><label class="field"><span class="lbl">${esc(t("ti.size"))}</span><input type="range" data-s="size" step="0.1" aria-label="${esc(t("ti.size"))}"></label>
+      <label class="field"><span class="lbl">${esc(t("ti.font"))}</span><select class="sel" data-s="font">${TI_FONTS.map((f) => `<option value="${f}">${esc(t("ti.font." + f))}</option>`).join("")}</select></label>
+      <span class="tieffect">${colour("color")}${part === "subtitle" ? `<label class="tirelief"><span class="small">${esc(t("ti.relief"))}</span>${width("relief", 100)}</label>` : ""}</span>${["edge", "glow"].map((k) => `<span class="tieffect">${colour(k)}${part === "subtitle" ? colour(k + "_mid") : ""}${width(k + "_w", k === "edge" ? 8 : 10)}</span>`).join("")}</div><p class="small tilacks" role="status"></p>`;
+  side.innerHTML = `<div class="sttabs" role="tablist" aria-label="${esc(t("st.title"))}">${TI_PARTS.map((p) => `<button type="button" class="stab" role="tab" data-tab="${p}" aria-selected="false">${esc(t("ti." + p))}</button>`).join("")}</div>` + (tiNow("subtitle") ? card("subtitle", group(t("ti.group.mobile"), of("mobile").map((s) => tile(s.id, tiUrl("title." + s.id), names(s), s.id === "mobile.en" ? ["ti.original"] : [])))
+        + group(t("ti.group.ds"), of("ds").map((s) => tile(s.id, tiUrl("title." + s.id), names(s), []))) + group(t("ti.group.text"), [tile("text", "", t("ti.written"), [])]) + `<div class="tiwritten"><input type="text" class="inp" data-text maxlength="60" aria-label="${esc(t("ti.subtitle"))}">${look("subtitle")}</div>` + drawn("subtitle"), true)
+      : `<section class="ticard" data-none><p class="muted small">${esc(t("ti.subtitle.none"))}</p></section>`)
+    + card("tap", `${modes("tap", ["own", "text", ...(D.drawings.tap ? ["drawn"] : [])])}<div class="tiwritten"><input type="text" class="inp" data-text maxlength="60" aria-label="${esc(t("ti.tap"))}">${look("tap")}</div>`, true)
     + card("rights", `<p class="muted small">${esc(t("ti.rights.d"))}</p><h3 class="muted small" aria-level="3">${esc(t("ti.english"))}</h3><p class="tisource" lang="en">${esc(D.texts.rights)}</p>
-      <label class="field"><span class="muted small">${esc(langName(TI.lang))}</span><textarea class="inp" data-text rows="3" maxlength="400"></textarea></label>${look}`);
+      <label class="field"><span class="muted small">${esc(langName(TI.lang))}</span><textarea class="inp" data-text rows="3" maxlength="400"></textarea></label>${look("rights")}`);
+  const mine = side.querySelector('[data-part="subtitle"] [data-id="text"] img');
+  if (mine && tiNow("subtitle").id !== "text") tiCall("studio_text", { language: undefined, part: "subtitle", text: tiNow("subtitle").text, style: null }).then((x) => (mine.src = x.png), () => {});      // (as it would be written)
   side.querySelectorAll("[data-part]").forEach((c) => {
     const part = c.dataset.part, now = () => tiNow(part), q = (s) => c.querySelector(s), all = (s) => c.querySelectorAll(s);
-    c.onpointerdown = c.onfocusin = () => { if (TI.part !== part) tiChoose(part); };
     q("[data-back]").onclick = () => tiOwn(part).catch((e) => toast(e.message, true));
     if (q("[data-draw]")) q("[data-draw]").onclick = () => tiTool(part);
     all("[data-id]").forEach((b) => (b.onclick = () => {
@@ -255,12 +317,15 @@ function tiSide() {
       tiChange(part, { place }, 250); tiNumbers(i);
     }));
   });
+  side.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => tiChoose(b.dataset.tab)));
+  arrowList(side.querySelector(".sttabs"), "[role=tab]");
   tiMark(); tiNumbers(); tiChoose(TI.part);
 }
 // what is chosen, written, changed: told by the cards
 function tiMark() {
   const side = $("ti-side");
   if (!side) return;
+  document.querySelectorAll("[data-step]").forEach((b) => (b.disabled = b.dataset.step === "1" ? !TI.data.undo && !TI.dirty.size : !TI.data.redo));
   $("ti-own").disabled = !TI_PARTS.some((p) => tiNow(p) && !tiNow(p).own);
   side.querySelectorAll("[data-part]").forEach((c) => {
     const part = c.dataset.part, now = tiNow(part), q = (s) => c.querySelector(s), S = now.style;
@@ -269,6 +334,7 @@ function tiMark() {
     if (q("[data-draw] span")) q("[data-draw] span").textContent = t(TI.data.drawings[part] ? "ti.draw.again" : "ti.draw");
     const words = q("[data-text]");
     if (!words) return;
+    if (part === "subtitle" && now.id === "text") q('[data-id="text"] img').src = now.png;
     if (document.activeElement !== words) words.value = now.text || "";
     if (q(".tiwritten")) q(".tiwritten").hidden = now.id !== "text";
     c.querySelectorAll("[data-s]").forEach((i) => {
@@ -296,7 +362,7 @@ async function tiTool(part) {
   const off = mine ? D.offs[part] : [0, 0], at = mine ? { x: (hx0 + hx1) / 2 + P.x - off[0] * P.kx, y: (hy0 + hy1) / 2 + P.y - off[1] * P.ky, kx: P.kx, ky: P.ky } : { x: D.middles[part][0], y: D.middles[part][1], kx: 1, ky: 1 };
   const behind = stCanvas(uw * k, uh * k), g = behind.getContext("2d"), draw = await tiPaint(g, 1, null, part);
   g.save(); g.scale(k / at.kx, k / at.ky); g.translate(uw * at.kx / 2 - at.x, uh * at.ky / 2 - at.y);
-  if (TI.still && M4.cv.isConnected) { TI.still.look(D.scene.camera); g.drawImage(M4.cv, 0, 0, TI_W, TI_H); }
+  if (TI.still && M4.cv.isConnected) { TI.still.look(tiCamera()); g.drawImage(M4.cv, -tiLeft(), 0, tiWide(), TI_H); }
   draw(); g.restore();
   ST.lang = TI.lang; ST.part = part;
   let doc;

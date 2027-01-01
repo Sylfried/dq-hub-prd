@@ -14,13 +14,14 @@ import threading
 from ports.dq456.core.progress import WORLD_SIZES
 from ports.dq456.world.place_icons import CH_ICONS_DQ4, CH_ICONS_V2
 from translation import sources
-from . import gallery4, progress
+from . import allies, gallery4, progress
 
 DQ4 = "mobile/dq4"
 WORLDS = {DQ4: ("field", "field_gott", "field_yami"),         # (the main world, the island of Zenithia's tower, Nadiria)
           "mobile/dq5": ("field", "fairy_a", "fairy_b", "evil"),           # (the human world, the fairies' in winter and in spring, the dark one)
           "mobile/dq6": ("fieldu", "fieldd", "fields", "fieldm")}          # (the upper one, the lower one, the bottom of the sea, the one between)
 TILE_BASE = ((1, 327, 936), (1, 327, 936), (1033, 1196, 1709))        # DQ IV: a world's first tile of each kind (0, 8, 0x18)
+WORLD_STEPS = {DQ4: (17, 17, 17), "mobile/dq6": (8, 8, 4, 4)}      # how many steps of the game (30 a second) each picture of the sea lasts (FieldData::draw; DQ IV: Field.UpdatePattern)
 WELL, SLOT = 5, 9                                            # (a polygon's surface; a kind of furniture: the casinos' machines)
 EXITS, NOT_FLOOR = (1, WELL, 7), (1, WELL, 7, 11)             # a polygon's surface (its high four bits): a door or stairs, a well, the map's edge; a hole
 SHEET_COFFIN = 83
@@ -298,6 +299,24 @@ def found(key):
         for row in (furniture(key, d) if d else {}).values():
             if row["item"]:
                 out.setdefault(row["item"], {})[name] = True
+    return {n: list(maps) for n, maps in out.items()}
+
+
+# the commands of the scripts by which the story gives an item (or takes it: another number than 0 there): (the command, where the item is among its numbers, where that is told, none: it always gives)
+GIVES = {DQ4: ((18, 0, 2),), "mobile/dq5": ((55, 1, 3), (309, 0, 1)), "mobile/dq6": ((150, 1, 3), (161, 0, 1), (325, 0, None))}
+
+
+def given(key):
+    """{an item: [the maps whose story gives it]}."""
+    from . import sound_contexts
+    out, ops = {}, {op: (i, take) for op, i, take in GIVES[key]}
+    for name in links(key):
+        for _, op, raw in sound_contexts.script_commands(_asset(key, f"script/{name}.bin")) if _there(key, f"script/{name}.bin") else ():
+            if op in ops:
+                i, take = ops[op]
+                v = struct.unpack_from("<4i", raw.ljust(20, b"\0"), 4)
+                if v[i] > 0 and (take is None or not v[take]):
+                    out.setdefault(v[i], {})[re.sub(r"(?<=\w\w)ev\d+$", "", name)] = True      # (a place's copy for a scene of the story: the place)
     return {n: list(maps) for n, maps in out.items()}
 
 
@@ -653,8 +672,9 @@ def geometry(key, name):
 
 
 # --- the worlds (assets/field/*.bin: chunks; WSYN its size, WMAP its tiles, WTEX what each is, SDAT its places) ---
-def _field(key, n):
-    d, p, c = _asset(key, f"field/{WORLDS[key][n]}.bin"), 16, {}
+def _field(key, n, name=None):
+    """The parts of a world's file (name: another one's)."""
+    d, p, c = _asset(key, f"field/{name or WORLDS[key][n]}.bin"), 16, {}
     while p + 8 <= len(d) and d[p:p + 4].strip(b"\0"):
         size = struct.unpack_from("<I", d, p + 4)[0]
         c[d[p:p + 4].decode()] = d[p + 8:p + 8 + size]
@@ -684,13 +704,15 @@ def field(key, n):
 
 
 def symbols(key, n):
-    """A world's places: [{id, icon, x, y (pixels, their middle), w, h, map: the one one enters, at: where}]."""
-    d, to, out = _field(key, n)["SDAT"], links(key).get("world", {}), []
-    for i in range(len(d) // 10):
-        _, icon, ident, x, y, w, h = struct.unpack_from("<BBHhhBB", d, 10 * i)
-        at, name = to.get(0x7000 | ident, (None, None))
-        out.append({"id": ident, "icon": icon, "x": x, "y": y, "w": w, "h": h, "map": name, "at": at})
-    return out
+    """A world's places: [{id, icon, x, y (pixels, their middle), w, h, map: the one one enters, at: where}]; holes: those the story gives back alone (DQ VI), once that many holes are filled."""
+    to, out = links(key).get("world", {}), {}
+    for filled, name in enumerate([None] + (["fieldu_" + v for v in "abcd"] if key == "mobile/dq6" and not n else [])):
+        d = _field(key, n, name)["SDAT"]
+        for i in range(len(d) // 10):
+            _, icon, ident, x, y, w, h = struct.unpack_from("<BBHhhBB", d, 10 * i)
+            at, name = to.get(0x7000 | ident, (None, None))
+            out.setdefault(ident or -1 - i, {"id": ident, "icon": icon, "x": x, "y": y, "w": w, "h": h, "map": name, "at": at, **({"holes": filled} if filled else {})})
+    return list(out.values())
 
 
 def atlas(key, n):
@@ -709,11 +731,15 @@ def tints(key, name):
 
 
 def world(key, n):
-    """A world for the page (JSON): its size, its tiles, their colours and kinds (base64), its places, the textures of its tiles and of its places."""
+    """A world for the page (JSON): its size, its tiles, their colours and kinds (base64), its places, the textures of its tiles and of its places; moves: its tiles that move: [the first, how many,
+    their pictures, one after another in the texture, how many steps each lasts]; DQ VI: what shows through it and what the story changes (hub/maps56.py under)."""
     import base64
     f = field(key, n)
     b64 = lambda a: base64.b64encode(a.tobytes()).decode()     # noqa: E731
-    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "tints": b64(tints(key, atlas(key, n))), "atlas": atlas(key, n), "symbols": "symbol" if key == "mobile/dq6" else "field", "icons": CH_ICONS_V2.get(key[7:], CH_ICONS_DQ4), "kinds": b64(f["kinds"]), "places": symbols(key, n), **floors(key).get(WORLDS[key][n], {"music": [0, 0]})}
+    _, first, last = TILE_BASE[n] if key == gallery4.DQ4 else _own(key).TILE_BASE[key][n]
+    more = _own(key).under(key, n) if key == "mobile/dq6" else {}
+    return {"w": f["w"], "h": f["h"], "tiles": b64(f["tiles"]), "moves": [[first, (last - first) // 8 if last else 44, 8, 17 if key == gallery4.DQ4 else 16], *([[last, 16 if more and n == 3 else 4, 24, WORLD_STEPS.get(key, (16,) * 4)[n]]] if last else [])],
+            **{k: {**v, "tiles": b64(v["tiles"])} if k == "under" else v for k, v in more.items()}, "tints": b64(tints(key, atlas(key, n))), "atlas": atlas(key, n), "symbols": "symbol" if key == "mobile/dq6" else "field", "icons": CH_ICONS_V2.get(key[7:], CH_ICONS_DQ4), "kinds": b64(f["kinds"]), "places": symbols(key, n), **floors(key).get(WORLDS[key][n], {"music": [0, 0]})}
 
 
 # --- the towns the games have a drawn map of (the phone's map button): the textures "<stem>_map<n>", 256 x 256 (DQ V, VI: their first 192 rows), by the stem of
@@ -919,8 +945,8 @@ ENGINES = {key: _Engine(key) for key in WORLDS}
 
 def state(key, map, adventure=None, at=None, step=None, time=None):
     """A map as a log's adventure has it, or (Libre) as the game has it at a step of its story and a time of day: {music, tint, top,
-    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow, voice: the sound of its words}], objects, event (the port's core/map_state.py),
-    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party, party: DQ IV's members, or none, glints: where something shines on the ground, shows: the battles' models it shows}; none without
+    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
+    exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party, party: who travels then: DQ IV's members' numbers, DQ V's and VI's [[a member, its sheet]], glints: where something shines on the ground, shows: the battles' models it shows}; none without
     the engine."""
     logs = [(progress._dq456_id(mode, n), f, log(key, str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(key[7:])]
     logs = [x for x in logs if x[2] and (adventure is None or x[0] == adventure)]
@@ -941,8 +967,15 @@ def state(key, map, adventure=None, at=None, step=None, time=None):
     for where, kind, to, here, there in a["links"]:          # (a map's: asked for the exits from EXTRA_EXITS on only, unless it takes one away)
         if world >= 0 or here == map and (kind == LINK_NONE or where & 0xFFF >= EXTRA_EXITS):
             exits[where] = None if kind == LINK_NONE else [to | 0x7000, "world"] if kind in LINK_WORLDS else [to, there] if there else None
-    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow", "voice"), p), h=p[0] & 0xFFF) for p in a["people"]]
-    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints", "solids")}, "people": people, "exits": exits}
+    if _own(key):                                            # (a monster that joined: its kind)
+        a["party"] = [[allies.member(key, n), h] for n, h in a["party"] or []]
+    return {**moment(a), "exits": exits}
+
+
+def moment(a):
+    """What a map holds (core/map_state.py state), for the page."""
+    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow"), p), h=p[0] & 0xFFF) for p in a["people"]]
+    return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints", "solids", "holes")}, "people": people}
 
 
 # --- an adventure log: where its party is, who it is, what it did ---

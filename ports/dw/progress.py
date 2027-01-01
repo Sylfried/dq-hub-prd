@@ -46,6 +46,9 @@ MUSIC_LAST, SOUND_FIRST = 0x1A, 0x80
 # For the achievements: an enemy defeated (EnemyDefeated, EnNumber; the Dragonlord's second form: the end), an excellent move;
 # what the hero is and holds (the internal RAM), read every CHECK_EVERY frames.
 ENEMY_DEFEATED, EXCELLENT_MOVE = 0xE96B, 0xE628
+# What is said, noted for the achievements: the byte after the call (DoDialogHiBlock: $100 more), the same in the Japanese program: Erdrick's tablet, "But thou must!", the half of the world taken from the
+# Dragonlord, the morning after a night at the inn with the princess, the golem asleep.
+SAID = frozenset((0x103, 0xB6, 0xCA, 0x08, 0xF3))
 EN_NUMBER, DRAGONLORD2, AXE_KNIGHT, HAUKSNESS = 0xE0, 0x27, 0x21, 0x03
 LEVEL, GOLD, EQUIPMENT, KEYS, HERBS, BAG, SPELLS, HIT_POINTS = 0xC7, 0xBC, 0xBE, 0xBF, 0xC0, 0xC1, 0xCE, 0xC5
 FLAGS = {"mods": 0xCF, "player": 0xDF, "story": 0xE4}
@@ -84,6 +87,8 @@ class PlayTime:
 class Progress:
     def __init__(self, machine, path):
         self.machine, self.path = machine, Path(path)
+        folder = self.path.parent                         # (the other machine's file, .../nes/dq1 or .../famicom/dq1: one game, what was done in it is done here)
+        self.twin = next((folder.parents[1] / b / folder.name / self.path.name for a, b in (("nes", "famicom"), ("famicom", "nes")) if folder.parent.name == a), None)
         self.enemies, self.maps, self.musics, self.sounds, self.chests, self.doors = set(), set(), set(), set(), set(), set()
         self.world = bytearray(WORLD * WORLD // 8)        # one bit a square of the overworld, row by row
         self.place = None                                 # (map, x, y) of the last frame
@@ -114,6 +119,8 @@ class Progress:
         script.chain(machine, INIT_MUSIC, lambda cpu: self._sound(cpu.a), bank=INIT_MUSIC_BANK)
         script.chain(machine, ENEMY_DEFEATED, self._defeated, first=True)     # (before the randomizer puts a boss back)
         script.chain(machine, EXCELLENT_MOVE, lambda cpu: self._event("excellent"))
+        script.chain(machine, script.DIALOG_LO, lambda cpu: self._said(cpu, 0))
+        script.chain(machine, script.DIALOG_HI, lambda cpu: self._said(cpu, 0x100))
 
     @staticmethod
     def _no_facts():
@@ -187,13 +194,12 @@ class Progress:
             self.priming = "held"
 
     def _read(self):
-        try:
-            data = json.loads(self.path.read_text("utf-8"))
-        except (OSError, ValueError):
+        data, other = self._file(self.path), self._file(self.twin) if self.twin else {}
+        if not data and not other:
             return
-        if not isinstance(data, dict):
-            return
-        self.reset_mark = data.get("reset")
+        reset = data.get("reset")
+        data = achievements.together(data, other) if other else data
+        self.reset_mark = reset
         self.facts = self._facts_of(data.get("facts"))
         got = data.get("flags") if isinstance(data.get("flags"), dict) else {}
         self.flags = {k: got[k] if isinstance(got.get(k), int) else 0 for k in FLAGS}
@@ -205,12 +211,26 @@ class Progress:
         self.enemies, self.maps, self.musics, self.sounds = numbers("enemies"), numbers("maps"), numbers("musics"), numbers("sounds")
         places = lambda name: {tuple(c) for c in data.get(name, ()) if isinstance(c, list) and len(c) == 3 and all(isinstance(n, int) for n in c)}
         self.chests, self.doors = places("chests"), places("doors")
+        self.facts["events"] |= self._places(self.maps, self.chests)      # (those of before they were noted one by one)
         try:
             world = base64.b64decode(data.get("world", ""))
         except (ValueError, TypeError):
             world = b""
         if len(world) == len(self.world):
             self.world[:] = world
+
+    @staticmethod
+    def _file(path):
+        try:
+            data = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @staticmethod
+    def _places(maps, chests):
+        """The facts of the towns visited and the chests opened."""
+        return {f"town.{n}" for n in maps if n in achievements.TOWNS} | {"chest.{}.{}.{}".format(*c) for c in chests}
 
     def _add(self, found, value):
         if value not in found and not self.off:
@@ -263,6 +283,11 @@ class Progress:
         self._happen("events", name)
         self._check()
         return False
+
+    def _said(self, cpu, block):
+        back = self.machine.ram[0x100 + (cpu.s + 1 & 0xFF)] | self.machine.ram[0x100 + (cpu.s + 2 & 0xFF)] << 8      # (the call's last byte: the number is the one after it)
+        n = block + cpu.read(back + 1 & 0xFFFF)
+        return self._event(f"said.{n:x}") if n in SAID else False
 
     def _defeated(self, cpu):
         ram = self.machine.ram
@@ -326,7 +351,7 @@ class Progress:
             return
         cheated = self.cheated()
         for name, _, kind in achievements.LIST:
-            count = kind[0] == "count"
+            count = kind[0] in ("count", "events")
             now = not count and achievements.reached(kind, happened)
             if (name in self.done or self.mine is None) and (not now or cheated or name in self.unlocked):
                 continue
@@ -343,7 +368,7 @@ class Progress:
                 self._unlock(name)
         if self.priming == "untold":                                  # (an adventure kept before: what it did and cannot tell, done)
             for name, _, kind in achievements.LIST:
-                if kind[0] in ("event", "count") and name in self.unlocked and name not in self.done:
+                if kind[0] in ("event", "events", "count") and name in self.unlocked and name not in self.done:
                     self._done(name, again=False)
 
     def _done(self, name, again):
@@ -405,6 +430,8 @@ class Progress:
         if place[0] and place != self.place:
             self.place = place
             self._add(self.maps, place[0])
+            if place[0] in achievements.TOWNS:
+                self._fact("events", f"town.{place[0]}")
             if place[0] == OVERWORLD and not self.off:
                 self._see(place[1], place[2])
             if self.explored is not None and not self.paused():     # (the adventure's own: its maps, its overworld)
@@ -421,6 +448,8 @@ class Progress:
         if place[0]:
             for chest, x, y in listed - self.listed:
                 self._add(self.chests if chest else self.doors, (place[0], x, y))
+                if chest:
+                    self._fact("events", f"chest.{place[0]}.{x}.{y}")
                 if self.opened is not None and not self.paused():          # (the adventure's too)
                     self.opened["chests" if chest else "doors"].add((place[0], x, y))
                     self.mine_changed = True

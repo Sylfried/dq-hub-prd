@@ -295,9 +295,10 @@ def _dw_models(rom):
         out.append(_dw_true_form(prg, _tiles(rom.chr, DQ_END_TILES[0]), at, colours, _tiles(rom.chr, DQ_END_TILES[1])))
     else:
         out.append(_dw_true_form(prg, _tiles(chr_rom, DW_END_TILES), at, colours))
+    out[-2]["forms"] = [out[-2]["n"], out[-1]["n"]]          # (one sheet for both)
     where, stats = _dw_met(prg, at), at["stats"]
     for m in out:
-        if m["kind"] == "monsters":
+        if m["kind"] in ("monsters", "forms"):
             m["scenes"] = where.get(m["n"], ["dungeon"])
             m["battle"] = m["scenes"][0]
             m["stats"] = dict(zip(DW_STATS, (prg[stats + 16 * m["n"] + i] for i in DW_STATS_AT)))
@@ -343,7 +344,7 @@ DW_BATTLE_TEXTS = {
     "items": [["item.17.1", "item.17.2"], ["item.19.1", "item.19.2"], ["item.25.1", "item.25.2"], ["item_b.02.1", "item_b.02.2"],
               ["item_b.00.1", "item_b.00.2"], ["item.26.1", "item.26.2"], ["item_b.01.1", "item_b.01.2"]]}
 DW_BATTLE_ITEMS = ("herb", "scale", "flute", "ring", "belt", "harp", "necklace")
-DW_FIGHT_MUSIC = {0: 0x18, 0x27: 0x0F}                    # (MSC_REG_FIGHT; the Dragonlord's true form: MSC_END_BOSS)
+DW_FIGHT_MUSIC = {0: 0x0E, 0x26: 0x0F, 0x27: 0x0F}        # (InitFight: MSC_ENTR_FIGHT; MSC_END_BOSS, the Dragonlord's own: in the battle from his true form on, here with both)
 DW_BATTLE_MUSIC = {k: "BGM%02d" % v for k, v in (("harp", 0x11), ("flute", 0x12), ("cursed", 0x17))}   # (the items': MSC_SILV_HARP...)
 # the bosses: the game's fixed fights, the golem, the green dragon by Gwaelin, the
 # axe knight by Erdrick's armor, the Dragonlord's two forms (EN_GOLEM, EN_GDRAGON, EN_AXEKNIGHT, EN_DRAGONLORD1 and 2)
@@ -1064,7 +1065,7 @@ def _dw_true_form(prg, tiles, at, colours, sp_tiles=None):
     red = _palettes(pal("end_red"), colours) + _palettes(pal("end_sp_pal"), colours, True)
     frame = base64.b64encode(px).decode()
     w, h = x1 - x0, y1 - y0
-    return {"id": "monster.%02d" % DW_MONSTERS, "n": DW_MONSTERS, "phase": 2, "kind": "monsters", "palettes": [normal, red],
+    return {"id": "monster.%02d" % DW_MONSTERS, "n": DW_MONSTERS, "phase": 2, "kind": "forms", "of": DW_MONSTERS - 1, "palettes": [normal, red],
             # (in the middle of the battle's window; no other background: the game draws none)
             "at": [(8 * DW_BATTLE_SIZE - w) // 2, (8 * DW_BATTLE_SIZE - h) // 2], "only": "dungeon",
             "frames": [{"w": w, "h": h, "px": frame, "pal": 0}, {"w": w, "h": h, "px": frame, "pal": 1}],
@@ -1180,7 +1181,7 @@ def answer(name, platform, game, lang="en-us"):
 
 def view(key, name):
     """What the page plays on a battle's picture (hub/web/fights.js ftView), recorded the first time: a monster's actions ("12"), its change into its next form ("12.13"), those of a monster of a fight of
-    the story ("b5.1"), what the party does ("s7", a weapon's "w7", "c7", "u7": gallery4.dq4_cast)."""
+    the story ("b5.1"), what the party does ("s7-1", a weapon's "w7-0", "c7-0", an item's "u7-2": gallery4.dq4_cast)."""
     if name[0] in "swcu":
         return gallery4.dq4_cast(key, name)
     fight, n = re.fullmatch(r"(?:b(\d+)\.)?([\d.]+)", name).groups()
@@ -1194,8 +1195,8 @@ def views(key, lang):
     chains = [m["forms"] for m in beasts if m.get("forms") and not m.get("looks") and not m.get("stances")]
     names = [*(m["n"] for m in beasts), *(f"{a}.{b}" for c in chains for a, b in zip(c, c[1:])),
              *(f"b{z['row']}.{i}" for z in data["groups"]["zones"] if len(z.get("line") or ()) > 1 for i in range(len(z["line"]))),
-             *(f"s{s['n']}" for s in data["skills"] if s["fight"] and s["acts"]),
-             *(how + str(n) for n, hard, use in data["arms"] for how, has in (("w", True), ("c", hard), ("u", use)) if has)]
+             *(f"{what}-{aim}" for what in (*(f"s{s['n']}" for s in data["skills"] if s["fight"]), *(how + str(n) for n, hard, use in data["arms"] for how, has in (("w", True), ("c", hard), ("u", use)) if has),
+                                            *(f"u{n}" for n in data["things"])) for aim in {1: range(4), 2: (0, 2)}.get(allies.reach(key, what), (0,)))]
     return [n for n in dict.fromkeys(map(str, names)) if not gallery4.view_file(key, n.replace(".", "-")).is_file()]
 
 
@@ -1485,21 +1486,20 @@ def window(key):
     return out
 
 
-def head(key, x, y, side, how):
-    """A companion's face as the battles' windows show it (hub/allies.py face), PNG bytes: `how` "pixels" the game's own (DQ IV, whose faces are drawn: in pixels twice as large, in few colours) or "fine",
-    the same smoothed as its port does (ports/dq456/world/hd.py; DQ IV: as drawn)."""
+def head(key, x, y, side, n, how):
+    """A companion's face (hub/allies.py face), PNG bytes: `how` "fine" as the game draws it (DQ V, VI: its texture f<n>), or "pixels" (one that is only drawn, DQ IV's and DQ VI's Amos: in pixels twice as
+    large, in few colours)."""
     import numpy as np
     from PIL import Image
-    from ports.dq456.world import hd
-    a = np.asarray(Image.open(io.BytesIO(gallery4._dq4_picture_res(key, "MenuTexture"))).convert("RGBA").crop((x, y, x + side, y + side)))
-    drawn = key == gallery4.DQ4
+    at, drawn = lambda name: Image.open(io.BytesIO(gallery4._dq4_picture_res(key, name))).convert("RGBA"), key == gallery4.DQ4 or not (x or y)      # noqa: E731
+    sheet = at("MenuTexture").crop((x, y, x + side, y + side)) if key == gallery4.DQ4 or how == "pixels" and not drawn else at(f"f{n:02d}")
+    a = np.asarray(sheet.resize((2 * side, 2 * side), Image.LANCZOS) if n and drawn and how == "pixels" else sheet)
     if drawn and how == "pixels":
+        side = len(a)
         few = a.reshape(side // 2, 2, side // 2, 2, 4).astype(float).transpose(0, 2, 1, 3, 4).reshape(side // 2, side // 2, 4, 4)
         ink = few[..., 3:]
         flat = Image.fromarray(((few[..., :3] * ink).sum(2) / np.maximum(ink.sum(2), 1)).astype(np.uint8)).quantize(48, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert("RGB")
         a = np.dstack([np.asarray(flat), np.where(ink.mean(2)[..., 0] >= 128, 255, 0).astype(np.uint8)])
-    elif not drawn and how == "fine":
-        a = hd.upscale_epx(a)
     out = io.BytesIO()
     Image.fromarray(np.ascontiguousarray(a), "RGBA").save(out, "PNG")
     return out.getvalue()
@@ -1558,9 +1558,9 @@ def picture(platform, game, name):
         if data is None:
             raise LookupError(name)
         return data, "font/otf" if is_font else "image/png"
-    if name.startswith("face."):                              # (face.<x>.<y>.<its side>.<pixels or fine>.png)
-        x, y, side, how = name.removesuffix(".png").split(".")[1:]
-        return head(key, int(x), int(y), int(side), how), "image/png"
+    if name.startswith("face."):                              # (face.<x>.<y>.<its side>[.<the number of the one drawn>].<pixels or fine>.png)
+        *at, how = name.removesuffix(".png").split(".")[1:]
+        return head(key, *([int(v) for v in at] + [0])[:4], how), "image/png"
     if name.startswith("m4."):                                # (its Maps tab's: hub/maps4.py)
         from . import maps4
         return maps4.file(key, name[3:])

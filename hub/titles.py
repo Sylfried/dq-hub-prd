@@ -1,5 +1,5 @@
 """The Studio of DQ IV, V and VI (Dragon Warrior's and Dragon Quest's: hub/studio.py): a language's title screen, by its three parts: the
-subtitle (one of the player's own files: the phone's game, the DS cartridge; or drawn), the "Tap to Start" (written in the game's own letters
+subtitle (one of the player's own files: the phone's game, the DS cartridge; written as the phone's is; or drawn), the "Tap to Start" (written in the game's own letters
 with its effects, or drawn), the rights at the bottom (written); each moved, resized, turned.
 
 data/studio/mobile.dqN/<language>.json {format: 2, language, updated, drawings: {part: {png, size, off, design}}, <part>: {id, text, style, place, shown}}: a
@@ -16,13 +16,14 @@ import re
 import struct
 import time
 import zipfile
+from pathlib import Path
 
 from translation import gamefont, sources
 from . import gallery4, games, studio
 
 GAMES = ("mobile/dq4", "mobile/dq5", "mobile/dq6")
 PARTS = ("subtitle", "tap", "rights")
-FORMAT, MAX_TEXT, UNIT = 2, {"tap": 60, "rights": 400}, 4      # (UNIT: the pixels of a picture made here, a unit of the phone's screen)
+FORMAT, MAX_TEXT, UNIT = 2, {"subtitle": 60, "tap": 60, "rights": 400}, 4      # (UNIT: the pixels of a picture made here, a unit of the phone's screen)
 OWN = {"fr-fr": {"subtitle": "ds.fr", "tap": "Touchez l'écran"}}
 TEXTS = {"tap": "Tap to Start", "rights": "©ARMOR PROJECT/BIRD STUDIO/SPIKE CHUNSOFT/SQUARE ENIX All Rights Reserved.\n©SUGIYAMA KOBO\nDeveloped by ArtePiazza"}      # (what the game's own pictures say)
 PLACE = {"x": 0, "y": 0, "kx": 1, "ky": 1, "turn": 0, "opacity": 100}
@@ -33,11 +34,20 @@ PICTURES = {"tap": "taptostart", "rights": "Retro{0}_copyright"}
 # its letters: their size (units), their colour, their edge's and their halo's, how wide they are (measured on the game's own pictures)
 STYLE = {"tap": {"font": "title", "size": 33.3, "color": "#FFFFFF", "edge": "#3E3E3E", "edge_w": 1.9, "glow": "#FFFFFF", "glow_w": 1.5},
          "rights": {"font": "title", "size": 9.9, "color": "#FFFFFF", "edge": "#1C1C1C", "edge_w": 1.1, "glow": "#FFFFFF", "glow_w": 0}}
-FONTS = ("title", "message", "menu")                          # (the title's letters, the dialogues', the menus')
+# the letters of the games' logos in English, measured on them: the nearest of the free ones (hub/fonts: tools/web_fonts.py), their colours from the ends of a line to its middle (_mid), how much
+# they stand out (relief, of 100), where the middle of the line and its letters' foot are; the game's names in the languages of the DS's
+LETTERS = Path(__file__).resolve().parent / "fonts"
+SUBTITLE = {4: ({"font": "logo", "size": 33.1, "color": "#F0F0F0", "relief": 100, "edge": "#1D1414", "edge_mid": "#A8074A", "edge_w": 2.1, "glow": "#961345", "glow_mid": "#CD0253", "glow_w": 1.75}, (222.85, 478.6)),
+            5: ({"font": "logo", "size": 33.2, "color": "#F0F0F0", "relief": 100, "edge": "#101011", "edge_mid": "#2850A2", "edge_w": 2.1, "glow": "#26388D", "glow_mid": "#13A4E5", "glow_w": 1.75}, (222.3, 470.35)),
+            6: ({"font": "logo", "size": 29.6, "color": "#020202", "relief": 0, "edge": "#FFFFFF", "edge_mid": "#FFFFFF", "edge_w": 0.8, "glow": "#FFFFFF", "glow_mid": "#FFFFFF", "glow_w": 0.7}, (232.33, 451.17))}
+NAMES = {4: {"en": "Chapters of the Chosen", "fr": "L'épopée des Élus", "de": "Die Chronik der Erkorenen", "es": "Capítulos de los Elegidos", "it": "Le cronache dei prescelti"},
+         5: {"en": "Hand of the Heavenly Bride", "fr": "La Fiancée céleste", "de": "Die Hand der Himmelsbraut", "es": "La prometida celestial", "it": "La sposa del Destino"},
+         6: {"en": "Realms of Revelation", "fr": "Le Royaume des songes", "de": "Geistige Gefilde", "es": "Los reinos del ensueño", "it": "Viaggio nella terra delle illusioni"}}
+FONTS = ("logo", "title", "message", "menu")                  # (the subtitle's letters, the title's, the dialogues', the menus')
 SIZES, WIDTHS = (4, 200), (0, 20)
-SPACING = {"tap": 0.027, "rights": -0.03}                     # (between two letters, in sizes)
+SPACING = {"tap": 0.027, "rights": -0.03, "subtitle": 0.02}                     # (between two letters, in sizes)
 BOLD, LINE = 0.0125, 1.137                                    # (how much wider the letters are than the font's; a line, in sizes)
-WIDEST = {"tap": 440, "rights": 442}                          # (a longer text is written smaller)
+WIDEST = {"tap": 440, "rights": 442, "subtitle": 440}                          # (a longer text is written smaller)
 LINES_AT = {"tap": (225, 638.47), "rights": (3.5, 790.2)}      # (where a text written is: the middle, or the left, of its last line, its letters' foot)
 ANCHORS = {"subtitle": (0.5, 0.5), "tap": (0.5, 0.5), "rights": (0, 1)}      # (what stays in place as a part is resized)
 DRAWING = (440, 120, 3)                                       # (the drawing tool's picture: the screen around the part, in units; its pixels a unit)
@@ -60,9 +70,10 @@ MOBILE = {4: {"ja": ("m8900", (160, 328, 288, 376), ("ja-jp",)), "ko": ("m8902",
           5: {"ja": ("m8900", (32, 416, 160, 464), ("ja-jp",)), "ko": ("m8902", (176, 232, 392, 296), ("ko-kr",)), "zh": ("m8903", (176, 232, 392, 296), ("zh-tw", "zh-cn"))},
           6: {"ja": ("m8900", (304, 144, 432, 192), ("ja-jp",)), "ko": ("m8902", (296, 466, 480, 526), ("ko-kr",)), "zh": ("m8903", (296, 466, 480, 526), ("zh-tw", "zh-cn"))}}
 # the title screens as the phone shows them: their map, the colour of its light, the camera it is seen with (a 4 x 4 matrix, column by column)
-SCENES = {4: {"map": "ev01", "tint": (1.0496, 1.1995, 1.2), "camera": (8.5555, 0, 0, 0, 0, 3.8931, -0.6284, -0.5879, 0, 2.8291, 0.8648, 0.809, 0, -11.1533, 32.3473, 39.9378)},
-          5: {"map": "ev17", "tint": (0.5574, 0.6067, 0.9998), "camera": (9.0098, 0, 0, 0, 0, 5.0604, 0.0606, 0.0548, 0, -0.2777, 1.1036, 0.9985, 0, 0, 31.7339, 38.2354)},
-          6: {"map": "e02din1", "tint": (1, 1, 1), "camera": (9.0098, 0, 0, 0, 0, 4.7626, -0.3433, -0.3419, 0, 1.7328, 0.9435, 0.9397, 0, 0.139, 52.3181, 54.1053)}}
+# (wide: what of the map goes on beyond the phone's edges, as in a mirror: the port's EXTENDED_SKIES)
+SCENES = {4: {"map": "ev01", "wide": ("kumo",), "tint": (1.0496, 1.1995, 1.2), "camera": (8.5555, 0, 0, 0, 0, 3.8931, -0.6284, -0.5879, 0, 2.8291, 0.8648, 0.809, 0, -11.1533, 32.3473, 39.9378)},
+          5: {"map": "ev17", "wide": ("ev17km",), "tint": (0.5574, 0.6067, 0.9998), "camera": (9.0098, 0, 0, 0, 0, 5.0604, 0.0606, 0.0548, 0, -0.2777, 1.1036, 0.9985, 0, 0, 31.7339, 38.2354)},
+          6: {"map": "e02din1", "wide": ("e01d5dt", "e02dt3", "e02wt03", "e02km01a", "e02km01b", "e02stkm"), "tint": (1, 1, 1), "camera": (9.0098, 0, 0, 0, 0, 4.7626, -0.3433, -0.3419, 0, 1.7328, 0.9435, 0.9397, 0, 0.139, 52.3181, 54.1053)}}
 
 
 def _n(key):
@@ -234,6 +245,8 @@ def font_file(key, kind="title"):
     """The file of a font of the game: "title", GMaruGoPro-M, the letters of "Tap to Start", read by the ports the first time they were prepared (DQ VI's file holds
     another one in its place: DQ V's or IV's when they are there); "message", "menu": the translator's. None before."""
     n = _n(key)
+    if kind == "logo":
+        return LETTERS / ("reverie.ttf" if n == 6 else "chosen.ttf")
     if kind != "title":
         from translation import workshop
         return gamefont.font_file(workshop.Project(key, "fr-fr"), kind)
@@ -249,9 +262,38 @@ def font(key):
 def _style(style, base):
     """A text's look checked, what it does not say the part's own."""
     out = {**base, **(style if isinstance(style, dict) else {})}
-    if set(out) != set(STYLE["tap"]) or out["font"] not in FONTS or not all(isinstance(out[k], str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", out[k]) for k in ("color", "edge", "glow")):
+    if set(out) != set(base) or out["font"] not in FONTS or not all(isinstance(out[k], str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", out[k]) for k in set(base) & {"color", "edge", "edge_mid", "glow", "glow_mid"}):
         raise ValueError("wrong look")
-    return {**out, "size": _between(out["size"], *SIZES), **{k: _between(out[k], *WIDTHS) for k in ("edge_w", "glow_w")}}
+    return {**out, "size": _between(out["size"], *SIZES), **{k: _between(out[k], *WIDTHS) for k in ("edge_w", "glow_w")}, **({"relief": _between(out["relief"], 0, 100)} if "relief" in base else {})}
+
+
+def _drawn(style):
+    """The look of a text of a drawing: as the "Tap to Start", or as the subtitle (the one that says its relief)."""
+    return _style(style, SUBTITLE[4][0] if isinstance(style, dict) and "relief" in style else STYLE["tap"])
+
+
+def _looks(n):
+    """The look of each part's letters, as the game's own."""
+    return {**STYLE, "subtitle": SUBTITLE[n][0]}
+
+
+def _across(w, h, ends, middle):
+    """A colour from the ends of a line to its middle."""
+    from PIL import Image, ImageColor, ImageOps
+    there = ImageOps.mirror(half := Image.linear_gradient("L").rotate(90).resize((w - w // 2, h))).resize((w // 2, h))      # (0 at the left)
+    mask = Image.new("L", (w, h))
+    mask.paste(half, (0, 0))
+    mask.paste(there, (w - w // 2, 0))
+    return Image.composite(Image.new("RGBA", (w, h), ImageColor.getrgb(middle)), Image.new("RGBA", (w, h), ImageColor.getrgb(ends)), mask)
+
+
+def _relief(mask, colour, much, soft):
+    """Letters lit from the top left: their colour lighter on that side, darker on the other (much: of 100; soft: how wide their edges are, in pixels)."""
+    import numpy as np
+    from PIL import Image, ImageColor, ImageFilter
+    down, right = np.gradient(np.asarray(mask.filter(ImageFilter.GaussianBlur(soft)), np.float32) / 255 * soft * 2.5)
+    rgb = np.array(ImageColor.getrgb(colour), np.float32)[None, None] + (down + right)[..., None] * 0.8 * much
+    return Image.fromarray(np.dstack([rgb.clip(0, 255), np.full(mask.size[::-1], 255)]).astype(np.uint8), "RGBA")
 
 
 def _between(v, low, high):
@@ -282,9 +324,10 @@ def letters(key, text, style, part="tap", unit=UNIT):
                 x += length(c) + (length(c + after) - length(c) - length(after) + SPACING.get(part, SPACING["tap"]) * size * unit if after else 0)
             widths.append(x)
         return f, out, widths
-    size, edge, glow = style["size"], style["edge_w"] * unit, style["glow_w"] * unit
+    size, edge, glow, logo = style["size"], style["edge_w"] * unit, style["glow_w"] * unit, "relief" in style
+    bold = 0 if style["font"] == "logo" else BOLD                # (its letters are as wide as the logo's)
     f, placed, widths = laid(size)
-    around = math.ceil(max(edge, BOLD * size * unit) + 2.5 * glow) + 2
+    around = math.ceil(max(edge, bold * size * unit) + 3.5 * glow) + 2
     if part in WIDEST and max(widths) + 2 * around > WIDEST[part] * unit:
         size *= max(0.05, (WIDEST[part] * unit - 2 * around) / max(widths))
         f, placed, widths = laid(size)
@@ -300,10 +343,12 @@ def letters(key, text, style, part="tap", unit=UNIT):
                 d.text((around + x + ((w - 2 * around - widths[i]) / 2 if middle else 0), around + up + i * step), c, font=f, fill=255, anchor="ls", stroke_width=width)
         return m
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    outline = mask(max(edge, BOLD * size * unit))
-    layers = ([(style["glow"], outline.filter(ImageFilter.GaussianBlur(glow)))] if glow else []) + ([(style["edge"], outline)] if edge else []) + [(style["color"], mask(BOLD * size * unit))]
-    for colour, m in layers:
-        layer = Image.new("RGBA", (w, h), colour)
+    outline = mask(max(edge, bold * size * unit))
+    inside = mask(bold * size * unit)
+    of = lambda k: _across(w, h, style[k], style[k + "_mid"]) if logo else Image.new("RGBA", (w, h), style[k])        # noqa: E731
+    layers = ([(of("glow"), (mask(edge + glow) if logo else outline).filter(ImageFilter.GaussianBlur(glow)))] if glow else []) + ([(of("edge"), outline)] if edge else []) \
+        + [(_relief(inside, style["color"], style["relief"], 1.04 * unit) if logo and style["relief"] else Image.new("RGBA", (w, h), style["color"]), inside)]
+    for layer, m in layers:
         layer.putalpha(m)
         out.alpha_composite(layer)
     has = _has(file)
@@ -330,9 +375,10 @@ def _has(file):
 
 def text(platform, game, text, style=None, part="tap"):
     """A text drawn for the page (letters; part "drawing": the drawing tool's, of any size): {png, size, foot, lacks}."""
-    if part not in (*STYLE, "drawing") or not isinstance(text, str) or len(text) > 500:
+    if part not in (*PARTS, "drawing") or not isinstance(text, str) or len(text) > 500:
         raise ValueError("wrong text")
-    got = letters(f"{platform}/{game}", text, _style(style, STYLE.get(part, STYLE["tap"])), part)
+    key = f"{platform}/{game}"
+    got = letters(key, text, _drawn(style) if part == "drawing" else _style(style, _looks(_n(key))[part]), part)
     if got is None:
         raise FileNotFoundError("the game's letters are not read yet")
     return {"png": _url(_png(got["im"])), "size": got["size"], "foot": got["foot"], "lacks": got["lacks"]}
@@ -359,11 +405,11 @@ def _look(n, part, data, drawings):
     """What a part shows -> (its picture as PNG bytes, where it is by itself [left, top, right, bottom], what the font lacks); None without its files."""
     key, ident = f"mobile/dq{n}", data["id"]
     if ident == "text":
-        got = letters(key, data["text"], _style(data.get("style"), STYLE[part]), part)
+        got = letters(key, data["text"], _style(data.get("style"), _looks(n)[part]), part)
         if got is None:
             return None
-        (w, h), (x, y) = got["size"], LINES_AT[part]
-        left = x - w / 2 if part == "tap" else x
+        (w, h), (x, y) = got["size"], LINES_AT.get(part) or SUBTITLE[n][1]
+        left = x if part == "rights" else x - w / 2
         return _png(got["im"]), [left, y - got["foot"], left + w, y - got["foot"] + h], got["lacks"]
     if ident == "own":
         x, y, w, h = QUADS[part]
@@ -439,9 +485,42 @@ def _write(path, d):
     os.replace(temporary, path)
 
 
+# --- what was changed, step by step, while the hub is open: each one the file before it ---
+STEPS, ONE_STEP = 100, 1.2                                    # (how many are kept; the changes of the same thing that follow each other within so many seconds: one)
+_HISTORY = {}
+
+
+def _before(path, what):
+    """The file kept as it is, before a change (what: of what, told apart from the last one)."""
+    h, now = _HISTORY.setdefault(path, {"undo": [], "redo": [], "last": (None, 0)}), time.monotonic()
+    if h["last"][0] != what or now - h["last"][1] > ONE_STEP:
+        h["undo"].append(path.read_bytes() if path.is_file() else None)
+        del h["undo"][:-STEPS]
+    h["redo"].clear()
+    h["last"] = (what, now)
+
+
+def step(platform, game, language, back=True):
+    """The last change undone (back), or done again -> state."""
+    path = _path(f"{platform}/{game}", language)
+    h = _HISTORY.get(path) or {"undo": [], "redo": []}
+    there, here = (h["undo"], h["redo"]) if back else (h["redo"], h["undo"])
+    if there:
+        here.append(path.read_bytes() if path.is_file() else None)
+        was = there.pop()
+        h["last"] = (None, 0)
+        if was is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.with_suffix(".tmp").write_bytes(was)
+            os.replace(path.with_suffix(".tmp"), path)
+    return state(platform, game, language)
+
+
 def state(platform, game, language=None):
     """What the Studio shows of a game: its languages, those changed (made: {language: its parts}); with a language: the pictures of its title screen (its scene, its logo's pieces, the subtitles),
-    its parts (now: what each is, its picture, home: where it is by itself, place, own: not changed, drawing: it has one)."""
+    its parts (now: what each is, its picture, home: where it is by itself, place, own: not changed, drawing: it has one), how many changes can be undone, done again."""
     key = f"{platform}/{game}"
     n, codes = _n(key), languages(key)
     out = {"languages": codes, "made": {c: found for c in codes if (found := [p for p in PARTS if p in (load(key, c) or {})])}}
@@ -449,44 +528,48 @@ def state(platform, game, language=None):
         return out
     if language not in codes:
         raise ValueError("not a language of the game")
-    d, logo, now = load(key, language) or {"drawings": {}}, _logo_of(language), {}
+    d, logo, now, texts = load(key, language) or {"drawings": {}}, _logo_of(language), {}, {**TEXTS, "subtitle": NAMES[n].get(language[:2], NAMES[n]["en"])}
     for part, own in _own(n, language).items():
         data = d.get(part) or own
         look = _look(n, part, data, d["drawings"])
         if look:
-            now[part] = {"id": data["id"], "text": data.get("text", TEXTS.get(part)), "style": _style(data.get("style"), STYLE.get(part, STYLE["tap"])), "place": _place(data.get("place")),
+            now[part] = {"id": data["id"], "text": data.get("text", texts[part]), "style": _style(data.get("style"), _looks(n)[part]), "place": _place(data.get("place")),
                          "own": part not in d, "png": _url(look[0]), "home": [round(v, 3) for v in look[1]], "lacks": look[2], "drawing": part in d["drawings"]}
     sizes = _subtitles(n)
     return {**out, "now": now, "scene": SCENES[n], "logo": {"picture": LOGO if logo == "en" else MOBILE[n][logo[:2]][0], **pieces(n, logo)},
-            "subtitles": [{"id": i, "languages": xs, "size": sizes[i][1]} for i, xs in idents(n).items()], "texts": TEXTS, "looks": STYLE, "anchors": ANCHORS, "limits": LIMITS,
+            "subtitles": [{"id": i, "languages": xs, "size": sizes[i][1]} for i, xs in idents(n).items()], "texts": texts, "looks": _looks(n), "anchors": ANCHORS, "limits": LIMITS,
             "drawing": DRAWING, "middles": {p: _middle(n, p) for p in ("subtitle", "tap")}, "drawings": {p: x["png"] for p, x in d["drawings"].items()},
-            "offs": {p: x["off"] for p, x in d["drawings"].items()}}
+            "offs": {p: x["off"] for p, x in d["drawings"].items()}, **{k: len(_HISTORY.get(_path(key, language), {}).get(k, ())) for k in ("undo", "redo")}}
 
 
-def save(platform, game, language, part, data=None):
-    """A part of a language's title screen ({id, text, style, place}); None: the language's own again -> state."""
+def save(platform, game, language, part, data=None, drawn=False):
+    """A part of a language's title screen ({id, text, style, place}); None: the language's own again -> state. (drawn: with its drawing, draw's)"""
     key = f"{platform}/{game}"
     n, path = _n(key), _path(key, language)
     if part not in _own(n, language) or language not in languages(key):
         raise ValueError("no such part")
     d = load(key, language) or {"format": FORMAT, "language": language, "drawings": {}}
-    d.pop(part, None)
+    was = d.pop(part, None) or _own(n, language)[part]
     if data is not None:
         ident = data.get("id")
-        if ident not in {"subtitle": (*idents(n), "drawn"), "tap": ("own", "text", "drawn"), "rights": ("own", "text")}[part] or (ident == "drawn" and part not in d["drawings"]):
+        if ident not in {"subtitle": (*idents(n), "text", "drawn"), "tap": ("own", "text", "drawn"), "rights": ("own", "text")}[part] or (ident == "drawn" and part not in d["drawings"]):
             raise ValueError("wrong part")
         new = {"id": ident, "place": _place(data.get("place"))}
         if ident == "text":
             words = data.get("text")
             if not isinstance(words, str) or not words.strip() or len(words) > MAX_TEXT[part]:
                 raise ValueError("wrong text")
-            style = _style(data.get("style"), STYLE[part])
-            new.update(text=words.strip(), style={k: v for k, v in style.items() if v != STYLE[part][k]})
+            base = _looks(n)[part]
+            new.update(text=words.strip(), style={k: v for k, v in _style(data.get("style"), base).items() if v != base[k]})
         look = _look(n, part, new, d["drawings"])
         if look is None:
             raise FileNotFoundError("the game's letters are not read yet")
         if not _untouched(n, language, part, new):
             d[part] = {**new, "shown": _shown(part, *look[:2], new["place"])}
+    if not drawn:
+        of = lambda x: {"id": x.get("id"), "text": x.get("text"), **(x.get("style") or {}), **_place(x.get("place"))}      # noqa: E731
+        a, b = of(was), of(d.get(part) or {})
+        _before(path, "own" if data is None else [part, *(sorted(k for k in {*a, *b} if a.get(k) != b.get(k) and k not in ("kx", "ky", "x", "y")) or ["place"])])
     _write(path, {**d, "updated": round(time.time(), 3)})
     return state(platform, game, language)
 
@@ -503,6 +586,7 @@ def draw(platform, game, language, part, drawing=None, place=None):
         d["drawings"].pop(part, None)
         if (d.get(part) or {}).get("id") == "drawn":
             del d[part]
+        _before(path, "drawing")
         _write(path, {**d, "updated": round(time.time(), 3)})
         return state(platform, game, language)
     size, off = ([_between(v, low, high) for v in drawing[k]] for k, low, high in (("size", 0.1, 900), ("off", -900, 900)))
@@ -511,8 +595,9 @@ def draw(platform, game, language, part, drawing=None, place=None):
     _image(drawing["png"])
     d["drawings"][part] = {"png": drawing["png"], "size": size, "off": off, "design": studio.checked(drawing["design"], smooth=True)}
     d.pop(part, None)
+    _before(path, time.time())
     _write(path, d)
-    return save(platform, game, language, part, {"id": "drawn", "place": place})
+    return save(platform, game, language, part, {"id": "drawn", "place": place}, True)
 
 
 def drawing(platform, game, language, part):

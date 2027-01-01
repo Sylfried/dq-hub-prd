@@ -43,3 +43,23 @@ def told(key, row):
 def levels(key, row):
     """{a family: a monster's level of resistance to it}, by its row (the table "monster")."""
     return {f: row[at] >> bit & 3 for f, (at, bit) in BITS[V[key]].items()}
+
+
+# --- what the party's actions do, in numbers (read in the engines and measured there: docs/research.md) ---
+WHOLE = 0                                                    # (until the end of the battle)
+# an action: how many turns what it does lasts, the least and the most
+LASTS = {4: {28: (2, 5), 29: (2, 5), 30: (7, 10), 31: (5, 8), 32: (6, 9), 35: (6, 9), 37: (7, 10), 38: (7, 10), 39: (7, 10), 42: (7, 10), 43: (6, 9), 44: (6, 9), 47: (7, 10), 48: (4, 4), 67: (7, 10), 68: (7, 10)},
+         5: {25: (2, 5), 27: (2, 5), 29: (7, 10), 31: (5, 8), 33: (6, 9), 37: (6, 9), 90: (2, 5), 93: (5, 8), 99: (1, 1), 100: (5, 8), 102: (1, 1), 103: (1, 1), **dict.fromkeys((38, 39, 41, 44, 45, 46, 48, 101), WHOLE)},
+         6: {24: (2, 5), 25: (2, 5), 26: (7, 10), 27: (5, 8), 28: (6, 9), 31: (7, 10), 76: (1, 1), 77: (1, 1), 78: (1, 1), 82: (1, 1), 83: (1, 1), 85: (1, 1), 89: (6, 9), 92: (2, 5), 95: (5, 8), 97: (5, 8), 98: (1, 2),
+             100: (1, 1), 101: (1, 1), 102: (1, 1), 104: (1, 1), **dict.fromkeys((33, 34, 35, 38, 39, 40, 42, 63, 91, 99), WHOLE)}}
+# an action: what it does, as an item's effects (gl.ifx.<effect>, its numbers): dazzle: so many blows missed out of so many; def: its defence's change, in percent of what it is without any; atk, next: what its
+# damage is multiplied by (next: the next blow's, from, to); level: the damage, so much and so much a level, at most, give or take so many percent; mp: so much damage an MP left; spread: what each enemy
+# takes, in percent, when there is one, when there are five...
+DOES = {4: {31: [["dazzle", 3, 8]], 37: [["def", -100]], 38: [["def", -50]], 39: [["def", 150]], 42: [["def", 100]], 43: [["breath2"]], 44: [["atk", 2]], 61: [["half"]], 68: [["agi2"]], 109: [["level", 30, 2, 95, 10]],
+            127: [["mp", 3]], 134: [["wild", 3, 8]], 137: [["spread", 150, 50]], 140: [["dragons"]], 142: [["metal1"]]},
+        5: {31: [["dazzle", 5, 8]], 38: [["def", -100]], 39: [["def", -50]], 41: [["def", 40]], 44: [["def", 20]], 45: [["breath2"]], 46: [["atk", 1.8]], 61: [["half"]], 82: [["crash", 1023]], 94: [["next", 2, 2.5]],
+            95: [["next", 2, 2.5]], 100: [["dazzle", 3, 8]]},
+        6: {27: [["dazzle", 5, 8]], 33: [["def", -50]], 34: [["def", -25]], 35: [["def", 50]], 38: [["def", 25]], 39: [["breath2"]], 40: [["atk", 2]], 56: [["half"]], 73: [["next", 2, 2.5]], 74: [["next", 2, 2.5]],
+            76: [["tenth"]], 97: [["dazzle", 5, 8]], 98: [["dazzle", 5, 8]], 107: [["level", 10, 3, 180, 15]], 108: [["level", 50, 2, 150, 10]], 125: [["undead3"]], 126: [["mp", 2]], 129: [["body", 80]], 130: [["part", 200]],
+            131: [["part", 50]], 132: [["hits", 4], ["part", 50]], 133: [["wild", 3, 8]], 134: [["hits", 2], ["part", 75]], 135: [["falls"]], 136: [["spread", 200, 40]], 137: [["part", 80]], 138: [["part", 150], ["recoil1"]],
+            139: [["dragons"]], 140: [["undead"]], 141: [["metal1"]], 146: [["flying"]], 147: [["falls"]], 148: [["part", 200]], 155: [["level1", 1, 8]]}}

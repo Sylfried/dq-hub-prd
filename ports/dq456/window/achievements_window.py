@@ -102,7 +102,8 @@ TITLES = {
     'job_13': N_('achievements.job_13'), 'job_14': N_('achievements.job_14'), 'job_15': N_('achievements.job_15'), 'job_16': N_('achievements.job_16'), 'job_17': N_('achievements.job_17'),
     'job_18': N_('achievements.job_18'), 'all_jobs': N_('achievements.all_jobs'), 'all_jobs_all': N_('achievements.all_jobs_all'), 'slime_arena': N_('achievements.slime_arena'),
     'best_dresser': N_('achievements.best_dresser'), 'curling': N_('achievements.curling'), 'dreams': N_('achievements.dreams'), 'ch_vocations': N_('achievements.ch_vocations'),
-    'no_ramias': N_('achievements.no_ramias')}
+    'no_ramias': N_('achievements.no_ramias'), 'flying_bed': N_('achievements.flying_bed'), 'nokturnus_mortamor': N_('achievements.nokturnus_mortamor'),
+    'past': N_('achievements.past'), 'medal_prizes': N_('achievements.mini_medals'), 'starkers': N_('achievements.starkers')}
 # the descriptions of their own (the others: their kind's, below)
 DESCRIPTIONS = {'jackpot': N_('achievements.jackpot_desc'), 'long_shot': N_('achievements.long_shot_desc'), 'double_or_nothing': N_('achievements.double_or_nothing_desc'),
     'migrant_town': N_('achievements.migrant_town_desc'),
@@ -164,7 +165,8 @@ DESCRIPTIONS = {'jackpot': N_('achievements.jackpot_desc'), 'long_shot': N_('ach
     'vocation': N_('achievements.vocation_desc'), 'slime_friends': N_('achievements.slime_friends_desc'), 'party_99': N_('achievements.party_99_desc'),
     'all_jobs': N_('achievements.all_jobs_desc'), 'all_jobs_all': N_('achievements.all_jobs_all_desc'), 'slime_arena': N_('achievements.slime_arena_desc'),
     'best_dresser': N_('achievements.best_dresser_desc'), 'curling': N_('achievements.curling_desc'), 'dreams': N_('achievements.dreams_desc'),
-    'ch_vocations': N_('achievements.ch_vocations_desc'), 'no_ramias': N_('achievements.no_ramias_desc'), 'mortamor': N_('achievements.nimzo_desc')}
+    'ch_vocations': N_('achievements.ch_vocations_desc'), 'no_ramias': N_('achievements.no_ramias_desc'), 'flying_bed': N_('achievements.flying_bed_desc'),
+    'nokturnus_mortamor': N_('achievements.nokturnus_mortamor_desc'), 'past': N_('achievements.past_desc'), 'medal_prizes': N_('achievements.medal_prizes_desc'), 'starkers': N_('achievements.starkers_desc'), 'mortamor': N_('achievements.nimzo_desc')}
 KIND_DESCRIPTIONS = {'joined': N_('achievements.desc_joined'), 'chapter': N_('achievements.desc_chapter'), 'beaten': N_('achievements.desc_beaten'),
                      'owned': N_('achievements.desc_owned'), 'owned_any': N_('achievements.desc_owned'), 'level': N_('achievements.desc_level'),
                      'beaten_all': N_('achievements.desc_beaten'), 'owned_all': N_('achievements.desc_owned'), 'joined_all': N_('achievements.desc_joined'), 'joined_any': N_('achievements.desc_joined')}

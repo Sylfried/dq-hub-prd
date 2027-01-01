@@ -14,13 +14,13 @@ const glGiven = (tab) => glOfficial(tab) || ((GL.bonus && GL.bonus.opened) || []
 const glOwned = (b) => { const tab = GL_TAB_OF[b.split(".")[0]]; return !GL.bonus || unlocked(GL.key, tab) || glGiven(tab) || unlocked(GL.key, b); };
 const glRevealedAll = () => GL_REVEAL.every(glOpenTab);
 async function glRevealAll(on) {
-  await saveSettings({ unlocked: { ...((APP.settings && APP.settings.unlocked) || {}), [GL.key]: on ? GL_REVEAL : [] } });
+  await saveByHand(GL.key, on ? GL_REVEAL : []);
   if (!on) glFirstSave();
   glTabs();
 }
 function glFirstSave() { if (GL.source !== "free") return; Object.assign(GL, { source: null, walkKey: null, opened: null, mapId: null, mapView: null }); M4.key = null; }
-// What each part holds: [its bonus key, whether the game gave it] (the groups with the monsters: unlocked with them)
-const glTabOf = (kind) => (kind === "groups" ? "monsters" : kind);
+// What each part holds: [its bonus key, whether the game gave it] (the groups with the monsters, the vocations with the companions: unlocked with them)
+const glTabOf = (kind) => ({ groups: "monsters", jobs: "allies" }[kind] || kind);
 const GL_THINGS = {
   achievements: () => GL.bonus.achievements.map((a) => ["ach." + a.id, !!(a.done || a.unearned)]),
   journal: () => glJourOf().steps.filter((s) => !s.done && !s.passed).map((s) => ["journal." + s.id, false]),
@@ -49,8 +49,8 @@ async function glEvery(kind, how) {
   await glOut(root.querySelectorAll(how === "hide" ? ".glmanual[data-v]" : ":is(.hid, .unmet, .unheard)[data-v]"));
   if (GL.key !== key) return;
   if (how !== "unlock") {
-    const all = (APP.settings && APP.settings.unlocked) || {}, rest = (all[key] || []).filter((x) => x !== tab && GL_TAB_OF[x.split(".")[0]] !== tab);
-    await saveSettings({ unlocked: { ...all, [key]: how === "show" ? [...rest, tab] : rest } });
+    const rest = (byHand(key) || []).filter((x) => x !== tab && GL_TAB_OF[x.split(".")[0]] !== tab);
+    await saveByHand(key, how === "show" ? [...rest, tab] : rest);
   }
   if (how !== "hide") GL.came = hidden;
   const back = tab === "maps" && how === "hide";
@@ -62,8 +62,8 @@ async function glForGood(tab) {
   const [platform, game] = GL.key.split("/"), names = GL.kind === "settings" || !tab ? [$("gl-title").textContent] : glKinds().filter((k) => glTabOf(k) === tab).map(glTabName);
   if (!(await glSure(`<h2 class="t h2">${esc(t("unlock.all"))}</h2><p>${esc(t("unlock.ask", { what: names.join(", ") }))}</p><p class="muted small">${esc(t("unlock.ask.reset", { reset: t("gl.ach.reset") }))}</p>`, t("unlock.all")))) return false;
   try { GL.bonus = await api("bonus_unlock", { platform, game, tab, lang: LANG }); } catch (e) { toast(e.message, true); return false; }
-  const all = (APP.settings && APP.settings.unlocked) || {}, of = (x) => (GL_REVEAL.includes(x) ? x : GL_TAB_OF[x.split(".")[0]]);
-  await saveSettings({ unlocked: { ...all, [GL.key]: (all[GL.key] || []).filter((x) => !glOfficial(of(x))) } });
+  const of = (x) => (GL_REVEAL.includes(x) ? x : GL_TAB_OF[x.split(".")[0]]);
+  await saveByHand(GL.key, (byHand(GL.key) || []).filter((x) => !glOfficial(of(x))));
   if (glOfficial("achievements")) await markViewed(GL.key, "achievements", GL.bonus.achievements.map((a) => a.id), GL.viewed);      // (none of them new)
   return true;
 }
@@ -82,11 +82,10 @@ async function glOut(els) {
 // one thing revealed by hand hidden again: it goes out, comes back hidden (revealed with its whole tab: the others of it stay revealed, one by one)
 async function glHide(b) {
   await glOut(document.querySelectorAll(`#gl-grid [data-v="${b}"]`));
-  const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, mine = new Set(all[GL.key] || []), tab = GL_TAB_OF[b.split(".")[0]];
+  const mine = new Set(byHand(GL.key) || []), tab = GL_TAB_OF[b.split(".")[0]];
   mine.delete(b);
   if (mine.delete(tab)) GL_THINGS[tab]().forEach(([x, its]) => { if (x !== b && !its) mine.add(x); });
-  all[GL.key] = [...mine];
-  await saveSettings({ unlocked: all });
+  await saveByHand(GL.key, [...mine]);
   GL.came = new Set([b]); glTabs(); glCards(false); GL.came = null;
 }
 const GL_LOCK_ICON = "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z", GL_OPEN_ICON = "M7 10V7a5 5 0 0 1 9.6-2M5 10h14v11H5z";
@@ -143,8 +142,7 @@ function glReset() {
       GL.bonus = await api("bonus_reset", { platform, game, lang: LANG });
       [GL.seen, GL.viewed] = await Promise.all([api("progress_seen", { platform, game }), api("progress_viewed", { platform, game })]);
       if (JB.key === GL.key) { JB.seen = GL.seen; JB.viewed = GL.viewed; }
-      const all = { ...((APP.settings && APP.settings.unlocked) || {}) };
-      if (all[GL.key]) { delete all[GL.key]; await saveSettings({ unlocked: all }); }
+      if ((byHand(GL.key) || []).length) await saveByHand(GL.key, []);
       toast(t("gl.ach.reset.done"));
     } catch (e) { toast(e.message, true); return; }
     glTabs(); glCards(false);

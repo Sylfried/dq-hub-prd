@@ -353,7 +353,7 @@ def game_info(platform, game):
     info = {"platform": platform, "platform_name": p["name"], "importable": platform in FILE_KIND, "id": game, "key": key, "title": g["title"], "mark": g.get("mark") or _mark(g["title"]),
             "files": files(platform, game), "provided": provided, "folder": str(game_dir(platform, game)), "artwork": artwork(platform, game), "art_folder": str(data() / "artwork" / platform / game),
             "video_folder": str(data() / "artwork" / platform / game / "videos"), "port": port,
-            "reference_for": g.get("reference_for"), "translation": bool(g.get("translation")), "released": g.get("released", ""),
+            "reference_for": g.get("reference_for"), "screens": screens(p["id"], g["id"])[:1], "translation": bool(g.get("translation")), "released": g.get("released", ""),
             "subtitle": g.get("subtitle", ""), "region": g.get("region", ""), "description": g.get("description", game),
             "box": g.get("box") or p.get("box"), "edge": g.get("edge") or p.get("edge"), "material": p.get("material"), "scripts": (g.get("translation") or {}).get("scripts", []), "videos": videos(platform, game),
             "screens": screens(platform, game), "screen_folder": str(data() / "artwork" / platform / game / "screens")}
@@ -517,19 +517,24 @@ def ui_texts(code):
     en = Pack.load(PACKS / "hub" / "ui" / "en-us.json").texts
     path = PACKS / "hub" / "ui" / f"{code}.json"
     mine = Pack.load(path).texts if path.exists() else {}
-    return {k: fields(mine.get(k)).get("text") or v for k, v in en.items()}
+    own = {k: fields(v).get("text") for k, v in mine.items() if k not in en and OWN_TEXT.fullmatch(k)}
+    return {**{k: fields(mine.get(k)).get("text") or v for k, v in en.items()}, **own}
 
 
-def set_ui_source_text(key, text):
+# a text of the hub for one thing alone, which may have none yet (a sound named from where its game plays it)
+OWN_TEXT = re.compile(r"(music|sfx)\.[a-z0-9.-]+\.\d+")
+
+
+def set_ui_source_text(key, text, language="en-us"):
     """The hub's English text `key` (the source of its packs) becomes `text` (the edit mode; the other languages: the
-    workshop's change, hub/server.py)."""
-    path = PACKS / "hub" / "ui" / "en-us.json"
+    workshop's change, hub/server.py, but for a text the source has not: OWN_TEXT)."""
+    path = PACKS / "hub" / "ui" / f"{language}.json"
     pack = Pack.load(path)
-    if key not in pack.texts:
+    if key not in pack.texts and not OWN_TEXT.fullmatch(key):
         raise KeyError(key)
     if not text.strip():
         raise ValueError("an English text is never empty")
-    note_ui_change("en-us", key, fields(pack.texts[key]).get("text", ""), text)
+    note_ui_change(language, key, fields(pack.texts.get(key)).get("text", ""), text)
     pack.texts[key] = text
     pack.save(path)
     return text
@@ -619,9 +624,10 @@ def import_pack(path):
 THEMES = json.loads((Path(__file__).with_name("web") / "themes.json").read_text("utf-8"))
 ELEMENTS = THEMES["elements"]
 DEFAULTS = {**THEMES["presets"]["defaut"], "scale": "m", "theme": "defaut", "custom": {}, "follow_game": False, "language": "",
-            "last_game": "", "intros": [],                           # intros: the tools whose presentation was seen (studio, translation)
+            "last_game": "", "favorites": [], "intros": [],                           # intros: the tools whose presentation was seen (studio, translation)
             "view": "list", "game_languages": {}, "video_muted": False,
             "reduce_motion": False, "box_fixed": False, "achievement_cards": True, "contrast": False, "focus_ring": False, "speak": False, "dictation": False, "unlocked": {},
+            "gear": {},                                              # {game: {a companion: {a kind: an item}}}: the equipment aimed at, chosen by hand (hub/web/allies.js alGear)
             "media_source": "hub", "media_fallback": True,           # pictures and videos: the source used first, the others after
             "studio_titles": {},                                     # {game: {mode: False}}: the Studio's title screen left out (hub/studio.py)
             "look": 3}

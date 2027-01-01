@@ -1,59 +1,162 @@
-// The library's first page (#/library): the last game played, one click from going on; the player's games; the others of the catalogue, by
-// family. The page where games are added (#/welcome), the first one of a new hub. The search over both (Ctrl + K).
+// The first page (#/library): the launcher, from which every game of the catalogue is chosen, and the player's played. The page where games are added (#/welcome), the first one of a new hub. The search over both (Ctrl + K).
 "use strict";
 
 const playIcon = lineIcon('<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>', 16);
 const pageTitle = (text, more = "") => `<div class="htop"><h1 class="t page-title" tabindex="-1">${esc(text)}</h1>${more}</div>`;
-const playerGames = () => SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => g.port).map((g) => ({ ...g, plat: p }))).sort((a, b) => SIDE_MAIN.indexOf(a.series) - SIDE_MAIN.indexOf(b.series));
-const platformName = (g) => shortPlatform(g.plat) + (g.edition ? " · " + g.edition : "");
+const playerGames = () => SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => g.port && !twinOff(g.key)).map((g) => ({ ...g, plat: p }))).sort((a, b) => SIDE_MAIN.indexOf(a.series) - SIDE_MAIN.indexOf(b.series));
+const platformName = (g) => (g.key in TWIN ? "NES · Famicom" : shortPlatform(g.plat)) + (g.edition ? " · " + g.edition : "");
 // a game started from its card, in its language, from its title screen
 async function playFrom(key) {
   const info = await gameInfo(key);
   await playGame(key, gameLanguage(key, info.languages.map((l) => l.code)));
 }
 
+// --- the launcher: a game chosen among those of a list (the player's, his favourites, a family, every one), in a wheel, a grid or a list, its picture behind, from where it is played and its parts opened ---
+const HOME = { list: [], at: null, asked: 0 };
+const HOME_VIEWS = { wheel: '<path d="M8 5h8v14H8zM5 7.500v9M2.500 9.500v5M19 7.500v9M21.500 9.500v5"/>', grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', list: '<path d="M4 6h9M4 10.500h9M4 15h9M4 19.500h9M16 6h4.500v13.500H16z"/>' };
+const HOME_PICS = ["cover", "logo", "screen"];
+const HOME_PARTS = ["journal", "achievements", "maps", "allies", "skills", "items", "monsters", "jukebox"];      // (the shortcuts of a game played here)
+const HOME_FILTERS = { mine: (g) => g.port, fav: (g) => homeFavs().includes(g.key), main: (g) => SIDE_MAIN.includes(g.series), spin: (g) => !SIDE_MAIN.includes(g.series), all: () => true };
+const homeFavs = () => APP.settings.favorites || [];
+const homeView = () => (HOME_VIEWS[store("hub.home.view")] ? store("hub.home.view") : "wheel"), homePic = () => (HOME_PICS.includes(store("hub.home.pic")) ? store("hub.home.pic") : "cover"), homeIs = (key) => store("hub.home." + key) !== "0";
+const homeFilter = () => (HOME_FILTERS[store("hub.home.filter")] ? store("hub.home.filter") : "mine");
+const homeArt = (g, kind) => pic(LIB.info[g.key] || g, kind, "", (APP.settings.game_languages || {})[oneGame(g.key)]);
+const homeScreens = (g) => ((LIB.info[g.key] || {}).screens || g.screens || []).map((f) => art(g.key, "screens/" + f));
+const homeShown = (g) => (homePic() === "screen" && homeScreens(g)[0]) || (homePic() === "logo" && homeArt(g, "logo")) || homeArt(g, "cover") || homeArt(g, "icon") || "";
+
 APP.views.home = {
   async show() {
     [SIDE.lib] = await Promise.all([api("library"), PRD ? null : api("bonus_sp").then((sp) => { GL.sp = sp; }).catch(() => {})]);
     LIB.data = GL.lib = SIDE.lib; APP.settings = SIDE.lib.settings;
-    const all = playerGames(), mine = all.filter((g) => g.status === "playable"), missing = all.filter((g) => g.status !== "playable");
+    const mine = playerGames().filter((g) => g.status === "playable");
     if (!mine.length) return APP.views.welcome.show([], true);
-    const last = mine.find((g) => g.key === APP.settings.last_game) || mine[0], [platform, game] = last.key.split("/");
-    const [play, bonus] = await Promise.all([api("play_options", { platform, game }).catch(() => null), api("bonus_state", { platform, game, lang: LANG }).catch(() => null), ...mine.map((g) => gameInfo(g.key).catch(() => null))]);
+    await Promise.all(mine.map((g) => gameInfo(g.key).catch(() => null)));
     if (APP.views[APP.current] !== this) return;
-    LIB.play = { ...LIB.play, [last.key]: play };
-    const pct = (n, of) => Math.floor(100 * n / of), bar = (label, n, of, shown) => (of ? `<div class="hbar"><span>${esc(label)}</span><span class="muted">${esc(shown)}</span><i style="--w:${100 * n / of}%"></i></div>` : "");
-    const J = bonus && bonus.journal, A = bonus ? bonus.achievements : [], done = J ? J.steps.filter((s) => s.done).length : 0, won = A.filter((a) => a.done).length;
-    const lang = (g) => { const info = LIB.info[g.key]; return info ? langName(gameLanguage(g.key, info.languages.map((l) => l.code))) : ""; };
-    const cover = (g) => { const code = (APP.settings.game_languages || {})[g.key], img = pic(g, "cover", "", code) || pic(g, "icon", "", code); return `<span class="hcover"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : `<span class="t mark">${esc(g.mark)}</span>`}</span>`; };
-    // (a game the hub plays once its files are there: in its place among the others, its button the page that adds them)
-    const card = (g) => `<article class="panel hcard${g.status === "playable" ? "" : " off"}"><a class="hlink" href="#/library/${g.key}">${cover(g)}<span class="strong">${esc(listTitle(g))}</span></a>
-      <span class="muted small">${esc([platformName(g), g.status === "playable" ? lang(g) : t("side.files")].filter(Boolean).join(" · "))}</span>
-      ${g.status === "playable" ? `<button type="button" class="btn small" data-play="${g.key}">${playIcon}${esc(t("play"))}</button>` : `<a class="btn small" href="#/welcome">${esc(t("add.files"))}</a>`}</article>`;
-    $("view").innerHTML = `<div class="page home">${pageTitle(t("nav.library"), PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`)}
-      <section class="panel hlast">${cover(last)}<div class="hlastt"><span class="muted small">${esc(t("home.last"))}</span><h2 class="t">${esc(listTitle(last))}</h2>
-        <span class="muted">${esc(platformName(last))}</span>${PLAY_BAR()}</div>
-        <div class="hbars">${J ? bar(t("gl.journal"), done, J.steps.length, pct(done, J.steps.length) + " %") : ""}${bar(t("gl.achievements"), won, A.length, t("count.of", { n: won, all: A.length }))}<a class="btn" href="#/library/${last.key}">${esc(t("home.open"))}</a></div></section>
-      <section>${`<div class="htop"><h2 class="t">${esc(t("side.yours"))}</h2><a class="btn" href="#/welcome">${esc(t("add.title"))}</a></div>`}<div class="hcards">${[...mine, ...missing].map(card).join("")}</div></section>
-      <section id="home-soon"></section></div>`;
-    $("view").querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => playFrom(b.dataset.play)));
-    const info = LIB.info[last.key], code = info && gameLanguage(last.key, info.languages.map((l) => l.code));
-    SHEET.buttons(last, info, code);
-    if (info) { $("langrow").hidden = !info.port; SHEET.language(info, code); await SHEET.playOptions(info); }
+    HOME.at = store("hub.home.at") || (mine.find((g) => g.key === APP.settings.last_game) || mine[0]).key;
+    if (HOME.ran !== APP.settings.last_game) { HOME.ran = APP.settings.last_game; if (HOME.ran) HOME.at = HOME.ran; }      // (back from a game: on it)
+    $("view").innerHTML = `<div class="page launch" id="launch"><div class="lback" aria-hidden="true"></div>
+      <header class="ltop">${pageTitle(t("nav.home"))}<div class="hfams" role="radiogroup" aria-label="${esc(t("home.filter"))}" id="l-filter"></div>
+        <span class="lend"><select class="sel" id="l-platform" aria-label="${esc(t("key.platform"))}"></select><button type="button" class="btn" id="l-look" data-pad="SELECT" data-hint="${esc(t("home.view"))}" title="${esc(t("home.view"))}">${lineIcon('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', 16)}<span>${esc(t("home.view"))}</span></button><a class="btn" href="#/welcome">${esc(t("add.title"))}</a>${PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`}</span></header>
+      <div class="lstage" id="l-stage" role="listbox" aria-label="${esc(t("side.yours"))}"></div><section class="linfo" id="l-info" aria-live="polite"></section>
+      <footer class="lkeys" aria-hidden="true"></footer></div>`;
+    $("l-look").onclick = () => this.look();
+    $("l-stage").onwheel = (ev) => { if (homeView() !== "wheel" || Math.abs(ev.deltaY) < 4 || performance.now() - HOME.asked < 90) return; ev.preventDefault(); HOME.asked = performance.now(); this.step(ev.deltaY > 0 ? 1 : -1); };
     if (!PRD) glSpDraw();
-    this.soon(store("hub.home.platform") || "");
+    this.filters(); this.fill();
   },
-  // the games to come: every game on every platform, one platform at a time or all of them
-  soon(at) {
-    const plats = SIDE.lib.platforms.map((p) => ({ p, games: p.games.filter((g) => !g.port).map((g) => ({ ...g, plat: p })) })).filter((x) => x.games.length), box = $("home-soon");
-    if (!plats.some((x) => x.p.id === at)) at = "";
-    const opt = (id, label, n, title = label) => `<button type="button" role="radio" class="opt" data-f="${id}" aria-checked="${id === at}" title="${esc(title)}">${esc(label)}<span class="jcount">${n}</span></button>`;
-    const card = (g) => { const img = tilePic(g); return `<a class="hsmall" href="#/library/${g.key}"><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(g.mark)}</span><span><span>${esc(listTitle(g))}</span><span class="muted small">${esc([listTitle(g).includes(g.edition) ? "" : g.edition, (g.released || "").slice(0, 4)].filter(Boolean).join(" · "))}</span></span></a>`; };
-    box.innerHTML = `<div class="htop"><h2 class="t">${esc(t("home.soon"))}</h2></div>
-      <div class="hfams" role="radiogroup" aria-label="${esc(t("key.platform"))}">${opt("", t("filter.all"), plats.reduce((n, x) => n + x.games.length, 0))}${plats.map((x) => opt(x.p.id, shortPlatform(x.p), x.games.length, x.p.name)).join("")}</div>
-      ${plats.filter((x) => !at || x.p.id === at).map((x) => `<h3 class="hplat">${esc(x.p.name)}</h3><div class="hsoon">${x.games.sort((a, b) => (a.released || "9").localeCompare(b.released || "9")).map(card).join("")}</div>`).join("")}`;
-    box.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { store("hub.home.platform", b.dataset.f); this.soon(b.dataset.f); box.querySelector(`[data-f="${b.dataset.f}"]`).focus(); }));
+  filters() {
+    const every = SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => !twinOff(g.key)).map((g) => ({ ...g, plat: p }))), at = homeFilter(), plat = store("hub.home.platform") || "", on = every.filter((g) => !plat || g.plat.id === plat);
+    $("l-filter").innerHTML = Object.entries(HOME_FILTERS).map(([id, has]) => `<button type="button" role="radio" class="opt" data-f="${id}" aria-checked="${id === at}">${esc(t({ mine: "side.yours", fav: "home.fav", main: "side.main", spin: "side.spinoff", all: "filter.all" }[id]))}<span class="jcount">${on.filter(has).length}</span></button>`).join("");
+    $("l-filter").querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { store("hub.home.filter", b.dataset.f); this.filters(); this.fill(); }));
+    arrowList($("l-filter"), ".opt", (x) => x.click(), true);
+    $("l-platform").innerHTML = `<option value="">${esc(t("home.platforms"))}</option>` + SIDE.lib.platforms.filter((p) => p.games.length).map((p) => `<option value="${p.id}"${p.id === plat ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+    $("l-platform").onchange = (ev) => { store("hub.home.platform", ev.target.value); this.filters(); this.fill(); };
+    const rank = (g) => (SIDE_MAIN.indexOf(g.series) + 1 || 99);
+    HOME.list = on.filter(HOME_FILTERS[at]).sort((a, b) => rank(a) - rank(b) || (a.released || "9").localeCompare(b.released || "9"));
   },
+  // the games of the list, as it is shown
+  fill() {
+    const box = $("launch"), stage = $("l-stage"), view = homeView();
+    box.dataset.view = view; box.dataset.pic = homePic(); box.style.setProperty("--lsize", store("hub.home.size") || "1");
+    if (!HOME.list.some((g) => g.key === HOME.at)) HOME.at = (HOME.list[0] || {}).key;
+    stage.innerHTML = HOME.list.map((g) => {
+      const img = homeShown(g);
+      return `<button type="button" role="option" class="lcard${g.status === "playable" ? "" : " off"}" data-key="${g.key}" aria-selected="false" aria-label="${esc(listTitle(g))} (${esc(platformName(g))})"><span class="lpic">${img ? `<img src="${img}" alt="" loading="lazy" decoding="async" draggable="false">` : `<span class="lbox"><span class="t mark">${esc(g.mark)}</span><span class="t">${esc(listTitle(g))}</span></span>`}</span><span class="lname"><span>${esc(listTitle(g))}</span><span class="muted small">${esc(platformName(g))}</span></span>${homeFavs().includes(g.key) ? `<span class="lstar" aria-hidden="true">★</span>` : ""}</button>`;
+    }).join("") || `<p class="muted lnone">${esc(t(homeFilter() === "fav" ? "home.fav.none" : "home.none"))}</p>`;
+    stage.querySelectorAll(".lcard").forEach((b) => {
+      b.onclick = () => { if (b.dataset.key === HOME.at && view === "wheel") return this.open(); this.choose(b.dataset.key); };
+      b.ondblclick = () => this.play();
+    });
+    arrowList(stage, ".lcard", (x) => this.choose(x.dataset.key), view === "list" ? false : view === "grid" ? "grid" : true);
+    const arrows = stage.onkeydown;
+    stage.onkeydown = (ev) => {
+      const act = { Enter: () => this.play(), f: () => this.fav(), F: () => this.fav(), i: () => this.open(), I: () => this.open() }[ev.key];
+      if (act && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { ev.preventDefault(); act(); } else arrows(ev);
+    };
+    $("launch").querySelector(".lkeys").innerHTML = [[view === "list" ? "↑ ↓" : "← →", "home.k.choose"], ["↵", "play"], ["I", "home.open"], ["F", "home.k.fav"], ["Ctrl K", "search"]].map(([k, l]) => `<span><kbd>${k}</kbd>${esc(t(l))}</span>`).join("");
+    this.choose(HOME.at, true);
+  },
+  step(d) { const i = HOME.list.findIndex((g) => g.key === HOME.at), g = HOME.list[Math.max(0, Math.min(HOME.list.length - 1, i + d))]; if (g && g.key !== HOME.at) this.choose(g.key); return true; },
+  choose(key, first) {
+    const g = HOME.list.find((x) => x.key === key), stage = $("l-stage");
+    HOME.at = key;
+    if (!g) { $("l-info").innerHTML = ""; $("launch").querySelector(".lback").replaceChildren(); return; }
+    store("hub.home.at", key);
+    const at = HOME.list.indexOf(g);
+    stage.querySelectorAll(".lcard").forEach((b, i) => {
+      const o = i - at;
+      b.setAttribute("aria-selected", !o); b.tabIndex = o ? -1 : 0;
+      b.style.setProperty("--o", o); b.style.setProperty("--a", Math.min(4, Math.abs(o))); b.style.setProperty("--s", Math.sign(o));
+      b.classList.toggle("far", Math.abs(o) > 5);
+    });
+    const now = stage.querySelector('[aria-selected="true"]');
+    if (homeView() !== "wheel") now.scrollIntoView({ block: first ? "center" : "nearest" });
+    if (stage.contains(document.activeElement)) now.focus({ preventScroll: true });
+    this.back(g); this.info(g);
+    clearTimeout(HOME.timer);                                 // (what it takes to play it: once one stays on it)
+    HOME.timer = setTimeout(() => this.ready(g), first ? 0 : 160);
+  },
+  // what is behind: a picture of the game, then a film of it, silent
+  back(g) {
+    const box = $("launch").querySelector(".lback"), shots = homeScreens(g), img = homeIs("back") ? shots[0] || homeArt(g, "cover") : "", film = homeIs("video") && !noMotion() && ((LIB.info[g.key] || {}).videos || [])[0];
+    const old = [...box.children], layer = document.createElement("div");
+    layer.className = "llayer" + (shots.length ? "" : " soft");
+    if (img) layer.style.backgroundImage = `url('${img}')`;
+    box.append(layer);
+    layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: noMotion() || !old.length ? 1 : 350 }).finished.then(() => old.forEach((x) => x.remove()), () => {});
+    if (film && homeIs("back")) setTimeout(() => {
+      if (HOME.at !== g.key || !layer.isConnected) return;
+      const v = Object.assign(document.createElement("video"), { src: art(g.key, "videos/" + film), muted: true, loop: true, autoplay: true, playsInline: true });
+      v.onplaying = () => v.classList.add("on");
+      layer.append(v);
+    }, 1200);
+  },
+  info(g) {
+    const logo = homeArt(g, "logo"), fav = homeFavs().includes(g.key), played = g.status === "playable";
+    const big = homeShown(g);
+    $("l-info").innerHTML = `${big ? `<img class="lbig" src="${big}" alt="" draggable="false">` : ""}<div class="lmain"><h2 class="t">${logo && homePic() !== "logo" ? `<img src="${logo}" alt="${esc(listTitle(g))}">` : esc(listTitle(g))}</h2><p class="muted">${esc([platformName(g), g.released && released(g.released), !played && t(g.status === "files" ? "side.files" : "st." + g.status)].filter(Boolean).join(" · "))}</p>
+        <div class="lplay">${played ? PLAY_BAR() : g.status === "files" ? `<a class="btn btn-a" href="#/welcome">${esc(t("add.files"))}</a>` : ""}</div>
+        <div class="lacts"><a class="btn" href="#/library/${g.key}" data-pad="Y" data-hint="${esc(t("home.open"))}">${esc(t("home.open"))}</a><button type="button" class="btn" id="l-fav" aria-pressed="${fav}">${lineIcon(`<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"${fav ? ' fill="currentColor"' : ""}/>`, 16)}<span>${esc(t(fav ? "home.fav.off" : "home.fav.on"))}</span></button></div></div>
+      ${played ? `<div class="lside"><div class="hbars" id="l-bars"></div><nav class="lparts" aria-label="${esc(t("key.section"))}">${HOME_PARTS.map((k) => `<a class="lpart" href="#/library/${g.key}/${k}" title="${esc(t("gl." + k))}">${lineIcon(TILE_ICONS[k], 20)}<span>${esc(t("gl." + k))}</span></a>`).join("")}</nav></div>` : ""}`;
+    $("l-fav").onclick = () => this.fav();
+    if (played) { const info = LIB.info[g.key], code = info && gameLanguage(g.key, info.languages.map((l) => l.code)); SHEET.buttons(g, info, code); }
+    refreshHints();
+  },
+  async ready(g) {
+    if (g.status !== "playable") { await gameInfo(g.key).catch(() => null); if (HOME.at === g.key && $("launch") && homeScreens(g).length) this.back(g); return; }
+    const [platform, game] = g.key.split("/"), [play, bonus] = await Promise.all([api("play_options", { platform, game }).catch(() => null), api("bonus_state", { platform, game, lang: LANG }).catch(() => null)]), info = LIB.info[g.key];
+    if (HOME.at !== g.key || !$("l-bars") || !info) return;
+    LIB.play = { ...LIB.play, [g.key]: play };
+    const code = gameLanguage(g.key, info.languages.map((l) => l.code)), J = bonus && bonus.journal, A = bonus ? bonus.achievements : [], count = (list) => list.filter((x) => x.done).length;
+    const bar = (label, n, of) => (of ? `<div class="hbar"><span>${esc(label)}</span><span class="muted">${esc(t("count.of", { n, all: of }))}</span><i style="--w:${100 * n / of}%"></i></div>` : "");
+    $("l-bars").innerHTML = (J ? bar(t("gl.journal"), count(J.steps), J.steps.length) : "") + bar(t("gl.achievements"), count(A), A.length);
+    SHEET.buttons(g, info, code);
+    $("langrow").hidden = !info.port; SHEET.language(info, code); await SHEET.playOptions(info);
+  },
+  play() { const b = $("main"); if (b && !b.disabled && b.offsetParent) b.click(); else this.open(); return true; },
+  open() { if (HOME.at) go("#/library/" + HOME.at); return true; },
+  async fav() {
+    const key = HOME.at, now = homeFavs();
+    if (!key) return;
+    await saveSettings({ favorites: now.includes(key) ? now.filter((k) => k !== key) : [...now, key] });
+    this.filters(); this.fill();
+  },
+  // how the games are shown
+  look() {
+    const btn = $("l-look");
+    if (document.querySelector(".lookpop")) { document.querySelectorAll(".lookpop").forEach((x) => x.remove()); return; }
+    const row = (label, name, list, at) => `<div class="lrow"><span id="lk-${name}">${esc(label)}</span><span class="seg" role="radiogroup" aria-labelledby="lk-${name}">${list.map(([v, l, icon]) => `<button type="button" role="radio" data-name="${name}" data-v="${v}" aria-checked="${String(v) === String(at)}">${icon ? lineIcon(icon, 16) : ""}${esc(l)}</button>`).join("")}</span></div>`;
+    const toggle = (label, name) => `<div class="lrow"><span>${esc(label)}</span><button type="button" role="switch" class="switch" data-name="${name}" aria-checked="${homeIs(name)}" aria-label="${esc(label)}"><span></span></button></div>`;
+    const { pop } = glPopover(btn, "lookpop", row(t("home.layout"), "view", Object.entries(HOME_VIEWS).map(([k, icon]) => [k, t("home.view." + k), icon]), homeView()) + row(t("home.pic"), "pic", HOME_PICS.map((k) => [k, t("home.pic." + k)]), homePic()) +
+      row(t("home.size"), "size", [["0.8", t("home.size.s")], ["1", t("home.size.m")], ["1.25", t("home.size.l")]], store("hub.home.size") || "1") + toggle(t("home.back"), "back") + toggle(t("home.video"), "video"));
+    pop.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { store("hub.home." + b.dataset.name, b.dataset.v); b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", x === b)); this.fill(); }));
+    pop.querySelectorAll(".switch").forEach((b) => (b.onclick = () => { const on = !homeIs(b.dataset.name); store("hub.home." + b.dataset.name, on ? "1" : "0"); b.setAttribute("aria-checked", on); this.fill(); }));
+    pop.querySelectorAll(".seg").forEach((s) => arrowList(s, "button", (x) => x.click(), true));
+  },
+  pad: Object.fromEntries([["left", -1], ["right", 1]].map(([k, d]) => [k, () => homeView() === "wheel" && APP.views.home.step(d)]).concat([["A", () => { const e = document.activeElement; return e && e !== document.body && !e.closest(".lcard") ? false : APP.views.home.play(); }],
+    ["LB", () => APP.views.home.turn(-1)], ["RB", () => APP.views.home.turn(1)]])),
+  turn(d) { const all = [...$("l-filter").querySelectorAll("[data-f]")], to = all[(all.findIndex((b) => b.getAttribute("aria-checked") === "true") + d + all.length) % all.length]; to.click(); return true; },
+  hints: () => [["A", t("play")], ["LB", t("home.filter")]],
 };
 
 // Games added: their files dropped on the page, or looked for in a folder, each recognised (hub/library.py add_files); in a new hub, its
@@ -148,7 +251,8 @@ function findThings() {
     ...all("monsters", glBeastList().filter(glMet).flatMap((m) => glFoes(m).map((x) => [glName(x), { n: m.n }])), at("beast")),
     ...all("items", (GL.data.items || []).filter(glItemKnown).map((i) => [i.name, { n: i.n }]), at("item")),
     ...(GL.data.maps4 || GL.data.maps ? all("maps", (GL.data.maps4 ? m4Sites() : glSites()).map((s) => [s.name, s.to]), (to) => { GL.mapWant = to; }) : []),
-    ...all("allies", (GL.data.allies || []).filter(alKnown).map((a) => [alName(a), { b: "ally." + a.n }]).concat(alJobs().filter(alJobKnown).map((j) => [j.name, { b: "ally.j" + j.n }])), at("ally")),
+    ...all("allies", (GL.data.allies || []).filter(alKnown).map((a) => [alName(a), { b: "ally." + a.n }]), at("ally")),
+    ...all("jobs", alJobs().filter(alJobKnown).map((j) => [j.name, { b: "ally.j" + j.n }]), at("ally")),
     ...all("skills", skAll().filter(skKnown).map((s) => [s.name, { b: s.key }]), at("skill")),
     ...all("achievements", B ? B.achievements.filter((a) => a.done || glOwned("ach." + a.id)).map((a) => [a.name, { id: a.id }]) : [], at("ach")),
     ...glTracks().filter(glHeard).map((x) => ({ label: jbName(x, GL.key), sub: glTabName("jukebox"), run: async () => { await show("jukebox"); const tr = JB.tracks.find((y) => y.id === x.id); JB.kind = tr.kind; jbPlay(jbList().indexOf(tr)); } })),

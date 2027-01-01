@@ -103,10 +103,9 @@ COASTS = ((3, 25), (0, 35), (0, 35), (0, 36))
 NOT_WALKED = (6, 8, 9, 11, 12, 13)                            # (the ground of a tile: mountains, the sea...)
 
 
-def field(key, n):
-    """A world (hub/maps4.py field): its tiles turned (the high four bits: CWorldMap::getUV)."""
+def _tiles(key, n, c):
+    """(The tile of each cell of a world's file, turned: the high four bits: CWorldMap::getUV; each cell's row, each row's ground, kind and number)."""
     import numpy as np
-    c = maps4._field(key, n)
     w, h, bw, bh = c["WSYN"][:4]
     w, h = w * bw, h * bh
     rows = np.frombuffer(c["WTEX"][:len(c["WTEX"]) // 6 * 6], np.uint8).reshape(-1, 6)
@@ -118,25 +117,54 @@ def field(key, n):
     turns = np.frombuffer(c["WUVT"][:128], np.uint8).reshape(16, 8)[:, 0]
     half = np.frombuffer(c["WUVT"][128:128 + w * h // 2], np.uint8)
     turn = turns[np.stack([half >> 4, half & 15], 1).ravel()].astype(int)
+    return w, h, (tile[cells] | turn << 12).astype("<u2"), cells, attr, kind, s2
+
+
+def field(key, n, name=None):
+    """A world (hub/maps4.py field; name: DQ VI's upper one as the story changed it)."""
+    import numpy as np
+    w, h, tiles, cells, attr, kind, s2 = _tiles(key, n, maps4._field(key, n, name))
     if key == "mobile/dq6":
-        walked = reached(n, "bbl" if n == 2 else "wlk").ravel()      # (the bottom of the sea: in the ship's bubble)
-        sailed = reached(n, "shp").ravel() & ~walked if n < 2 else np.zeros(w * h, bool)
-        flown = reached(n, "jyu").ravel() if n < 2 else np.zeros(w * h, bool)      # (the carpet, the bed)
+        walked = reached(n, "bbl" if n == 2 else "wlk", name).ravel()      # (the bottom of the sea: in the ship's bubble)
+        sailed = reached(n, "shp", name).ravel() & ~walked if n < 2 else np.zeros(w * h, bool)
+        flown = reached(n, "jyu", name).ravel() if n < 2 else np.zeros(w * h, bool)      # (the carpet, the bed)
     else:
-        shore, (first, last) = np.where(kind == 0, np.arange(len(rows)), s2), COASTS[n]
+        shore, (first, last) = np.where(kind == 0, np.arange(len(kind)), s2), COASTS[n]
         walked = np.where(np.isin(attr, NOT_WALKED), False, np.where(attr == 7, (shore >= first) & (shore < last), True))[cells]
         sailed = np.isin(attr, (7, 8))[cells] & ~walked
         flown = ~np.isin(attr, (7, 8, 9))[cells]               # (the carpet: FieldStage::isCarpetColl)
     bits = walked * 1 + sailed * 2 + (attr == 8)[cells] * 4 + (attr == 7)[cells] * 8 + flown * 16
-    return {"w": w, "h": h, "tiles": (tile[cells] | turn << 12).astype("<u2"), "kinds": bits.astype(np.uint8)}
+    return {"w": w, "h": h, "tiles": tiles, "kinds": bits.astype(np.uint8)}
 
 
-@functools.lru_cache(maxsize=8)
-def reached(n, how):
+def under(key, n):
+    """What shows through a world of DQ VI where its tiles are empty: {under: {w, h, tiles: again and again}}; the upper one: the lower world from far above, slid as the sight moves
+    (FieldUnderWorld: holes: the middle of each), and "changes": what the story gives back, one hole after another (FieldData::setupBlock, StageInfo::setFieldChange: 1 to 4): [cells, their tiles, their
+    kinds], from the world as it is at first. The bottom of the sea: the light that moves over it (over); the one between: its clouds (FieldData::setMeshInfo 0x201)."""
+    import numpy as np
+    if n == 1:
+        return {}
+    if n == 3:
+        return {"under": {"w": 4, "h": 4, "tiles": (TILE_BASE[key][n][2] + np.arange(16)).astype("<u2")}}
+    w, h, tiles, *_ = _tiles(key, n, maps4._field(key, n, "fields2" if n else "under0"))
+    out = {"under": {"w": w, "h": h, "tiles": tiles, **({"over": True} if n else {})}}
+    if not n:
+        first = field(key, n)
+        out["under"]["holes"] = [list(struct.unpack_from("<2H", r)) for r in gallery56.rows(key, "field_ana_data")]
+        out["changes"] = []
+        for v in "abcd":
+            f = field(key, n, "fieldu_" + v)
+            at = np.nonzero((f["tiles"] != first["tiles"]) | (f["kinds"] != first["kinds"]))[0]
+            out["changes"].append([at.tolist(), f["tiles"][at].tolist(), f["kinds"][at].tolist()])
+    return out
+
+
+@functools.lru_cache(maxsize=24)
+def reached(n, how, name=None):
     """Where one goes in a world of DQ VI on foot (wlk), by ship (shp)...: a bit a tile (assets/field/coll: two sizes, 4 bytes each, less
     one, then its bits)."""
     import numpy as np
-    d = maps4._asset("mobile/dq6", f"field/coll/{how}_{maps4.WORLDS['mobile/dq6'][n]}.bin")
+    d = maps4._asset("mobile/dq6", f"field/coll/{how}_{name or maps4.WORLDS['mobile/dq6'][n]}.bin")
     bits = np.unpackbits(np.frombuffer(d[8:], np.uint8))
     side = 256 if len(bits) == 256 * 256 else 192
     return bits[:side * side].reshape(side, side).astype(bool)

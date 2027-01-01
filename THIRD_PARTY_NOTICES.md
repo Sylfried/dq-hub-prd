@@ -15,6 +15,7 @@ This repository contains **no content from the games**: no ROM, no APK, no game 
 | [Barlow](https://github.com/jpt/barlow) (Jeremy Tribby), font of the achievement cards | `ports/fonts/` | SIL Open Font License 1.1 (`OFL.txt` in that folder) |
 | Misaki Gothic (Num Kadoma), Japanese font of the menus of Dragon Quest (Famicom) | `ports/dw/fonts/` | its own free licence (`MISAKI.txt` in that folder) |
 | The fonts of the hub's pages | `hub/web/fonts/` | SIL Open Font License 1.1 |
+| The letters of the Studio's subtitles, cut versions of Merriweather and Radley | `hub/fonts/` | SIL Open Font License 1.1 (`OFL.txt` in that folder) |
 
 ## Python modules installed on the player's computer (not included)
 

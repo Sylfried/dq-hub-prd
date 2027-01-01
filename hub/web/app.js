@@ -439,7 +439,7 @@ function swap(place, html) {
     if (!to) continue;
     hole.removeAttribute("data-stays"); x.replaceWith(hole); to.replaceWith(x);
     Object.assign(hole.style, { boxSizing: "border-box", width: w + "px", height: h + "px" });      // (what is under it in the one that goes stays where it is)
-    (hole.closest(".panel") || hole).style.visibility = "hidden";
+    (hole.closest(".gibs, .panel") || hole).style.visibility = "hidden";
   }
   const scene = !!M4.cv && M4.cv.isConnected && place.contains(M4.cv);
   if (scene) M4.again();
@@ -454,11 +454,26 @@ function swap(place, html) {
   old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" }).onfinish = () => old.remove();
   return el;
 }
+// A name cut short ("...") runs in its place, to its end and back, while it is the one chosen in its list (a text is never written smaller to fit)
+function runName(box, el) {
+  const R = box._run;
+  if (R && R.el === el) return;
+  if (R) R.all.forEach(([x, run]) => { run.cancel(); x.style.textOverflow = ""; });
+  box._run = null;
+  if (!el || !el.offsetWidth || noMotion()) return;
+  const all = [...el.querySelectorAll("span, b")].filter((x) => !x.childElementCount && x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).textOverflow === "ellipsis").map((x) => {
+    const far = x.scrollWidth - x.clientWidth + 2, time = 2400 + 50 * far;
+    x.style.textOverflow = "clip";
+    return [x, x.animate([0, 0, -far, -far, 0].map((v, i) => ({ textIndent: v + "px", offset: [0, 1000 / time, .55, .55 + 800 / time, 1][i] })), { duration: time, iterations: Infinity })];
+  });
+  if (all.length) box._run = { el, all };
+}
 // The mark of what is chosen in a list slides from the one chosen before to it: its own look, whatever the theme, drawn between the list and its texts
 function glide(box, sel) {
   const held = box.closest(".holding");
   if (held) { (held._glides ||= new Map()).set(box, sel); return; }      // (out of sight: it slides with what comes, hold)
   const el = box.isConnected && box.querySelector(`${sel}:is([aria-pressed=true], [aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]))`), was = box._mark;
+  runName(box, el);
   if (!el || !el.offsetWidth) { box._mark = null; return; }
   const a = box.getBoundingClientRect(), r = el.getBoundingClientRect(), at = { x: r.left - a.left + box.scrollLeft - box.clientLeft, y: r.top - a.top + box.scrollTop - box.clientTop, w: r.width, h: r.height };
   if (box._gliding && Math.abs(box._mark.x - at.x) + Math.abs(box._mark.y - at.y) < 1) return;
@@ -513,17 +528,24 @@ const seenSoundBase = (s) => (s && typeof s.sound_base === "number" ? s.sound_ba
 // (a text as it is looked for: without its accents nor its capitals)
 const seekable = (x) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 // what is shown by hand whatever was played: the hub's setting {game: [a part, or one thing's key]} (bonus.js GL_TAB_OF)
+// One game on two machines, each with its own pictures, its own languages: Dragon Quest (Famicom), in Japanese, and Dragon Warrior (NES), in the others. Chosen by its language alone; what is known of one is known of the other (hub/progress.py TWIN).
+const TWIN = { "famicom/dq1": "nes/dq1", "nes/dq1": "famicom/dq1" }, TWIN_KEY = "nes/dq1", TWIN_JP = "famicom/dq1";
+const twinChosen = () => ((APP.settings.game_languages || {})[TWIN_KEY] || LANG) === "ja-jp" ? TWIN_JP : TWIN_KEY;
+const twinHas = (key) => SIDE.lib.platforms.some((p) => p.games.some((g) => g.key === key && g.status === "playable"));
+const twinOff = (key) => { const at = twinChosen(); return key in TWIN && key === (twinHas(at) || !twinHas(TWIN[at]) ? TWIN[at] : at); };      // (the other side of it: in no list; the one whose file is there first)
+const oneGame = (key) => (key === TWIN_JP ? TWIN_KEY : key);       // (what is kept of both)
 const BY_HAND = new WeakMap();                                // (each game's list, as a set)
+const byHand = (game) => ((APP.settings && APP.settings.unlocked) || {})[oneGame(game)];
 function unlocked(game, tab) {
-  const all = ((APP.settings && APP.settings.unlocked) || {})[game];
+  const all = byHand(game);
   if (all && !BY_HAND.has(all)) BY_HAND.set(all, new Set(all));
   return !!all && BY_HAND.get(all).has(tab);
 }
+const saveByHand = (game, list) => saveSettings({ unlocked: { ...((APP.settings && APP.settings.unlocked) || {}), [oneGame(game)]: list } });
 async function setUnlocked(game, tab, on) {
-  const all = { ...((APP.settings && APP.settings.unlocked) || {}) }, tabs = new Set(all[game] || []);
+  const tabs = new Set(byHand(game) || []);
   if (on) tabs.add(tab); else tabs.delete(tab);
-  all[game] = [...tabs];
-  await saveSettings({ unlocked: all });
+  await saveByHand(game, [...tabs]);
 }
 // What is new to the player (unlocked in the game, not looked at yet in the hub; hub/progress.py):
 // a mark that says so, until it is opened or played, or everything marked as discovered
@@ -553,7 +575,7 @@ try { SIDE.pick = JSON.parse(store("hub.side.pick") || "{}") || {}; } catch (e) 
 function sideSeriesOf(lib, only) {
   const by = new Map();
   for (const p of lib.platforms) for (const g of p.games) {
-    if (only && !only.has(g.key)) continue;
+    if (only ? !only.has(g.key) : twinOff(g.key)) continue;
     if (!by.has(g.series)) by.set(g.series, { id: g.series, entries: [] });
     by.get(g.series).entries.push({ ...g, plat: p });
   }
@@ -563,7 +585,7 @@ const sideSeries = () => sideSeriesOf(SIDE.lib, SIDE.only);
 // the versions of the game a key is one of (the platforms of the page's header)
 const sideVersions = (key) => ([...sideSeries().values()].find((s) => s.entries.some((e) => e.key === key)) || { entries: [] }).entries;
 // the version shown for a game: the one open, else the one chosen last, else its first playable one, else the first one that would be with its files, else its first one
-const sideEntry = (s) => s.entries.find((e) => e.key === SIDE.at) || s.entries.find((e) => e.key === SIDE.pick[s.id]) || s.entries.find((e) => e.status === "playable") || s.entries.find((e) => e.status === "files") || s.entries[0];
+const sideEntry = (s) => s.entries.find((e) => e.key === SIDE.at) || s.entries.find((e) => e.key === SIDE.pick[s.id]) || s.entries.find((e) => TWIN[e.key] && TWIN[e.key] === SIDE.pick[s.id]) || s.entries.find((e) => e.status === "playable") || s.entries.find((e) => e.status === "files") || s.entries[0];
 // the groups of the menu a game is in: "main", or "spin" and its family
 const sideFamily = (id) => SIDE_FAMILIES.find(([, re]) => re.test(id))[0];
 const sideGroups = (e) => (SIDE_MAIN.includes(e.series) ? ["main"] : ["spin", sideFamily(e.series)]);
@@ -576,7 +598,7 @@ function sideAt(key) {
   applyTheme(APP.settings);                                  // (the game's own theme, when the player follows it)
 }
 // a game's small picture: its icon, else its box art, else its number
-function tilePic(e) { const code = (APP.settings.game_languages || {})[e.key]; return pic(e, "icon", "", code) || pic(e, "cover", "", code); }
+function tilePic(e) { const code = (APP.settings.game_languages || {})[oneGame(e.key)]; return pic(e, "icon", "", code) || pic(e, "cover", "", code); }
 function sideTile(el, e) { const img = tilePic(e); el.style.backgroundImage = img ? `url('${img}')` : ""; el.textContent = img ? "" : e.mark; }
 function sideRender(pressed) {      // (pressed: a head was, its list rolls open or closed)
   const box = $("side-games");
@@ -787,7 +809,7 @@ async function saveSettings(changes) {
 // The language a game starts in (its menus' too): the one chosen on its sheet, else the hub's language when the game has
 // it, else English, else Japanese, else its first language.
 function gameLanguage(key, codes) {
-  const saved = (APP.settings.game_languages || {})[key];
+  const saved = (APP.settings.game_languages || {})[oneGame(key)];
   if (codes.includes(saved)) return saved;
   if (codes.includes(LANG)) return LANG;
   const same = codes.find((c) => c.slice(0, 2) === LANG.slice(0, 2));
@@ -1148,8 +1170,8 @@ function editKeys(text, more) {
   return [...written, ...exact, ...shaped, ...part].slice(0, 8);
 }
 async function editText(found) {
-  const more = await editMore();
-  const keys = editKeys(found.text, more);
+  const more = await editMore(), own = found.el.closest("[data-own]");      // (data-own: the key of this thing alone, its name made from others' or from the game's)
+  const keys = own ? [{ source: "hub", key: own.dataset.own, text: found.text }] : editKeys(found.text, more);
   if (!keys.length) { toast(t("edit.none"), true); return; }
   const name = (APP.languages.find((l) => l.code === LANG) || {}).name || LANG;
   const box = document.createElement("div");

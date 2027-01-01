@@ -3,7 +3,7 @@
 "use strict";
 
 const FT = { kept: new Map() };
-const FT_FPS = 30, FT_KEEP = 24, FT_HEARD = 2000;            // (ms the sounds of an action are waited for at most)
+const FT_FPS = 30, FT_BEGINS = 33, FT_KEEP = 24, FT_HEARD = 2000;            // (ms the sounds of an action are waited for at most)
 const ftName = (a) => { const n = (GL.data.actions || {})[a]; return !n ? t("jb.sfx.k.special") : n.startsWith("k.") ? t("jb.sfx." + n) : n; };
 // what a monster does (its number, or b<row>.<which of them> in a fight of the story), or its change into the form `to`: its pictures ready, its sounds on their way (heard); null without the engine
 function ftView(n, to) {
@@ -14,7 +14,8 @@ function ftView(n, to) {
     const all = [...new Set(d.cells.map((c) => c[0]))];
     (d.solids || []).forEach((s) => (s.data = Uint8Array.from(atob(s.picture), (c) => c.charCodeAt(0))));      // (the effects' 3D models: ports/dq456/core/battle_view.py)
     d.img = new Map(await Promise.all(all.map(async (x) => [x, await picture(`/gallery/${GL.key}/res.m${String(x).padStart(3, "0")}.png`)])));
-    d.heard = atMost(Promise.all([...new Set((d.acts || [d]).flatMap((a) => a.sounds.map((s) => s[1])))].map((s) => glFetchSound(ftSound(s)))), FT_HEARD);
+    d.cells.forEach((c) => { const pic = d.img.get(c[0]); if (pic) { c[1] -= pic.width * Math.floor(c[1] / pic.width); c[2] -= pic.height * Math.floor(c[2] / pic.height); } });      // (a texture goes on beyond its edges: Psaro's other colours)
+    d.heard = atMost(Promise.all([...new Set([...(d.acts || [d]), ...(d.scene ? [d.scene] : [])].flatMap((a) => a.sounds.map((s) => Math.abs(s[1]))))].map((s) => glFetchSound(ftSound(s)))), FT_HEARD);
     return d;
   }).catch(() => null);
   FT.kept.set(id, v);
@@ -71,6 +72,7 @@ async function glFight(place, men, map) {
     place.querySelectorAll(".ftstage, .ftnames").forEach((x) => x.remove()); F.box.append(F.stage);
     ftRest(F.men);
   }
+  if (F.box.querySelector(".glblack:not([hidden])")) csDark(F.box, false, FT_BEGINS);      // (a battle after a scene: out of the dark)
   return (place.fight = F);
 }
 // (monsters at rest, all from the same moment: two alike move together)
@@ -83,10 +85,11 @@ function ftBetween(view, own, p, q, a) {
 }
 // one of the actions of a view played by the monster `who` of the place, the others at rest (each drawn at the moment of its own moves: none jumps as it begins or ends), seen from where the camera goes;
 // -> played to its end; what leads elsewhere meanwhile (place.ftend: another picture there, the page left) ends it at once, its sounds with it. kept: its last picture stays, until the next monsters
-function ftPlay(place, view, run, who = 0, kept = false) {
+async function ftPlay(place, view, run, who = 0, kept = false) {
+  if (!run.frames.length) return ftHear(place, run);
   const F = place.fight, d = devicePixelRatio || 1, K = F.k * d, W = Math.round(F.W * d), H = Math.round(F.H * d), cv = document.createElement("canvas"), g = cv.getContext("2d");
   const troop = view.troop, one = troop ? 0 : who, [X, Y] = F.men[one].px.map((v, j) => v - (troop ? troop[0][j + 1] * K : 0));      // (where what was recorded has its middle: the feet of the one that acts, or of its fight's first)
-  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), heard = new Set(), t0 = performance.now(), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
+  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], heard = new Set(), t0 = performance.now(), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
   cv.className = "ftcv"; Object.assign(cv.style, { left: 0, top: 0, width: F.W + "px", height: F.H + "px" });
   const own = new Set(F.men.map(({ m }) => +(/m(\d+)\.png/.exec(m.atlas) || [])[1])), rest = GL.data.battle.camera;
   const paint = (i, a = 1) => {
@@ -97,7 +100,7 @@ function ftPlay(place, view, run, who = 0, kept = false) {
     pieces.forEach(([c, ...v], at) => {
       if (at === under) deep();
       if (c < 0) {                                            // (one of them as at rest: v: how much larger, its feet, its opacity)
-        const { m, p, px } = F.men[troop ? -1 - c : who], [big, x, y, alpha] = v, foot = [X + x * K, Y + y * K], near = big === 1 && foot.every((f, j) => Math.abs(f - px[j]) < K) ? px : foot;
+        const { m, p, px } = F.men[troop ? -1 - c : who], [big, x, y, alpha] = v, foot = [X + x * K, Y + y * K], near = big !== 1 ? foot : foot.every((f, j) => Math.abs(f - px[j]) < K) ? px : foot.map(Math.round);
         gfModel(list, m._atlas ? m : p.m, p.shown >= 0 ? p.shown : p.m.poses[p.orient] ?? 0, K * big, near[0] + (m.at[0] - m.feet[0]) * K * big, near[1] + (m.at[1] - m.feet[1]) * K * big, alpha / 255, p.was, p.way);
         return;
       }
@@ -127,11 +130,21 @@ function ftPlay(place, view, run, who = 0, kept = false) {
       const at = Math.max(0, now - t0) / 1000 * FT_FPS, i = Math.floor(at);      // (a frame's time may be a little before t0)
       if (F !== place.fight || !cv.isConnected) return end(false);
       while (sounds.length && sounds[0][0] <= i) glSound(ftSound(sounds.shift()[1]), heard);
+      while (musics.length && musics[0][0] <= i) glMusic("BGM" + String(musics.shift()[1]).padStart(2, "0"));
       if (i >= run.frames.length) return end(true);
       paint(i, at - i);
       place.ftraf = requestAnimationFrame(tick);
     };
     place.ftraf = requestAnimationFrame(tick);
+  });
+}
+// an action nothing of which is seen: its sounds alone, those there going on as they are
+function ftHear(place, run) {
+  const heard = new Set(), last = Math.max(0, ...run.sounds.map(([n]) => n)) - (run.sounds[0] || [0])[0];
+  return new Promise((done) => {
+    const late = run.sounds.map(([n, s]) => setTimeout(() => glSound(ftSound(s), heard), (n - run.sounds[0][0]) * 1000 / FT_FPS)), end = (whole) => { clearTimeout(over); late.forEach(clearTimeout); place.ftend = null; if (!whole) heard.forEach((x) => x.stop()); done(whole); };
+    const over = setTimeout(() => end(true), last * 1000 / FT_FPS + 500);
+    place.ftend = () => end(false);
   });
 }
 // The names of the monsters of a battle over them, in windows of the game's as while it asks what to do (all: [[a name, how many of them (none: not said), the middle of their group, how high they
@@ -170,51 +183,81 @@ function glPlate(cv, frame, w, h, k) {
   cv.width = w; cv.height = h; g.imageSmoothingEnabled = false;
   for (let i = 0; i < 9; i++) { const x = i % 3, y = Math.floor(i / 3); g.drawImage(frame, 8 * x, 8 * y, 8, 8, X[x], Y[y], X[x + 1] - X[x], Y[y + 1] - Y[y]); }
 }
-// What the monsters of a sheet do, by one button: what its next click plays, then the action after it (those of each kind of them in their turn, the bosses' first); a click on one of them: its own next
-// one; none while one plays. row: the fight of the story they are met in together, none: one alone (stances: the numbers it plays the actions of)
+// Which of the monsters of a place (men: glLineUp's) a click is on: the one whose middle is the nearest
+function ftWhich(place, men, ev) {
+  const F = place.fight, box = F && F.box.getBoundingClientRect();
+  if (!F) return -1;
+  const px = (ev.clientX - box.left - F.at[0]) / F.k, py = (ev.clientY - box.top - F.at[1]) / F.k;
+  return men.map(([m, x, y], i) => [Math.hypot(x - px, y - glExtent(m)[1] / 2 - py), i]).sort((a, c) => a[0] - c[0])[0][1];
+}
+// What the monsters of a sheet do, by a button each ("Action" for one alone), or a click on it: its next action, one after another; none while one plays. row: the fight of the story they are met in
+// together, none: one alone (stances: the numbers it plays the actions of)
 const ftKinds = (men) => [...Map.groupBy(men.keys(), (i) => men[i][0].n).values()].sort((a, b) => !!men[b[0]][0].boss - !!men[a[0]][0].boss || a[0] - b[0]);
 const ftOf = (men, i, row) => (row == null ? men[i][0].n : `b${row}.${i}`);
 const ftMoves = async (men, row, stances) => (await Promise.all(ftKinds(men).map(async (at, k) => (await Promise.all(row == null && stances ? stances.map((n) => ftView(n)) : [ftView(ftOf(men, at[0], row))])).flatMap((v, w) => (v ? v.acts.map((run, i) => ({ k, w, i, name: ftName(run.action) })) : []))))).flat();
+// (those alike told apart by a letter, as in the game)
+const ftCalled = (men, i) => { const alike = men.filter(([m]) => m.n === men[i][0].n); return glName(men[i][0]) + (alike.length > 1 ? " " + String.fromCharCode(65 + alike.indexOf(men[i])) : ""); };
 async function ftActs(place, bar, men, row, stances) {
   const want = (place.ftwant = {}), kinds = ftKinds(men), moves = ftMoves(men, row, stances);
   waitFor(atMost(moves, FT_HEARD));
   bar.innerHTML = ""; place.onclick = null; place.title = ""; place.classList.remove("ftclick");
   const all = await moves;
   if (place.ftwant !== want || !bar.isConnected || !all.length) return;
-  bar.innerHTML = `<button type="button" class="btn ftact">${glIcon("M7 5l12 7-12 7z", 15)}<span></span>${all.length > 1 ? "<small></small>" : ""}</button>`;
-  const b = bar.firstChild, turn = kinds.map(() => 0);        // (which of several alike plays it: each in its turn)
-  let next = 0;
-  const say = (i) => {
-    const { k, name } = all[i];
-    b.children[1].textContent = (kinds.length > 1 ? glName(men[kinds[k][0]][0]) + " · " : "") + name[0].toUpperCase() + name.slice(1);
-    if (all.length > 1) b.lastChild.textContent = `${i + 1}/${all.length}`;
+  const own = men.map((_, i) => all.filter((x) => kinds[x.k].includes(i))), next = men.map(() => 0);
+  bar.innerHTML = own.map((x, i) => (x.length ? `<button type="button" class="btn ftact" data-i="${i}">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(men.length > 1 ? ftCalled(men, i) : t("gl.view.act.button"))}</span></button>` : "")).join("");
+  const buttons = new Map([...bar.children].map((b) => [+b.dataset.i, b])), say = (i) => { const { name } = own[i][next[i]]; buttons.get(i).title = name[0].toUpperCase() + name.slice(1); };
+  const play = async (i) => {
+    const b = buttons.get(i);
+    if (!b || place.ftend || place.ftbusy || !place.fight || bar.querySelector(".on")) return;
+    const { w, i: at } = own[i][next[i]];
+    b.classList.add("on");
+    const v = await ftRun(row == null && stances ? stances[w] : ftOf(men, i, row));
+    if (v && b.isConnected && place.fight && !place.ftend) await ftPlay(place, v, v.acts[at], i);
+    b.classList.remove("on"); next[i] = (next[i] + 1) % own[i].length;
+    say(i);
   };
-  const play = async (at, who = kinds[all[at].k][turn[all[at].k]++ % kinds[all[at].k].length]) => {
-    if (place.ftend || place.ftbusy || !place.fight || b.classList.contains("on")) return;
-    say(at); b.classList.add("on");
-    const { w, i } = all[at], v = await ftRun(row == null && stances ? stances[w] : ftOf(men, who, row));
-    if (v && b.isConnected && place.fight && !place.ftend) await ftPlay(place, v, v.acts[i], who);
-    b.classList.remove("on"); next = (at + 1) % all.length;
-    if (b.isConnected) say(next);
-  };
-  say(0);
-  b.onclick = () => play(next);
+  buttons.forEach((b, i) => { say(i); b.onclick = () => play(i); });
   place.classList.add("ftclick"); place.title = t("gl.view.act");
-  place.onclick = (ev) => {
-    const F = place.fight, box = F && F.box.getBoundingClientRect();
-    if (!F) return;
-    const px = (ev.clientX - box.left - F.at[0]) / F.k, py = (ev.clientY - box.top - F.at[1]) / F.k;
-    const who = men.map(([m, x, y], i) => [Math.hypot(x - px, y - glExtent(m)[1] / 2 - py), i]).sort((a, c) => a[0] - c[0])[0][1], k = kinds.findIndex((at) => at.includes(who));      // (the one whose middle is the nearest)
-    const at = all.map((x, i) => (next + i) % all.length).find((i) => all[i].k === k);
-    if (at != null) play(at, who);
-  };
+  place.onclick = (ev) => play(ftWhich(place, men, ev));
+}
+// What a boss's change of form is told by between two battles (hub/gallery4.py TOLD): the map it is played on, seen from where its camera goes, nobody's words; then the next battle begins, black until
+// it is drawn (glFight). A click or Escape: at its end
+async function ftTold(place, s) {
+  const F = place.fight, box = F.box, d = s.moment, people = d.people.map((p) => m4One(p, null)), black = () => csDark(box, true, 0), heard = new Map();
+  await black();
+  const S = await m4Load(s.map).catch(() => null);
+  await Promise.all([...people.map((p) => m4Sheet(p.h)), ...new Set(s.shapes.map(([m]) => m4Sheet("m" + String(m).padStart(3, "0"))))].map((x) => x.ready));
+  if (!S || F !== place.fight || !place.isConnected) return;
+  const shapes = s.shapes.map(([m, flat, pieces]) => ({ m, flat: !!flat, loop: [[1, pieces]] })), still = m4Still(S, s.views[0].slice(0, 16), () => [F.W, F.H], d, people), skips = csSkips(box), veil = box.querySelector(".glblack");
+  let over = false;
+  d.shows = []; F.stage.hidden = true; place.ftend = () => (over = true);
+  still.show(box);
+  const sounds = [...s.sounds], musics = [...s.musics], t0 = performance.now(), here = () => !over && F === place.fight && box.isConnected && still.shown();
+  await new Promise((done) => {
+    const tick = (now) => {
+      const at = Math.max(0, now - t0) / 1000 * FT_FPS, i = Math.floor(at);
+      if (!here() || csSkip() || i >= s.frames.length) return done();
+      const [v, dark, shown] = s.frames[i], next = s.views[(s.frames[i + 1] || s.frames[i])[0]], seen = s.views[v].map((x, j) => x + (next[j] - x) * (at - i));
+      d.shows = shown.map(([n, ...to]) => ({ ...shapes[n], at: to }));
+      still.look(seen.slice(0, 16), seen[16]);
+      veil.hidden = !dark; veil.style.opacity = dark;
+      while (sounds.length && sounds[0][0] <= i) { const n = sounds.shift()[1], id = Math.abs(n); if (n > 0) glSound(ftSound(n), heard.set(id, new Set()).get(id)); else (heard.get(id) || []).forEach((x) => x.stop()); }
+      while (musics.length && musics[0][0] <= i) { const n = musics.shift()[1]; glMusic(n === null ? null : "BGM" + String(n).padStart(2, "0")); }
+      requestAnimationFrame(tick);
+    };
+    tick(t0);
+  });
+  veil.style.opacity = "";
+  for (const [, set] of heard) set.forEach((x) => { try { x.stop(); } catch (e) { /* (over already) */ } });
+  if (here()) await (csSkip() ? black() : csEffect(box, "battle"));
+  skips(); place.ftend = null; F.stage.hidden = false;
 }
 // a boss's change of form, as the game plays it -> it, once over, its last picture still there (nothing without the engine)
 async function ftChange(place, from, to) {
   const F = place.fight;
   place.ftbusy = true;
   const v = await busy(place, ftRun(from, to));
-  if (v && F && F === place.fight && place.isConnected) await ftPlay(place, v, v, 0, true);
+  if (v && F && F === place.fight && place.isConnected && await ftPlay(place, v, v, 0, true) && v.scene) await ftTold(place, v.scene);
   place.ftbusy = false;
   return v;
 }

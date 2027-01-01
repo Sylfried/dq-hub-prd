@@ -239,11 +239,11 @@ function glMapsSide(m) {
   glMapSide({ menus: [[t("gl.site.adventure"), glFileMenu()], [t("mg.col.place"), glMapMenu(m)]], sites, here, go, at: on || (m && { name: glMapName(m), have: glHold(sites.map((s) => s.have)) }) });
   const side = $("gl-side"), sel = side.querySelector(".glmsel"), file = side.querySelector(".glsave");
   sel.onchange = () => go(sel.value);
-  if (file) file.onchange = () => {                          // (another file: its hero's map; Libre: the world)
+  if (file) file.onchange = () => {                          // (a journal: the world, whole in the sight; Libre: where the game starts)
     glSource(file.value);
-    const f = glFile(), at = f ? glMapByNumber(f.save.state.map) : glMapOf(GL.data.maps.start.map);
+    const at = glFile() ? null : glMapOf(GL.data.maps.start.map);
     GL.mapId = at ? at.id : GL.data.maps.groups[0].maps[0].id;
-    GL.mapView = null; glShowMap(true);
+    GL.mapWhole = !at; GL.mapView = null; glShowMap(true);
   };
 }
 // nothing explored yet: the menus alone, and what to do
@@ -757,7 +757,7 @@ function glMaps(fresh, at, from) {
   };
   let anim = 0, aim = 0;                                    // (aim: the zoom it goes to)
   const go = (to, smooth) => {                              // (the zoom by its ratio and the middle together, in .45 s)
-    cancelAnimationFrame(anim); aim = to.z;
+    cancelAnimationFrame(anim); aim = to.z; GL.mapWhole = false;
     if (!smooth || noMotion()) { GL.mapView = to; show(); return; }
     const [vw, vh] = size(), from = GL.mapView, t0 = performance.now();
     const mid = (v) => [(vw / 2 - v.x) / v.z, (vh / 2 - v.y) / v.z], a = mid(from), b = mid(to);
@@ -873,6 +873,7 @@ function glMaps(fresh, at, from) {
   };
   let drag = null;
   const own = ".mpbar, .mpkey, .glhot:not(.ring), .glchest, .gltrig, .glnpc, .glpop";
+  box.onmousedown = (ev) => { if (ev.button === 1) { ev.preventDefault(); if (me) { GL.mapZoom = 1; home(true); } else zoomTo(one()); } };      // (the wheel pressed: back to the hero, at 100 %)
   box.onpointerdown = (ev) => { if (ev.button !== 0 || ev.target.closest(own)) return; cancelAnimationFrame(anim); drag = { x: ev.clientX, y: ev.clientY, far: 0, on: ev.target }; box.setPointerCapture(ev.pointerId); box.classList.add("moving"); };
   box.onpointermove = (ev) => { if (!drag) return; GL.mapView.x += ev.clientX - drag.x; GL.mapView.y += ev.clientY - drag.y; drag.far += Math.abs(ev.clientX - drag.x) + Math.abs(ev.clientY - drag.y); drag.x = ev.clientX; drag.y = ev.clientY; show(); };
   box.onpointerup = box.onpointercancel = (ev) => {
@@ -916,6 +917,7 @@ function glMaps(fresh, at, from) {
   rv.onclick = () => { store("hub.gallery.reveal", glRevealOn() ? "0" : "1"); rv.setAttribute("aria-pressed", glRevealOn()); marks(); };
   marks();
   if (me && W.on) me.follow();
+  else if (GL.mapWhole && world) { const [vw, vh] = size(), z = fitZ(); go({ z, x: (vw - z * mw) / 2, y: (vh - z * mh) / 2 }); }
   else if (spot) home(false, spot[0] * 16 + 8, spot[1] * 16 + 8);
   else if (fresh || !GL.mapView) home(false);
   else show();

@@ -25,7 +25,7 @@ const ST_ICONS = {
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",
   hidden: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM4 4l16 16", all: "M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5", grid: "M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16", save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
 };
-const ST_UNDO = 20;
+const ST_UNDO = 60;
 const stIcon = (d, n = 18) => glIcon(d, n);
 const stTip = (k, keys) => esc(t(k) + (keys ? ` (${keys})` : ""));
 const stId = () => ST.key + "|" + ST.lang + (ST.part ? "|" + ST.part : ""), stDoc = () => ST.docs[stId()];
@@ -94,7 +94,7 @@ APP.views.studio = {
     if (document.fonts) await document.fonts.load('32px "gf-nes"').catch(() => {});
     if (APP.views[APP.current] !== this || ST.key !== key) return;
     // (its language: the one shown last, else the first made, else the game's, else the hub's)
-    const made = list.map((x) => x.language), was = store("hub.studio.lang." + key), mine = (APP.settings.game_languages || {})[key];
+    const made = list.map((x) => x.language), was = store("hub.studio.lang." + key), mine = (APP.settings.game_languages || {})[oneGame(key)];
     await stLanguage(was || made[0] || mine || LANG);
   },
 };
@@ -231,11 +231,12 @@ function stHead() {
       toast(t("lang.added", { lang: langName(b.dataset.code) }));
     }));
   };
-  // (started again: from the game's title screen, or a blank page; what is not saved asked first)
+  // (started again: from the game's title screen, or a blank page: a change as another, undone as one)
   $("st-restart").onclick = () => dropdown($("st-restart"), ["original", "blank"].map((v) => ({ value: v, label: t("st.new." + v) })), null, async (v) => {
-    if (stDoc().dirty && !(await stAsk(t("st.discard"), t("st.discard.ok")))) return;
-    const was = stDoc(), D = stNew(v === "original");
-    D.saved = was.saved; D.dirty = was.saved; stOpen(D); stPage();
+    stStop(); stCommit(); stTextCommit(); stKeep("frames");
+    const { frames, layers, layer } = stNew(v === "original");
+    Object.assign(stDoc(), { frames, layers, layer, at: 0 }); ST.item = null;
+    stDirty(); stPage();
   });
   $("st-save").onclick = () => stSave(false);
   $("st-import").onclick = () => stImport();

@@ -1,13 +1,16 @@
-"""The picture of each achievement: a window of its game's own, its inside plain as in its menus or what the achievement is about seen in the game (the scenery of a monster's battles, a piece of a map), and
-on it the game's own sprites, a pixel of the game two of the picture's; all of a game's on one sheet kept in data/cache/gallery (sheet); shown by the hub's Achievements tab and by the ports' cards
+"""The picture of each achievement: a medal drawn for it (hub/blazon.py: its shape and its colours by its section, its metal by what it is worth, its ribbon, its laurel, its crown...), what it is about on it, of
+its game alone, a pixel of the game two of the picture's; all of a game's on one sheet kept in data/cache/gallery (sheet); shown by the hub's Achievements tab and by the ports' cards
 (ports/hub_card.py).
 
 A picture is a line of layers, one over another (PICTURES; an achievement without a line: what its kind says, _own):
   m<n> a monster (s<n>: its shape alone), i<n> an icon of the game's sheet (its items'...), f<n> a member of the party (its icon in the menus), c<h> a character of the maps (c<h>.<row>: another of its
-  ways), x<n> the icon of the item n, w<n> or w<map> a place as the world's map shows it, p<texture>[:<x>.<y>.<w>.<h>] a texture or a piece of it, o<kind> a container (maps4.container), t<text> in
-  the game's font; Dragon Warrior: its models by their names (hero_gwaelin, tile.town.14), its monsters,
-  after it *<scale> (a pixel of the game: 2 of the picture's; a big monster's: 1), %<its opacity> and @<place> (against a side or a corner of the window, PLACES, or <x>.<y> from its middle);
-  several pictures between "/": side by side, a strip of each (four: a quarter each); first ~<a battle's scenery> or ^<map>:<x>_<z>[*<scale>] (a place of a map): what is behind them, else the window's own inside.
+  ways), x<n> the icon of the item n, w<n> or w<map> a place as the world's map shows it, p<texture>[:<x>.<y>.<w>.<h>] a texture or a piece of it, o<kind> a container (maps4.container); Dragon Warrior:
+  its models by their names (nhero_gwaelin, ntile.town.14), its monsters;
+  after it *<scale> (a pixel of the game: 2 of the picture's; a big monster's: 1), %<its opacity> and @<place> (against a side or a corner, PLACES, or <x>.<y> from its middle);
+  first ~<a battle's scenery> or ^<map>:<x>_<z>[*<scale>] (a place of a map): what the medal's field shows, else its colours and its pattern (a monster alone: the scenery of its battles, and it comes out
+  of the medal by the top);
+  =<shape>.<colour>.<pattern> (any of them may be left out): instead of its section's (SECTIONS);
+  +<ornament>[:<words>][@<place>]: what goes with the medal (blazon.ornament), its ribbon's words in the game's font; what its kind and its points bring by themselves: _look.
 """
 
 import io
@@ -19,11 +22,12 @@ import zlib
 from translation import sources
 from translation.workshop import Workshop
 
-from . import allies, gallery, gallery4, gallery56, maps4
+from . import allies, blazon, gallery, gallery4, gallery56, maps4
 
-SIZE, STEP, COLUMNS, INSIDE = 96, 100, 16, 80                  # (a picture, from one to the next on the sheet: nothing of its neighbours beside it, the pictures a row, the inside of a window)
-KEPT = 3                                                       # (raised when the pictures change)
-PLAIN, SHAPE, GROUND, FIELD = "#141416", "#9a9aa4", 8, 76               # the inside of a window over nothing, a shape alone, the ground shown under a monster's feet (the picture's pixels), where Dragon Warrior's stand in their window
+SIZE, STEP, COLUMNS, INSIDE = 96, 100, 16, 80                  # (a picture, from one to the next on the sheet: nothing of its neighbours beside it, the pictures a row, the room on a medal)
+KEPT = 4                                                       # (raised when the pictures change)
+SHAPE, GROUND, FIELD = "#1c0c34", 8, 76                         # a shape alone, the ground shown under a monster's feet (the picture's pixels), where Dragon Warrior's stand in their window
+FOOT = 31                                                      # (how far under the middle of its medal a monster stands)
 PLACES = {"tl": (-1, -1), "tr": (1, -1), "bl": (-1, 1), "br": (1, 1), "l": (-1, 0), "r": (1, 0), "t": (0, -1), "b": (0, 1), "c": (0, 0)}
 # the pictures of each game's achievements, but those their kind says (_own): an achievement, its line
 PICTURES = {k: dict(x.split(" ", 1) for x in v.strip().splitlines()) for k, v in {
@@ -41,53 +45,53 @@ finn_junior c62
 fox c141
 war x139
 statue c33@l x140*1@br
-mercenaries f10/f11
+mercenaries f10@-16_0 f11@16_0
 own_shop c118 i189*1@br
 takings i189
 royal_order i7 i46*1@br
-tunnel w10
+tunnel w10 =arch.orange.bricks
 chapter_3 f6
 secret_door c34 i188*1@tr
 oojam_farewell ^ceout:0_0 c132
 chapter_4 c121@l c124@r
 village ^mlout1:0_0 c151
-token_gesture ^dfb1a:0_-5 c17 t1000@b
-sisters_join f7/f8
+token_gesture ^dfb1a:0_-5 c17 +ribbon:1000
+sisters_join f7@-16_0 f8@16_0
 wagon c137
 holy_embers x146
 torneko_joins ^mfout:0_0 c118
-three_lights f0*1@tl f3*1@tr f4*1@bl f5*1@br
+three_lights f0*1@-19_-17 f3*1@19_-17 f4*1@-19_15 f5*1@19_15 +sparks
 colossus w15
 demon_council ^cjf2b:0_4 c127
 balloon c183
 orifiela f15
 zenithia ^ckout:-1_14.5*1
-nadiria_guardians m143/m144/m146/m147
+nadiria_guardians m146 +ribbon:4
 psaro m174
-foo_chow m300/m302
+foo_chow m300@-16_0 m302@16_0
 rose pdpoe10 c135
 waaargh c13 i190*1@tr
 aamon m304
 eggquality c80@l c168@r
 pandemonium x42*1@tl x72*1@tr x82*1@bl x94*1@br
-town_1 w7
-town_2 w6
-town_3 wss0out
-town_4 wss3out
-migrant_town wss5out
+town_1 w7 +ribbon:1
+town_2 w6 +ribbon:2
+town_3 wss0out +ribbon:3
+town_4 wss3out +ribbon:4
+migrant_town wss5out +crown
 old_psaro pdpoe06:0.0.64.80*1
-jackpot pdq4slot4f.tim:68.14.80.80*1
+jackpot pdq4slot4f.tim:68.14.80.80*1 +crown
 long_shot c157@l c160@r
 double_or_nothing pm8500:0.0.40.62*1@l pm8500:144.64.40.62*1@r
-first_victory m0 i234*1@tr
-excellent pm5017:28.2.60.60 x7
-by_a_thread f0%70 i242*1@bl t1@br
-cursed x90
-uncursed c21
-level_20 f0 t20@br
-level_40 f1 t40@br
-level_99 f0/f1
-level_99_all f0*1@-27_-26 f2*1@0_-26 f3*1@27_-26 f4*1@-27_0 f5*1 f6*1@27_0 f7*1@-27_26 f8*1@0_26 f17*1@27_26
+first_victory m0 +ribbon:1
+excellent pm5017:28.2.60.60 x7 +sparks
+by_a_thread f0%70 i242*1@bl +ribbon:1
+cursed x90 +skull@br
+uncursed c21 +sparks
+level_20 f0
+level_40 f1
+level_99 f0@-16_0 f1@16_0 +laurel +crown
+level_99_all f0*1@-27_-26 f2*1@0_-26 f3*1@27_-26 f4*1@-27_0 f5*1 f6*1@27_0 f7*1@-27_26 f8*1@0_26 f17*1@27_26 +crown
 spells_hero pm5017:0.0.28.128*1@l pm5017:0.0.28.128*1@r c100
 spells_kiryl pm5030:0.0.32.32 c112
 spells_borya pm5610:0.0.40.36 c115
@@ -95,130 +99,133 @@ spells_torneko c118 x147*1@tr
 spells_meena c121 x9*1@tr
 spells_maya c151 c124
 spells_psaro pm5019:50.4.56.56 c127
-all_spells x17 t58@br
-treasure_c ojar tC@br
-treasure_b odrawer tB@br
-treasure_a ochest tA@br
-treasure_s ochest i244*1@tl tS@br
+all_spells x17 +ribbon:58 +sparks
+treasure_c ojar +ribbon:C
+treasure_b odrawer*1 +ribbon:B
+treasure_a ochest +ribbon:A
+treasure_s ochest i244*1@tl +ribbon:S
 mini_medals c79 x132*1@br
 collector i229
 rich i215
 rowand i230
 zoom_all i227 x114*1@tr
-big_book x157
-all_defeated c157@l c160@r c163
+big_book x157 +laurel
+all_defeated c157@l c160@r c163 +swords
 all_loot c159@l i215*1@br
 bare_minimalist x71
-no_zenith_sword x33 i159
-no_death c83 i159
-low_level c100 t30@br
-swift c49.1
-hard_exp m244
-hard_gold x43
-hard_casino pm8500:48.0.40.62*1
-hard_party f0 pm5033
-hard_enemies m110
-hard_encounters x116
-dragon_god m135
-ch_no_purchases c9 i159
-ch_no_weapons x7 i159
-ch_no_armor x47 i159
-ch_no_items x111 i159
-ch_no_magic x29 i159
-ch_permadeath c83
+no_zenith_sword x33 +barred
+no_death c83 +heart@br +laurel
+low_level c100 +ribbon:30 +swords
+swift c49.1 +wings +glass@br
+hard_exp m244 +flame@br
+hard_gold x43 +flame@br
+hard_casino pm8500:48.0.40.62*1 +flame@br
+hard_party f0 pm5033 +flame@br
+hard_enemies m110 +flame@br +swords
+hard_encounters x116 +flame@br
+dragon_god m135 +flame@br +crown
+ch_no_purchases c9 +barred
+ch_no_weapons x7 +barred
+ch_no_armor x47 +barred
+ch_no_items x111 +barred
+ch_no_magic x29 +barred
+ch_permadeath c83 +skull@br
 ch_leader_down c100@t c83*1@bl c83*1@br
-ch_no_church c21 i159
-ch_no_bank i189 i159
-ch_speedrun c100 x151*1@br
-rd_items ochest i191*1@tr
-rd_loot i215 i191*1@tr
-rd_encounters s0 i191*1@tr
-rd_bosses s174 i191*1@tr
-rd_shops c9 i191*1@tr
-rd_spells x17 i191*1@tr
-rd_boss_encounters s174 m0*1@bl m0*1@br i191*1@tr
-rd_two_bosses s178*1@l s184*1@r i191*1@tr
-rd_musics x155 i191*1@tr
+ch_no_church c21 +barred
+ch_no_bank i189 +barred
+ch_speedrun c100 +glass@br +wings
+rd_items ochest +die@br
+rd_loot i215 +die@br
+rd_encounters s0 +die@br
+rd_bosses s174*0.5 +die@br
+rd_shops c9 +die@br
+rd_spells x17 +die@br
+rd_boss_encounters s174*0.5 m0*1@bl m0*1@br +die@br
+rd_two_bosses s178*0.5@-13_0 s184*0.5@13_0 +die@br
+rd_musics x155 +die@br
 """,
     "mobile/dq5": """
 generation_2 f2
 first_recruit m222 i594*1@tr
 sabrecat f20
-pawns m141/m165
+pawns m141@-16_0 m165@16_0
 generation_3 c204@l c213@r
-twins f13/f16
+twins f13@-16_0 f16@16_0
 flying_carpet c304
 dr_agon c56
 dragon_eyes x201@l x202@r
 nimzo m231
-jackpot pdq5sl777b2.tim:88.14.80.80*1
+jackpot pdq5sl777b2.tim:88.14.80.80*1 +crown
 long_shot c432@l c409@r
 double_or_nothing pm8500:0.0.40.62*1@l pm8500:144.64.40.62*1@r
-race_first c80 t1@br
+race_first c80 +ribbon:1
 race_win psgcoin.tim:20.0.80.48*1@b c83@0_-14
 boards pm9001:0.66.42.42
 slime_touch pm10900:88.16.80.80*1
 museum x250
-first_victory m222 i586*1@tr
-excellent pm5018:52.4.56.56 x12
-by_a_thread f2%70 i594*1@bl t1@br
-cursed x145
-uncursed c28
-level_20 f2 t20@br
-level_40 f2 t40@br
-level_99 f2 t99@br
-family_99 f2*1@tl f5*1@tr f13*1@bl f16*1@br
-all_spells x33 t56@br
-treasure_c ojar tC@br
-treasure_b odrawer tB@br
-treasure_a ochest tA@br
-treasure_s ochest i596*1@tl tS@br
+first_victory m222 +ribbon:1
+excellent pm5018:52.4.56.56 x12 +sparks
+by_a_thread f2%70 i594*1@bl +ribbon:1
+cursed x145 +skull@br
+uncursed c28 +sparks
+level_20 f2
+level_40 f2
+level_99 f2 +laurel +crown
+family_99 f2*1@-16_-16 f5*1@16_-16 f13*1@-16_14 f16*1@16_14 +laurel +crown
+all_spells x33 +ribbon:56 +sparks
+treasure_c ojar +ribbon:C
+treasure_b odrawer +ribbon:B
+treasure_a ochest +ribbon:A
+treasure_s ochest i596*1@tl +ribbon:S
 collector i581
 rich i349
 zoom_all i579 x164*1@tr
 recruits_20 c402@l c409@r c421
 recruits_all c421 i594*1@tr
-big_book x254
-all_defeated c425@l c434@r c432
+big_book x254 +laurel
+all_defeated c425@l c434@r c432 +swords
 all_loot c424@l i349*1@br
-no_zenith_sword x27 i333
-no_death c89 i333
-low_level f1 t30@br
-swift x192
-hard_exp m55
-hard_gold x67
-hard_casino pm8500:48.0.40.62*1
-hard_party f2 pm5030
-hard_enemies m117
-hard_encounters x170
-dragon_god m181
-ch_no_purchases c12 i333
-ch_no_weapons x12 i333
-ch_no_armor x86 i333
-ch_no_items x161 i333
-ch_no_magic x35 i333
-ch_permadeath c89
+no_zenith_sword x27 +barred
+no_death c89 +heart@br +laurel
+low_level f1 +ribbon:30 +swords
+swift x192 +wings +glass@br
+hard_exp m55 +flame@br
+hard_gold x67 +flame@br
+hard_casino pm8500:48.0.40.62*1 +flame@br
+hard_party f2 pm5030 +flame@br
+hard_enemies m117 +flame@br +swords
+hard_encounters x170 +flame@br
+dragon_god m181 +flame@br +crown
+ch_no_purchases c12 +barred
+ch_no_weapons x12 +barred
+ch_no_armor x86 +barred
+ch_no_items x161 +barred
+ch_no_magic x35 +barred
+ch_permadeath c89 +skull@br
 ch_leader_down c200@t c89*1@bl c89*1@br
-ch_no_church c28 i333
-ch_no_bank i349 i333
-ch_speedrun c200 x257*1@br
-ch_no_recruit c80 i333
+ch_no_church c28 +barred
+ch_no_bank i349 +barred
+ch_speedrun c200 +glass@br +wings
+ch_no_recruit c80 +barred
 ch_monster_death c80@t c89@b
 ch_recruit_limit c80@-22_-14 c80@22_-14 c80@0_16
-rd_items ochest i351*1@tr
-rd_loot i349 i351*1@tr
-rd_encounters s222 i351*1@tr
-rd_bosses s231 i351*1@tr
-rd_shops c12 i351*1@tr
-rd_spells x33 i351*1@tr
-rd_boss_encounters s231 m222*1@bl m222*1@br i351*1@tr
-rd_two_bosses s226*1@l s245*1@r i351*1@tr
-rd_musics x198 i351*1@tr
+rd_items ochest +die@br
+rd_loot i349 +die@br
+rd_encounters s222 +die@br
+rd_bosses s231*0.5 +die@br
+rd_shops c12 +die@br
+rd_spells x33 +die@br
+rd_boss_encounters s231*0.5 m222*1@bl m222*1@br +die@br
+rd_two_bosses s226*0.5@-13_0 s245*0.5@13_0 +die@br
+rd_musics x198 +die@br
+past =.sky.quarters f1@-17_6 f2@17_0 +sparks
+starkers c468 +crown +flame@br
+medal_prizes x209 +crown
 """,
     "mobile/dq6": """
 murdaw m210
 vocation c28 i590*1@tr
-tests m218/m219/m220
+tests m218*1@-24_4 m219*1@0_-4 m220*1@24_4
 flying_carpet c304
 ramias x66
 demons_at_arms m223
@@ -243,122 +250,135 @@ job_16 c181 x66*1@br
 job_17 m116
 job_18 m137
 all_jobs c122@l c28@r c57
-all_jobs_all f1*1@tl f2*1@tr f3*1@bl f5*1@br
-jackpot pdq5sl777b2.tim:88.14.80.80*1
+all_jobs_all f1*1@-16_-16 f2*1@16_-16 f3*1@-16_14 f5*1@16_14 +laurel +crown
+jackpot pdq5sl777b2.tim:88.14.80.80*1 +crown
 double_or_nothing pm8500:0.0.40.62*1@l pm8500:144.64.40.62*1@r
 slime_arena ^s10ub1a:5_1.3 c80 pmedal3.tim*1@tr
 best_dresser ^s30db1b:0_-0.5 c200 x199*1@tr
 curling ^h01uk1f1:-2.5_3.5 c80
 dreams i590*1@tl i582*1@br c74
-first_victory m15 i586*1@tr
-excellent pm5018:52.4.56.56 x11
-by_a_thread f1%70 i594*1@bl t1@br
-cursed x152
-uncursed c28
-level_20 f1 t20@br
-level_40 f1 t40@br
-level_99 f1 t99@br
-party_99 f1/f2/f3
-all_spells x36 t60@br
-treasure_c ojar tC@br
-treasure_b odrawer tB@br
-treasure_a ochest tA@br
-treasure_s ochest i596*1@tl tS@br
+first_victory m15 +ribbon:1
+excellent pm5018:52.4.56.56 x11 +sparks
+by_a_thread f1%70 i594*1@bl +ribbon:1
+cursed x152 +skull@br
+uncursed c28 +sparks
+level_20 f1
+level_40 f1
+level_99 f1 +laurel +crown
+party_99 f1@-24_4 f2@0_-4 f3@24_4
+all_spells x36 +ribbon:60 +sparks
+treasure_c ojar +ribbon:C
+treasure_b odrawer +ribbon:B
+treasure_a ochest +ribbon:A
+treasure_s ochest i596*1@tl +ribbon:S
 mini_medals c55 x237*1@br
 collector i581
 rich i348
 zoom_all i579 x212*1@tr
 slime_friends c416@l c400@r c406
-big_book x229
-all_defeated c427@l c425@r c428
+big_book x229 +laurel
+all_defeated c427@l c425@r c428 +swords
 all_loot c426@l i348*1@br
-no_ramias x66 x243
-no_death c89 x243
-low_level c200 t30@br
-swift c74.1
-hard_exp m155
-hard_gold x82
-hard_casino pm8500:48.0.40.62*1
-hard_party f1 pm5032
-hard_enemies m167
-hard_encounters m15/m21/m47/m14
-dragon_god m148
-ch_no_purchases c12 x243
-ch_no_weapons x11 x243
-ch_no_armor x94 x243
-ch_no_items x209 x243
-ch_no_magic x38 x243
-ch_permadeath c89
+no_ramias x66 +barred
+no_death c89 +heart@br +laurel
+low_level c200 +ribbon:30 +swords
+swift c74.1 +wings +glass@br
+hard_exp m155 +flame@br
+hard_gold x82 +flame@br
+hard_casino pm8500:48.0.40.62*1 +flame@br
+hard_party f1 pm5032 +flame@br
+hard_enemies m167 +flame@br +swords
+hard_encounters m15*1@-17_-18 m21*1@17_-18 m47*1@-17_16 m14*1@17_16 +flame@br
+dragon_god m148 +flame@br +crown
+ch_no_purchases c12 +barred
+ch_no_weapons x11 +barred
+ch_no_armor x94 +barred
+ch_no_items x209 +barred
+ch_no_magic x38 +barred
+ch_permadeath c89 +skull@br
 ch_leader_down c200@t c89*1@bl c89*1@br
-ch_no_church c28 x243
-ch_no_bank i348 x243
-ch_speedrun c200 x217*1@br
+ch_no_church c28 +barred
+ch_no_bank i348 +barred
+ch_speedrun c200 +glass@br +wings
 ch_vocations c57@l c196@r
-rd_items ochest i350*1@tr
-rd_loot i348 i350*1@tr
-rd_encounters s15 i350*1@tr
-rd_bosses s238 i350*1@tr
-rd_shops c12 i350*1@tr
-rd_spells x36 i350*1@tr
-rd_boss_encounters s238 m15*1@bl m15*1@br i350*1@tr
-rd_two_bosses s204*1@l s218*1@r i350*1@tr
-rd_musics x241 i350*1@tr
+rd_items ochest +die@br
+rd_loot i348 +die@br
+rd_encounters s15 +die@br
+rd_bosses s238*0.5 +die@br
+rd_shops c12 +die@br
+rd_spells x36 +die@br
+rd_boss_encounters s238*0.5 m15*1@bl m15*1@br +die@br
+rd_two_bosses s204*0.5@-13_0 s218*0.5@13_0 +die@br
+rd_musics x241 +die@br
+flying_bed c309 =.sky.waves +wings
+nokturnus_mortamor =hex.night. m246*0.5 +crown +skull@br
 """,
     "nes/dq1": """
-leave_throne ^tile.town.04 nking
-magic_key ^tile.dungeon.04 ntile.dungeon.11
+leave_throne ^tile.town.04 nking*3 +ribbon:GO
+magic_key =arch.. ^tile.dungeon.04 ntile.dungeon.11*3 +sparks
 green_dragon m30
-gwaelin_rescued ^tile.dungeon.04 nhero_gwaelin
-gwaelin_home ^tile.town.04 ngwaelin*3@l nking*3@r
-stones ^tile.town.10 ntile.town.0c
+gwaelin_rescued ^tile.dungeon.04 nhero_gwaelin*3 +heart@tr
+gwaelin_home ^tile.town.04 ngwaelin*3@l nking*3@r +heart@t
+stones =.orange. ^tile.town.10 ntile.town.0c*3 +sparks
 silver_harp m3
-staff ^tile.town.04 nwizard
+staff =..waves nwizard*3 +sparks
 golem m24
-erdrick_token ^tile.world.06 nhero
+erdrick_token ^tile.world.06 nhero*3 +sparks
 axe_knight m33
-erdrick_armor ^tile.town.01 nhero_both
-rainbow_drop ^tile.town.0f nwizard
-bridge ^tile.world.0f ntile.world.0a
-passage ^tile.town.04 ntile.town.05
-erdrick_sword ^tile.dungeon.04 nhero_weapon
-dragonlord m39
-first_victory m0
-excellent nhero_weapon m1*2@br
-by_a_thread nhero t1@br
+erdrick_armor =.gold. nhero_both*3 +sparks +laurel
+rainbow_drop =.violet.waves nwizard*3 +sparks
+bridge ^tile.world.0f ntile.world.0a*3
+passage =arch.night. ^tile.town.04 ntile.town.05*3
+erdrick_sword =.gold. nhero_weapon*3 +swords +sparks
+dragonlord m39 +crown +swords
+first_victory m0 +ribbon:1
+excellent nhero_weapon*3 +sparks +swords
+by_a_thread nhero*3 +heart@bl +ribbon:1
 metal_slime m16
-cursed nhero m3*1@br
-uncursed nwizard
-level_10 nhero t10@br
-level_20 nhero_weapon t20@br
-level_30 nhero_both t30@br
-all_spells nwizard t10@br
-collector ntile.town.0c
-rich nmerchant
-bestiary m0*1@tl m2*1@tr m11*1@bl m6*1@br
-dragonlord_gwaelin m39 nhero_gwaelin*2@br
-no_erdrick_sword nhero_shield x*4@br
-no_death nking x*4@br
-low_level nhero t20@br
-swift nhero t3@br
-hard_exp m9
-hard_gold nvillager
-hard_party m11
-hard_enemies m35
-hard_encounters m0*2@tl m1*2@tr m16*2@bl m0*2@br
-dragon_god m38
-ch_no_armor nhero_weapon x*4@br
-ch_no_weapons nhero x*4@br
-ch_no_magic nwizard x*4@br
-ch_no_items ntile.town.0c x*4@br
-ch_permadeath m36
-ch_speedrun nhero t0@bl t0@br
-ch_no_purchases ntile.town.13 x*4@br
-rd_enemies s0 t?@tr
-rd_bosses s39 t?@tr
-rd_items ntile.town.0c t?@tr
-rd_shops ntile.town.13 t?@tr
-rd_spells nwizard t?@tr
-rd_musics s24 t?@tr
+cursed =.night. nhero*3 +skull@br
+uncursed =.sky. nwizard*3 +sparks
+level_10 nhero*3
+level_20 nhero_weapon*3
+level_30 nhero_both*3 +laurel +crown
+all_spells nwizard*3 +ribbon:10 +sparks
+collector =.. ntile.town.13*3 +laurel
+rich nmerchant*3 +sparks
+bestiary m0*1@-17_-14 m2*1@17_-14 m11*1@-17_16 m6*1@17_16 +laurel
+dragonlord_gwaelin m39*1@-8_0 nhero_gwaelin*2@br +heart@tr
+no_erdrick_sword nhero_weapon*3 +barred
+no_death nhero*3 +heart@br +laurel
+low_level nhero*3 +swords +ribbon:20
+swift nhero*3 +wings +glass@br
+hard_exp m9 +flame@br
+hard_gold nvillager*3 +flame@br
+hard_party m11 +flame@br
+hard_enemies m35 +flame@br +swords
+hard_encounters m0*2@-17_-14 m1*2@17_-14 m16*2@-17_14 m0*2@17_14 +flame@br
+dragon_god m38 +flame@br +crown
+ch_no_armor nhero_shield*3 +barred
+ch_no_weapons nhero_weapon*3 +barred
+ch_no_magic nwizard*3 +barred
+ch_no_items ntile.town.0c*3 +barred
+ch_permadeath m36 +skull@br
+ch_speedrun nhero*3 +glass@br +wings
+ch_no_purchases ntile.town.13*3 +barred
+rd_enemies s0 +die@br
+rd_bosses s39*0.5 +die@br
+rd_items ntile.town.0c*3 +die@br
+rd_shops ntile.town.13*3 +die@br
+rd_spells nwizard*3 +die@br
+rd_musics s24 +die@br
+tablet =.teal.bricks ntile.town.0c*3 +sparks
+fairy_flute =.green.waves m3 +sparks
+golem_asleep =hex.night. m24*1
+treasure_c ntile.town.0c*3 +ribbon:C
+treasure_b ntile.town.0c*3 +ribbon:B
+treasure_a ntile.town.0c*3 +ribbon:A
+treasure_s ntile.town.0c*3 +ribbon:S +laurel
+towns =arch.green.bricks ntile.world.08*3 +wings +ribbon:6
+but_thou_must =round.pink.fine ngwaelin*3 +ribbon:NO
+gwaelin_inn =round.night.fine nhero*3@-15_0 ngwaelin*3@15_0 +heart@t
+dark_offer =.night. m38 +skull@br
 """,
 }.items()}
 _LOCKS = {}
@@ -379,26 +399,8 @@ def _own(key, kind):
         members = {m["n"]: m for m in allies.members(key)}
         m = members.get(of[0] if isinstance(of, tuple) else of)
         n = m and allies.face_of(key, m["icon"])
-        return None if m is None else (f"f{n}" if n is not None else f"c{m['sheet']}") + (" t99@br" if what == "level_of" else "")
+        return None if m is None else (f"f{n}" if n is not None else f"c{m['sheet']}") 
     return None
-
-
-def _window(key):
-    """(The game's own window as large as a picture, its inside, see-through, cut out; the inside alone, plain)."""
-    import numpy as np
-    from PIL import Image, ImageDraw
-    frame, half = gallery.window(key), SIZE // 2
-    out, edges = Image.new("RGBA", (half, half)), (0, 8, half - 8, half)
-    for i in range(9):
-        x, y = i % 3, i // 3
-        out.paste(frame.crop((8 * x, 8 * y, 8 * x + 8, 8 * y + 8)).resize((edges[x + 1] - edges[x], edges[y + 1] - edges[y]), Image.Resampling.NEAREST), (edges[x], edges[y]))
-    hole = out.copy()
-    ImageDraw.floodfill(hole, (half // 2, half // 2), (1, 2, 3, 4))
-    mask = Image.fromarray(((np.array(hole) == (1, 2, 3, 4)).all(-1) * 255).astype(np.uint8))
-    out.paste((0, 0, 0, 0), (0, 0), mask)
-    big = lambda im: im.resize((SIZE, SIZE), Image.Resampling.NEAREST)      # noqa: E731
-    plain = Image.new("RGBA", (SIZE, SIZE)); plain.paste(PLAIN, (0, 0), big(mask))
-    return big(out), plain
 
 
 def _ground(img, scale):
@@ -432,7 +434,7 @@ class _Mobile:
     """The pictures of DQ IV, V or VI."""
 
     def __init__(self, key):
-        self.key, self.kept, self.window = key, {}, _window(key)
+        self.key, self.kept = key, {}
         self.models, self.atlases = gallery4._dq4_read(key)
 
     def texture(self, name):
@@ -514,6 +516,12 @@ class _Mobile:
         sheet = self.texture("symbol" if self.key == "mobile/dq6" else "field").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
         return sheet.crop((x, sheet.height - bottom, x + w, sheet.height - bottom + h))
 
+    def words(self, text):
+        """What a ribbon says, in the game's font."""
+        if "font" not in self.kept:
+            self.kept["font"] = Workshop().game_font(self.key, "message")
+        return _written(text, self.kept["font"], 17)
+
     def layer(self, kind, what):
         """(a picture, its scale unless said)."""
         from PIL import Image
@@ -547,10 +555,6 @@ class _Mobile:
             return img.crop((x, y, x + w, y + h)), 2
         if kind == "o":
             return Image.open(io.BytesIO(maps4.container(self.key, what))).convert("RGBA"), 2
-        if kind == "t":
-            if "font" not in self.kept:
-                self.kept["font"] = Workshop().game_font(self.key, "message")
-            return _written(what, self.kept["font"], 24), 2
         raise ValueError(kind)
 
 
@@ -559,7 +563,7 @@ class _Famicom:
 
     def __init__(self, key):
         models, data, _ = gallery._read(*key.split("/"))
-        self.key, self.models, self.battle, self.window = key, {m["id"]: m for m in models}, data["battle"], _window(key)
+        self.key, self.models, self.battle = key, {m["id"]: m for m in models}, data["battle"]
 
     def picture(self, name):
         """A model facing the player, still."""
@@ -596,6 +600,19 @@ class _Famicom:
                 out.paste(tile, (i, j))
         return _ground(out, 4)
 
+    def words(self, text):
+        """What a ribbon says, in the game's letters (8 x 8, white, a black edge)."""
+        from PIL import Image
+        font, first = self.picture("sheet.1"), {"0": 0, "A": 0x24} if self.key == "nes/dq1" else {"0": 0, "A": 0x24}
+        out, shape = Image.new("RGBA", (16 * len(text) + 2, 18)), Image.new("L", (16 * len(text) + 2, 18))
+        for i, c in enumerate(text):
+            n = first["0"] + int(c) if c.isdigit() else first["A"] + ord(c) - 65
+            shape.paste(font.crop((n % 16 * 8, n // 16 * 8, n % 16 * 8 + 8, n // 16 * 8 + 8)).convert("L").point(lambda v: 255 * (v > 40)).resize((16, 16), Image.Resampling.NEAREST), (1 + 16 * i, 1))
+        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (0, 0)):
+            moved = Image.new("L", out.size); moved.paste(shape, (dx, dy))
+            out.paste("#000" if dx or dy else "#fff", (0, 0), moved)
+        return out
+
     def layer(self, kind, what):
         from PIL import Image
         if kind in ("m", "s"):
@@ -607,80 +624,114 @@ class _Famicom:
         if kind == "n":
             img = self.picture(what)
             return img, 4 if max(img.size) <= 20 else 2
-        if kind == "t":                                        # (its digits and its question mark: 8 x 8 letters, white, a black edge)
-            sheet, mark = ("sheet.1", 0x4B) if self.key == "nes/dq1" else ("sheet.0", 0x60)
-            font, out = self.picture(sheet), Image.new("RGBA", (8 * len(what) + 2, 10))
-            shape = Image.new("L", out.size)
-            for i, c in enumerate(what):
-                n = mark if c == "?" else int(c)
-                shape.paste(font.crop((n % 16 * 8, n // 16 * 8, n % 16 * 8 + 8, n // 16 * 8 + 8)).convert("L").point(lambda v: 255 * (v > 40)), (1 + 8 * i, 1))
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1), (0, 0)):
-                moved = Image.new("L", out.size); moved.paste(shape, (dx, dy))
-                out.paste("#000" if dx or dy else "#fff", (0, 0), moved)
-            return out, 3
-        if kind == "x":                                        # (without: its letter that is a cross, in its red)
-            sheet, n = ("sheet.1", 0x3B) if self.key == "nes/dq1" else ("sheet.0", 0x3F)
-            shape = self.picture(sheet).crop((n % 16 * 8, n // 16 * 8, n % 16 * 8 + 8, n // 16 * 8 + 8)).convert("L").point(lambda v: 255 * (v > 40))
-            return Image.composite(Image.new("RGBA", (8, 8), "#e0304c"), Image.new("RGBA", (8, 8)), shape), 8
         raise ValueError(kind)
 
 
-def _inside(game, line):
-    """What a line shows in the window (SIZE x SIZE, see-through where nothing is)."""
+def _at(img, x, y):
+    """A picture on one of the medal's whole size, its middle x, y from that one's."""
     from PIL import Image
-    parts, back, first = line.split(), None, None
-    if parts[0][0] == "^":
-        name, _, at = parts.pop(0)[1:].partition(":")
-        at, _, big = at.partition("*")
-        back = game.place(name, *(map(float, at.split("_")) if at else ()), **({"scale": int(big)} if big else {}))
-    elif parts[0][0] == "~":
-        first = parts.pop(0)[1:]
+    out = Image.new("RGBA", (SIZE, SIZE))
+    out.paste(img, (round(SIZE / 2 + x - img.width / 2), round(SIZE / 2 + y - img.height / 2)))
+    return out
+
+
+def draw(game, line, look=("shield", "blue", "rays", "silver", ())):
+    """A picture (SIZE x SIZE) from its line; look: the shape, the colour and the pattern of its medal, its metal, what goes with it (_look)."""
+    from PIL import Image, ImageChops
+    *medal, metal, more = look
+    parts, more, back, out = [], list(more), None, Image.new("RGBA", (SIZE, SIZE))
+    for p in line.split():
+        if p[0] == "=":
+            medal = [own or given for own, given in zip((p[1:] + "..").split("."), medal)]
+        elif p[0] == "+":
+            more = [x for x in more if x.split(":")[0] != p.split(":")[0]] + [p]
+        elif p[0] == "^":
+            name, _, at = p[1:].partition(":")
+            at, _, big = at.partition("*")
+            back = game.place(name, *(map(float, at.split("_")) if at else ()), **({"scale": int(big)} if big else {}))
+        elif p[0] == "~":
+            back = game.behind(p[1:], 2)
+        else:
+            parts.append(p)
+    body, field = blazon.medal(medal[0], metal, medal[1], medal[2])
+    alone = len(parts) == 1 and parts[0][0] == "m" and "@" not in parts[0] and back is None
     layers = []
     for p in parts:
         kind, what, scale, opacity, at = LAYER.fullmatch(p).groups()
         img, own = game.layer(kind, what)
-        scale = float(scale) if scale else own
+        scale = float(scale) if scale else own / 2 if alone and img.height > SIZE else own      # (one too tall for a medal: half of it)
         w, h = round(img.width * scale), round(img.height * scale)
         x, y = (((INSIDE - v) / 2 * side for v, side in zip((w, h), PLACES[at])) if at in PLACES else map(float, at.split("_")) if at else (0, 0))
-        if first is None and kind == "m" and not layers and not at and back is None:
-            first = game.scenery(int(what))
-            y = INSIDE / 2 - GROUND - h / 2 if h <= INSIDE - GROUND else 0      # (it stands on its ground; higher than the window: its top)
-        layers.append((img, w, h, opacity, x, y))
-    if first:
-        back = game.behind(first, 2 if layers and layers[0][1] == 2 * layers[0][0].width else 1)
-    out = back or Image.new("RGBA", (SIZE, SIZE))
-    for img, w, h, opacity, x, y in layers:
-        img = img if (w, h) == img.size else img.resize((w, h), Image.Resampling.NEAREST)
-        if opacity:
-            img = _faded(img, int(opacity))
-        left, top = round(SIZE / 2 + x - w / 2), round(SIZE / 2 + y - h / 2)
-        if h > INSIDE and y == 0:
-            top = (SIZE - INSIDE) // 2 + 2
-        whole = Image.new("RGBA", (SIZE, SIZE)); whole.paste(img, (left, top)); out.alpha_composite(whole)
+        if alone:                                              # (it stands on the ground of its battles, as large as the medal at least, its top out of it)
+            scene = game.scenery(int(what))
+            back, y = scene and game.behind(scene, 2 if scale == 2 * own or own == 2 else 1), FOOT - h / 2
+        img = img if (w, h) == img.size else img.resize((w, h), Image.Resampling.NEAREST if scale >= 1 else Image.Resampling.BOX)
+        layers.append((_faded(img, int(opacity)) if opacity else img, x, y, kind == "s" or kind == "p" and max(w, h) > INSIDE - 8 or w > SIZE, kind == "s"))
+    if back:
+        edge = body.copy()
+        edge.putalpha(ImageChops.subtract(body.getchannel("A"), field))
+        body.paste(back.convert("RGBA"), (0, 0), ImageChops.multiply(field, back.getchannel("A")))
+        body.alpha_composite(edge)
+    ribbon = {"ash": "red", "red": "blue", "blood": "violet"}.get(medal[1], "red")
+    ornaments = []
+    for x in sorted(more, key=lambda x: x.startswith("+ribbon")):      # (a ribbon over the laurel)
+        name, _, rest = x[1:].partition(":")
+        name, _, at = (name + "@" + rest.partition("@")[2] if "@" in rest else name).partition("@")
+        words, place = rest.partition("@")[0], PLACES.get(at)
+        ornaments.append((name in blazon.BEHIND, blazon.ornament(name, metal, ribbon, game.words(words) if words else None, place and (24 + 15 * place[0], 24 + 15 * place[1]) or (alone and name == "crown" and (24, 42) or None))))      # (a boss's crown at its feet)
+    for behind, img in ornaments:
+        if behind:
+            out.alpha_composite(img)
+    out.alpha_composite(body)
+    low = field.copy()                                         # (nothing of what stands in the medal under its edge)
+    low.paste(255, (0, 0, SIZE, SIZE // 2))
+    for img, x, y, within, shape in layers:                    # (a picture as large as the medal, a shape: in its field alone)
+        whole = _at(img, x, y)
+        whole = blazon.outlined(whole, blazon.COLOURS[medal[1]][3]) if shape else whole if within else blazon.outlined(whole)
+        if alone or within:
+            whole.putalpha(ImageChops.multiply(whole.getchannel("A"), field if within else low))
+        out.alpha_composite(whole)
+    for behind, img in ornaments:
+        if not behind:
+            out.alpha_composite(img)
     return out
 
 
-def draw(game, line):
-    """A picture (SIZE x SIZE) from its line."""
-    frame, plain = game.window
-    strips, out, edge = line.split("/"), plain.copy(), (SIZE - INSIDE) // 2
-    if len(strips) == 1:
-        out.alpha_composite(_inside(game, line))
-    else:                                                      # (the middle of each)
-        columns, rows = (2, 2) if len(strips) == 4 else (len(strips), 1)
-        w, h = INSIDE // columns, INSIDE // rows
-        for i, one in enumerate(strips):
-            out.alpha_composite(_inside(game, one).crop(((SIZE - w) // 2, (SIZE - h) // 2, (SIZE + w) // 2, (SIZE + h) // 2)), (edge + i % columns * w, edge + i // columns * h))
-    out.putalpha(plain.getchannel("A"))                        # (nothing out of the window)
-    out.alpha_composite(frame)
-    return out
+# each section's medal: its shape, its colour, its pattern
+SECTIONS = {"chapter_1": ("shield", "pink", "rays"), "chapter_2": ("shield", "violet", "chevron"), "chapter_3": ("shield", "orange", "checks"), "chapter_4": ("shield", "teal", "waves"), "chapter_5": ("shield", "green", "rays"),
+            "chapter_6": ("shield", "night", "lozenges"), "story": ("shield", "blue", "rays"), "town": ("arch", "green", "bricks"), "casino": ("token", "violet", "checks"), "games": ("token", "violet", "checks"),
+            "jobs": ("shield", "teal", "quarters"), "battles": ("hex", "red", "rays"), "levels": ("star", "sky", "fine"), "collection": ("round", "gold", "fine"), "feats": ("octagon", "blue", "lozenges"),
+            "difficulty": ("hex", "blood", "flames"), "challenges": ("pennon", "ash", "bend"), "randomizer": ("diamond", "violet", "checks")}
+WORTH = ((5, "bronze"), (15, "silver"), (30, "gold"), (1000, "royal"))      # (points: a metal)
+ROMAN = ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
+
+
+def _look(key, section, name, points, kind):
+    """The medal of an achievement: (its shape, its colour, its pattern, its metal, what goes with it)."""
+    shape, colour, pattern = SECTIONS[section]
+    metal, more = next(m for most, m in WORTH if points <= most), []
+    if kind[0].startswith("beaten") and shape == "shield":
+        shape, colour = "hex", "blood"
+        more += ["+swords"] * (points >= 15) + ["+crown"] * (points >= 30)
+    elif kind[0] == "chapter":
+        more += ["+laurel", "+ribbon:" + ROMAN[kind[1] - 1]]
+    elif kind[0] in ("level", "level_of"):
+        more += ["+ribbon:" + str(kind[1] if kind[0] == "level" else 99)]
+    elif kind[0].startswith("owned") and shape == "shield":
+        more += ["+sparks"]
+    elif kind[0] in ("count", "events") and points >= 30:
+        more += ["+laurel"]
+    return shape, colour, pattern, metal, tuple(more)
 
 
 def lines(key):
-    """[(an achievement, its line or None)] in the order of the game's list."""
+    """[(an achievement, its line or None, its medal)] in the order of the game's list."""
     from . import bonus
-    own = PICTURES["nes/dq1" if key == "famicom/dq1" else key]
-    return [(n, own.get(n) or _own(key, kind)) for n, _, kind in bonus.achievements(key).LIST]
+    a, own, section, out = bonus.achievements(key), PICTURES["nes/dq1" if key == "famicom/dq1" else key], None, []
+    for n, points, kind in a.LIST:
+        section = a.SECTIONS.get(n, section)
+        out.append((n, own.get(n) or _own(key, kind), _look(key, section, n, points, kind)))
+    return out
 
 
 def ready(key):
@@ -707,9 +758,9 @@ def sheet(key):
             return f.read_bytes()
         game, whole = _Mobile(key) if key in gallery4.DQ456_GALLERY else _Famicom(key), True
         out = Image.new("RGBA", (COLUMNS * STEP, -(-len(todo) // COLUMNS) * STEP))
-        for i, (n, line) in enumerate(todo):
+        for i, (n, line, look) in enumerate(todo):
             try:
-                out.paste(draw(game, line), (i % COLUMNS * STEP, i // COLUMNS * STEP))
+                out.paste(draw(game, line, look), (i % COLUMNS * STEP, i // COLUMNS * STEP))
             except Exception as e:                             # (what its port has not made yet: a map...)
                 whole = False
                 print(f"medals: {key} {n}: {e!r}")

@@ -1,15 +1,22 @@
-"""A monster's battle as the game's own engine plays it, recorded frame by frame for the hub's bestiary: each of its actions (its animation, its effect, its
-camera's moves, its sounds) and a boss's changes of form. Nothing is fought, nothing is saved, no adventure log is needed. Asked to the process of core/map_state.py:
+"""A battle as the game's own engine plays it, recorded frame by frame for the hub's bestiary and skills: each action of a monster or of the party is a real turn of the engine's, the only one of its
+round (its animation, its effect, its camera's moves, all it does to each of those it is for, every sound), what it draws at random answered as asked (LUCK); a boss's changes of form. No battle is
+fought for itself, nothing is saved, no adventure log is needed. Asked to the process of core/map_state.py:
 
   {view: a monster, stances: [the numbers whose actions it plays (its own by default)], changes: [[the form it changes from, the one it changes into]],
    sizes: {a texture m<n>: [its width, its height]}}
-  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds}], changes: [{to: the form, frames, sounds, music: the one it begins, if any}]}
-  {view: a monster, casts: [[an action of the party's (0: a blow), its effect, the monster's own move once hit (HURT, FALLEN, GONE; 0: none), the sound then (0: none), how many it reaches (1 one, 2 a group, 3 all),
-   how many blows, a critical hit]], sizes}: what the party does to two groups of two of a monster -> {cells, acts: [{action, effect, frames, sounds}], troop}
+  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds, troop: what it does with others of its kind alone: them]}], changes: [{to: the form, frames, sounds,
+   musics: [[a frame, the music that begins then]]}]}
+  {view: a monster, party: {kind: BLOW, SPELL or ITEM, n: a weapon (0: bare hands), an action or an item, aim: which of two groups of two of the monster, ally: for another one of the party alone, hard: a critical hit, adds: which of the
+   additions drawn come (a bit each), pick: which of its outcomes, needs: DEAD, ILL: the others of the party}, sizes}
+  -> {cells, acts: [{frames, sounds}], troop, adds: [out of how many each addition comes once], picks: how many outcomes it has}
   {view: which of its monsters, fight: a row of the encounters, sizes}: a fight of the story as its script starts it, the actions of one of the monsters met together
   -> {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}
 
-frames: [[pieces, camera, fade, solids, how many of the pieces are drawn before them (no more than the first three without any)]]: pieces [[a cell, a, b, c, d, e, f: from the cell's pixels to the screen's, from the monster's feet, a pixel of its texture one of
+  {between: [a map, a step of the story, the switch its scene begins at], sizes}: a boss's change of form told on that map, between two battles, as its script plays it from the first one's start
+  -> {cells, frames, sounds: its first form beaten, scene: {moment: the map as its second part begins (core/map_state.py), views: [[a matrix, by columns, how far what it looks at is]], shapes: [[a texture m<n>, whether it
+   lies on the map, [[its corners: u, v, x, y, z] by 4, their opacity]]], frames: [[a view, black over it, [[a shape, x, y, z]]]], sounds (below 0: one that stops), musics (none: silence)}}, the steps where someone speaks left out
+
+frames (none: nothing moves, its sounds alone): [[pieces, camera, fade, solids, how many of the pieces are drawn before them (no more than the first three without any)]]: pieces [[a cell, a, b, c, d, e, f: from the cell's pixels to the screen's, from the monster's feet, a pixel of its texture one of
 the screen when the camera is at rest, its opacity]] in the order they are drawn; one of its monsters as at rest is a single one: [-1 - which of them, how much larger, its feet: x, y, its opacity] (the page draws it at the
 moment of its own moves: none jumps when an action begins or ends); camera: the matrix the battle's scenery is seen with, by columns, none when it is the one at rest; fade: [r, g, b, opacity] over everything, or none.
 sounds: [[a frame, a sound effect's number]].
@@ -18,14 +25,18 @@ the top, in base64, uv: its corners in it, tri: its triangles' corners, in the o
 import base64
 import itertools
 import math
+import re
 import struct
 
 import numpy as np
+import unicorn
+from unicorn.arm64_const import UC_ARM64_REG_PC as PC
 
 from ports.dq456 import paths as PATHS
 from ports.dq456.core import engine as ENGINE
-from ports.dq456.window.constants import CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_SCENERY_SCALE
-from ports.dq456.window.helpers import rot_unity
+from ports.dq456.persistence import savestates
+from ports.dq456.window.constants import CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_SCENERY_SCALE, LOOK_DOWN_DEFAULT, TOWN_FAR, TOWN_FOV_DEFAULT, TOWN_NEAR
+from ports.dq456.window.helpers import matrix, portrait_base_height, rot_unity
 from ports.dq456.world import data as DATA
 from ports.dq456.world import fbx as FBX
 
@@ -33,17 +44,27 @@ SCREEN = (256, 192)                                          # the DS's
 RAISED = 0.04                                                # DQ IV's vertical offset of the picture, for the three games: the hub's sceneries have it (hub/gallery4.py)
 PIXEL = 0.048828125                                          # a pixel of a monster's texture in the world
 ROW, SCENERY = 1, b'btl_pl_d'                                # an encounters' row and a scenery that every game has (neither shows)
-STEP = 1                                                     # a step of the story: the party it gives
 STARTED, LONGEST = 900, 900                                  # steps waited for at most: the battle's start; an action, a change of form
 EFFECTS_AT_ONCE = 8                                          # (BattleEffectManager's units)
 MONSTER_ANIM, SLOTS, LAST_ANIM = 0x24, 12, 13                # a BattleMonster's animation (0 at rest); how many of them there are; the last of a monster's own (its 14), above: none
 PARAM = 'assets/param/param_monster_monster.dat'             # DQ IV: 60 bytes a row after 4: + 0x12 its six actions, + 0x28 their kinds
 BARRIER = 103                                                # DQ V: the effect of Kon the Knight's barrier going
-HIT_SOUND, HIT_AFTER = 403, 19                               # a hit's sound (AfterMessageTask), so many steps after an attack began
-MOVED = 14                                                   # steps a monster hurt blinks for, one knocked down is there
 LOOP, LOOP_MOST = 60, 600                                    # a monster's moves at rest are known once so many steps showed nothing new; at most
-HARD_SOUND, HARD_AFTER, HARD = 407, 4, 12                    # a critical hit's sound (SpecialMessageTask), so many steps after the blow; those until the monster is hurt
-CHANGED = 6                                                  # BattleExecEvent02::execChange: its last state
+COMMANDS, ROUND, ROUND_END = 3, 4, 5                         # the battle's tasks: the commands asked for, a round played, its end
+BLOW, SPELL, ITEM = 0, 2, 3                                  # a command's kind
+DEAD, ILL = 'dead', 'ill'                                    # what the others of the party are in for an action to be of some use
+WEAK = 250                                                   # (of 1000 HP)
+ACTORS_AT_MOST, AFTER, LOOK, AGAIN, DRAWN_MOST = 16, 8, 30, 20, 3000   # (the steps kept after the last move, the last sound of a turn, one that left another monster there; how many times the same draw is given the same answer; how many are answered in a turn)
+INFO, MEMBERS = '_ZN6status14HaveStatusInfo', ('_ZNK6status11PartyStatus8getCountEv', '_ZN6status11PartyStatus8getCountEv')
+RAND = '_ZN3dss4randEi', '_ZN2ar4randEi'                     # (how the engines draw: a number under the one given)
+# What is drawn, by the function that asks: whom an action is for; a critical hit, what a thing worn adds (0: it comes); whether one comes back to life (0: yes);
+# which of its outcomes an action has; what would make it fail (0: it does)
+LUCK = {k: re.compile(v) for k, v in {
+    'aim': r'personalCheck|TargetOne|TargetNone|PersonalTarget|secondCheckTarget|randomTarget|RandomForAlive', 'hard': r'Kaishin(?!AttackEffect)',
+    'adds': r'ItemForceE|checkItemOther|ImmediateItem|isAddActionType0', 'works': r'actionTypeRebirth',
+    'picks': r'[Pp]arupunte|setupTarot',
+    'fails': r'Jouk|Manusa|MissA|Mahokanta|ReleaseConfusion|isCurse|PowerSave|isMultiAction|isJob|ActorChangeAction|getMosyasAction|execBefore'}.items()}
+PLACED = re.compile(r'checkSENTOUTOKUGI_\w+_(117|118|119|120|121)E')      # DQ VI: the actions some places alone allow
 
 
 def camera(state):
@@ -60,6 +81,16 @@ def camera(state):
     return m, m @ np.diag([CB_SCENERY_SCALE] * 3 + [1.0]), turn @ rot_unity(0.0, 180.0, 0.0)
 
 
+def town_view(state):
+    """What a map is seen with on a 4:3 screen, as the port's window does (window/camera.py _town_camera): its matrix by columns, then how far what it looks at is."""
+    place, target = (np.array(v, float) for v in (ENGINE.scene_camera_position(state), state.cam_target)); d = target - np.array(state.cam_pos, float)
+    yaw, pitch = math.atan2(d[0], d[2]), math.asin(-d[1] / np.linalg.norm(d)) - math.radians(state.cam_down if state.cam_down is not None else LOOK_DOWN_DEFAULT)
+    ahead = np.array([math.sin(yaw) * math.cos(pitch), -math.sin(pitch), math.cos(yaw) * math.cos(pitch)]); aspect = SCREEN[0] / SCREEN[1]
+    high = math.tan(math.radians((state.cam_fov if state.cam_fov is not None else TOWN_FOV_DEFAULT) * 4 / 3) / 2) * portrait_base_height(aspect)
+    m = matrix(place, place + ahead * 10, math.degrees(2 * math.atan(high)), aspect, n=state.cam_near or TOWN_NEAR, f=state.cam_far or TOWN_FAR)[0]; m[1] += (state.cam_yoff or 0.0) * m[3]
+    return (*(round(float(x), 5) for x in m.T.ravel()), round(float((target - place) @ ahead), 3))
+
+
 class Drawn:
     """One of a battle's monsters on a frame: which, as at rest (or none), its pieces."""
     def __init__(self, who, rest, pieces): self.who, self.rest, self.pieces, self.still = who, rest, pieces, False
@@ -67,22 +98,29 @@ class Drawn:
 
 class View:
     """The engine's battle against one monster, or a fight of the story (DQ IV; DQ V and VI: View5, View6)."""
-    key, FIRST, ATTACK, TURN_SOUND = 'dq4', 0, 71, 401       # (the first monster; the number of an attack; the sound a turn begins with: ExecMessageTask)
+    key, FIRST, ATTACK = 'dq4', 0, 71                        # (the first monster; the number of an attack)
     MONSTERS, DRAW = '_ZN18BattleMonsterDraw211m_singletonE', '_ZN18BattleMonsterDraw2'      # (BattleMonsterDraw2: its BattleMonsters)
-    BECOME, MOVE = ('7cleanupEi', '5setupEii', '5setupEv'), '_ZN13BattleMonster14startAnimationEii'
+    BECOME = '7cleanupEi', '5setupEii', '5setupEv'
     SIZE, GROUP, MONSTER = 0xa90, 0xa68, 0x444               # (one's size, its group in it; the monster in a CharacterStatus)
     DOWN, DRAWN = -1, 1.0                                    # (a texture's rows, from its v; how big a monster's pieces are drawn, those the game does not make larger or smaller)
     CAMERA, EFFECTS, UNIT, UNITS = '_ZN12BattleCamera', '_ZN19BattleEffectManager', '_ZN16BattleEffectUnit', (0x1848, 0x130)      # (BattleEffectManager's units, one's size)
-    USE, AIMED, MEMBER = (0x1d8, 0x1e4), 'b', ('_ZN6status7g_PartyE', '_ZN6status11PartyStatus15getPlayerStatusEi')      # (a UseActionParam: its action, how many it is for; the party's first)
-    MAGIC, BLOW, HURT, FALLEN, GONE, PAUSE = 306, 400, 35, 34, 31, 8      # (the sounds an action of the party begins with; a monster's moves: hurt, knocked down, gone; BattleAutoFeed's shortest wait)
-    CRITICAL, PLACE = 344, (0x12, 0x87, 0x15, 1, 0x78)       # (the effect of a critical hit; an effect's place in its row, what is kept there, where a MonsterAnim row has it, how far it is moved, what is taken)
+    ACTORS, TASKS, FIRST_STRIKE = ('_ZN19BattleActorManager2', False), ('g_PartTaskManager', '_ZN15PartTaskManager'), '14setFirstAttackE11FirstAttack'      # (who acts in a round: found by a function or not; the battle's tasks)
+    ACTOR, PLAYS, STEP = '_ZN12BattleActor2', '7executeEv', 200                   # (one of them; a step of the story whose party has four in front, more in the wagon)
+    CHOOSE, SELECT, CHOICE = '_ZN6status16HaveBattleStatus', '25setActionSelectForMonsterENS0_9CallStartE', (0x440, 0x4c)      # (a monster's choice, in its CharacterStatus; which of its six actions)
+    ONLY, NAMED = {9: 8}, (0x58, 0x444)                      # (an item for one of the party alone: the silver tarot, Meena's; where who a member is stands)
+    CHANGING = {212: 286, 213: 287, 214: 288}                # (the forms a monster takes by itself: the action that does it)
+    TOLD, STATUS, SHORT = (0x49c, 0x4a0, 0x4a4), 0x10, 't'  # (a member's command: its kind, its action or its item, the group, then the member it is for; its HaveStatusInfo; how its HP are given)
+    WORKS = '_ZN6status13ActionDefence4execE17ActionDefenceKind17ActionDefenceType'      # (how much of an action goes through what its target resists, out of 1000)
+    BARE = 'h'                                               # (how its resilience is given)
+    BAG, WORN = 0x78, 0x160                                  # (its items, in its HaveStatusInfo; its HaveEquipment)
+    UNDER, ILLS = (0x1a8, 'NS0_6StatusEb'), (22, 10, 9)       # (what it is under: its StatusChange; poisoned, asleep, paralysed)
 
     def __init__(self, engine, catalog):
         self.e, self.catalog, self.sizes = engine, catalog, {}          # sizes: {a texture: [its width, its height]}
         self.first, self.fight, self.actor = self.FIRST, None, 0          # (the monster alone in it; the fight's row, none: one monster alone; the monster that acts)
         self.models, self.solids = {}, {}; engine.fbx_clips = lambda no: {k: {'dur': c['dur'], 'wrap': c['wrap']} for k, c in (self.model(no).clips if self.model(no) else {}).items()}      # (the effects' 3D models; the engine is told when one is over)
         self.cells = {}; self.feet, self.scale, self.rest = np.zeros(2), 1.0, None      # (the screen's place of its feet, a pixel of its texture there, its scenery's camera: at rest)
-        self.loops, self.who = {}, {}                         # (what each monster shows at rest: {its number: {a mesh: its opacity}}; the monsters by the mesh each has)
+        self.loops, self.who, self.over, self.kept = {}, {}, False, None                         # (what each monster shows at rest: {its number: {a mesh: its opacity}}; the monsters by the mesh each has; whether the turn played is over; the battle each is played from)
 
     def call(self, name, *args):
         core = self.e.core
@@ -99,14 +137,18 @@ class View:
     def start(self, first, row=None, groups=None):
         """Against one monster alone, set up by the game itself (where it stands, how high it flies), groups of them ([(a monster, how many)]), or the fight of the story of a row."""
         e = self.e; c = e.core; self.first, self.fight = first, row
-        self.call(self.catalog.SET_EVENT_FLAG, STEP); self.call(self.catalog.SET_EVENT_PARTY, STEP)
+        self.call(self.catalog.SET_EVENT_FLAG, self.STEP); self.call(self.catalog.SET_EVENT_PARTY, self.STEP)
         stage, name = c.export(self.catalog.BATTLE_MAP[self.key][0]), c.scratch('battle map', 32)
         c.mem_w(name, SCENERY + b'\0'); self.call(self.catalog.BATTLE_MAP[self.key][1 if row is None else 2], stage, name)
         if self.key == 'dq4': c.mem_w(stage, b'\0')          # (StageStatus: its place's kind, out of a dungeon)
         single, event, brew = self.catalog.ENCOUNT[self.key]
         if row is None: e.force_next = groups or first
-        self.later(lambda: self.call(brew if row is None else event, self.call(single), ROW if row is None else row))
-        for n in range(STARTED):
+        self.later(lambda: self.call(brew if row is None else event, self.call(single), ROW if row is None else row)); self.begins(STARTED)
+
+    def begins(self, most):
+        """A battle on its way: until its first commands are asked for, then where it is seen from."""
+        e = self.e; c = e.core
+        for n in range(most):
             k = ENGINE.A if e.msg_visible and n % 8 == 0 else 0
             e.step(k, k)
             if e.state.part == ENGINE.PART_BATTLE and not e.msg_visible and e.active_menu() is not None: break
@@ -170,91 +212,169 @@ class View:
         self.call('_ZN6status12MonsterParty9setCtrlIdEii', party, self.actor, self.call(self.DRAW + setup, draw, max(group, 0), form, 0) & 0xffffffff)
         self.call(self.DRAW + line_up, draw)
 
-    # --- its actions (MonsterAnim: 24 bytes a row: + 0 its effect's scale, + 8 its sound, + 0xa, + 0xc twice its effect's delay, + 0x11 its effect, + 0x12 its animation, + 0x15 its effect's place) ---
-    def row(self, monster, action, kind):
-        c = self.e.core; table = struct.unpack('<Q', c.mem(c.export('_ZN6status10excelParamE') + 0x90, 8))[0]
-        n = self.call('_ZN5param11MonsterAnim11getAnimDataEPS0_jtt', table, monster, action, kind) & 0xffffffff
-        return None if n & 0x80000000 else bytes(c.mem(table + 24 * n, 24))
+    # --- a turn, played by the engine itself: what one of the party or of the monsters does, the others waiting ---
+    def ready(self):
+        """Its battle as it is at the start of a turn, kept: each turn is played from there. Both sides healthy enough for none to fall by chance."""
+        export = self.e.core.export; self.ours = self.luck = self.at = self.choice = None; self.drawn, self.actor = [], self.actor or 0
+        party = export('_ZN6status7g_PartyE'); member = '_ZN6status11PartyStatus15getPlayerStatusEi'; manager, called = self.ACTORS
+        self.members = [self.call(member, party, i) for i in range(self.call(next(n for n in MEMBERS if export(n)), party) & 0xff)]; troop = [self.monster(i)[1] for i in range(len(self.troop))]
+        for who, hp in (*((m, 999) for m in self.members), *((m, 1000) for m in troop)): self.healthy(who, hp)
+        for m in self.members: self.holds(m, 0); self.call(INFO + '13setProtectionE' + self.BARE, m + self.STATUS, 0)      # (an enemy's weakest blow is felt)
+        self.there = {*self.members, *troop}; self.manager = self.call(manager + '12getSingletonEv') if called else export(manager + '11m_singletonE')
+        self.actor_at = self.call(manager + '14getBattleActorEi', self.manager, 0); self.actor_size = self.call(manager + '14getBattleActorEi', self.manager, 1) - self.actor_at
+        self.watch(); self.plain = self.record(lambda n: True)['frames'][-1]; self.kept = savestates.snapshot(self.e)
 
-    def actions(self, monster):
-        """[(an action, its kind)] of a monster that show something, each once: what the game's book of monsters plays."""
-        data = self.e.core.fs.names[PARAM].read(PARAM)[4 + 60 * monster:64 + 60 * monster]; out, seen = [], set()
-        for a, k in ((struct.unpack_from('<H', data, 0x12 + 2 * i)[0], data[0x28 + i]) for i in range(6)):
-            r = self.row(monster, a, k)
-            if r is None or (r[0x12] > LAST_ANIM and not r[0x11]) or (r[0x12], r[0x11], r[8:10]) in seen: continue
-            seen.add((r[0x12], r[0x11], r[8:10])); out.append((a, k))
-        return out
+    def watch(self):
+        """The engine's choices, those of the turns played here answered (once an engine: its view of the moment)."""
+        e = self.e; c = e.core; watched, e.viewer = hasattr(e, 'viewer'), self
+        if watched: return
+        get, put, X, export, manager = c.uc.reg_read, c.uc.reg_write, c.XREG, c.export, self.ACTORS[0]
+        u64 = lambda at: struct.unpack('<Q', c.mem(at, 8))[0]       # noqa: E731
 
-    def act(self, action, kind):
-        """(in a step) The monster plays an action as on its turn: BattleMonster::startAnimation (its sound, its camera's animation, its own), then BattleActorEffect::setEnemyEffect's steps."""
-        c = self.e.core; monster, status, number = self.monster()
-        self.call('_ZN12SoundManager6playSeEi', self.TURN_SOUND)
-        self.call(self.MOVE, monster, action, kind)
-        r = self.row(number, action, kind)
-        if r is None or not r[0x11]: return
-        effects = c.export('_ZN19BattleEffectManager11m_singletonE'); p = self.effect_row(r[0x11]); at, kept, of, by, taken = self.PLACE
-        c.mem_w(p, r[0:4]); c.mem_w(p + 6, r[0xa:0xc]); c.mem_w(p + at, bytes([c.mem(p + at, 1)[0] & kept | r[of] << by & taken]))
-        i = self.call('_ZN19BattleEffectManager11setupEffectEi', effects, r[0x11]) & 0xffffffff
-        if i & 0x80000000: return
-        unit = effects + self.UNITS[0] + self.UNITS[1] * i
-        self.call('_ZN16BattleEffectUnit9setTargetEPN6status15CharacterStatusEi', unit, status, r[0x12])
-        self.call('_ZN16BattleEffectUnit11setWaitTimeEi', unit, struct.unpack_from('<H', r, 0xc)[0])
+        def leave(value): put(X[0], value); put(PC, get(X[30]))
 
-    def effect_row(self, effect):
-        """Where an effect's row is (+ 6: how late it comes)."""
-        return self.call(self.EFFECTS + '14getEffectParamEi', self.e.core.export(self.EFFECTS + '11m_singletonE'), effect)
+        def others(v):                                       # (another one's turn, but one's it has called: its own is over; the other does nothing)
+            if v.ours is not None and (v.over or u64(get(X[0]) + 0x10) in v.there - {v.ours}): v.over = True; leave(0)
 
-    def hit(self, monster, action, kind):
-        """The steps from the start of an attack to its hit."""
-        return HIT_AFTER
+        def begins(v):                                       # (an enemy that acts twice: once)
+            if v.ours is not None and v.ours == u64(get(X[0]) + 0x10) and v.choice is not None: v.over, v.began = v.began, True
+            others(v)
 
-    def begins(self, action, param):
-        """(in a step) The sound an action of the party begins with (ExecActionTask::initialize)."""
-        magic = action and self.call('_ZN6status9UseAction9isMahotonEi', action) & 1
-        self.call('_ZN12SoundManager6playSeEi', self.MAGIC if magic else self.BLOW)
+        def first(v):                                        # (the one who acts in the place of the first)
+            i = get(X[1]) & 0xffffffff
+            if v.ours is None: return
+            if v.at is None: v.at = next((k for k in range(ACTORS_AT_MOST) if u64(v.actor_at + v.actor_size * k + 0x10) == v.ours), 0)
+            if i in (0, v.at): put(X[1], v.at - i)
 
-    def critical(self, effect):
-        """(in a step) The effect of a critical hit made to come where and when the blow's does. -> how long it waits more."""
-        c = self.e.core; blow, hard = self.effect_row(effect), self.effect_row(self.CRITICAL)
-        c.mem_w(hard + 6, c.mem(blow + 6, 2)); c.mem_w(hard + 0x12, bytes([c.mem(hard + 0x12, 1)[0] & 0x87 | max(c.mem(blow + 0x12, 1)[0] & 0x78, 2 << 3)]))
-        return 0
+        def chosen(v):                                       # (a monster: the action asked among its six)
+            at = get(X[0])
+            if v.choice is None or at != v.ours + v.CHOICE[0]: return
+            v.asked += 1
+            if v.asked > 4 * AGAIN: v.choice = None; return      # (one it may not do: what it does instead)
+            c.mem_w(at + v.CHOICE[1], struct.pack('<i', v.choice)); put(PC, export(v.CHOOSE + '24setActionIndexForMonsterEv'))
 
-    def cast(self, action, effect, targets, hard):
-        """(in a step) What the party's first does to these monsters: BattleActorEffect::setPlayerEffect's steps. -> the steps until they are hit."""
-        c = self.e.core; param = c.scratch('viewer action', 0x300); c.mem_w(param, bytes(0x300)); party, member = self.MEMBER; hit = 0
-        c.mem_w(param, struct.pack('<%dQ' % (1 + len(targets)), self.call(member, c.export(party), 0), *(self.monster(i)[1] for i in targets)))
-        c.mem_w(param + self.USE[0], struct.pack('<i', action)); c.mem_w(param + self.USE[1], struct.pack('<i', len(targets)))
-        self.begins(action, param)
-        effects = c.export(self.EFFECTS + '11m_singletonE')
-        for one, late in ((effect, 0), *([(self.CRITICAL, self.critical(effect))] if hard else [])) if effect else ():
-            i = self.call(self.EFFECTS + '11setupEffectEi', effects, one) & 0xffffffff
-            if i & 0x80000000: break
-            unit = effects + self.UNITS[0] + self.UNITS[1] * i
-            self.call(self.UNIT + '11setWaitTimeEi', unit, self.PAUSE + late)
-            self.call(self.UNIT + '9setTargetERN6status14UseActionParamE' + self.AIMED, unit, param, 0)
-            hit = ((self.call(self.UNIT + '11getHitFrameEv', unit) & 0xffff) + self.PAUSE) // 2
-        return hit
+        def draws(v):
+            if v.luck is None: return
+            where, n = c.where(get(X[30])), get(X[0]) & 0xffffffff; rule = next((r for r, what in LUCK.items() if what.search(where)), None); v.drawn.append((rule, where, n))
+            again = v.drawn[-AGAIN:]; got = None if len(again) == AGAIN and len(set(again)) == 1 or len(v.drawn) > DRAWN_MOST or v.asked > AGAIN else v.luck(rule, n)      # (drawn until it suits: as it comes)
+            if got is not None: leave(min(max(got, 0), max(n - 1, 0)))
 
-    def change(self, event, form):
-        """(in a step) One step of the game's own change of form (BattleExecEvent02::execChange: its camera, the old form leaving, the new one). -> over."""
-        c = self.e.core; self.call('_ZN17BattleExecEvent0210execChangeEv', event)
-        if struct.unpack('<i', c.mem(event + 0x10, 4))[0] != CHANGED: return False
-        self.become(form)                                    # (in place of the change's last picture, which has no moves at rest)
-        self.call('_ZN15BattleTransform7cleanupEv', c.export('_ZN15BattleTransform11m_singletonE'))
-        self.call('_ZN12BattleCamera5resetEv', self.call('_ZN12BattleCamera12getSingletonEv'))
-        message = c.export('gTownMenu_MESSAGE')
-        if self.call('_ZN8MenuBase6isOpenEv', message) & 1: self.call('_ZN8MenuBase5closeEv', message)
-        return True
+        def works(v):                                        # (nobody resists: all of it goes through)
+            if v.luck is not None: leave(1000)
+
+        def can(v):                                          # (the place lends itself to it)
+            if v.luck is not None: leave(1)
+        for name, fn in (*((n, can) for n in c.elf.exports if PLACED.search(n)), (self.WORKS, works), (self.ACTOR + '5setupEv', begins), (self.ACTOR + self.PLAYS, others), (manager + '14getBattleActorEi', first),
+                         (self.CHOOSE + self.SELECT, chosen), (next(n for n in RAND if export(n)), draws)):
+            c.uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, at, size, user, fn=fn: fn(e.viewer), None, export(name), export(name))
+        e._flush_tb('the turns shown')
+
+    def healthy(self, who, hp, mp=999):
+        for name, value in (('8setHpMaxE', hp), ('5setHpE', hp), ('8setMpMaxE', mp), ('5setMpE', mp)): self.call(INFO + name + self.SHORT, who + self.STATUS, value)
+
+    def command(self, who, kind, param, group=0, ally=-1):
+        """What a member is told to do (BLOW; SPELL: an action's number; ITEM: which of its items), to a group or to one of its own."""
+        for off, value in zip((*self.TOLD, self.TOLD[-1] + 4), (kind, param, group, ally)): self.e.core.mem_w(who + off, struct.pack('<i', value))
+
+    def holds(self, who, item):
+        """A member with this item alone, worn or held if it can be (0: bare hands)."""
+        bag, worn, own = who + self.STATUS + self.BAG, who + self.WORN, '_ZN6status13HaveEquipment'; self.call('_ZN6status12BaseHaveItem5clearEv', bag); self.call(own + '5clearEv', worn)
+        if item: self.call('_ZN6status12BaseHaveItem3addEi', bag, item)
+        if self.key == 'dq4': item and self.call(own + '12setEquipmentEi', worn, item); return
+        if item: self.call('_ZN6status12BaseHaveItem12setEquipmentEi', bag, 0)
+        self.call(own + '10calcEffectEv', worn)
+
+    def play(self, who, begin, luck=None, until=None):
+        """One's turn, recorded from the battle kept (begin(): the command given, what comes before; luck(its rule: LUCK, how many it is among): what is drawn, None: as it comes); until(): what it waits for
+        after it, the messages passed."""
+        savestates.apply(self.e, self.kept); self.e.state.sounds = []; (manager, _), (at, tasks) = self.ACTORS, self.TASKS; at = self.e.core.export(at)
+        self.drawn, self.choice, self.at, self.over, self.began, self.asked = [], None, None, False, False, 0; begin(); self.ours, self.luck = who, luck or (lambda *_: None)
+        self.call(manager + self.FIRST_STRIKE, self.manager, 1 if who in self.members else 2)
+        number = self.monster()[2]; self.later(lambda: self.call(tasks + '11setNextTaskEi', at, ROUND)); begun, ended = [], []
+
+        def over(n):
+            now = self.call(tasks + '14getCurrentTaskEv', at) & 0xffffffff
+            if now == ROUND: begun.append(n)
+            if self.over and now == ROUND: self.later(lambda: self.call(tasks + '11setNextTaskEi', at, COMMANDS if until is None else ROUND_END)); self.ours = None if until else self.ours      # (what its effect still shows goes on)
+            if not begun or (not until() if until else now == ROUND): return False
+            ended.append(n)
+            return n >= ended[0] + (LOOK if self.monster()[2] != number else 0)      # (another monster now: some time to see it)
+        try: got = self.record(over, until is not None)
+        finally: self.ours = self.luck = None
+        frames = got['frames']; moved = [n for n, f in enumerate(frames) if f != self.plain]; heard = [n for n, _ in got['sounds']]
+        frames = frames[:max(moved + heard, default=-1) + AFTER] if moved else []; return {'frames': frames, 'sounds': got['sounds']}      # (nothing seen: its sounds alone)
+
+    def six(self, monster):
+        """[(an action, its kind)]: what it chooses from."""
+        data = self.e.core.fs.names[PARAM].read(PARAM)[4 + 60 * monster:64 + 60 * monster]
+        return [(struct.unpack_from('<H', data, 0x12 + 2 * i)[0], data[0x28 + i]) for i in range(6)]
+
+    def drawn_for(self, aim=0, hard=False, adds=0, pick=None):
+        """What is drawn (play's luck): the action works, on the one `aim` of those it may be for, a critical hit or none, the additions of the bits of `adds`, the outcome `pick`."""
+        given = {'aim': lambda n: aim, 'hard': lambda n: 0 if hard else n, 'works': lambda n: 0, 'fails': lambda n: n, 'adds': lambda n: 0 if adds >> sum(r == 'adds' for r, *_ in self.drawn) - 1 & 1 else n,
+                 'picks': lambda n: pick if sum(r == 'picks' for r, *_ in self.drawn) == 1 else None}
+        return lambda rule, n: given[rule](n) if rule in given else None
+
+    def monsters_turns(self, monster, those=None):
+        """Each of its actions that shows something, on its turn (those: these alone); refused: those it may not do as it is there."""
+        acts, seen = [], set()
+        for i, (action, kind) in enumerate(self.six(monster)):
+            if (action, kind) in seen or those is not None and action not in those: continue
+            seen.add((action, kind)); who = self.monster()[1]
+            for hp, guard, dead in (WEAK, 0, False), (1000, 0, False), (1000, 200, False), *([(1000, 0, True)] if len(self.troop) > 1 else []):      # (some of what it does asks for one of them to be weak, or
+                def begin():                                                                                                                    # none, for the party to have something to lose, for one fallen)
+                    self.choice = i
+                    for m in self.members if guard else (): self.call(INFO + '13setProtectionE' + self.BARE, m + self.STATUS, guard)
+                    for k in range(len(self.troop)): self.call(INFO + '5setHpE' + self.SHORT, self.monster(k)[1] + self.STATUS, hp)
+                    if dead: self.call(INFO + '8setDeathEv', self.monster(len(self.troop) - 1)[1] + self.STATUS)
+                got = self.play(who, begin, self.drawn_for())
+                if self.choice is not None: break
+            if self.choice is None: self.refused.append(action)
+            elif got['frames'] or len(got['sounds']) > 1: acts.append({'of': monster, 'action': action, **got})
+        return acts
+
+    def answer_party(self, kind, n, sizes, aim=0, ally=False, hard=False, adds=0, pick=None, needs=None):
+        """(the module's question on the party)"""
+        self.cells, self.solids, self.sizes = {}, {}, {int(k): size for k, size in sizes.items()}; who, best = self.members[0], None
+        for need in self.ILLS if needs == ILL else (needs,):
+            def begin():
+                self.before(need); self.holds(who, 0 if kind == SPELL else n)
+                for at in self.NAMED if kind == ITEM and n in self.ONLY else (): self.e.core.mem_w(who + at, struct.pack('<H', self.ONLY[n]))
+                self.command(who, kind, n if kind == SPELL else 0, aim // 2, 1 if ally else -1)
+            got = self.play(who, begin, self.drawn_for(aim % 2, hard, adds, pick)); drawn = lambda what: [k for rule, _, k in self.drawn if rule == what]      # noqa: E731
+            if best is None or len(got['sounds']) > len(best[0]['sounds']): best = got, drawn('adds'), next(iter(drawn('picks')), 0)
+        return {**self.told(), 'acts': [best[0]], 'troop': self.troop, 'adds': best[1], 'picks': best[2]}
+
+    def before(self, needs):
+        """What an action of the party's needs to be of some use: its members hurt, fallen, or under what it cures."""
+        others = self.members[1:]
+        for m in self.members: self.call(INFO + '5setHpE' + self.SHORT, m + self.STATUS, 300)
+        for m in others if needs == DEAD else (): self.call(INFO + '8setDeathEv', m + self.STATUS)
+        for m in others if needs and needs != DEAD else (): self.call('_ZN6status12StatusChange5setupE' + self.UNDER[1], m + self.UNDER[0], needs, 0)
 
     def turn(self, form):
-        """The change into `form`, recorded."""
-        event = self.e.core.scratch('viewer event', 0x40); self.e.core.mem_w(event, bytes(0x40)); over = []
+        """The change into `form`, recorded: one of its own actions, else the one before beaten, then what the engine makes of it (DQ IV: BattleExecEvent02)."""
+        self.ready()
+        if form in self.CHANGING: return {k: v for k, v in self.monsters_turns(self.monster()[2], {self.CHANGING[form]})[0].items() if k in ('frames', 'sounds')}
+        return self.short(self.play(self.members[0], self.beaten, self.drawn_for(), lambda: self.monster()[2] == form))
 
-        def step():
-            if self.change(event, form): over.append(True)
-            else: self.later(step)
-        self.later(step)
-        return self.record(lambda n: bool(over))
+    def leaves(self, begin, sizes):
+        """A boss beaten in the battle that `begin` leads to, until the game goes back to the map: recorded."""
+        self.sizes = {int(k): size for k, size in sizes.items()}; self.first = None; self.later(begin); self.begins(4 * STARTED); self.still(); self.ready()
+        return {**self.short(self.play(self.members[0], self.beaten, self.drawn_for(), lambda: self.e.state.part != ENGINE.PART_BATTLE)), **self.told()}
+
+    def beaten(self):
+        """The command of a blow that fells it."""
+        it = self.monster()[1]; self.healthy(it, 1); self.call(INFO + '10setDefenceE' + self.SHORT, it + self.STATUS, 0); self.command(self.members[0], BLOW, 0)
+
+    def short(self, got):
+        """Without the steps nothing happens at while a message waits."""
+        heard = dict.fromkeys(n for n, _ in got['sounds']); kept, still = [], 0
+        for n, f in enumerate(got['frames']):
+            still = still + 1 if f == self.plain and n not in heard else 0
+            if still <= AFTER: kept.append(n)
+        rank = {n: i for i, n in enumerate(kept)}
+        return {'frames': [got['frames'][n] for n in kept], 'sounds': [[rank[n], s] for n, s in got['sounds'] if n in rank]}
 
     # --- what shows ---
     def pieces(self):
@@ -281,7 +401,7 @@ class View:
                 if alpha < 1: continue
                 cell = self.cells.setdefault((texture, *first[i].tolist(), *(last[i] - first[i]).tolist()), len(self.cells))
                 row.append([cell, *(round(x) if abs(x - round(x)) < 0.004 else round(x, 3) for x in (*across[i].tolist(), *down[i].tolist())), *(round(x, 1) for x in start[i].tolist()), alpha])
-            drawn.append((queue, -depth, slot, row if slot not in self.who else [Drawn(self.who[slot], rest, row)]))
+            drawn.append((queue, round(-depth, 3), self.who.get(slot, slot), row if slot not in self.who else [Drawn(self.who[slot], rest, row)]))      # (those as far: always in the same order)
         self.under = [len(row) for queue, *_, row in drawn if queue < 3850]      # (those drawn before the 3D models of the effects: how many meshes)
         return [row for *_, row in sorted(drawn, key=lambda x: x[:3])], scenery
 
@@ -332,12 +452,13 @@ class View:
         """The answer's cells and solids."""
         return {'cells': [list(c) for c in self.cells], **({'solids': [s for *_, s in self.solids.values()]} if self.solids else {})}
 
-    def record(self, stop):
-        """The frames of what was just asked, until `stop`(how many) and nothing plays any more."""
+    def record(self, stop, pass_=False):
+        """The frames of what was just asked, until `stop`(how many) and nothing plays any more; pass_: the messages that wait for the player passed."""
         e, frames, sounds = self.e, [], []; self.who = self.slots()
-        for n in range(LONGEST):
-            e.step(0, 0)
-            sounds += [[n, v] for t, v in e.state.sounds if t == 35 and v > 0]; e.state.sounds = []
+        for n in range(LONGEST * (1 + pass_)):
+            k = ENGINE.A if pass_ and e.msg_visible and n % 10 == 0 else 0
+            e.step(k, k)
+            sounds += [[n, v] for t, v in e.state.sounds if t == 35 and v > 0 and 'assets/sound/SE%04d.akb' % v in e.core.fs.names]; e.state.sounds = []      # (one the game asks for and has not: silent)
             rows, scenery = self.pieces(); moves = [struct.unpack('<i', self.e.core.mem(self.monster(i)[0] + MONSTER_ANIM, 4))[0] if self.monster(i)[0] else 0 for i in range(len(self.troop))]
             fade = next(([round(float(x), 3) for x in f['col']] + [round(float(f['a']), 3)] for f in (e.state.fade, e.state.background_fade) if f['a'] > 0.004), None)
             solids = self.effect_models()
@@ -351,55 +472,22 @@ class View:
         flat = lambda row: [p for d in row for p in (([d.rest] if d.still else d.pieces) if isinstance(d, Drawn) else [d])]      # noqa: E731
         return {'frames': [[[p for row in rows for p in flat(row)], scenery, fade, *([more[0], sum(len(flat(row)) for row in rows[:more[1]])] if more else [])] for rows, _, scenery, fade, *more in frames], 'sounds': sounds}
 
-    def answer(self, monster, sizes, stances=None, changes=()):
-        """(the module's question)"""
+    def answer(self, monster, sizes, stances=None, changes=(), those=None, after=None):
+        """(the module's question; those: these actions alone, told after what the view `after` told)"""
         self.cells, self.solids, self.sizes = {}, {}, {int(n): size for n, size in sizes.items()}
-        acts, forms = [], []
+        if after: self.cells, self.solids, self.models = after.cells, after.solids, after.models
+        acts, forms, self.refused = [], [], []
 
         def shown(form):
             if self.monster()[2] == form: return
             self.later(lambda: self.become(form)); self.e.step(0, 0); self.e.state.sounds = []
-
-        def play(of):
-            shown(of); self.still()
-            for action, kind in self.actions(of):
-                hit = self.hit(of, action, kind) if action == self.ATTACK else 0
-                self.later(lambda: self.act(action, kind))
-                got = self.record(lambda n: n >= hit)
-                if hit: got['sounds'].append([hit, HIT_SOUND])
-                if len(got['frames']) > 2: acts.append({'of': of, 'action': action, **got})          # (else it shows nothing: a message alone)
-        for of in [monster] if stances is None else stances: play(of)
+        for of in [monster] if stances is None else stances:
+            if self.kept: savestates.apply(self.e, self.kept)
+            shown(of); self.still(); self.ready(); acts += self.monsters_turns(of, those)
         for was, form in changes:
-            shown(was); self.still(); music = self.e.state.music
-            forms.append({'to': form, **self.turn(form)})
-            if self.e.state.music not in (music, None): forms[-1]['music'] = self.e.state.music
+            if self.kept: savestates.apply(self.e, self.kept)
+            shown(was); self.still(); forms.append({'to': form, **self.turn(form)})
         return {**self.told(), 'acts': acts, 'changes': forms}
-
-    def answer_casts(self, casts, sizes):
-        """(the module's question on the party's actions)"""
-        self.cells, self.solids, self.sizes, acts, dummy = {}, {}, {int(n): size for n, size in sizes.items()}, [], self.monster()[2]; self.still()
-        for action, effect, move, sound, reach, times, hard in casts:
-            targets, frames, sounds = range(len(self.troop) if reach > 2 else reach), [], []
-            for _ in range(times):
-                hit = []
-                self.later(lambda: hit.append(self.cast(action, effect, targets, hard)))
-
-                def struck(n):
-                    """Once they are hit: each one's own move in its turn, its sound (AfterMessageTask)."""
-                    if hard and hit and n == hit[0] + HARD_AFTER: self.later(lambda: self.call('_ZN12SoundManager6playSeEi', HARD_SOUND))
-                    first = hit[0] + HARD * hard if hit else n + 1
-                    if n < first: return False
-                    turn, step = divmod(n - first, MOVED)
-                    if step == 0 and turn < (len(targets) if move else 1):
-                        self.later(lambda: (move and self.call(self.MOVE, self.monster(targets[turn])[0], 0, move), sound and self.call('_ZN12SoundManager6playSeEi', sound)))
-                    return n >= first + (MOVED * len(targets) if move else 1)
-                got = self.record(struck)
-                sounds += [[len(frames) + n, s] for n, s in got['sounds']]; frames += got['frames']
-            acts.append({'action': action, 'effect': effect, 'frames': frames, 'sounds': sounds})
-            if move and move != self.HURT:                    # (gone: there again)
-                for self.actor in targets: self.later(lambda: self.become(dummy)); self.e.step(0, 0); self.e.step(0, 0)
-                self.actor = 0; self.e.state.sounds = []
-        return {**self.told(), 'acts': acts, 'troop': self.troop}
 
     def answer_fight(self, i, sizes):
         """(the module's other question)"""
@@ -409,14 +497,16 @@ class View:
 
 class View5(View):
     """DQ V's: the same battle, its tables rows of files of its own (assets/leveldata: args::ExcelBinaryData)."""
-    key, FIRST, TURN_SOUND, DOWN, DRAWN = 'dq5', 1, 400, 1, 0.99
+    key, FIRST, DOWN, DRAWN = 'dq5', 1, 1, 0.99
     MONSTERS, DRAW, BECOME = '_ZN3btl18BattleMonsterDraw211m_singletonE', '_ZN3btl18BattleMonsterDraw2', ('7cleanupEi', '5setupEiib', '16setupBattleArrayEv')
     SIZE, GROUP, MONSTER = 0xcd0, 0xc90, 0x454
     CAMERA, EFFECTS, UNIT, UNITS = '_ZN3btl12BattleCamera', '_ZN3btl19BattleEffectManager', '_ZN3btl16BattleEffectUnit', (0x1730, 0x128)
-    USE, AIMED, MOVE = (0xb8, 0xcc), '', '_ZN3btl13BattleMonster14startAnimationEii'
+    ONLY, CHANGING = {}, {}
     ACTIONS, KINDS = 0xe, 0x22                               # (a monster's row: its six actions, their kinds)
-    START, SPOKEN = 0x2e, 0x1e                               # (an action's row: the sound it starts with, 1 and 2 two common ones; where it has a message of its own, none)
-    CRITICAL, PLACE = 367, (0x14, 0x87, 0x17, 3, 0x78)
+    ACTORS, TASKS, FIRST_STRIKE = ('_ZN3btl18BattleActorManager', True), ('_ZN3btl12taskManager_E', '_ZN4args17RandomTaskManager'), '14setFirstAttackENS_11FirstAttackE'
+    SELECT, CHOICE, TOLD = '25setActionSelectForMonsterENS0_9CallStartEb', (0x450, 0x4c), (0x4ac, 0x4b0, 0x4b4)
+    WORKS = '_ZN6status13ActionDefence4calcEN3dq55level11ActionParam7DEFENCEENS3_11DEFENCETYPEEi'
+    ACTOR, BAG, WORN, UNDER, ILLS = '_ZN3btl11BattleActor', 0xf0, 0x1c0, (0x1e8, 'N3dq55level11ActionParam10ACTIONTYPEEb'), (33, 20, 19)
 
     def table(self, name):
         """Its rows."""
@@ -425,59 +515,20 @@ class View5(View):
         return [d[20 + size * i:20 + size * (i + 1)] for i in range(count)]
 
     def start(self, *what):
-        self.monsters, self.rows, self.own_actions = self.table('monster'), self.table('monster_anim'), self.table('action')
+        self.monsters, self.rows = self.table('monster'), self.table('monster_anim')
         super().start(*what)
 
     def busy(self):
         return self.effects() or self.moves() or self.pieces()[1] != self.rest
-
-    def effect_row(self, effect):
-        c = self.e.core; param = '_ZN3%s5level11EffectParam' % self.key; u64 = lambda name: struct.unpack('<Q', c.mem(c.export(param + name), 8))[0]      # noqa: E731
-        return self.call('_ZN4args15ExcelBinaryData9getRecordEiPvPKcN2ar4File10LoadSwitchE', c.export(param + '7binary_E'), super().effect_row(effect) & 0xffffffff, u64('5addr_E'), u64('9filename_E'),
-                         struct.unpack('<I', c.mem(c.export(param + '11loadSwitch_E'), 4))[0])
-
-    def critical(self, effect):
-        c = self.e.core; blow, hard = self.effect_row(effect), self.effect_row(self.CRITICAL); at, kept, _, _, taken = self.PLACE; late = c.mem(blow + 6, 2)
-        c.mem_w(hard + 6, late); c.mem_w(hard + at, bytes([c.mem(hard + at, 1)[0] & kept | c.mem(blow + at, 1)[0] & taken]))
-        return struct.unpack('<H', late)[0]
-
-    def begins(self, action, param):
-        sound = struct.unpack_from('<H', self.own_actions[action], self.START)[0] if action else 2
-        if sound in (1, 2) or sound and not struct.unpack_from('<H', self.own_actions[action], self.SPOKEN)[0]: self.call('_ZN12SoundManager6playSeEi', {1: self.MAGIC, 2: self.BLOW}.get(sound, sound))
 
     # (MonsterAnim: + 0 its effect's scale, + 8 its sound, + 0xa its effect's delay, + 0xe its effect, + 0x15 its animation, + 0x16 the effect's wait: in 1/60 s)
     def row(self, monster, action, kind):
         n = self.call('_ZN3btl19getMonsterAnimIndexEttt', monster, action, kind) & 0xffffffff
         return self.rows[n] if 0 < n < len(self.rows) else None
 
-    def actions(self, monster):
-        r, out, seen = self.monsters[monster], [], set()
-        for a, k in ((struct.unpack_from('<H', r, self.ACTIONS + 2 * i)[0], r[self.KINDS + i]) for i in range(6)):
-            m = self.row(monster, a, k)
-            if m is None or (m[0x15] > LAST_ANIM and not m[0xe:0x10].strip(b'\0')) or (m[0x15], m[0xe:0x10], m[8:10]) in seen: continue
-            seen.add((m[0x15], m[0xe:0x10], m[8:10])); out.append((a, k))
-        return out
-
-    def hit(self, monster, action, kind):
-        r = self.row(monster, action, kind)
-        return (struct.unpack_from('<H', r, 0xa)[0] + r[0x16]) // 2 if r else 0
-
-    def act(self, action, kind):
-        """(in a step) BattleActorSound::playActionStartSound, BattleMonster::startAnimation, then BattleActorEffect::setEnemyEffect's steps."""
-        c = self.e.core; monster, status, number = self.monster(); a = self.own_actions[action]
-        sound = struct.unpack_from('<H', a, self.START)[0]
-        if sound in (1, 2) or sound and not struct.unpack_from('<H', a, self.SPOKEN)[0]: self.call('_ZN12SoundManager6playSeEi', {1: 306, 2: self.TURN_SOUND}.get(sound, sound))
-        self.call(self.MOVE, monster, action, kind)
-        r = self.row(number, action, kind); effect = struct.unpack_from('<H', r, 0xe)[0] if r else 0
-        if not effect: return
-        effects, p = c.export(self.EFFECTS + '11m_singletonE'), self.effect_row(effect); at, kept, of, by, taken = self.PLACE
-        c.mem_w(p, r[0:4]); c.mem_w(p + 6, r[0xa:0xc]); c.mem_w(p + at, bytes([c.mem(p + at, 1)[0] & kept | r[of] << by & taken]))
-        i = self.call(self.EFFECTS + '11setupEffectEi', effects, effect) & 0xffffffff
-        if i & 0x80000000: return
-        unit = effects + self.UNITS[0] + self.UNITS[1] * i
-        self.call(self.UNIT + '9setTargetEPN6status15CharacterStatusEi', unit, status, r[0x15])
-        self.call(self.UNIT + '11setWaitTimeEi', unit, r[0x16])
-
+    def six(self, monster):
+        r = self.monsters[monster]
+        return [(struct.unpack_from('<H', r, self.ACTIONS + 2 * i)[0], r[self.KINDS + i]) for i in range(6)]
 
     def turn(self, form):
         """Kon the Knight without his barrier (BattleExecEvent15: an effect on him, then another monster)."""
@@ -497,16 +548,24 @@ class View5(View):
 
 class View6(View5):
     key, ATTACK = 'dq6', 70
-    FORMS = {240: (274, 275, 300), 242: (275, 276, 301)}     # (assets/script/battle.bin, its commands 426: the look it changes from, to, its pictures)
+    FORMS = {240: (274, 275, 300, 72, 28), 242: (275, 276, 301, 73, 29)}      # (assets/script/battle.bin, its commands 426 and 452: the look it changes from, to, its pictures, the music then, the one after)
     MONSTERS, DRAW, BECOME = '_ZN3btl17BattleMonsterDraw11m_singletonE', '_ZN3btl17BattleMonsterDraw', ('7cleanupEib', '5setupEiib', '16setupBattleArrayEv', 1)
     SIZE, GROUP, MONSTER, UNITS = 0xe28, 0xdf8, 0x530, (0x1308, 0x128)
-    ACTIONS, KINDS, START, SPOKEN, PLACE, USE, CRITICAL = 0xc, 0x21, 0x3c, 0x28, (0x15, 0x0f, 0x18, 4, 0xf0), (0x168, 0x180), 383
+    ACTIONS, KINDS, STEP, BARE, PLAYS, WORKS = 0xc, 0x21, 170, 's', '4execEv', '_ZN6status13ActionDefence4calcEN3dq65level11ActionParam7DEFENCEENS3_11DEFENCETYPEEi'
+    FIRST_STRIKE, CHOOSE, CHOICE, TOLD, STATUS, SHORT, BAG, WORN, UNDER, ILLS = '14setFirstAttackEN3dq611FirstAttackE', '_ZN6status17HaveMonsterAction', (0x588, 0x20), (0x8, 0xc, 0x10), 0x70, 's', 0xd8, 0x208, (0x274, 'N3dq65level11ActionParam10ACTIONTYPEEb'), (38, 22, 21)
+
+    def command(self, who, kind, param, group=0, ally=-1):
+        super().command(who, kind, param, group)             # (its action too, then whom it is for)
+        action = {BLOW: self.ATTACK, SPELL: param}.get(kind) or self.call('_ZN6status7UseItem18getBattleUseActionEi', self.call('_ZNK6status12BaseHaveItem7getItemEi', who + self.STATUS + self.BAG, param) & 0xffff) & 0xffff
+        self.e.core.mem_w(who + 0x20, struct.pack('<iiQ', action, 0, self.members[max(ally, 0)])); self.call(self.CHOOSE + '14setActionIndexEi', who + self.CHOICE[0], action)
 
     def turn(self, form):
-        """Mortamor's, played by the game itself (script::CmdSetMetamorphoseAnim)."""
-        c = self.e.core; manager = c.export('_ZN3btl22BattleTransformManager11m_singletonE')
-        self.later(lambda: self.call('_ZN3btl22BattleTransformManager5startEiiii', manager, *self.FORMS[form][:2], form, self.FORMS[form][2]))
-        return self.record(lambda n: n > 1 and self.call('_ZN3btl22BattleTransformManager5isEndEv', manager) & 1)
+        """Mortamor beaten, then his change, played by the game itself as the next battle begins (script::CmdSetMetamorphoseAnim)."""
+        c = self.e.core; manager = c.export('_ZN3btl22BattleTransformManager11m_singletonE'); was, to, pictures, *musics = self.FORMS[form]
+        self.ready(); fall = self.play(self.members[0], self.beaten, self.drawn_for()); savestates.apply(self.e, self.kept); self.e.state.sounds = []
+        self.later(lambda: self.call('_ZN3btl22BattleTransformManager5startEiiii', manager, was, to, form, pictures))
+        got = self.record(lambda n: n > 1 and self.call('_ZN3btl22BattleTransformManager5isEndEv', manager) & 1); n = len(fall['frames'])
+        return {'frames': fall['frames'] + got['frames'], 'sounds': fall['sounds'] + [[n + k, s] for k, s in got['sounds']], 'musics': [[n, musics[0]], [n + len(got['frames']) - 1, musics[1]]]}
 
 
 OF = {v.key: v for v in (View, View5, View6)}

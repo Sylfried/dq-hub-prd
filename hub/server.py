@@ -344,8 +344,8 @@ class Api:
                         return self.workshop.change(args["game"], language, sources.PORT + key, {"text": text})["entry"]
                     return ports.set_label(args["game"], language, key, text)
                 game = "hub/ui" if source == "hub" else args["game"]
-                if game == "hub/ui" and language == "en-us":
-                    return library.set_ui_source_text(key, text)
+                if game == "hub/ui" and (language == "en-us" or key not in library.ui_texts("en-us")):
+                    return library.set_ui_source_text(key, text, language)
                 return self.workshop.change(game, language, key, {"text": text})["entry"]
         if name == "phone_backups":
             return phone.backups(**args)
@@ -390,7 +390,7 @@ class Api:
             return getattr(studio, {"studio_designs": "designs", "studio_load": "design_load", "studio_import": "import_picture", "studio_check": "check"}[name])(**args)
         if name in ("studio_title", "studio_title_design", "studio_text"):      # (DQ IV, V and VI: hub/titles.py)
             return getattr(titles, {"studio_title": "state", "studio_title_design": "drawing", "studio_text": "text"}[name])(**args)
-        if name in ("studio_title_save", "studio_title_draw"):
+        if name in ("studio_title_save", "studio_title_draw", "studio_title_step"):
             with self.lock:
                 return getattr(titles, name[13:])(**args)
         if name in ("studio_save", "studio_remove", "studio_export"):
@@ -456,7 +456,7 @@ def _boot():
         words = ""
     look = s.get("screen") if isinstance(s.get("screen"), dict) else {}      # (the colours the page showed last, its window's screen's: library.set_screen_look)
     style = "".join(f"{k}:{v};" for k, v in (("background", look.get("bg")), ("color", look.get("text")), ("font-family", look.get("font"))) if v)     # (a plain colour)
-    return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}">{_bands()}<div class="loading{"" if f else " first"}" role="status">{pic}<span>{html.escape(words.rstrip(".… "))}'
+    return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}">{_bands()}<div class="loading" role="status">{pic}<span>{html.escape(words.rstrip(".… "))}'
             f'<span class="dots" aria-hidden="true"></span></span>{"" if f else '<span class="bar"><i></i></span>'}</div></div>')
 
 

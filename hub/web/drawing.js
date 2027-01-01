@@ -72,9 +72,9 @@ function smSide(box) {
   const sw = (c) => `<button type="button" class="stsw${c.toLowerCase() === ST.color.toLowerCase() ? " on" : ""}" data-c="${c}" style="--c:${c}" title="${c}" aria-label="${c}"></button>`;
   const acts = it ? `<section class="stsec smacts"><button type="button" class="btn small" id="sm-merge">${esc(t("st.item.merge"))}</button><button type="button" class="btn small ghost" id="sm-remove">${esc(t("st.item.remove"))}</button></section>` : "";
   const words = text ? `<section class="stsec"><h2 class="lbl">${esc(t("st.text"))}</h2><textarea class="inp" id="sm-text" rows="2" maxlength="500" aria-label="${esc(t("st.text"))}">${esc(text.value)}</textarea><p class="small tilacks" id="sm-lacks" role="status"></p>
-      <label class="field"><span class="lbl">${esc(t("ti.font"))}</span><select class="sel" data-s="font">${["title", "message", "menu"].map((f) => `<option value="${f}"${S.font === f ? " selected" : ""}>${esc(t("ti.font." + f))}</option>`).join("")}</select></label>
+      <label class="field"><span class="lbl">${esc(t("ti.font"))}</span><select class="sel" data-s="font">${TI_FONTS.map((f) => `<option value="${f}"${S.font === f ? " selected" : ""}>${esc(t("ti.font." + f))}</option>`).join("")}</select></label>
       <label class="field"><span class="lbl">${esc(t("ti.size"))}</span><input type="range" data-s="size" min="6" max="90" step="0.5" value="${S.size}"></label>
-      <span class="tieffect">${colour("color")}</span><span class="tieffect">${colour("edge")}${width("edge_w", 8)}</span><span class="tieffect">${colour("glow")}${width("glow_w", 10)}</span></section>` : "";
+      <span class="tieffect">${colour("color")}${S.relief === undefined ? "" : `<label class="tirelief"><span class="small">${esc(t("ti.relief"))}</span>${width("relief", 100)}</label>`}</span>${["edge", "glow"].map((k) => `<span class="tieffect">${colour(k)}${S.relief === undefined ? "" : colour(k + "_mid")}${width(k + "_w", k === "edge" ? 8 : 10)}</span>`).join("")}</section>` : "";
   const draw = `${words}${acts}<section class="stsec"><h2 class="lbl">${esc(t("st.colors"))}</h2><div class="stcur"><span class="stsw big" style="--c:${ST.color}"></span><label class="btn small"><input type="color" id="st-color" value="${ST.color.slice(0, 7)}"><span>${esc(t("st.color.other"))}</span></label></div>
       <div class="stsws">${smColours().map(sw).join("")}</div></section>
     <section class="stsec"><h2 class="lbl">${esc(t("st.brush"))}</h2>${slide("size", 1, 120, " px")}${slide("soft", 0, 100, " %")}${slide("opacity", 1, 100, " %")}${ST.tool === "fill" ? slide("near", 0, 100, " %") : ""}
@@ -143,7 +143,7 @@ async function smWrite() {
 }
 function smWords(all) { ST.sideTab = "draw"; stSide(); const f = $("sm-text"); if (f) { f.focus(); if (all) f.select(); } }
 async function smNewText(p) {
-  const text = t("st.text"), style = { ...TI.data.looks.tap }, cv = await stWords(text, style), w = Math.round(cv.width * SM_UNIT), h = Math.round(cv.height * SM_UNIT);
+  const text = t("st.text"), style = { ...TI.data.looks[ST.part] }, cv = await stWords(text, style), w = Math.round(cv.width * SM_UNIT), h = Math.round(cv.height * SM_UNIT);
   stItem(cv, Math.round(p[0] - w / 2), Math.round(p[1] - h / 2), true, { value: text, style });
   Object.assign(smChosen(), { w, h });
   stDraw(); smWords(true);

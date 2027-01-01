@@ -55,6 +55,7 @@ LIST = (
     ("dragon_eyes", 10, ("owned_all", (201, 202))),
     ("slon", 15, ("beaten", 82)),
     ("ladja_1", 20, ("beaten", 87)),
+    ("past", 15, ("message", (23725,))),                      # (the gold orb exchanged with the child the hero was)
     ("dragon_orb", 15, ("owned", 205)),
     ("tintinnabulum", 10, ("owned", 191)),
     ("zenith_armour", 10, ("owned", 114)),
@@ -98,10 +99,12 @@ LIST = (
     ("treasure_b", 10, ("count", "treasures", 300)),
     ("treasure_a", 15, ("count", "treasures", 450)),
     ("treasure_s", 40, ("count", "treasures", TREASURES)),
+    ("medal_prizes", 20, ("owned_all", (97, 92, 25, 110, 17, 133))),
     ("collector", 60, ("count", "owned", len(ITEMS))),
     ("rich", 15, ("gold", 100000)),
     ("zoom_all", 20, ("event", "zoom_all")),
     ("recruits_20", 15, ("events", "kind.", 20)),
+    ("starkers", 30, ("message", (30104, 30114, 30120))),    # (Estark's son joins the party)
     ("recruits_all", 60, ("events", "kind.", KINDS)),
     ("big_book", 60, ("count", "bestiary", PAGES)),
     ("all_defeated", 80, ("count", "beaten_all", PAGES + len(BOSSES_OUTSIDE))),
@@ -149,4 +152,4 @@ SECTIONS = {"gold_orb": "story", "jackpot": "games", "first_victory": "battles",
             "no_zenith_sword": "feats", "hard_exp": "difficulty", "ch_no_purchases": "challenges", "rd_items": "randomizer"}
 POINTS = {a: p for a, p, _ in LIST}
 TOTAL = sum(POINTS.values())
-WATCHED = frozenset()
+WATCHED = frozenset(m for _a, _p, k in LIST if k[0] == "message" for m in k[1])     # (the messages the port notes)

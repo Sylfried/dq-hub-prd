@@ -201,7 +201,7 @@ def bands():
 def screen(words, look=LOOK):
     """Its window's screen while the hub starts or reloads (`words`: what it does), in `look`'s colours and font."""
     from html import escape
-    picture, words = slime() if words else "", words.rstrip(".… ")
+    picture, words = words and slime() or logo(), words.rstrip(".… ")      # (no slime made yet: the logo in its place)
     dots = '<span class="dots"></span>' if words else ""
     return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title><script>document.documentElement.style.setProperty("--dpr",devicePixelRatio);'
             'function step(what,part){const s=document.querySelector(".step"),b=s.firstChild;s.classList.toggle("on",!!what);s.lastChild.textContent=what;'
@@ -220,8 +220,7 @@ def screen(words, look=LOOK):
             '.band i{display:block;height:100%;background:repeat-x 0 0/auto 100%;animation:run calc(9s * var(--r)) linear infinite}'
             '.band.b i{animation-direction:reverse}@keyframes run{to{background-position-x:calc(-19vh * var(--r))}}'
             '@media (prefers-reduced-motion:reduce){.band i{animation:none}}'
-            f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div>{STEP}</div>' if picture else
-                                                                  f'{logo()}<div>{escape(words)}{dots}</div>{STEP}') + '</body></html>')
+            f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div>{STEP}</div>' if words else picture) + '</body></html>')
 
 
 def language(saved):

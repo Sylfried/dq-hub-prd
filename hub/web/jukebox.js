@@ -37,7 +37,8 @@ const JB_SAME = { "famicom/dq1": "nes/dq1" };
 // the jingles of DQ IV-VI (hub texts music.j.*), by what makes the engines play them (MenuSoundManager, cmn::CommonSoundManager setPlaySound)
 const JB_JINGLES = { "mobile/dq4": { 39: "save", 40: "church", 41: "inn", 43: "cursed", 44: "win1", 45: "win2", 46: "win3" }, "mobile/dq5": { 36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed" },
   "mobile/dq6": { 36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed" } };
-const jbTitle = (tr, k) => TEXTS[`${tr.id.startsWith("BGM") ? "music" : "sfx"}.${(JB_SAME[k] || k).replace("/", ".")}.${tr.n}`]
+const jbOwnKey = (tr, k) => `${tr.id.startsWith("BGM") ? "music" : "sfx"}.${(JB_SAME[k] || k).replace("/", ".")}.${tr.n}`;      // (the hub text of its own: written by the edit mode, app.js data-own, where it has none yet)
+const jbTitle = (tr, k) => TEXTS[jbOwnKey(tr, k)]
   || (tr.id.startsWith("BGM") && (JB_JINGLES[k] || {})[tr.n] ? t("music.j." + JB_JINGLES[k][tr.n]) : tr.title || "");
 const jbName = (tr, k) => jbTitle(tr, k) || t("jb.n." + tr.kind, { n: tr.n });
 const jbGame = (k) => JB.games.find((g) => g.key === (k || JB.key)) || {};
@@ -360,7 +361,7 @@ function jbRows(fresh) {
     const row = (x) => {
       const b = jbBonus(x), hand = jbByHand(x), name = esc(jbName(x, JB.key));
       if (!jbHeard(x)) return `<button type="button" class="jrow unheard${jbCame(x)}" data-v="${b}" title="${esc(t("bonus.unveil"))}"><span class="jn">${x.n}</span><span class="jname mystery">${GL_UNKNOWN}</span><span class="jeye">${glIcon(GL_EYE_ICON, 15)}</span></button>`;
-      return `<div class="jcell" data-v="${b}"><button type="button" class="jrow${hand ? " glmanual" : ""}${jbCame(x)}" data-id="${x.id}" data-v="${b}" title="${hand ? esc(t("jb.hide")) : name}"><span class="jn">${x.n}</span><span class="jname">${name}${newDot(jbNew(x))}</span><span class="jd">${
+      return `<div class="jcell" data-v="${b}"><button type="button" class="jrow${hand ? " glmanual" : ""}${jbCame(x)}" data-id="${x.id}" data-v="${b}" title="${hand ? esc(t("jb.hide")) : name}"><span class="jn">${x.n}</span><span class="jname" data-own="${jbOwnKey(x, JB.key)}">${name}${newDot(jbNew(x))}</span><span class="jd">${
         clock(x.loop ? x.loop[1] : x.seconds)}</span></button>${hand ? `<button type="button" class="btn icon ghost small jhide" data-b="${b}" title="${esc(t("bonus.hide"))}" aria-label="${esc(t("bonus.hide"))} : ${name}">${glIcon(GL_NOEYE_ICON, 15)}</button>` : ""}</div>`;
     };
     box.innerHTML = KINDS.map((k) => {
@@ -396,6 +397,7 @@ function jbShow() {
     if (!$(p + "-play")) continue;
     const mapOff = p === "jbm" && jbMapOff();                  // (the maps, none playing: the map's music to play)
     $(p + "-title").textContent = tr ? jbName(tr, JB.curKey) : mapOff ? glMapTrackName() : t("jb.pick");
+    if (tr) $(p + "-title").dataset.own = jbOwnKey(tr, JB.curKey); else delete $(p + "-title").dataset.own;
     if (p === "jbm") { $(p + "-sub").textContent = mapOff ? jbGame(GL.key).title || "" : sub; if (jbHeardOnly()) $(p + "-title").textContent = t("video.volume"); }
     const pp = $(p + "-play");
     pp.innerHTML = JB.wait ? JB_SPIN : JB.playing ? JB_ICON.pause : JB_ICON.play;

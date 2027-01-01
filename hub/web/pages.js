@@ -83,7 +83,7 @@ APP.views.settings = {
       const some = this.every ? THEMES : [...new Set(["defaut", s.theme, ...THEMES])].filter((id) => THEMES.includes(id)).slice(0, 6);
       m += card(t("set.appearance"), settingLine(t("mode"), "", seg("mode", [["clair", t("light")], ["sombre", t("dark")], ["systeme", t("look.mode.system")]], t("mode"))) +
         `<div class="themes" role="radiogroup" aria-label="${esc(t("th.group.windows"))}">` + some.map((id) => `<button type="button" role="radio" class="theme-card" aria-checked="${s.theme === id}" data-set="theme" data-value="${id}">
-          <span class="dq thprev"${attrs(lookOf(lookValues(s, id), id))} aria-hidden="true"><span class="panel thpanel"><span class="t">${esc(t("nav.library"))}</span><span class="cur">▶</span><span class="btn btn-a small">${esc(t("play"))}</span></span></span>
+          <span class="dq thprev"${attrs(lookOf(lookValues(s, id), id))} aria-hidden="true"><span class="panel thpanel"><span class="t">${esc(t("nav.home"))}</span><span class="cur">▶</span><span class="btn btn-a small">${esc(t("play"))}</span></span></span>
           <span class="strong">${esc(thName(id))}</span><span class="muted small">${esc(thDesc(id))}</span></button>`).join("") +
         `</div><div class="acts"><button type="button" class="btn small" id="th-every" aria-expanded="${!!this.every}">${esc(t(this.every ? "look.fewer" : "look.every", { n: THEMES.length }))}</button>
         <button type="button" class="btn small" id="th-own" aria-expanded="${!!this.own}">${esc(t("look.own"))}</button><button type="button" class="btn small ghost" id="look-reset">${esc(t("look.reset"))}</button></div>` + flag("follow_game", t("follow")));
@@ -91,9 +91,9 @@ APP.views.settings = {
       // the preview: a small hub with every part the look changes
       const preview = `<div class="dq lkpv" id="lkpv"${with_({})} aria-hidden="true">
         <div class="pvside"><span class="pvlogo"></span>
-          ${["nav.library", "nav.studio", "nav.translation", "nav.settings"].map((k, i) => `<span class="pvnav${i ? "" : " on"}">${esc(t(k))}</span>`).join("")}</div>
+          ${["nav.home", "nav.studio", "nav.translation", "nav.settings"].map((k, i) => `<span class="pvnav${i ? "" : " on"}">${esc(t(k))}</span>`).join("")}</div>
         <div class="pvmain">
-          <span class="t pvtitle">${esc(t("nav.library"))}</span>
+          <span class="t pvtitle">${esc(t("nav.home"))}</span>
           <div class="pvtabs"><span class="stab" aria-selected="true">${esc(t("play"))}</span><span class="stab">${esc(t("gl.achievements"))}</span><span class="stab">${esc(t("gl.items"))}</span></div>
           <div class="panel pvwin">
             <span class="t pvwt">Dragon Quest</span>

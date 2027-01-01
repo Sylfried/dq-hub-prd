@@ -157,7 +157,7 @@ NAMED = re.compile(r"\{([a-z_]+(?:\.\w+)+)\|([^{}]*)\}")     # (a game's thing i
 
 
 def _port(key):
-    return progress._json(progress.port_file(key)) or {}
+    return progress.port_data(key)
 
 
 # (An achievement's text with a name of the game, in the hub's language; the port's copy, in the language the game was played in, only where the name
@@ -232,7 +232,7 @@ def _earned(a, unlocked, official):
 def sp():
     """The SP (success points): the points of the achievements unlocked, every game's together. -> {earned, total, games: [{key, earned, total, done, count: its achievements unlocked, all of them}]}"""
     games = []
-    for key in MODULES:
+    for key in (k for k in MODULES if k != progress.JAPANESE):      # (one game on two machines: once)
         a, data, official = achievements(key), _port(key), _part(progress._hub(*key.split("/")), "official")
         unlocked = [n for n in (data.get("achievements") if isinstance(data.get("achievements"), dict) else {}) if n in a.POINTS]
         games.append({"key": key, "earned": _earned(a, unlocked, official), "total": a.TOTAL, "done": len(a.LIST) if "achievements" in official else len(unlocked), "count": len(a.LIST)})
@@ -313,10 +313,14 @@ def journal(platform, game, adventure=None):
     return {"adventure": ident, "steps": out, "next": upcoming}
 
 
-def furthest(platform, game):
+def furthest(platform, game, alone=False):
     """How far the adventure that went the furthest is in the journal: [its steps done, all of them], or None without a journal."""
     key = f"{platform}/{game}"
-    ids = progress.adventures(platform, game) if key in JOURNALS else ()
+    if key not in JOURNALS:
+        return None
+    if key in progress.TWIN and not alone:
+        return max(filter(None, (furthest(*k.split("/"), True) for k in (key, progress.TWIN[key]))), default=None)
+    ids = progress.adventures(platform, game)
     return max(([sum(s["done"] for s in j["steps"]), len(j["steps"])] for j in (journal(platform, game, i) for i in (None, *ids)) if j), default=None)
 
 
@@ -387,10 +391,11 @@ def reset(platform, game):
     the hub keeps (viewed, the quizzes' scores, what was unlocked for good)."""
     if f"{platform}/{game}" not in MODULES:
         raise LookupError(game)
-    path = progress.port_file(f"{platform}/{game}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"format": 1, "reset": round(time.time(), 3)}), "utf-8")
-    os.replace(temporary, path)
+    key = f"{platform}/{game}"
+    for path in (progress.port_file(k) for k in (key, progress.TWIN.get(key)) if k):      # (both machines')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"format": 1, "reset": round(time.time(), 3)}), "utf-8")
+        os.replace(temporary, path)
     progress._hub_write(platform, game, {})
     return state(platform, game)

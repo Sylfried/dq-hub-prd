@@ -60,7 +60,7 @@ $w = [Windows.Markup.XamlReader]::Parse(@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="DQ HUB" Width="1440" Height="900" WindowState="Maximized"
         Background="#EAEFF8" Foreground="#121722" FontFamily="Segoe UI" FontSize="14" Cursor="AppStarting">
   <Grid>
-    <StackPanel VerticalAlignment="Center">
+    <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Right">
       <Image Width="176" Height="176" Margin="0,-13" RenderOptions.BitmapScalingMode="HighQuality"/>
       <TextBlock FontSize="20" FontWeight="SemiBold" Margin="0,14.7" HorizontalAlignment="Center"/>
       <ProgressBar Width="240" Height="4" IsIndeterminate="True" BorderThickness="0" Foreground="#8A6200" Background="#CACED7"/>
@@ -72,6 +72,7 @@ $w = [Windows.Markup.XamlReader]::Parse(@'
 '@)
 $panel, $shortcuts = @($w.Content.Children)
 $logo, $words, $bar, $step = @($panel.Children)
+$w.Add_SizeChanged({ $panel.Margin = "0,0,$([int]($w.ActualWidth * .04)),$([int]($w.ActualHeight * .05))" })      # (at the bottom right, as hub/__main__.py's .ld)
 $w.Icon, $logo.Source, $words.Text, $shortcuts.Content = "$root\hub\web\icon.ico", "$root\hub\web\icon.png", (Say 'loading'), (Say 'shortcuts')
 
 $timer = New-Object Windows.Threading.DispatcherTimer

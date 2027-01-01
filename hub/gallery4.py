@@ -50,8 +50,9 @@ FEET = {DQ4: (128, 114), "mobile/dq5": (128, 117), "mobile/dq6": (128, 117)}    
 DQ4_LANDS = {1: "pl", 2: "pl", 3: "sd", 4: "wd", 5: "mt", 7: "pl", 8: "se", 9: "se", 10: "po"}
 # the bosses whose later forms come by the game's own change of form (Psaro, Aamon, Kon the Knight, Nimzo, Murdaw, Mortamor): {the first: the numbers after it, one after the
 # other}; the others' are stances of the same monster (Foo Yung's, Chow Mein's: an action of their own swaps them, the same stats and look, other moves)
-CHANGES = {DQ4: {174: range(205, 211), 304: range(305, 310)}, "mobile/dq5": {17: (35,), 231: range(232, 235)}, "mobile/dq6": {210: (211,), 238: range(239, 244)}}
+CHANGES = {DQ4: {174: range(205, 211), 304: range(305, 310), 28: (212,), 137: (213,), 113: (214,)}, "mobile/dq5": {17: (35,), 231: range(232, 235)}, "mobile/dq6": {210: (211,), 238: range(239, 244)}}
 PLAYED = {"mobile/dq5": {35}, "mobile/dq6": {240, 242}}         # (those DQ V's and VI's battles play; the others: a scene of the story between two battles)
+TOLD = {"mobile/dq5": {232: ("dnboss", 320, 0)}}             # (that scene, played too: its map, the step of the story, the switch of its map that begins it; Nimzo's)
 LIVES = {"mobile/dq5": {233: 232, 234: 232}}                 # (the same form with its HP again: Nimzo's second falls three times, BattleActorManager::execEndOfTurn)
 # their order: the game's book's (param::BookData: a page 8 bytes, its monster the first u16; the monsters, then
 # the bosses), those it lacks after another (Attila the Two to Knight Samson after Master Kung...); the mimic's copies of the party:
@@ -70,7 +71,7 @@ TIMES = {DQ4: {1: "n", 2: "d", 3: "e", 4: "n"}, "mobile/dq5": {1: "d", 2: "d", 3
 FRONTS = {"btltd1": {"at": (0, 0.635, -5.948), "down": 22}}
 AIR = 64                                                      # how high the monsters that fly stand, lined up apart from the others (DQ V, BattleMonsterDraw2::setAirMonsterHeight; DQ VI has none)
 # the music of a battle where its row (+ 0) says none; that of a boss's last form, from the form it begins at (SoundManager::lastBossPlay; DQ VI: assets/script/battle.bin, its commands 452)
-MUSICS = {DQ4: {0: 30, 210: 33, 306: 33}, "mobile/dq5": {0: 10}, "mobile/dq6": {0: 26, 242: 29}}
+MUSICS = {DQ4: {0: 30, 210: 33, 306: 33}, "mobile/dq5": {0: 10}, "mobile/dq6": {0: 26, 240: 28, 242: 29}}
 DQ4_STATS = ("gold", "exp", "mp", "hp", "atk", "def", "agi")
 DQ4_DROP, DQ4_DROP_RATE, DQ4_RATES = 0x10, 0x1F, (1, 8, 16, 32, 64, 128, 256, 4096)       # (its row: the item it may drop, its chance, one in these, none above; MonsterStatus::getDropItem)
 # its Maps (hub/maps4.py; the port's own 3D maps, its cache): each named by its place as the game's saves name it
@@ -434,14 +435,14 @@ def _dq4_scene(key, c, k, sharp=False):
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
 TAKES, SCENES = "take3", ("scene4", "scene6s")               # (what a container shows, a scenery as large as the game's own, a small one: their files' names)
-DQ4_KEPT = {"monsters": 9, "sold": 2, "found": 1, "games": 3, "groups": 5, "holds": 2}
+DQ4_KEPT = {"monsters": 10, "sold": 2, "found": 1, "given": 1, "games": 3, "groups": 7, "holds": 2}
 
 
 def tidy():
     """What an older version of the hub kept and nothing reads any more (drawn or recorded otherwise since: another number in its name), deleted."""
-    now, cache = (TAKES, *SCENES, f"view{VIEWS}"), sources.DATA / "cache"
+    now, cache = (TAKES, *SCENES, f"view{VIEWS}", SHEETS), sources.DATA / "cache"
     for f in (cache / "gallery").glob("mobile-*/*"):
-        if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view)\d", f.name) and f.name.split("-")[0] not in now:
+        if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view|sheet)\d|res-h\d", f.name) and f.name.split("-")[0] not in now:
             f.unlink()
     for f in (*(cache / "gallery").glob("slime-*.png"), *(cache / "gallery").glob("slime2-*.png"), cache / "hub-battles.json"):
         f.unlink(missing_ok=True)
@@ -571,7 +572,7 @@ def _dq4_monsters(key, apk, libs):
 
 # --- what a monster does in its battle, as the game's own engine plays it (the port's core/battle_view.py, in the process of hub/maps4.py): its actions, a boss's changes of
 # form, a monster's of a fight of the story among those it is met with, each recorded once, kept (VIEWS: raised when what is recorded changes) ---
-VIEWS = 5
+VIEWS = 6
 
 
 def _action_row(key, n):
@@ -597,24 +598,35 @@ def dq4_view(key, n, to=None, fight=None):
     if f.is_file():
         return f.read_bytes()
     known = {m["n"]: m for m in _dq4_read(key)[0]}
-    line = next((z["line"] for z in _dq4_kept(key, "groups", _dq456_files(key), lambda: None)["zones"] if z["id"] == f"b{fight}"), []) if fight is not None else None
+    fights = [z for z in _dq4_kept(key, "groups", _dq456_files(key), lambda: None)["zones"] if "line" in z] if fight is not None or to else []
+    line = next((z["line"] for z in fights if z["id"] == f"b{fight}"), []) if fight is not None else None
     if n >= len(line) if line is not None else n not in known or to is not None and to not in known:
         return None
-    if to is not None and to not in PLAYED.get(key, known):
+    told = TOLD.get(key, {}).get(to)
+    if to is not None and not told and to not in PLAYED.get(key, known):
         return zlib.compress(b"null")
-    sizes = _view_sizes(key)
-    got = maps4.ENGINES[key].ask({"view": n, "fight": fight, "sizes": sizes} if line else {"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "sizes": sizes})
+    if told:
+        got = maps4.ENGINES[key].ask({"between": told, "sizes": _view_sizes(key)})
+        return got and _keep_view(f, {**got, "scene": {"map": told[0], **got["scene"], "moment": {**maps4.moment(got["scene"]["moment"]), "exits": {}}}})
+    chain = next(({c, *later} for c, later in CHANGES[key].items() if to in later), ())
+    row, sizes = next((z["row"] for z in fights if len(z["line"]) == 1 and z["line"][0] in chain), None), _view_sizes(key)      # (a boss's change: in its own fight)
+    got = maps4.ENGINES[key].ask({"view": n, "fight": fight, "sizes": sizes} if line else {"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "row": row, "sizes": sizes})
     return got and _keep_view(f, got if line else {**{k: got[k] for k in ("cells", "solids") if k in got}, **(got["changes"][0] if to else {"acts": got["acts"]})})
 
 
-def dq4_cast(key, what):
-    """What an action of the party's ("s<it>") or a weapon ("w<item>") does to the dummy (hub/allies.py cast), as dq4_view gives a monster's; None: nothing shows, or no engine."""
+def dq4_cast(key, name):
+    """What an action of the party's ("s<it>"), a weapon ("w<item>", "c<item>": a critical hit) or an item used ("u<item>") does, as dq4_view gives a monster's, with what may come with it: "-<which of
+    the dummies it is aimed at>", then "-a<the additions that come, a bit each>" or "-p<which of its outcomes>" (adds: how many each is drawn among: it comes once in so many; picks: how many outcomes,
+    each as often). None: no engine."""
     from . import allies, maps4
-    f = view_file(key, what)
+    what, aim, how, which = re.fullmatch(r"([swcu]\d+)(?:-([0-3]))?(?:-([ap])(\d+))?", name).groups()
+    reach = allies.reach(key, what)
+    aim = {1: int(aim or 0), 2: int(aim or 0) // 2 * 2}.get(reach, 0)
+    f = view_file(key, f"{what}-{aim}" + (f"-{how}{which}" if how else ""))
     if f.is_file():
         return f.read_bytes()
-    cast = allies.cast(key, what)
-    got = cast and maps4.ENGINES[key].ask({"view": allies.dummy(key), "casts": [cast], "sizes": _view_sizes(key)})
+    more = {"adds" if how == "a" else "pick": int(which)} if how else {}
+    got = maps4.ENGINES[key].ask({"view": allies.dummy(key), "party": {**allies.turn(key, what, aim), **more}, "sizes": _view_sizes(key)})
     return got and _keep_view(f, got)
 
 
@@ -818,7 +830,7 @@ def _dq4_phases(key, models):
             models.remove(b)
             by[b["n"]] = life or a
             continue
-        if a and a["name"] and b["name"] == a["name"] and b["boss"]:
+        if a and a["name"] and b["name"] == a["name"] and (b["boss"] or b["n"] in CHANGES[key].get(a.get("of", a["n"]), ())):
             b["phase"], b["of"] = a.get("phase", 1) + 1, a.get("of", a["n"])
         b["of"] = looks.get(b["n"], b.get("of"))
         if b["of"] is None or b["of"] not in by:
@@ -878,12 +890,13 @@ def _dq4_models(key, lang):
     maps = maps4.listing(key, lang)
     sold = _dq4_kept(key, "sold", _dq456_files(key), lambda: maps4.sold(key)) if maps else {}
     found = _dq4_kept(key, "found", _dq456_files(key), lambda: maps4.found(key)) if maps else {}
+    given = _dq4_kept(key, "given", _dq456_files(key), lambda: maps4.given(key)) if maps else {}
 
     def item(i):                                             # (an important item: the hub's words too, by its name's gender)
         name = f"b1000000#{i['n'] - 1}"
         out = {k: v for k, v in i.items() if k not in ("about", "said")}
         out.update(name=up(items_.get(name)) and up(items_[name]) + (" " + "✨" * i["stars"] if "stars" in i else ""), price=[shops[i["n"]]] * 2 if i["n"] in shops else None, desc=_dq4_words(texts.get(i["about"])),
-                   said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], found=found.get(i["n"], []),
+                   said=[w for w in (_dq4_words(texts.get(k)) for k in i["said"]) if w], found=found.get(i["n"], []), given=given.get(i["n"], []),
                    fx=[told(f) for f in i["fx"]])
         if i["kind"] == "key":
             out["use"] = "moment.f" if re.match("@0F", texts.get(name) or "") else "moment"
@@ -899,6 +912,14 @@ def _dq4_models(key, lang):
                       "scenes": {n: {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "times": times, **({"front": FRONTS[n]} if n in FRONTS else {})} for n, times in scenes.items()}},
            "models": _dq4_phases(key, [{**m, "name": up(names.get(m["key"])), "scenes": [x for x in m["scenes"] if x["id"] in scenes],
                                         "battle": next((x["id"] for x in m["scenes"] if x["id"] in scenes), None)} for m in items])}
+    if maps:                                                 # (the bosses in the order they are met)
+        met, models = {}, out["models"]
+        for i, z in enumerate(out["groups"]["zones"]):
+            for n in z.get("line", ()):
+                met.setdefault(n, i)
+        at = [i for i, m in enumerate(models) if m["boss"] and m["kind"] == "monsters" and m["n"] in met]
+        for i, m in zip(at, sorted((models[i] for i in at), key=lambda m: met[m["n"]])):
+            models[i] = m
     return out
 
 
@@ -931,23 +952,35 @@ def sheets(key):
         return None
 
 
+# the characters' sheets (HERO: their names; SHEETS: what they are kept under, its number raised when they are drawn otherwise), those with soft edges of their own (a cloud)
+HERO, SHEETS, SOFT = r"h\d+", "sheet1", {"mobile/dq5": ("h307",)}
+
+
+def _body(im):
+    """A character's sheet without what its files have around it: a faint halo of another colour; its body, slightly seen through, whole: as the port draws it (ports/dq456/world/hd.py clean_sheet)."""
+    import numpy as np
+    from PIL import Image
+    from ports.dq456.world import hd
+    return Image.fromarray(hd.clean_sheet(np.asarray(im))[0])
+
+
 def _dq4_picture_res(key, name):
     """A texture of a game as PNG bytes (drawn once, kept in data/cache/gallery), None if the game has none of that name."""
     import io
-    file = lambda n: _kept_folder(key) / f"res-{n}.png"        # noqa: E731
+    file = lambda n: _kept_folder(key) / f"{SHEETS if re.fullmatch(HERO, n) else 'res'}-{n}.png"      # noqa: E731
     if file(name).is_file():
         return file(name).read_bytes()
-    sheet = re.fullmatch(r"h\d+", name)
+    sheet = re.fullmatch(HERO, name)
     if sheet and int(name[1:]) not in (sheets(key) or [int(name[1:])]):
         return None
     with _DQ4_TEXTURES:
         textures = _dq4_textures(key)
         if name not in textures and not sheet:
             return None
-        names = [n for n in textures if re.fullmatch(r"h\d+", n)] if sheet else [name]      # (a character's sheet: all of them at once, a map asks for many)
+        names = [n for n in textures if re.fullmatch(HERO, n)] if sheet else [name]      # (a character's sheet: all of them at once, a map asks for many)
         for n in names:
             if not file(n).is_file():
-                buf = io.BytesIO(); textures[n].read().image.convert("RGBA").save(buf, "PNG", compress_level=1)
+                buf = io.BytesIO(); im = textures[n].read().image.convert("RGBA"); (_body(im) if sheet and n not in SOFT.get(key, ()) else im).save(buf, "PNG", compress_level=1)
                 file(n).parent.mkdir(parents=True, exist_ok=True); file(n).write_bytes(buf.getvalue())
         if sheet:
             (_kept_folder(key) / "sheets.json").write_text(json.dumps(sorted(int(n[1:]) for n in names)))

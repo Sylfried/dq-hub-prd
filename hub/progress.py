@@ -33,6 +33,8 @@ GAMES = ("nes/dq1", "famicom/dq1")
 DQ456_PROGRESS = ("mobile/dq4", "mobile/dq5", "mobile/dq6")     # the games the dq456 port notes what was seen of (its core/progress.py)
 DQ456_TIMED = DQ456_PROGRESS                                  # those it times (its core/speedrun.py GAMES)
 JAPANESE = "famicom/dq1"
+# One game on two machines, each with its own saves: Dragon Warrior (NES) and Dragon Quest (Famicom). What is known, done or shown in one is in the other (app.js TWIN); what the hub keeps of them is in the first's file
+TWIN = {"famicom/dq1": "nes/dq1", "nes/dq1": "famicom/dq1"}
 DOORS_JP, TREASURES_JP, NAME_JP = 0x1A, 0x2A, 0xB5     # (Dragon Quest: ports/dw/versions.py DOORS_AND_CHESTS_JP; its hero's 4 letters)
 WORLD = 120                                 # the overworld: 120 x 120 squares (one bit each, row by row)
 DISCOVERED = 5                              # (as the port: the overworld discovered 5 blocks around where the hero walked)
@@ -62,6 +64,16 @@ ENTERED = (("player", 0x03, (SWAMP_CAVE,)), ("mods", 0x04, (CHARLOCK,)), ("story
 def port_file(key):
     """The port's file of what was seen of a game."""
     return SAVES / key / "progress.json"
+
+
+def port_data(key):
+    """What the port noted of a game, both machines' together (ports/dw/achievements.py together), or {}."""
+    data = _json(port_file(key)) or {}
+    other = _json(port_file(TWIN[key])) if key in TWIN else None
+    if not other:
+        return data
+    from . import bonus
+    return bonus.achievements(key).together(data, other)
 
 
 def _rom_name(key):
@@ -203,12 +215,14 @@ def _states(key):
     return out
 
 
-def stamp(platform, game):
+def stamp(platform, game, alone=False):
     """A mark of the port's files of a game: what it notes, its battery save, its adventures' logs, savestates and rules (another
     mark: something was played or saved; the hub follows it at once). None for a game nothing notes."""
     key, dq456 = f"{platform}/{game}", f"{platform}/{game}" in DQ456_PROGRESS
     if key not in GAMES and not dq456:
         return None
+    if key in TWIN and not alone:
+        return "".join(stamp(*k.split("/"), alone=True) for k in (key, TWIN[key]))
     name, marks = None if dq456 else _rom_name(key), []
     logs = [f for _, _, f in _dq456_logs(game)] if dq456 else [battery_file(key, mode) for mode in MODES] if name else []
     for path in [port_file(key)] + logs:
@@ -230,11 +244,23 @@ def stamp(platform, game):
     return hashlib.md5(repr(marks).encode()).hexdigest()
 
 
-def seen(platform, game):
+def _both(a, b):
+    """What was seen on either machine (seen)."""
+    known = lambda x, y: sorted({*map(_still, x), *map(_still, y)}, key=lambda v: (isinstance(v, str), v))      # noqa: E731
+    worlds = [base64.b64decode(x["world"]) or bytes(WORLD * WORLD // 8) for x in (a, b)]
+    world = bytes(x | y for x, y in zip(*worlds))
+    return {**{k: [list(v) if isinstance(v, tuple) else v for v in known(a[k], b[k])] for k in a if isinstance(a[k], list)}, "world": base64.b64encode(world).decode() if any(world) else "",
+            "members": {n: max(a["members"].get(n, 0), b["members"].get(n, 0)) for n in {**a["members"], **b["members"]}}}
+
+
+_still = lambda v: tuple(v) if isinstance(v, list) else v      # noqa: E731
+
+
+def seen(platform, game, alone=False):
     """{enemies, maps, musics, sounds: [numbers of the game], members: {who joined the party (hub/allies.py): the highest level reached}, skills: [the actions learnt], jobs: [the vocations mastered, 0: someone has one] (DQ IV-VI), chests, doors: [[map, x, y]] opened, story: [the triggers ever
     made, whichever adventure, deleted or not], world: base64 of the overworld's squares discovered (a bit each) or "",
     achievements: [unlocked]}: what the port noted, and what the saves show. None for a game nothing
-    notes."""
+    notes. A game on two machines (TWIN): what was seen on either (alone: on this one)."""
     key = f"{platform}/{game}"
     if key in DQ456_PROGRESS:                                    # (DQ IV-VI: the dq456 port's progress.json; their maps by name, their sounds by their own numbers)
         from . import allies
@@ -258,6 +284,8 @@ def seen(platform, game):
                 "members": members, "skills": sorted(number(("spell", "skill"))), "jobs": sorted(number(("job",)) | ({0} if "vocation" in facts.get("events", ()) else set()))}
     if key not in GAMES:
         return None                                              # (nothing noted of it: all of it open)
+    if not alone:
+        return _both(seen(platform, game, True), seen(*TWIN[key].split("/"), True))
     data = _json(port_file(key)) or {}
     numbers = lambda k: {n for n in data.get(k, ()) if isinstance(n, int)}
     enemies, maps, musics, sounds = numbers("enemies"), numbers("maps"), numbers("musics"), numbers("sounds")
@@ -667,11 +695,19 @@ VIEWED_KINDS = ("enemies", "musics", "sounds", "achievements")
 
 
 def _hub_file(platform, game):
+    platform = "nes" if f"{platform}/{game}" == JAPANESE else platform      # (the two machines' together)
     return sources.DATA / "progress" / f"{platform}.{game}.json"
 
 
 def _hub(platform, game):
     data = _json(_hub_file(platform, game)) or {}
+    old = f"{platform}/{game}" in TWIN and _json(sources.DATA / "progress" / f"{JAPANESE.replace('/', '.')}.json")      # (kept apart before 0.14.0: put with the other one's, then gone at the first write)
+    if old:
+        part = lambda x, k: x.get(k) if isinstance(x.get(k), dict) else {}      # noqa: E731
+        rows = lambda x, k: x.get(k) if isinstance(x.get(k), list) else []      # noqa: E731
+        both = lambda k, join: {n: join(part(data, k), part(old, k), n) for n in {**part(old, k), **part(data, k)}}      # noqa: E731
+        data = {**old, **data, "viewed": both("viewed", lambda a, b, n: rows(a, n) + rows(b, n)), "quiz_scores": both("quiz_scores", lambda a, b, n: sorted((x for x in rows(a, n) + rows(b, n) if isinstance(x, list) and x), key=lambda x: -x[0])),
+                "official": {**part(old, "official"), **part(data, "official")}}
     viewed = data.get("viewed") if isinstance(data.get("viewed"), dict) else {}
     data["viewed"] = {k: sorted({n for n in viewed.get(k, ()) if isinstance(n, (int, str))}, key=str) for k in VIEWED_KINDS}
     return data
@@ -684,6 +720,8 @@ def _hub_write(platform, game, data):
     temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
     import os
     os.replace(temporary, path)
+    if f"{platform}/{game}" in TWIN:
+        (sources.DATA / "progress" / f"{JAPANESE.replace('/', '.')}.json").unlink(missing_ok=True)
 
 
 def viewed(platform, game):

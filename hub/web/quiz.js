@@ -77,7 +77,7 @@ function glQuizPool(type) {
 }
 // what is known of the party that can be asked: [what, who or what it is about...]
 function glQuizFacts() {
-  const who = (GL.data.allies || []).filter(alKnown), can = skAll().filter((s) => s.sort !== "arm" && skKnown(s)), worn = GL.data.wearers ? GL.data.items.filter((i) => (i.wear || []).length && glItemKnown(i)) : [];
+  const who = (GL.data.allies || []).filter(alKnown), can = skAll().filter((s) => s.by && skKnown(s)), worn = GL.data.wearers ? GL.data.items.filter((i) => (i.wear || []).length && glItemKnown(i)) : [];
   return [...who.flatMap((a) => alLearns(a).filter(([level]) => level > a.first && level <= alTop(a)).map(([level, s]) => ["learn", a, s, level])),
     ...(who.length > 3 ? can.filter((s) => s.by.length).map((s) => ["who", s]) : []), ...can.filter((s) => s.mp && s.mp < 255).map((s) => ["cost", s]), ...can.filter((s) => s.jobs.length).map((s) => ["teach", s]),
     ...(who.length > 3 ? worn.map((i) => ["wear", i]) : []), ...(worn.length > 20 ? who.map((a) => ["wears", a]) : []), ...alJobs().filter((j) => j.asks.length && !j.any && alJobKnown(j)).map((j) => ["job", j])];
@@ -312,13 +312,13 @@ function glQuizHome(box, last) {
   let S = GL.quizAt && GL.quizAt.key === GL.key ? GL.quizAt : (GL.quizAt = plain(types[0]));
   const scores = (type) => ((GL.bonus && GL.bonus.quiz_scores) || {})[type] || [], name = (type) => esc(t("gl.quiz." + type));
   const under = (type) => esc(scores(type).length ? t("gl.quiz.best.one", { n: scores(type)[0][0] }) : t("gl.quiz.best.never"));
-  const result = last && last.over ? `<section class="panel glqresult"><b>${esc(t("gl.quiz.result", { good: last.good, n: last.qs.length, points: last.gained }))}</b>${
+  const result = last && last.over ? `<section class="glqresult"><b>${esc(t("gl.quiz.result", { good: last.good, n: last.qs.length, points: last.gained }))}</b>${
     last.good === last.qs.length ? `<span>${esc(t("gl.quiz.perfect", { times: glTimes(GL_QUIZ_PERFECT) }))}</span>` : ""}</section>` : "";
   box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
-  box.innerHTML = `<div class="glq"><div class="glqts" role="radiogroup" aria-label="${esc(t("gl.quiz"))}">${types.map((type) => `<button type="button" role="radio" class="panel glqt" data-type="${type}"><span class="gsicon" aria-hidden="true">${glIcon(GL_QUIZ_ICONS[type], 20)}</span><span><b>${name(type)}</b><span class="muted small">${under(type)}</span></span></button>`).join("")}</div>
-    <div class="glqmain">${result}<section class="panel glqcard"></section></div>
-    <div class="glqside"><section class="panel glqbest"></section><section class="panel glqrules"><h3 aria-level="2">${esc(t("gl.quiz.rules.t"))}</h3><p>${esc(t("gl.quiz.rules", { gain: GL_QUIZ_GAIN, two: glTimes(GL_QUIZ_CHOICES[2]), six: glTimes(GL_QUIZ_CHOICES[6]), nine: glTimes(GL_QUIZ_CHOICES[9]), times: glTimes(GL_QUIZ_PERFECT) }))}</p>
-      <p>${esc(t("gl.quiz.rules.level", { normal: glTimes(GL_QUIZ_LEVELS[2]), hard: glTimes(GL_QUIZ_LEVELS[3]) }))}</p><p>${esc(t("gl.quiz.rules.timer", { slow: glTimes(glQuizTimed(GL_QUIZ_TIMER[1])), fast: glTimes(glQuizTimed(GL_QUIZ_TIMER[0])), min: GL_QUIZ_TIMER[0], max: GL_QUIZ_TIMER[1] }))}</p></section></div></div>`;
+  box.innerHTML = `<div class="panel glq"><div class="glqmain">${result}<section class="glqcard"></section></div>
+    <div class="glqside"><section class="glqbest"></section><section class="glqrules"><h3 aria-level="2">${esc(t("gl.quiz.rules.t"))}</h3><p>${esc(t("gl.quiz.rules", { gain: GL_QUIZ_GAIN, two: glTimes(GL_QUIZ_CHOICES[2]), six: glTimes(GL_QUIZ_CHOICES[6]), nine: glTimes(GL_QUIZ_CHOICES[9]), times: glTimes(GL_QUIZ_PERFECT) }))}</p>
+      <p>${esc(t("gl.quiz.rules.level", { normal: glTimes(GL_QUIZ_LEVELS[2]), hard: glTimes(GL_QUIZ_LEVELS[3]) }))}</p><p>${esc(t("gl.quiz.rules.timer", { slow: glTimes(glQuizTimed(GL_QUIZ_TIMER[1])), fast: glTimes(glQuizTimed(GL_QUIZ_TIMER[0])), min: GL_QUIZ_TIMER[0], max: GL_QUIZ_TIMER[1] }))}</p></section></div>
+    <div class="glqts" role="radiogroup" aria-label="${esc(t("gl.quiz"))}">${types.map((type) => `<button type="button" role="radio" class="glqt" data-type="${type}"><span class="gsicon" aria-hidden="true">${glIcon(GL_QUIZ_ICONS[type], 20)}</span><span><b>${name(type)}</b><span class="muted small">${under(type)}</span></span></button>`).join("")}</div></div>`;
   const card = box.querySelector(".glqcard"), best = box.querySelector(".glqbest"), keep = (c, held) => { Object.assign(S, c); set(held); };
   // its options (drawn again as one changes: what held the keyboard keeps it), what a set would score at most, its start
   const set = (held) => {
@@ -465,7 +465,7 @@ async function glQuizStage(el, q, Q) {
   if (kind !== "cast") return glQuizBeasts(el, q, Q);
   const map = ((skScenes()[0] && glTimesOf(skScenes()[0].id)[0]) || [])[1], place = el.appendChild(Object.assign(document.createElement("div"), { className: "gimonbox" }));
   let left = GL_QUIZ_PLAYS.cast[Q.level];
-  const [view] = await Promise.all([ftRun(x.view), skStage(place, map)]), run = view && view.acts && view.acts[0];
+  const [view] = await Promise.all([ftRun(x.view + "-0"), skStage(place, map)]), run = view && view.acts && view.acts[0];
   if (!run || !el.isConnected) return;
   await Promise.all([...new Set(run.sounds.map((o) => o[1]))].map((n) => glFetchSound(ftSound(n))));
   place.insertAdjacentHTML("beforeend", `<button type="button" class="btn small glqreplay">${glIcon("M4 12a8 8 0 1 0 2.400-5.700M4 4v4.500h4.500", 16)}<span></span></button>`);
@@ -481,7 +481,7 @@ function glQuizAhead(Q) {
   const { kind, x } = q.stage, L = glQuizLook(q, Q.level);
   if (GL_QUIZ_SEEN.includes(kind)) { glAtlases({ models: [].concat(x) }); if (L.map) m4Files(L.map).catch(() => {}); }
   else if (kind === "things") L.map && picture(glSceneUrl(L.map));
-  else if (kind === "cast") ftView(x.view);
+  else if (kind === "cast") ftView(x.view + "-0");
   else if (kind === "place" && GL.data.maps4) m4Files(x.id).catch(() => {});
 }
 // where a place is looked at from: someone in the middle of those who live there, else the ground in the middle of it

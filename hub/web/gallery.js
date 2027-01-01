@@ -41,7 +41,7 @@ function glFrame() {
   if ($("gl-grid")) return;
   $("view").innerHTML = `<div class="page gpage">
     <header class="ghead"><div class="ghrow"><span class="stile" id="gl-icon" aria-hidden="true"></span><h1 class="t" id="gl-title" tabindex="-1"></h1>
-      <span class="ghver">${key("LB")}<button type="button" class="btn dd" id="gl-version" aria-haspopup="listbox"></button>${key("RB")}</span>${PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`}</div></header>
+      <span class="ghver">${key("LB")}<button type="button" class="btn dd" id="gl-version" aria-haspopup="listbox"></button>${key("RB")}</span><button type="button" class="btn dd" id="gl-lang" aria-haspopup="listbox" hidden></button>${PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`}</div></header>
     <section class="jside">
       <div class="stabs-row jkinds">${key("LT")}<div class="stabs-in" role="tablist" id="gl-groups" aria-label="${esc(t("key.section"))}"></div>${key("RT")}<span class="glscore" id="gl-score" hidden></span></div>
       <div class="gbody"><nav class="gparts" id="gl-kinds" hidden></nav><div class="gpart">
@@ -53,13 +53,24 @@ function glFrame() {
 function glHead() {
   const all = sideVersions(GL.key), g = all.find((e) => e.key === GL.key);
   if (!g) return;
-  const name = (e) => e.plat.name + (e.edition ? " · " + e.edition : ""), b = $("gl-version");
+  const name = (e) => (e.key in TWIN ? "NES · Famicom" : e.plat.name) + (e.edition ? " · " + e.edition : ""), b = $("gl-version");
   $("gl-title").textContent = listTitle(g);
   sideTile($("gl-icon"), g);
   b.disabled = all.length < 2;
   b.innerHTML = `<span class="muted">${esc(t("version"))}</span><span class="strong">${esc(name(g))}</span><span class="caret">▾</span>`;
   b.onclick = () => dropdown(b, all.map((e) => ({ value: e.key, label: name(e), sub: e.status === "playable" ? "" : t(e.status === "files" ? "side.files" : "st." + e.status) })), GL.key, (k) => go("#/library/" + k));
+  glLang();
   if (!PRD) glSp();
+}
+// The language of a game on two machines, in its header: the Japanese one is the Famicom's (TWIN)
+async function glLang() {
+  const key = GL.key, b = $("gl-lang");
+  b.hidden = !(key in TWIN);
+  if (b.hidden) return;
+  const info = await gameInfo(key), all = langsOf(info), at = gameLanguage(key, info.languages.map((l) => l.code));
+  if (GL.key !== key || !b.isConnected) return;
+  b.innerHTML = `<span class="muted">${esc(t("language"))}</span><span class="strong">${esc(langName(at))}</span><span class="caret">▾</span>`;
+  b.onclick = () => dropdown(b, all.map((l) => ({ value: l.code, label: langName(l.code) })), at, async (c) => { if (await chooseLanguage(key, c)) return; glLang(); if (GL.kind === "play") route(); });
 }
 // The SP (success points): every game's achievements' points together, at the top right of the library (the development edition alone); a click: each platform's games, their points of those to win (hub/bonus.py sp);
 // their icon the points' of the game shown (glPointsIcon, drawn again with them: glPoints)
@@ -97,7 +108,7 @@ function glPlatform(d) {
   return true;
 }
 // A game's tabs and what each one holds: an address each, #/library/<platform>/<game>/<part> (Play: none)
-const GL_SECTIONS = { adventure: ["journal", "achievements", "tips"], guide: ["maps", "allies", "skills"], collection: ["items", "shops", "monsters", "groups"], extras: ["jukebox", "quiz", "tiles"] };      // (the Follow tab's, at the left of the part shown)
+const GL_SECTIONS = { adventure: ["journal", "achievements", "tips"], guide: ["maps", "allies", "jobs", "skills"], collection: ["items", "shops", "monsters", "groups"], extras: ["jukebox", "quiz", "tiles"] };      // (the Follow tab's, at the left of the part shown)
 const GL_GROUPS = { play: ["play"], follow: Object.values(GL_SECTIONS).flat(), settings: ["settings"] };
 const glGroupOf = (k) => Object.keys(GL_GROUPS).find((g) => GL_GROUPS[g].includes(k));
 const glTabName = (k) => t("gl." + k);
@@ -108,7 +119,7 @@ function glKinds() {
   if (glHasShops()) have.add("shops");
   if (mgHas()) have.add("tips");
   if (gpZones().length) have.add("groups");
-  if ((GL.data.allies || []).length) { have.add("allies"); have.add("skills"); }
+  if ((GL.data.allies || []).length) { have.add("allies"); have.add("skills"); if (alJobs().length) have.add("jobs"); }
   if (GL.bonus) { if (GL.bonus.achievements.length) have.add("achievements"); if (GL.bonus.journal) have.add("journal"); }    // (hub/bonus.py)
   if (GL.bonus && g.gallery) have.add("quiz");              // (its quizzes: the monsters, the sounds)
   if (PRD) have.delete("tiles");                            // (the published edition: no Designer)
@@ -127,7 +138,7 @@ function glCounts() {
   if (glHasShops()) { const all = glShops(); counts.shops = [all.filter(glShopKnown).length, all.length]; }
   if (beasts.length) counts.monsters = [beasts.filter(glMet).length, beasts.length];
   if (gpZones().length) counts.groups = [gpZones().filter(gpKnown).length, gpZones().length];
-  if ((GL.data.allies || []).length) { counts.allies = [GL.data.allies.filter(alKnown).length + alJobs().filter(alJobKnown).length, GL.data.allies.length + alJobs().length]; counts.skills = [skAll().filter(skKnown).length, skAll().length]; }
+  if ((GL.data.allies || []).length) { counts.allies = [GL.data.allies.filter(alKnown).length, GL.data.allies.length]; if (alJobs().length) counts.jobs = [alJobs().filter(alJobKnown).length, alJobs().length]; counts.skills = [skAll().filter(skKnown).length, skAll().length]; }
   if (tracks.length) counts.jukebox = [tracks.filter(glHeard).length, tracks.length];
   const places = glPlaces();
   if (places.length) { const all = !GL.seen || unlocked(GL.key, "maps") || glGiven("maps"); counts.maps = [places.filter((ids) => all || ids.some((id) => GL.seen.maps.includes(id))).length, places.length]; }
@@ -190,7 +201,7 @@ const glMapThere = (id) => { const was = GL.source; GL.source = null; try { retu
 const glHave = (i) => { const S = glStand(); return S ? (S.bag[i.n] || 0) + Object.values(S.members).flat().reduce((n, m) => n + m.has.filter((x) => x === i.n).length, 0) : 0; };
 const glBeaten = (m, at = 0) => { const S = glStand(); return S && S.book ? Math.max(...glFoes(m).flatMap((f) => f.forms || [f.n]).map((n) => (S.book[n] || [0, 0])[at])) : 0; };
 const GL_THERE = {
-  allies: () => [...GL.data.allies.filter((a) => alMine(a).length), ...alJobs().filter(alJobThere)], skills: () => skAll().filter((s) => skWho(s).length), items: () => GL.data.items.filter(glHave),
+  allies: () => GL.data.allies.filter((a) => alMine(a).length), jobs: () => alJobs().filter(alJobThere), skills: () => skAll().filter((s) => skWho(s).length), items: () => GL.data.items.filter(glHave),
   shops: () => glShops().filter(glShopThere), monsters: () => (glStand().book ? glBeastList().filter((m) => glBeaten(m)) : null), groups: () => gpZones().filter(gpThere),
 };
 // (told in a list: its mark, or a number of it, and what it says)
@@ -361,7 +372,7 @@ function glCardsDraw(fresh) {
   if (GL.kind === "shops") { return glShopList(fresh); }
   if (GL.kind === "tips") { return mgShow(fresh); }
   if (GL.kind === "groups") { return gpShow(fresh); }
-  if (GL.kind === "allies") { return alShow(fresh); }
+  if (["allies", "jobs"].includes(GL.kind)) { return alShow(fresh); }
   if (GL.kind === "skills") { return skShow(fresh); }
   if (GL.kind === "monsters" && GL.data.battle) { return glBeasts(fresh); }
   if (message) { return glMessages(fresh); }
@@ -519,6 +530,7 @@ APP.views.gallery = {
     const k = args.slice(0, 2).join("/");
     if (!GL.lib.platforms.some((p) => p.games.some((g) => g.key === k))) { location.replace("#/library"); return; }
     if (args[2] === "messages") GL.edWant = "message";      // (the messages: a part of the Designer)
+    if (k in TWIN && k !== twinChosen()) await saveSettings({ game_languages: { ...(APP.settings.game_languages || {}), [TWIN_KEY]: k === TWIN_JP ? "ja-jp" : LANG === "ja-jp" ? "en-us" : LANG } });      // (an address of its own: its language with it)
     await glOpen(k, glPart(args[2]));
   },
 };
