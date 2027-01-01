@@ -99,45 +99,33 @@ async function loadProjects(game, language) {
   await api("set_words", { words: { name: t("chip.name"), hero: t("chip.hero"), number: t("chip.number") } });   // (the names in the editor)
   S.projects = (await api("projects")).filter((p) => p.platform !== "hub");
   if (APP.current !== "translation") return;
-  SIDE.only = new Set(S.projects.map((p) => p.game)); SIDE.go = (g) => openGame(g);     // (the menu: the games it translates)
-  const last = (store("hub.project") || "").split("|");
-  const p = S.projects.find((x) => x.game === (game || last[0])) || S.projects[0];
-  if (p) openGame(p.game, game ? language : last[1]);
+  SIDE.can = new Set(S.projects.map((p) => p.game)); SIDE.go = (g) => openGame(g);     // (the menu: the games it translates)
+  const last = (store("hub.project") || "").split("|"), to = [game, last[0], ...SIDE.can].find((k) => k && sideVersions(k).length);
+  if (to) openGame(to, to === game ? language : to === last[0] ? last[1] : null);
 }
 
-// The header (as the library's: the game in the menu, no title here): its platforms, its language (how far each
-// is translated, in the list) and Add beside it.
+// The header (app.js gameHead): its language (how far each is translated, in the list) and Add at the end of the list.
 function renderTabs() {
-  const p = S.projects.find((x) => x.game === S.game) || {};
+  const p = S.projects.find((x) => x.game === S.game && !toolWaits(x.game)) || {};
   const L = (p.languages || []).find((l) => l.code === S.language);
-  platTabs($("w-plats"), sideVersions(S.game), S.game, (g) => openGame(g));
-  $("pick-lang").innerHTML = `${key("Y")}<span class="sr">${esc(t("language"))}</span><span class="strong">${esc(L ? L.name : "—")}</span>${L ? pctTag(L.percent) : ""}<span class="caret">▾</span>`;
-  $("pick-lang").disabled = !(p.languages || []).length && !p.game;
-  $("more").disabled = !p.game;                                 // (a game not translatable yet: nothing to add nor share)
+  gameHeadSet(S.game, (g) => openGame(g));
+  for (const id of ["gl-lang", "more", "guide", "intro"]) $(id).hidden = !p.game;      // (a game not translatable yet, or without its files: nothing to add nor share)
+  Object.assign($("gl-lang").dataset, { pad: "Y", hint: t("language") });
   // its languages, and at the end of the list another one added
-  $("pick-lang").onclick = () => dropdown($("pick-lang"), (p.languages || []).map((l) => ({ value: l.code, label: l.name, sub: l.percent + " %", subCls: pctCls(l.percent) }))
-    .concat(p.game ? [{ value: "+", label: t("lang.add"), add: true }] : []), S.language,
-    (c) => (c === "+" ? addLanguage(S.game, p.scripts, (code) => loadProjects(S.game, code)) : openGame(S.game, c)));
+  if (p.game) gameHeadLang(L ? L.name : "—", L ? pctTag(L.percent) : "", (b) => dropdown(b, (p.languages || []).map((l) => ({ value: l.code, label: l.name, sub: l.percent + " %", subCls: pctCls(l.percent) }))
+    .concat([{ value: "+", label: t("lang.add"), add: true }]), S.language,
+    (c) => (c === "+" ? addLanguage(S.game, p.scripts, (code) => loadProjects(S.game, code)) : openGame(S.game, c))));
   whenShown(() => sideAt(S.game));
-}
-
-// LB / RB: the game's other platform; LT / RT: the menu's other game
-function stepTab(level, d) {
-  if (level === 2) return sideStep(d);
-  const es = sideVersions(S.game), to = es[es.findIndex((e) => e.key === S.game) + d];
-  if (to) openGame(to.key);
-  return true;
 }
 
 async function openGame(game, language) {
   const p = S.projects.find((x) => x.game === game);
   S.game = game;
   renderTabs();
-  if (!p) {                                                  // (a game the hub does not translate yet: no translation)
-    $("toolbar").hidden = $("ftabs").hidden = true;
-    deckMessage(`<div class="empty"><p>${esc(t("w.unavailable"))}</p></div>`);
-    return;
-  }
+  const waits = toolWaits(game);                             // (a game the hub does not translate yet, or whose files are not there)
+  $("w-wait").hidden = !waits; $("w-all").hidden = waits;
+  if (waits) { deckEmpty(); $("editside").innerHTML = ""; return toolWait($("w-wait"), "translation", game); }      // (what was loading there: nothing more to wait for)
+  intro("translation");
   if (!p.languages.length) {
     $("toolbar").hidden = $("ftabs").hidden = true;
     deckMessage(`<div class="empty"><p>${esc(t("no.language"))}</p><button type="button" class="btn btn-a" id="add-first">${esc(t("lang.add"))}</button></div>`);
@@ -1397,21 +1385,17 @@ function moreMenu() {
 }
 
 APP.views.translation = {
-  hints: () => [["LB", t("key.platform")], ["LT", t("key.game")]],
+  hints: TOOL_KEYS.hints,
   pad: {
-    LB: () => stepTab(1, -1), RB: () => stepTab(1, 1), LT: () => stepTab(2, -1), RT: () => stepTab(2, 1),
+    ...TOOL_KEYS.pad,
     left: () => { if (document.activeElement && document.activeElement.closest(".editside, .toolbar, .fbar, .card")) return false; move(-1); return true; },
     right: () => { if (document.activeElement && document.activeElement.closest(".editside, .toolbar, .fbar, .card")) return false; move(1); return true; },
   },
   async show(args) {
-    if (S.projects.length) { SIDE.only = new Set(S.projects.map((p) => p.game)); SIDE.go = (g) => openGame(g); }
-    $("view").innerHTML = `<div class="workshop"><h1 class="sr">${esc(t("nav.translation"))}</h1>
-      <header class="ghead">
-        <div class="ghrow">${key("LB")}<div role="tablist" class="hscroll" id="w-plats" aria-label="${esc(t("platforms"))}"></div>${key("RB")}
-          <button type="button" class="btn dd langdd sk-empty" id="pick-lang" data-pad="Y" data-hint="${esc(t("language"))}" aria-haspopup="listbox"></button>
-          <button type="button" class="btn dd" id="more">${esc(t("more"))}<span class="caret">▾</span></button>
-          <button type="button" class="btn" id="guide" data-pad="START">${key("START")}${esc(t("guide.title"))}</button>${introButton()}</div>
-      </header>
+    if (S.projects.length) { SIDE.can = new Set(S.projects.map((p) => p.game)); SIDE.go = (g) => openGame(g); }
+    $("view").innerHTML = `<div class="workshop">${gameHead(t("nav.translation"), `<button type="button" class="btn dd" id="more">${esc(t("more"))}<span class="caret">▾</span></button>
+          <button type="button" class="btn" id="guide" data-pad="START">${key("START")}${esc(t("guide.title"))}</button>${introButton()}`)}
+      <div class="waitbox" id="w-wait" hidden></div><div class="wall" id="w-all">
       <div class="toolbar" id="toolbar">
         <div class="fbar" id="fbar">
           <button type="button" class="btn dd small filt sk-empty" id="f-filters"></button>
@@ -1438,7 +1422,7 @@ APP.views.translation = {
           <button type="button" class="dnav" id="deck-next" title="${esc(t("deck.next"))}" aria-label="${esc(t("deck.next"))}"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
         </div>
         <button type="button" class="deck-pos muted small" id="deck-pos" title="${esc(t("deck.go"))}"></button></div>
-      <aside class="editside panel" id="editside" aria-label="${esc(t("your.text"))}"></aside></div>
+      <aside class="editside panel" id="editside" aria-label="${esc(t("your.text"))}"></aside></div></div>
     </div>`;
     $("deck-prev").onclick = () => move(-1);
     $("deck-next").onclick = () => move(1);
@@ -1459,7 +1443,6 @@ APP.views.translation = {
     $("find-prev").onclick = () => findGo(-1);
     findCount();
     $("guide").onclick = guide;
-    intro("translation");
     $("more").onclick = moreMenu;
     await loadProjects(args[0] && args[1] ? args[0] + "/" + args[1] : null, args[2]);
   }

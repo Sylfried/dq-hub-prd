@@ -711,9 +711,10 @@ class HistoryView:
         if place: x0, y1, pw, h = place[0], place[1], place[2], place[4]          # (right window: its place and size, the same frame as the other pages of the menu)
         y0 = y1 - h
         HM.border(x0, y0, pw, h, k, background=(0, 0, 0), opacity=HM.GAME_OPACITY)                # as transparent as the other game windows
-        title_screen = tr('menu.history')
-        wt = self._text_width(bm, title_screen, su * 1.25, size_value * 1.3)
-        self._line(bm, title_screen, x0 + (pw - wt) / 2, y1 - 24 * k - asc * 1.25, su * 1.25, WHITE, size_value * 1.3)
+        if place: title = P._label('menu.history', 24 * k); title.x = x0 + (pw - title.content_width) / 2; title.y = y1 - 52 * k; title.draw()          # (as the other pages')
+        else:
+            title = tr('menu.history'); wt = self._text_width(bm, title, su * 1.25, size_value * 1.3)
+            self._line(bm, title, x0 + (pw - wt) / 2, y1 - 24 * k - asc * 1.25, su * 1.25, WHITE, size_value * 1.3)
         # tabs: the buttons of the Keyboard / Gamepad row of "Controls" (pause._tab_buttons): the open tab lit, gold outline and text
         th = 34 * k; ty = y1 - 100 * k; self.tab_zones = []                      # (below the title: its plates must not cover it)
         tx = x0 + (pw - line_width) / 2
@@ -735,7 +736,7 @@ class HistoryView:
         help_lines.append(cur)
         helptext_step = (bm.leading * su * 0.72) if bm else 17 * k
         # list area: the box (game size) on the left, the star column to its right, the scrollbar at the edge
-        group = B.WIDTH * s + 44 * k; lx0 = x0 + (pw - group) / 2; lx1 = lx0 + group; ly1 = ty - 14 * k; ly0 = y0 + 40 * k + (len(help_lines) - 1) * helptext_step
+        group = B.WIDTH * s + 44 * k; lx0 = x0 + (pw - group) / 2; lx1 = lx0 + group; ly1 = ty - 14 * k; ly0 = y0 + (P.HELP_H + 10) * k if place else y0 + 40 * k + (len(help_lines) - 1) * helptext_step
         self.zones = []; self.star_zones = []; self.play_zones = []; self.trash_zones = []; self.bar = None
         n = len(self.elements)
         if not n:
@@ -788,7 +789,8 @@ class HistoryView:
             finally:
                 if sliced: gl.glDisable(gl.GL_SCISSOR_TEST)
             if self.hc > self.hv + 0.5: self.bar = P._scroll_bar(x0 + pw - 14 * k, ly1, ly0, self.hc, self.hv, self.span() - self.scroll_offset(), k, self.dragging_bar is not None)      # proportional thumb, continuous position (distance from the top of the content)
-        for j, l in enumerate(help_lines):                                          # help and back button
+        if place: P.help_text(x0, y0, pw, k, '   '.join(helptext))
+        for j, l in enumerate(help_lines if not place else ()):                     # help and back button
             text_line_width = self._text_width(bm, l, su * 0.72, size_value * 0.72); self._line(bm, l, x0 + (pw - text_line_width) / 2, y0 + 14 * k + (len(help_lines) - 1 - j) * helptext_step, su * 0.72, HELPTEXT, size_value * 0.72)
         bx = x0 + pw - bw - 8 * k; by = y0 - 8 * k - bh; self.zone_ret = (bx, by, bx + bw, by + bh)
         P._back_button(bx, by, bw, bh, P._hovered(self.zone_ret))

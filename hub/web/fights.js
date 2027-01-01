@@ -29,7 +29,44 @@ const FT_HERO = /\u00a4(\d*)/g, ftTexts = (again) => { const k = GL.key + LANG; 
 async function ftWords(view) {
   if (!(view.acts || []).some((a) => (a.said || []).length)) return;
   const all = (await ftTexts())[view.name] || (await ftTexts(true))[view.name] || [];
-  view.acts.forEach((a, i) => { let n = 0; a.words = (a.said || []).map(([at, ...what]) => [at, what.length ? ((all[i] || [])[n++] || "").replaceAll("$", "") : null]); });
+  view.acts.forEach((a, i) => { let n = 0; a.words = (a.said || []).map(([at, ...what]) => { if (!what.length) return [at, null]; const [m, ...ends] = ((a.numbers || [])[n] || [])[0] || []; return [at, ((all[i] || [])[n++] || "").replaceAll("$", ""), ends.length ? [what[1][m][3], ...ends] : null]; }); });
+}
+// what is said this time: a number drawn among those the game may say there (the one recorded, the least, the most: a view's `numbers`)
+const ftDrawn = (words) => words.map(([at, text, roll]) => [at, text && roll ? text.replace(new RegExp(`(?<![\\d\u00a4])${roll[0]}(?!\\d)`), roll[1] + Math.floor(Math.random() * (roll[2] - roll[1] + 1))) : text]);
+// An action as each message waits for its click: nothing stops in the middle of a move. What an effect still shows as the next thing is said (the game does not wait for it) is seen to its end before that
+// wait, what that thing does (the one that is hit, its sound) left for after the click. one: the monster that acts (-1 - which of them), none for the party
+function ftHeld({ frames: F, sounds, words, ...run }, one = null) {
+  const busy = (f) => f[0].some((p) => p[0] >= 0) || f[1] || f[2] || !!(f[3] && f[3].length), ends = [], out = { ...run, frames: [], sounds: [], words: [] };
+  const at_rest = new Map(F[0][0].filter((p) => p[0] < 0).map((p) => [p[0], p])), last = new Map();      // (last: the last frame each of them is on: one that is gone stays so)
+  F.forEach((f, j) => f[0].forEach((p) => { if (p[0] < 0) last.set(p[0], j); }));
+  const all = (j, have, blinks) => [...[...at_rest].filter(([m]) => !have.some((p) => p[0] === m) && (m === one || (!blinks && last.get(m) >= j))).map(([, p]) => p), ...have];      // (blinks: one that is hit does; have none: all of them at rest)
+  const bare = (j, blinks) => [all(j, F[j][0].filter((p) => p[0] < 0).map((p) => (F[j][1] && at_rest.has(p[0]) ? [...at_rest.get(p[0]).slice(0, 4), p[4]] : p)), blinks), null, null];      // (without the effect: seen from where the camera rests)
+  const alone = (j) => { const have = F[j][0].map((p) => (p[0] < 0 && at_rest.has(p[0]) ? [...p.slice(0, 4), at_rest.get(p[0])[4]] : p)), more = all(j, have); return [more, F[j][1], F[j][2], ...(F[j][3] ? [F[j][3], F[j][4] + more.length - have.length] : [])]; };
+  let open = false;
+  for (const [n, text] of words) { if (open) ends.push(n); open = !!text; }
+  const told = ([n, what]) => (what >= 400 && what < 407) || (ends.includes(n) && !sounds.some(([k, x]) => x === what && k < n));      // (the sound of a blow, or what is heard as it is said)
+  let cut = 0, from = 0, left = [...words];                   // (cut: the frames whose effect was seen already)
+  const go = (to) => {
+    const shift = out.frames.length - from;
+    for (const s of sounds) if (s[0] >= from && s[0] < to && (s[0] >= cut || told(s))) out.sounds.push([s[0] + shift, s[1]]);
+    for (; left.length && left[0][0] < to; left.shift()) out.words.push([left[0][0] + shift, ...left[0].slice(1)]);
+    for (let j = from; j < Math.min(to, F.length); j++) out.frames.push(j < cut ? bare(j, true) : F[j]);
+    from = to;
+  };
+  for (const end of ends) {
+    if (end >= F.length) break;
+    go(end);
+    if (end > cut && busy(F[end - 1])) {
+      for (let j = end; j < F.length && busy(F[j]); j++) {
+        for (const s of sounds) if (s[0] === j && !told(s)) out.sounds.push([out.frames.length, s[1]]);
+        out.frames.push(alone(j)); cut = j + 1;
+      }
+      out.frames.push([all(Math.max(cut, end) - 1, []), null, null]);
+    }
+  }
+  go(Infinity);
+  if (busy(out.frames.at(-1))) out.frames.push([all(F.length - 1, []), null, null]);
+  return out;
 }
 // the game's message window over a battle's picture, its shape the game's (the port's ui_layout), its letters as high as those of the names over the monsters (ftNames); closed without a text
 const FT_WIN = { w: 452, h: 111, foot: 14, letter: 24 };
@@ -49,10 +86,11 @@ function ftSay(place, text) {
 // The messages go on by themselves, a click passing the one shown, or each waits for its click (the button beside the actions: ftHand), as the player likes, kept in this browser; a picture nothing is
 // clicked on (the quiz) never waits
 const FT_READ = 1300, ftByHand = (place) => store("hub.gallery.words") === "click" && place.classList.contains("ftclick");      // (ms: how long the last one stays)
-function ftHand(bar) {
-  const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small ghost fthand", title: t("gl.view.byhand.d"), textContent: t("gl.view.byhand") }), now = () => b.setAttribute("aria-pressed", store("hub.gallery.words") === "click");
+function ftHand(acts) {
+  if (acts.parentNode.querySelector(".fthand")) return;      // (kept from one sheet to the next)
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small fthand", title: t("gl.view.byhand.d"), textContent: t("gl.view.byhand") }), now = () => b.setAttribute("aria-pressed", store("hub.gallery.words") === "click");
   b.onclick = () => { store("hub.gallery.words", store("hub.gallery.words") === "click" ? "" : "click"); now(); };
-  now(); bar.append(b);
+  now(); acts.parentNode.querySelector(".csmode, .gibgtime, .cswhere").before(b);
 }
 // until what is shown is passed: by a click (place.ftpass), else after ms; hand: by the click alone
 function ftPass(place, ms = FT_READ, hand = ftByHand(place)) {
@@ -126,9 +164,10 @@ function ftBetween(view, own, p, q, a) {
 // -> played to its end; what leads elsewhere meanwhile (place.ftend: another picture there, the page left) ends it at once, its sounds with it. kept: its last picture stays, until the next monsters
 async function ftPlay(place, view, run, who = 0, kept = false) {
   if (!run.frames.length) return ftHear(place, run);
+  if (ftByHand(place) && (run.words || []).length) run = ftHeld(run, run.of === undefined ? null : -1 - (view.troop ? who : 0));
   const F = place.fight, d = devicePixelRatio || 1, K = F.k * d, W = Math.round(F.W * d), H = Math.round(F.H * d), cv = document.createElement("canvas"), g = cv.getContext("2d");
   const troop = view.troop, one = troop ? 0 : who, [X, Y] = F.men[one].px.map((v, j) => v - (troop ? troop[0][j + 1] * K : 0));      // (where what was recorded has its middle: the feet of the one that acts, or of its fight's first)
-  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], words = [...(run.words || [])], heard = new Set(), last = run.frames.length + (words.length && words.at(-1)[1] ? FT_READ * FT_FPS / 1000 : 0), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
+  const sounds = [...run.sounds].sort((a, b) => a[0] - b[0]), musics = [...(run.musics || [])], words = ftDrawn(run.words || []), heard = new Set(), last = run.frames.length + (words.length && words.at(-1)[1] ? FT_READ * FT_FPS / 1000 : 0), alike = F.men.filter(({ m }) => m.n === F.men[who].m.n).length > 1;
   cv.className = "ftcv"; Object.assign(cv.style, { left: 0, top: 0, width: F.W + "px", height: F.H + "px" });
   const own = new Set(F.men.map(({ m }) => +(/m(\d+)\.png/.exec(m.atlas) || [])[1])), rest = GL.data.battle.camera;
   const paint = (i, a = 1) => {
@@ -184,7 +223,7 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
       while (musics.length && musics[0][0] <= i) glMusic("BGM" + String(musics.shift()[1]).padStart(2, "0"));
       if (i >= last) return end(true);
       while (words.length && words[0][0] <= i) { said = words.shift()[1]; passed = false; ftSay(place, said); }
-      if (i < run.frames.length) paint(i, at - i);
+      if (i < run.frames.length) paint(i, at - i); else paint(run.frames.length - 1);      // (what is said last still there: they go on moving at rest)
       place.ftraf = requestAnimationFrame(tick);
     };
     place.ftraf = requestAnimationFrame(tick);
@@ -192,7 +231,7 @@ async function ftPlay(place, view, run, who = 0, kept = false) {
 }
 // an action nothing of which is seen: its sounds and its words alone, those there going on as they are
 async function ftHear(place, run) {
-  const all = [...run.sounds.map(([n, what]) => [n, false, what]), ...(run.words || []).map(([n, what]) => [n, true, what])].sort((a, b) => a[0] - b[0] || b[1] - a[1]), heard = new Set();
+  const all = [...run.sounds.map(([n, what]) => [n, false, what]), ...ftDrawn(run.words || []).map(([n, what]) => [n, true, what])].sort((a, b) => a[0] - b[0] || b[1] - a[1]), heard = new Set();
   let over = false, said = null, at = all.length ? all[0][0] : 0;
   place.ftend = () => { over = true; if (place.ftpass) place.ftpass(); };
   for (const [n, word, what] of all) {
@@ -265,8 +304,8 @@ async function ftActs(place, bar, men, row, stances) {
   if (place.ftwant !== want || !bar.isConnected) return;
   const own = men.map((_, i) => all.filter((x) => kinds[x.k].includes(i))), next = men.map(() => 0);
   redraw(bar, own.map((x, i) => (x.length ? `<button type="button" class="btn ftact" data-i="${i}">${glIcon("M7 5l12 7-12 7z", 15)}<span>${esc(men.length > 1 ? ftCalled(men, i) : t("gl.view.act.button"))}</span></button>` : "")).join(""));
-  if (!all.length) return;
   ftHand(bar);
+  if (!all.length) return;
   const buttons = new Map([...bar.querySelectorAll("[data-i]")].map((b) => [+b.dataset.i, b])), say = (i) => { const { name } = own[i][next[i]]; buttons.get(i).title = name[0].toUpperCase() + name.slice(1); };
   const play = async (i) => {
     const b = buttons.get(i);

@@ -4,11 +4,11 @@ fought for itself, nothing is saved, no adventure log is needed. Asked to the pr
 
   {view: a monster, stances: [the numbers whose actions it plays (its own by default)], changes: [[the form it changes from, the one it changes into]],
    sizes: {a texture m<n>: [its width, its height]}}
-  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds, said, troop: what it does with others of its kind alone: them]}], changes: [{to: the form, frames, sounds,
+  -> {cells: [[a texture m<n>, x, y, w, h]], acts: [{of: whose it is, action, frames, sounds, said, numbers, troop: what it does with others of its kind alone: them]}], changes: [{to: the form, frames, sounds,
    musics: [[a frame, the music that begins then]]}]}
   {view: a monster, party: {kind: BLOW, SPELL or ITEM, n: a weapon (0: bare hands), an action or an item, aim: which of two groups of two of the monster, ally: for another one of the party alone, hard: a critical hit, adds: which of the
    additions drawn come (a bit each), pick: which of its outcomes, needs: DEAD, ILL: the others of the party}, sizes}
-  -> {cells, acts: [{frames, sounds, said}], troop, adds: [out of how many each addition comes once], picks: how many outcomes it has}
+  -> {cells, acts: [{frames, sounds, said, numbers}], troop, adds: [out of how many each addition comes once], picks: how many outcomes it has}
   {view: which of its monsters, fight: a row of the encounters, sizes}: a fight of the story as its script starts it, the actions of one of the monsters met together
   -> {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}
 
@@ -22,9 +22,11 @@ moment of its own moves: none jumps when an action begins or ends); camera: the 
 sounds: [[a frame, a sound effect's number]].
 said: what the game's message window says meanwhile: [[a frame, a message's number in the game's files, what its text is made of: [the calls of TextAPI::setMACRO*]]], [a frame] alone: the window closes (the text itself, in the
 language asked: core/map_state.py `said`).
+numbers: what those of each text of `said` may be: [[which of what it is made of, the least, the most]] a text. Any question on actions with quick: these alone, nothing looked at: {of, action, state, numbers} each.
 solids: the effects' 3D models (tornadoes, ice): [[which of the answer's `solids`, its color, its picture's placement: scale and offset, its corners on the screen: x, y...]]; the answer's: [{w, h, picture: RGBA rows from
 the top, in base64, uv: its corners in it, tri: its triangles' corners, in the order they are drawn}]."""
 import base64
+import functools
 import itertools
 import math
 import re
@@ -69,15 +71,21 @@ LUCK = {k: re.compile(v) for k, v in {
     'adds': r'ItemForceE|checkItemOther|ImmediateItem|isAddActionType0', 'works': r'actionTypeRebirth',
     'picks': r'[Pp]arupunte|setupTarot',
     'fails': r'Jouk|Manusa|MissA|Mahokanta|ReleaseConfusion|isCurse|PowerSave|isMultiAction|isJob|ActorChangeAction|getMosyasAction|execBefore'}.items()}
+NUMBERS = re.compile(r'getEffectValueTo|getUsuallyAttackEffectValue')      # what decides a number the game says: one of its action's, a blow's share
 PLACED = re.compile(r'checkSENTOUTOKUGI_\w+_(117|118|119|120|121)E')      # DQ VI: the actions some places alone allow
 
 
 def camera(state):
     """(the matrix a battle is seen with on a 4:3 screen, its scenery's, the turn of what faces it)."""
-    turn = rot_unity(*ENGINE.battle_camera_euler(state.cam_rot))
-    place, ahead, up = np.array(state.cam_pos, float), turn @ (0.0, 0.0, 1.0), turn @ (0.0, 1.0, 0.0)
+    return seen_from(tuple(state.cam_rot), tuple(state.cam_pos), state.cam_fov)
+
+
+@functools.lru_cache(maxsize=2)                              # (most often where it was on the frame before)
+def seen_from(cam_rot, cam_pos, cam_fov):
+    turn = rot_unity(*ENGINE.battle_camera_euler(cam_rot))
+    place, ahead, up = np.array(cam_pos, float), turn @ (0.0, 0.0, 1.0), turn @ (0.0, 1.0, 0.0)
     side = np.cross(up, ahead); side /= np.linalg.norm(side); up = np.cross(ahead, side)
-    aspect = SCREEN[0] / SCREEN[1]; high = math.tan(math.radians((state.cam_fov or CB_FOV_NOMINAL) * 4 / 3) / 2) / aspect
+    aspect = SCREEN[0] / SCREEN[1]; high = math.tan(math.radians((cam_fov or CB_FOV_NOMINAL) * 4 / 3) / 2) / aspect
     m = np.zeros((4, 4))
     m[0, :3], m[0, 3] = side / (high * aspect), -place @ side / (high * aspect)
     m[1, :3], m[1, 3] = up / high + RAISED * ahead, -place @ up / high - RAISED * (place @ ahead)
@@ -97,7 +105,7 @@ def town_view(state):
 
 
 class Drawn:
-    """One of a battle's monsters on a frame: which, as at rest (or none), its pieces."""
+    """One of a battle's monsters on a frame: which, as at rest (or none), its pieces (pieces(): read only if it is not drawn so)."""
     def __init__(self, who, rest, pieces): self.who, self.rest, self.pieces, self.still = who, rest, pieces, False
 
 
@@ -127,6 +135,8 @@ class View:
         self.cells = {}; self.feet, self.scale, self.rest = np.zeros(2), 1.0, None      # (the screen's place of its feet, a pixel of its texture there, its scenery's camera: at rest)
         self.said, self.macros, self.n = [], [], 0           # (the messages of what is recorded; what the next one is made of; the frame recorded)
         self.loops, self.who, self.over, self.kept = {}, {}, False, None                         # (what each monster shows at rest: {its number: {a mesh: its opacity}}; the monsters by the mesh each has; whether the turn played is over; the battle each is played from)
+        self.now = None                                      # (its monsters on the frame recorded: monster(), asked once)
+        self.quick, self.end = False, None                   # (what is played is not looked at; what decides its numbers, out of how many: None, as it comes)
 
     def call(self, name, *args):
         core = self.e.core
@@ -166,7 +176,7 @@ class View:
 
         m, scenery, facing = camera(e.state); feet = np.array(next(e.state.meshes[k]['pos'] for k in sorted(e.state.meshes_seen & set(e.state.meshes))), float); feet[0] = 0.0
         at = lambda p: (lambda v: np.array([(v[0] / v[3] * 0.5 + 0.5) * SCREEN[0], (0.5 - v[1] / v[3] * 0.5) * SCREEN[1]]))(m @ np.array([*p, 1.0]))      # noqa: E731
-        self.feet = at(feet); self.scale = float(np.linalg.norm(at(feet + facing @ (PIXEL, 0, 0)) - self.feet)) * self.DRAWN; self.rest = self.pieces()[1]; self.cells = {}
+        self.feet = at(feet); self.scale = float(np.linalg.norm(at(feet + facing @ (PIXEL, 0, 0)) - self.feet)) * self.DRAWN; self.rest = self.seen()
         party = c.export('_ZN6status9g_MonsterE'); self.troop = [None] * (self.call('_ZN6status12MonsterParty8getCountEv', party) & 0xff)
         for k, i in self.slots().items(): self.troop[i] = [self.monster(i)[2], *(round(float(v)) for v in (at(np.array(e.state.meshes[k]['pos'], float)) - self.feet) / self.scale)]
 
@@ -177,7 +187,9 @@ class View:
 
     def still(self):
         """Its monsters' moves at rest seen once: told afterwards by where each one is (pieces)."""
-        slots = self.slots(); new = {i: self.monster(i)[2] for i in slots.values() if self.monster(i)[2] not in self.loops}; last = 0
+        slots = self.who = self.slots()
+        if self.quick: return
+        new = {i: self.monster(i)[2] for i in slots.values() if self.monster(i)[2] not in self.loops}; last = 0
         for n in range(LOOP_MOST if new else 0):
             self.e.step(0, 0)
             for k, i in slots.items():
@@ -229,7 +241,7 @@ class View:
         for m in self.members: self.holds(m, 0); self.call(INFO + '13setProtectionE' + self.BARE, m + self.STATUS, 0)      # (an enemy's weakest blow is felt)
         self.there = {*self.members, *troop}; self.manager = self.call(manager + '12getSingletonEv') if called else export(manager + '11m_singletonE')
         self.actor_at = self.call(manager + '14getBattleActorEi', self.manager, 0); self.actor_size = self.call(manager + '14getBattleActorEi', self.manager, 1) - self.actor_at
-        self.watch(); self.plain = self.record(lambda n: True)['frames'][-1]; self.kept = savestates.snapshot(self.e)
+        self.watch(); self.plain = (self.record(lambda n: True)['frames'] or [None])[-1]; self.kept = savestates.snapshot(self.e)
 
     def watch(self):
         """The engine's choices, those of the turns played here answered (once an engine: its view of the moment)."""
@@ -262,7 +274,9 @@ class View:
 
         def draws(v):
             if v.luck is None: return
-            where, n = c.where(get(X[30])), get(X[0]) & 0xffffffff; rule = next((r for r, what in LUCK.items() if what.search(where)), None); v.drawn.append((rule, where, n))
+            where, n = c.where(get(X[30])), get(X[0]) & 0xffffffff
+            if v.end and NUMBERS.search(where): leave(v.end(n)); return
+            rule = next((r for r, what in LUCK.items() if what.search(where)), None); v.drawn.append((rule, where, n))
             again = v.drawn[-AGAIN:]; got = None if len(again) == AGAIN and len(set(again)) == 1 or len(v.drawn) > DRAWN_MOST or v.asked > AGAIN else v.luck(rule, n)      # (drawn until it suits: as it comes)
             if got is not None: leave(min(max(got, 0), max(n - 1, 0)))
 
@@ -319,6 +333,18 @@ class View:
         frames = got['frames']; moved = [n for n, f in enumerate(frames) if f != self.plain]; heard = [n for n, _ in got['sounds']]; said = self.said
         frames = frames[:max(moved + heard + [n + 1 - AFTER for n, *_ in said], default=-1) + AFTER] if moved else []; return {'frames': frames, 'sounds': got['sounds'], 'said': said}      # (nothing seen: its sounds and its words alone)
 
+    def numbers(self, who, begin, luck):
+        """What the numbers a turn says may be (the module's `numbers`): played again, not looked at, what decides them drawn at its most, then at its least (or near: a blow that does nothing says something else)."""
+        texts, looked = lambda: [x for x in self.play(who, begin, luck)['said'] if len(x) > 1], self.quick
+        try:
+            self.quick = True; self.end = lambda n: n - 1; most = texts()
+            for self.end in (lambda n: 0, lambda n: min(1, n - 1), lambda n: n // 4, lambda n: n // 2):
+                least = texts()
+                if [x[1] for x in least] == [x[1] for x in most]: break
+            else: return []
+        finally: self.quick, self.end = looked, None
+        return [[[i, *sorted((a[3], b[3]))] for i, (a, b) in enumerate(zip(x[2], y[2])) if a[:3] == b[:3] and a[3] != b[3]] for x, y in zip(least, most)]
+
     def six(self, monster):
         """[(an action, its kind)]: what it chooses from."""
         data = self.e.core.fs.names[PARAM].read(PARAM)[4 + 60 * monster:64 + 60 * monster]
@@ -342,7 +368,7 @@ class View:
         def turns(n): self.choice = 0; under('7setTurnE' + self.UNDER[1][:-1] + ('c' if self.key == 'dq4' else 'h'), n)
         for state, begins in (('asleep', lambda: turns(99)), ('wakes', lambda: turns(1))) if sleeps and those is None else ():
             got = self.play(who, begins, self.drawn_for())
-            if got['said']: acts.append({'of': monster, 'action': 0, 'state': state, **got})
+            if got['said']: acts.append({'of': monster, 'action': 0, 'state': state, **got, 'numbers': []})
         for i, (action, kind) in enumerate(self.six(monster)):
             if (action, kind) in seen or those is not None and action not in those: continue
             seen.add((action, kind))
@@ -356,20 +382,21 @@ class View:
                 got = self.play(who, begin, self.drawn_for())
                 if self.choice is not None: break
             if self.choice is None: self.refused.append(action)
-            elif got['frames'] or len(got['sounds']) > 1 or got['said']: acts.append({'of': monster, 'action': action, **got})
+            elif got['frames'] or len(got['sounds']) > 1 or got['said']: acts.append({'of': monster, 'action': action, **got, 'numbers': self.numbers(who, begin, self.drawn_for()) if got['said'] else []})
         return acts
 
     def answer_party(self, kind, n, sizes, aim=0, ally=False, hard=False, adds=0, pick=None, needs=None):
         """(the module's question on the party)"""
         self.cells, self.solids, self.sizes = {}, {}, {int(k): size for k, size in sizes.items()}; who, best = self.members[0], None
         for need in self.ILLS if needs == ILL else (needs,):
-            def begin():
+            def begin(need=need):
                 self.before(need); self.holds(who, 0 if kind == SPELL else n)
                 for at in self.NAMED if kind == ITEM and n in self.ONLY else (): self.e.core.mem_w(who + at, struct.pack('<H', self.ONLY[n]))
                 self.command(who, kind, n if kind == SPELL else 0, aim // 2, 1 if ally else -1)
             got = self.play(who, begin, self.drawn_for(aim % 2, hard, adds, pick)); drawn = lambda what: [k for rule, _, k in self.drawn if rule == what]      # noqa: E731
-            if best is None or len(got['sounds']) > len(best[0]['sounds']): best = got, drawn('adds'), next(iter(drawn('picks')), 0)
-        return {**self.told(), 'acts': [best[0]], 'troop': self.troop, 'adds': best[1], 'picks': best[2]}
+            if best is None or len(got['sounds']) > len(best[0]['sounds']): best = got, drawn('adds'), next(iter(drawn('picks')), 0), begin
+        got = {**best[0], 'numbers': self.numbers(who, best[3], self.drawn_for(aim % 2, hard, adds, pick)) if best[0]['said'] else []}
+        return {**self.told(), 'acts': [got], 'troop': self.troop, 'adds': best[1], 'picks': best[2]}
 
     def before(self, needs):
         """What an action of the party's needs to be of some use: its members hurt, fallen, or under what it cures."""
@@ -403,37 +430,43 @@ class View:
         return {'frames': [got['frames'][n] for n in kept], 'sounds': [[rank[n], s] for n, s in got['sounds'] if n in rank]}
 
     # --- what shows ---
+    def seen(self):
+        """What the scenery is seen with."""
+        return [round(x, 4) for x in camera(self.e.state)[1].T.ravel().tolist()]
+
     def pieces(self):
-        s = self.e.state; m, scenery, facing = camera(s); w, h = SCREEN; drawn = []; scenery = [round(x, 4) for x in scenery.T.ravel().tolist()]
+        s = self.e.state; m, _, facing = camera(s); ahead, drawn = facing @ (0, 0, -1), []
         for slot, mesh in s.meshes.items():
             texture, look = s.models.get(slot), s.mesh_state.get(slot) or {'shader': 1, 'visible': True, 'col': (1.0, 1.0, 1.0), 'off': (0.0, 0.0)}
             if slot not in s.meshes_seen or texture is None or not look['visible'] or len(mesh['v']) < 4: continue
-            queue = {0: 2100, 1: 2150, 2: 2200, 3: 3850}.get(look['shader'], 2150); rest = self.at_rest(slot, mesh, m, facing)
-            v = np.array(mesh['v'], np.float64)[:len(mesh['v']) // 4 * 4]; tw, th = self.sizes.get(texture, (256, 256))
-            world = v[:, 2:5] @ facing.T + np.array(mesh['pos'], float); q = np.c_[world, np.ones(len(world))] @ m.T
-            px = ((np.c_[(q[:, 0] / q[:, 3] * 0.5 + 0.5) * w, (0.5 - q[:, 1] / q[:, 3] * 0.5) * h] - self.feet) / self.scale).reshape(-1, 4, 2)
-            uv = np.c_[(v[:, 0] + look['off'][0]) * tw, (v[:, 1] + look['off'][1]) * th * self.DOWN].reshape(-1, 4, 2)
-            if self.DOWN > 0: uv -= np.floor(uv.min(1) / (tw, th) + 1e-6)[:, None] * (tw, th)          # (its texture again and again)
-            first, last = np.round(uv.min(1)).astype(int), np.round(uv.max(1)).astype(int); shown = np.array(mesh.get('col') or [255], int)
-            uv = np.where(uv < ((first + last) / 2)[:, None], first[:, None] - 0.5, last[:, None] + 0.5)          # (the engine draws half a pixel more on each side)
-            a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; c, d = px[:, 1] - px[:, 0], px[:, 2] - px[:, 0]; flat = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
-            some = (last > first).all(1) & (np.abs(flat) > 1e-6); area = np.where(some, flat, 1)[:, None]
-            across, down = (c * b[:, 1:] - d * a[:, 1:]) / area, (d * a[:, :1] - c * b[:, :1]) / area          # (the cell's pixels to the screen's: a pixel to the right, one down)
-            start = px[:, 0] + (first[:, :1] - uv[:, 0, :1]) * across + (first[:, 1:] - uv[:, 0, 1:]) * down
-            depth = float(((world.min(0) + world.max(0)) / 2 - np.array(s.cam_pos)) @ (facing @ (0, 0, -1)))
-            row = []
-            for i in np.nonzero(some)[0]:
-                alpha = int(shown[min(i, len(shown) - 1)])
-                if alpha < 1: continue
-                cell = self.cells.setdefault((texture, *first[i].tolist(), *(last[i] - first[i]).tolist()), len(self.cells))
-                row.append([cell, *(round(x) if abs(x - round(x)) < 0.004 else round(x, 3) for x in (*across[i].tolist(), *down[i].tolist())), *(round(x, 1) for x in start[i].tolist()), alpha])
-            drawn.append((queue, round(-depth, 3), self.who.get(slot, slot), row if slot not in self.who else [Drawn(self.who[slot], rest, row)]))      # (those as far: always in the same order)
+            v = np.array(mesh['v'], np.float64); rest, v = self.at_rest(slot, mesh, v, m, facing), v[:len(v) // 4 * 4]; world = v[:, 2:5] @ facing.T + np.array(mesh['pos'], float)
+            depth = float(((world.min(0) + world.max(0)) / 2 - np.array(s.cam_pos)) @ ahead); cut = functools.partial(self.cut, texture, v, look['off'], list(mesh.get('col') or [255]), world, m)
+            drawn.append(({0: 2100, 1: 2150, 2: 2200, 3: 3850}.get(look['shader'], 2150), round(-depth, 3), self.who.get(slot, slot), [Drawn(self.who[slot], rest, cut)] if slot in self.who else cut()))      # (those as far: always in the same order)
         self.under = [len(row) for queue, *_, row in drawn if queue < 3850]      # (those drawn before the 3D models of the effects: how many meshes)
-        return [row for *_, row in sorted(drawn, key=lambda x: x[:3])], scenery
+        return [row for *_, row in sorted(drawn, key=lambda x: x[:3])]
 
-    def at_rest(self, slot, mesh, m, facing):
-        """One of its monsters as at rest (the module's single piece), or none."""
-        i = self.who.get(slot); bright = i is not None and self.loops.get(self.monster(i)[2], {}).get(np.round(mesh['v'], 4).tobytes())
+    def cut(self, texture, v, off, shown, world, m):
+        """The pieces of a mesh: its points v, where they are in the world, the matrix it is seen with."""
+        w, h = SCREEN; tw, th = self.sizes.get(texture, (256, 256)); q = np.c_[world, np.ones(len(world))] @ m.T
+        px = ((np.c_[(q[:, 0] / q[:, 3] * 0.5 + 0.5) * w, (0.5 - q[:, 1] / q[:, 3] * 0.5) * h] - self.feet) / self.scale).reshape(-1, 4, 2)
+        uv = np.c_[(v[:, 0] + off[0]) * tw, (v[:, 1] + off[1]) * th * self.DOWN].reshape(-1, 4, 2)
+        if self.DOWN > 0: uv -= np.floor(uv.min(1) / (tw, th) + 1e-6)[:, None] * (tw, th)          # (its texture again and again)
+        first, last = np.round(uv.min(1)).astype(int), np.round(uv.max(1)).astype(int)
+        uv = np.where(uv < ((first + last) / 2)[:, None], first[:, None] - 0.5, last[:, None] + 0.5)          # (the engine draws half a pixel more on each side)
+        a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; c, d = px[:, 1] - px[:, 0], px[:, 2] - px[:, 0]; flat = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+        some = (last > first).all(1) & (np.abs(flat) > 1e-6); area = np.where(some, flat, 1)[:, None]
+        across, down = (c * b[:, 1:] - d * a[:, 1:]) / area, (d * a[:, :1] - c * b[:, :1]) / area          # (the cell's pixels to the screen's: a pixel to the right, one down)
+        start = px[:, 0] + (first[:, :1] - uv[:, 0, :1]) * across + (first[:, 1:] - uv[:, 0, 1:]) * down; row = []
+        for i in np.nonzero(some)[0]:
+            alpha = int(shown[min(i, len(shown) - 1)])
+            if alpha < 1: continue
+            cell = self.cells.setdefault((texture, *first[i].tolist(), *(last[i] - first[i]).tolist()), len(self.cells))
+            row.append([cell, *(round(x) if abs(x - round(x)) < 0.004 else round(x, 3) for x in (*across[i].tolist(), *down[i].tolist())), *(round(x, 1) for x in start[i].tolist()), alpha])
+        return row
+
+    def at_rest(self, slot, mesh, v, m, facing):
+        """One of its monsters (v: its mesh's points) as at rest (the module's single piece), or none."""
+        i = self.who.get(slot); bright = i is not None and self.loops.get((self.now[i] if self.now else self.monster(i))[2], {}).get(np.round(v, 4).tobytes())
         if not bright: return None
         foot, beside = (((p[0] / p[3] * 0.5 + 0.5) * SCREEN[0], (0.5 - p[1] / p[3] * 0.5) * SCREEN[1]) for p in (m @ np.array([*(np.array(mesh['pos'], float) + facing @ (x, 0, 0)), 1.0]) for x in (0, PIXEL)))
         big = math.hypot(beside[0] - foot[0], beside[1] - foot[1]) * self.DRAWN / self.scale
@@ -485,17 +518,21 @@ class View:
             k = ENGINE.A if pass_ and e.msg_visible and n % 10 == 0 else 0; self.n = n
             e.step(k, k)
             sounds += [[n, v] for t, v in e.state.sounds if t == 35 and v > 0 and 'assets/sound/SE%04d.akb' % v in e.core.fs.names]; e.state.sounds = []      # (one the game asks for and has not: silent)
-            rows, scenery = self.pieces(); moves = [struct.unpack('<i', self.e.core.mem(self.monster(i)[0] + MONSTER_ANIM, 4))[0] if self.monster(i)[0] else 0 for i in range(len(self.troop))]
+            if self.quick:                                   # (all is said as its turn ends)
+                if stop(n) or self.over: break
+                continue
+            self.now = [self.monster(i) for i in range(len(self.troop))]; rows, scenery = self.pieces(), self.seen(); moves = [struct.unpack('<i', self.e.core.mem(m + MONSTER_ANIM, 4))[0] if m else 0 for m, *_ in self.now]
             fade = next(([round(float(x), 3) for x in f['col']] + [round(float(f['a']), 3)] for f in (e.state.fade, e.state.background_fade) if f['a'] > 0.004), None)
             solids = self.effect_models()
             frames.append([rows, moves, None if scenery == self.rest else scenery, fade, *([solids, len(self.under)] if solids else [])])
             if stop(n) and not self.busy(): break
+        self.now = None
         # (each move of a monster: drawn as at rest where it never shows anything else)
         for i in range(len(self.troop)):
             for move, run in itertools.groupby(frames, lambda f: f[1][i]):
                 all_ = [d for f in run for row in f[0] for d in row if isinstance(d, Drawn) and d.who == i]; still = all(d.rest for d in all_)
                 for d in all_: d.still = still or not move and d.rest
-        flat = lambda row: [p for d in row for p in (([d.rest] if d.still else d.pieces) if isinstance(d, Drawn) else [d])]      # noqa: E731
+        flat = lambda row: [p for d in row for p in (([d.rest] if d.still else d.pieces()) if isinstance(d, Drawn) else [d])]      # noqa: E731
         return {'frames': [[[p for row in rows for p in flat(row)], scenery, fade, *([more[0], sum(len(flat(row)) for row in rows[:more[1]])] if more else [])] for rows, _, scenery, fade, *more in frames], 'sounds': sounds}
 
     def answer(self, monster, sizes, stances=None, changes=(), those=None, after=None):
@@ -545,7 +582,7 @@ class View5(View):
         super().start(*what)
 
     def busy(self):
-        return self.effects() or self.moves() or self.pieces()[1] != self.rest
+        return self.effects() or self.moves() or self.seen() != self.rest
 
     # (MonsterAnim: + 0 its effect's scale, + 8 its sound, + 0xa its effect's delay, + 0xe its effect, + 0x15 its animation, + 0x16 the effect's wait: in 1/60 s)
     def row(self, monster, action, kind):

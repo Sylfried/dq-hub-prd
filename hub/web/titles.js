@@ -14,7 +14,6 @@ const tiWide = () => TI_H * tiShape(), tiLeft = () => (tiWide() - TI_W) / 2;    
 const tiUrl = (name) => `/gallery/${TI.key}/${name}.png`;
 const tiPicture = (name) => (TI.imgs[name] ||= picture(name.startsWith("data:") ? name : tiUrl(name)));
 const tiNow = (part = TI.part) => TI.data.now[part];
-const tiLook = (part) => ({ ...tiNow(part).style });
 const tiCall = (name, more) => { const [platform, game] = TI.key.split("/"); return api(name, { platform, game, language: TI.lang, ...more }); };
 
 async function tiShow(key) {
@@ -24,7 +23,7 @@ async function tiShow(key) {
     if (!here()) return;
     Object.assign(TI, { key, imgs: {}, dirty: new Set(), lang: [store("hub.studio.lang." + key), mine, LANG].find((c) => codes.includes(c)) || codes[0] });
     TI.data = await tiCall("studio_title");
-  } catch (e) { if (here()) body.innerHTML = `<p class="muted stnone">${esc(t("st.files"))}</p>`; return; }          // (its files are not there)
+  } catch (e) { return; }                                     // (said by the error's own message)
   await tiReady();
   if (here()) tiPage();
 }
@@ -33,8 +32,7 @@ function tiPage() {
   const key = TI.key, body = $("st-body"), codes = TI.data.languages;
   ST.part = null;
   if (!tiNow()) TI.part = "tap";
-  body.innerHTML = `<div class="stbar"><button type="button" class="btn dd langdd" id="ti-pick" aria-haspopup="listbox" title="${esc(t("language"))}"></button>
-      <span class="tisteps"><button type="button" class="btn icon" data-step="1" title="${stTip("gl.ed.undo", "Ctrl+Z")}" aria-label="${stTip("gl.ed.undo")}">${stIcon(GL_ED_ICONS.undo)}</button><button type="button" class="btn icon" data-step="0" title="${stTip("gl.ed.redo", "Ctrl+Y")}" aria-label="${stTip("gl.ed.redo")}">${stIcon(GL_ED_ICONS.redo)}</button></span>
+  body.innerHTML = `<div class="stbar"><span class="tisteps"><button type="button" class="btn icon" data-step="1" title="${stTip("gl.ed.undo", "Ctrl+Z")}" aria-label="${stTip("gl.ed.undo")}">${stIcon(GL_ED_ICONS.undo)}</button><button type="button" class="btn icon" data-step="0" title="${stTip("gl.ed.redo", "Ctrl+Y")}" aria-label="${stTip("gl.ed.redo")}">${stIcon(GL_ED_ICONS.redo)}</button></span>
       <span class="tiformat" role="group" aria-label="${esc(t("ti.format"))}"><span class="opts" role="radiogroup" aria-label="${esc(t("ti.format"))}">${["portrait", "landscape"].map((k) => `<button type="button" role="radio" class="opt" data-way="${k}">${esc(t("ti." + k))}</button>`).join("")}</span>
         <button type="button" class="btn dd" id="ti-shape" aria-haspopup="listbox" title="${esc(t("ti.format"))}"></button>
         <input type="number" class="inp" data-side="0" min="1" max="100" step="any" aria-label="${esc(t("ti.width"))}"><span aria-hidden="true">:</span><input type="number" class="inp" data-side="1" min="1" max="100" step="any" aria-label="${esc(t("ti.height"))}"></span>
@@ -43,14 +41,13 @@ function tiPage() {
     <div class="stwork tiwork"><div class="tistage" id="ti-stage"><div class="tiphone" id="ti-phone"><canvas class="ticv" id="ti-cv" role="img" aria-label="${esc(t("st.title"))}"></canvas><i class="tiguide" id="ti-guide" hidden></i>
         <div class="tibox" id="ti-box" tabindex="0" role="group">${["nw", "n", "ne", "e", "se", "s", "sw", "w", "turn"].map((h) => `<i class="tih tih-${h}" data-h="${h}"></i>`).join("")}</div></div><i class="tigrip" id="ti-grip" title="${esc(t("ti.format.free"))}"></i></div>
       <aside class="tiside" id="ti-side"></aside></div>`;
-  $("ti-pick").onclick = () => dropdown($("ti-pick"), codes.map((c) => ({ value: c, label: langName(c), sub: TI.data.made[c] ? t("ti.changed") : "" })), TI.lang, async (c) => {
+  gameHeadLang(langName(TI.lang), "", (b) => dropdown(b, codes.map((c) => ({ value: c, label: langName(c), sub: TI.data.made[c] ? t("ti.changed") : "" })), TI.lang, async (c) => {
     await tiSync();
     TI.lang = c; store("hub.studio.lang." + key, c);
     const data = await tiCall("studio_title").catch((e) => { toast(e.message, true); return null; });
     if (!data || TI.lang !== c || !$("ti-side")) return;
     TI.data = data; await tiReady(); tiPage();
-  });
-  $("ti-pick").innerHTML = `<span class="strong">${esc(langName(TI.lang))}</span><span class="caret">▾</span>`;
+  }));
   $("ti-own").onclick = async () => { TI.dirty.clear(); for (const p of TI_PARTS) if (tiNow(p) && !tiNow(p).own) TI.data = await tiCall("studio_title_save", { part: p, data: null }); await tiReady(); tiKept(); tiSide(); tiDraw(); };
   const box = $("ti-phone"), seen = new ResizeObserver(() => (box.isConnected ? tiSize() : seen.disconnect()));
   tiSide(); tiHands(box); tiShapes();

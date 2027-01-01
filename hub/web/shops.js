@@ -44,10 +44,17 @@ function glShopPlaces() {
   }).sort((a, b) => a.ch - b.ch || a.step - b.step);
 }
 // where a shop is in its place; what a place's are called: two of a kind told apart by where they are, else numbered
-const glShopPart = (s) => (s.m ? "" : s.whole.replace(m4All().find((m) => m.id === s.map).label.place || s.place, "").replace(/^[\s:\uff1a]+/, "").replace(/^(\(\d+\))\s*[:\uff1a]\s*/, "$1 "));
+const glShopPart = (s) => {                                   // (without the letter that tells the maps of one name apart, its chapter: said beside it)
+  if (s.m) return "";
+  const L = m4All().find((m) => m.id === s.map).label, [, step, part] = gl4MapName({ ...L, var: "", chapter: 0 }).replace(L.place || s.place, "").match(/^\s*(?:\(([^)]*)\))?[\s:\uff1a]*(.*)$/);
+  return [step && step.charAt(0).toUpperCase() + step.slice(1), part].filter(Boolean).join(" · ");
+};
 function glShopNames(shops) {
   const twice = (list, i) => list[i] !== GL_UNKNOWN && list.some((x, j) => j !== i && x === list[i]), kinds = shops.map((s) => (glShopKnown(s) ? glSvcTitle(s) : GL_UNKNOWN));
-  const at = kinds.map((n, i) => (twice(kinds, i) && glShopPart(shops[i]) ? `${n} · ${glShopPart(shops[i])}` : n));
+  const at = kinds.map((n, i) => {                            // (a part called as what is sold there: once)
+    const bits = twice(kinds, i) ? glShopPart(shops[i]).split(" · ").filter(Boolean) : [], own = bits.find((x) => x === n || x.startsWith(n + ","));
+    return [own || n, ...bits.filter((x) => x !== own)].join(" · ");
+  });
   return at.map((n, i) => (twice(at, i) ? `${n} (${at.slice(0, i + 1).filter((x) => x === n).length})` : n));
 }
 // a price as this kind of shop asks it: gold, the casino's coins, mini medals
@@ -87,7 +94,7 @@ function glShopGo(s, l) {
 // a shop: its sign and what it is called (a click: on the map), when it sells (its chapters: a list each), its goods, what is said of it
 function glShopOne(s, name, at = 0) {
   const l = s.lists[at], where = glShopPart(s), when = (x) => { const c = x.ch.filter((n) => n < 6); return m4ChapterNames(c.length ? c : [5]); };
-  const several = s.lists.length > 1, said = [where && !name.includes(where) ? where : "", l.ch && !several ? when(l) : ""].filter(Boolean).join(" · ");
+  const several = s.lists.length > 1, said = [...where.split(" · ").filter((x) => !name.includes(x)), l.ch && !several ? when(l) : ""].filter(Boolean).join(" · ");
   return `<h4 aria-level="3">${glIcon(GL_SHOPS[s.kind], 18)}${glShopFrom(s) ? `<button type="button" class="gsgo" title="${esc(t("gl.shop.map"))}">${esc(name)}</button>` : `<span>${esc(name)}</span>`}</h4>${said ? `<p class="muted small">${esc(said)}</p>` : ""}${
     several ? `<div class="opts gswhen" role="radiogroup" aria-label="${esc(t("gl.map4.chapters"))}">${s.lists.map((x, i) => `<button type="button" role="radio" class="opt" aria-checked="${x === l}" data-l="${i}">${esc(when(x))}</button>`).join("")}</div>` : ""}
     ${glShopGoods(s, l)}${glShopNotes(s).map((x) => `<p class="muted small gsnote">${esc(x)}</p>`).join("")}`;

@@ -152,7 +152,7 @@ async function playGame(key, language, slot = 0) {
   const v = $("vid"), info = await gameInfo(key); if (v) v.pause();
   hubScreen("launch.game", { game: versionOf(info, language).title || info.title });
   try {
-    await runJob("play", { game: key, code: language, ...(slot ? { slot } : {}) }, "", true, true);
+    await runJob("play", { game: key, code: language, ...(slot ? { slot } : {}) }, "", true, (j) => jobStep($("hub-screen"), j));
     APP.settings = await api("settings");
     await new Promise((r) => setTimeout(r, 1500));          // (the hub's window hides behind the game's: its page back meanwhile)
   } catch (e) { toast(e.message, true); } finally { $("hub-screen").remove(); }
@@ -190,7 +190,7 @@ function mainAction(g, info, code) {
 }
 
 // A row of settings: its name, what it is about, its control
-const settingLine = (label, sub, ctl) => `<div class="srow"><span class="srowl"><span class="strong">${esc(label)}</span>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</span>${ctl}</div>`;
+const settingLine = (label, sub, ctl, more = "") => `<div class="srow${more}"><span class="srowl"><span class="strong">${esc(label)}</span>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</span>${ctl}</div>`;
 // A port's setting as a row of its sheet (a slider, a list; a volume's mute button beside it), and its
 // changes written into the port's file
 function settingRow(it) {
@@ -421,7 +421,7 @@ const SHEET = {
     const have = glKinds().filter((k) => !["play", "settings"].includes(k)), counts = glCounts();
     const sub = (k) => (counts[k] ? t("count.of", { n: counts[k][0], all: counts[k][1] }) : t("tile." + k));
     const tile = (k) => `<a class="gtile" href="#/library/${GL.key}/${k}">${lineIcon(TILE_ICONS[k])}<span><span class="strong">${esc(glTabName(k))}</span><span class="muted small">${esc(sub(k))}</span></span></a>`;
-    const html = Object.entries(GL_SECTIONS).map(([s, all]) => { const mine = all.filter((k) => have.includes(k)); return mine.length ? `<section><h2 class="lbl">${esc(t("gl.sec." + s))}</h2>${mine.map(tile).join("")}</section>` : ""; }).join("");
+    const html = Object.entries(GL_SECTIONS).map(([s, all]) => { const mine = all.filter((k) => have.includes(k)); return mine.length ? `<section><h2>${esc(t("gl.sec." + s))}</h2>${mine.map(tile).join("")}</section>` : ""; }).join("");
     box.hidden = !have.length;
     setHtml(box, html);
   },
@@ -759,7 +759,7 @@ const SHEET = {
     const items = st ? st.sections.map((x) => x.items) : [], out = g.port ? this.exported(g, code) : null;
     const all = glRevealedAll(), some = !all && (byHand(g.key) || []).length > 0;
     const bonus = !GL.bonus ? "" : (GL_REVEAL.every(glOfficial) ? "" : settingLine(t("reveal.title"), t("reveal.d"), `<span class="rowend">${some ? btn("gs-hide", t("bonus.hide.all")) : ""}<span class="seg" role="radiogroup" aria-label="${esc(t("reveal.title"))}">${
-        [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span>${btn("gs-unlock", t("unlock.all"))}</span>`))
+        [false, true].map((x) => `<button type="button" role="radio" data-reveal="${x ? 1 : ""}" aria-checked="${x === all}">${esc(t(x ? "reveal.all" : "reveal.play"))}</button>`).join("")}</span>${btn("gs-unlock", t("unlock.all"))}</span>`, " gwide"))
       + settingLine(t("ach.cards"), t("ach.cards.d") + " " + t("ach.cards.all"), sw("gs-cards", APP.settings.achievement_cards !== false, t("ach.cards")))
       + settingLine(t("gl.ach.reset"), t("gl.reset.keep"), `<button type="button" class="btn small danger" id="gs-reset">${esc(t("gl.reset"))}</button>`);
     box.innerHTML = `<div class="panel gfolds">${items[0] ? card(t("tab.display"), items[0].map(settingRow).join(""), "gs-display") : ""}${items[1] ? card(t("tab.sound"), items[1].map(settingRow).join(""), "gs-sound") : ""}${
@@ -902,7 +902,7 @@ const SHEET = {
     let h = `<div class="phone-state">`;
     h += `<div>${esc(t("phone.programs"))} : ${missing.length ? esc(t("phone.missing", { names: missing.map((p) => p.name).join(", ") })) : esc(t("phone.ready"))}</div>`;
     if (!missing.length || st.phone) {
-      h += `<div>${esc(t("phone.device"))} : ${esc(st.phone || (st.error === "adb" ? t("phone.err.adb") : st.code != null ? t("phone.err." + st.code) : st.error || ""))}</div>`;
+      h += `<div>${esc(t("phone.device"))} : ${esc(st.phone || (st.error === "adb" ? t("phone.err.adb") : st.error || ""))}</div>`;
       if (st.game) h += `<div>${esc(t("phone.game"))} : ${esc(!st.game.installed ? t("phone.not.installed") : (st.game.version ? "v" + st.game.version + " · " : "") + (st.game.patched ? t("phone.patched") : st.game.patched === false ? t("phone.original.game") : "?"))}</div>`;
     }
     h += `</div><div class="acts">`;

@@ -309,7 +309,7 @@ def font_families(game_fonts=(), language=None):
 
 
 WIDE = '\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef'          # Japanese and Chinese characters and their punctuation (written without spaces; Korean has spaces)
-_UNITS = re.compile(r'(\s*)([%s]|(?:«\s)?[^\s%s]+(?:\s[:;!?»]+(?!\S))*)' % (WIDE, WIDE))      # (French: a sign after its space stays with its word)
+_UNITS = re.compile(r'((?:(?!\u00a0)\s)*)([%s]|(?:«\s)?(?:[^\s%s]|\u00a0)+(?:\s+[:;!?»·]+(?!\S))*)' % (WIDE, WIDE))      # (French: a sign after its space stays with its word; so do a separator, what a no-break space holds)
 NO_LINE_START = set('、。，．・：；！？）」』】〉》〕｝…ー')                  # (Japanese and Chinese punctuation never starts a line)
 
 
@@ -318,6 +318,7 @@ def wrap(text, width, measure):
     spaces; a punctuation mark that cannot start a line stays at the end of the previous one; a word wider than the line stays whole on its own line."""
     lines = []; cur = ''
     for space, unit in _UNITS.findall(text):
+        unit = re.sub(' +', ' ', unit)
         attempt = cur + (' ' if space and cur else '') + unit
         if cur and unit not in NO_LINE_START and measure(attempt) > width: lines.append(cur); cur = unit
         else: cur = attempt

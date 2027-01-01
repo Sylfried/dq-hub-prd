@@ -216,7 +216,7 @@ function glFog(m) {
 // a map unlocked: one a file's adventure explored (its hero's map too), or all of them (glWon)
 function glExplored(m) {
   const f = glFile();
-  return !m || !GL.seen || glWon(f) || ((f.adventure.explored || {}).maps || []).includes(m.number) || glMapByNumber(f.save.state.map) === m;
+  return !m || !GL.seen || glWon(f) || ((f.adventure.explored || {}).maps || []).includes(m.number) || (!f.adventure.explored.since && glMapByNumber(f.save.state.map) === m);
 }
 // the maps' menu: every map, "???" (its group's name too) until unlocked
 const GL_TANTEGEL = 0x04;                                    // MAP_TANTCSTL_GF: the castle the world map is centred on

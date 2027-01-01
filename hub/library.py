@@ -11,7 +11,7 @@ from translation import sources
 from translation.analysis import pack_stats
 from translation.pack import PACKS, Pack, fields
 
-from . import __version__
+from . import __version__, system_language
 
 ROOT = sources.ROOT
 IMAGES = (".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".avif", ".svg")     # the page shows them as they are (other pictures: hub/media.py)
@@ -108,46 +108,46 @@ def check_file(platform, game, path):
         raise ValueError(f"{path}: not a file")
     if platform == "mobile":
         if ext != ".apk":
-            raise ValueError("an APK file (.apk) is expected")
+            raise ValueError(said("said.apk", name=path.name))
         names = _zip_names(path)
         if names is None:
-            raise ValueError(f"{path.name}: not an APK file")
+            raise ValueError(said("said.apk", name=path.name))
         if any(re.fullmatch(r"assets/dq\d_patch_fr(-fr)?\.txt", n) for n in names):
-            raise ValueError(f"{path.name}: this APK is already patched; give the original one (the game as published)")
+            raise ValueError(said("said.apk.patched", name=path.name))
         n = game.replace("dq", "")
         if any(x.startswith("assets/msg/") or x.startswith("assets/bin/Data/") for x in names) and "AndroidManifest.xml" in names and "classes.dex" not in names:
             slot = "split_UnityDataAssetPack"
         elif any(x.startswith("lib/arm64-v8a/") for x in names) and "classes.dex" not in names:
             if game in ("dq4", "dq5", "dq6") and not any(x.startswith(f"lib/arm64-v8a/libdq{n}core") for x in names):
-                raise ValueError(f"{path.name}: the libraries of another game")
+                raise ValueError(said("said.apk.other", name=path.name))
             slot = "split_config.arm64_v8a"
         elif "classes.dex" in names:
             slot = "base"
         else:
-            raise ValueError(f"{path.name}: an APK file of the game is expected (base, split_config.arm64_v8a or split_UnityDataAssetPack)")
+            raise ValueError(said("said.apk", name=path.name))
         return slot, slot + ".apk"
     exts = sources.GAME_EXTS.get(platform, ())
     if platform == "ps1" and ext == ".bin":                      # the tracks of a .cue keep their names
         return "bin", path.name
     if ext not in exts:
-        raise ValueError(f"{path.name}: expected " + (", ".join(exts) if exts else "nothing to copy for this platform"))
+        raise ValueError(said("said.kind", name=path.name, kinds=", ".join(exts) or "-"))
     if ext == ".zip":
         inner = _zip_names(path)
         want = tuple(e for e in exts if e != ".zip")
         if inner is None or not any(x.lower().endswith(want) for x in inner):
-            raise ValueError(f"{path.name}: the zip holds no {' / '.join(want)} file")
+            raise ValueError(said("said.zip", name=path.name, kinds=", ".join(want)))
     if platform in ("famicom", "nes") and ext == ".nes":
         with open(path, "rb") as f:
             if f.read(4) != b"NES\x1a":
-                raise ValueError(f"{path.name}: not an iNES ROM")
+                raise ValueError(said("said.kind", name=path.name, kinds=".nes (iNES)"))
     if f"{platform}/{game}" in ("famicom/dq1", "nes/dq1"):         # (the two games the port plays: each its own ROM)
         version = _dw_version(path)
         if version and version.startswith("Dragon Quest") != (platform == "famicom"):
-            raise ValueError(f"{path.name}: {version}, the " + ("NES" if platform == "famicom" else "Famicom") + "'s game")
+            raise ValueError(said("said.console", name=path.name, version=version, console="NES" if platform == "famicom" else "Famicom"))
     if platform == "ds":
         code = sources._ds_code(path)
         if game in ("dq4", "dq5", "dq6") and sources.DS_CODES.get(code) != int(game[2:]):
-            raise ValueError(f"{path.name}: not the European DS ROM of this game (game code {code or '?'})")
+            raise ValueError(said("said.ds", name=path.name))
     return FILE_KIND[platform], path.name
 
 
@@ -231,7 +231,7 @@ def add_files(job, paths=None):
     out = {"added": [], "refused": [], "unknown": 0}
     try:
         for i, f in enumerate(found):
-            job.progress(i / len(found), f.name)
+            job.progress(i / len(found), f.name, [i, len(found)])
             if data().resolve() in f.resolve().parents and drop not in f.resolve().parents:      # (the hub's own folder: those it has already)
                 continue
             game = recognise(f)
@@ -270,7 +270,7 @@ def import_videos(platform, game, paths):
     folder.mkdir(parents=True, exist_ok=True)
     for path in map(Path, paths):
         if path.suffix.lower() not in media.VIDEO_IN:
-            raise ValueError(f"{path.name}: a video is expected (MP4, WebM, AVI, MKV, MOV, WMV...)")
+            raise ValueError(said("said.kind", name=path.name, kinds="MP4, WebM, AVI, MKV, MOV, WMV..."))
         media.settle(path, folder, path.stem, video=True)
     return videos(platform, game)
 
@@ -314,7 +314,7 @@ def import_artwork(platform, game, kind, path):
         raise ValueError(f"unknown picture {kind}")
     from . import media
     if path.suffix.lower() not in media.PICTURE_IN:
-        raise ValueError(f"{path.name}: a picture is expected (PNG, JPG, WebP, GIF, BMP, AVIF, TIFF)")
+        raise ValueError(said("said.kind", name=path.name, kinds="PNG, JPG, WebP, GIF, BMP, AVIF, TIFF"))
     folder = data() / "artwork" / platform / game
     folder.mkdir(parents=True, exist_ok=True)
     for ext in IMAGES:
@@ -353,7 +353,7 @@ def game_info(platform, game):
     info = {"platform": platform, "platform_name": p["name"], "importable": platform in FILE_KIND, "id": game, "key": key, "title": g["title"], "mark": g.get("mark") or _mark(g["title"]),
             "files": files(platform, game), "provided": provided, "folder": str(game_dir(platform, game)), "artwork": artwork(platform, game), "art_folder": str(data() / "artwork" / platform / game),
             "video_folder": str(data() / "artwork" / platform / game / "videos"), "port": port,
-            "reference_for": g.get("reference_for"), "screens": screens(p["id"], g["id"])[:1], "translation": bool(g.get("translation")), "released": g.get("released", ""),
+            "reference_for": g.get("reference_for"), "translation": bool(g.get("translation")), "released": g.get("released", ""),
             "subtitle": g.get("subtitle", ""), "region": g.get("region", ""), "description": g.get("description", game),
             "box": g.get("box") or p.get("box"), "edge": g.get("edge") or p.get("edge"), "material": p.get("material"), "scripts": (g.get("translation") or {}).get("scripts", []), "videos": videos(platform, game),
             "screens": screens(platform, game), "screen_folder": str(data() / "artwork" / platform / game / "screens")}
@@ -492,7 +492,7 @@ def export_saves(platform, game, dest, mode=None):
     """A zip of the game's own save files (save_files), at dest."""
     found = save_files(platform, game, mode)
     if not found:
-        raise FileNotFoundError("no save of this game yet")
+        raise FileNotFoundError(said("said.saves"))
     dest = Path(dest)
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         for path, name in found:
@@ -523,6 +523,11 @@ def ui_texts(code):
 
 # a text of the hub for one thing alone, which may have none yet (a sound named from where its game plays it)
 OWN_TEXT = re.compile(r"(music|sfx)\.[a-z0-9.-]+\.\d+")
+
+
+def said(key, **values):
+    """A text of the hub, in its language, what it names filled in: why something could not be done (an error shown to the player)."""
+    return ui_texts(settings().get("language") or system_language())[key].format(**values)
 
 
 def set_ui_source_text(key, text, language="en-us"):
@@ -608,9 +613,9 @@ def import_pack(path):
     p = Pack.load(path)
     problems = p.validate()
     if problems:
-        raise ValueError("invalid pack: " + "; ".join(problems[:3]))
+        raise ValueError(said("said.pack", why="; ".join(problems[:3])))
     if p.game not in sources.translatable():
-        raise ValueError(f"{p.game}: a game the hub does not translate")
+        raise ValueError(said("said.pack.game", game=p.game))
     dest = data() / "language-packs" / p.game / f"{p.language}.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, dest)

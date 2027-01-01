@@ -129,7 +129,7 @@ function glReset() {
   const items = ["ach", "seen", "shown"].map((k) => `<li>${esc(t("gl.reset." + k))}</li>`).join("");
   const box = modal(`<h2 class="t h2">${esc(t("gl.ach.reset"))}</h2><p class="muted">${esc(g ? listTitle(g) + " · " + g.edition : "").replace(/ · $/, "")}</p>
     <p>${esc(t("gl.reset.what"))}</p><ul class="resetlist">${items}</ul>
-    <p class="muted small">${esc(t("gl.reset.keep"))}</p><p class="resetwarn"><b>${esc(t("gl.reset.warn"))}</b></p>`, "ask reset");
+    <p>${esc(t("gl.reset.since"))}</p><p class="muted small">${esc(t("gl.reset.keep"))}</p><p class="resetwarn"><b>${esc(t("gl.reset.warn"))}</b></p>`, "ask reset");
   const close = box.querySelector("[data-close]"), ok = document.createElement("button");
   ok.type = "button"; ok.className = "btn btn-a danger"; ok.innerHTML = key("A") + esc(t("gl.reset"));
   close.innerHTML = key("B") + esc(t("cancel"));
@@ -140,7 +140,7 @@ function glReset() {
     const [platform, game] = GL.key.split("/");
     try {
       GL.bonus = await api("bonus_reset", { platform, game, lang: LANG });
-      [GL.seen, GL.viewed] = await Promise.all([api("progress_seen", { platform, game }), api("progress_viewed", { platform, game })]);
+      [GL.seen, GL.viewed, GL.saves] = await Promise.all([api("progress_seen", { platform, game }), api("progress_viewed", { platform, game }), api("progress_saves", { platform, game, lang: LANG })]);
       if (JB.key === GL.key) { JB.seen = GL.seen; JB.viewed = GL.viewed; }
       if ((byHand(GL.key) || []).length) await saveByHand(GL.key, []);
       toast(t("gl.ach.reset.done"));
@@ -227,7 +227,12 @@ function glClock(sec) {
 // chapter by chapter, the chapters and how far each one is at its left; its texts gl.journal.<step> (done) and gl.journal.<step>.do (DQ IV's: gl.journal.dq4.*), the game's
 // names in them (one not read, the game's files missing: "…"; DQ IV's items in lower case: a text begins with a capital).
 // (the steps still to do from the next one on, in order: those revealed one after another (shown), and the one to reveal after them (next: its key))
-const glJourOf = () => (GL.jour && GL.jour.key === GL.key && GL.jour.data) || (GL.bonus && GL.bonus.journal);      // (the adventure chosen's: glJournal)
+const glJourOf = () => (GL.jour && GL.jour.key === GL.key && GL.jour.data) || (GL.bonus && GL.bonus.journal);      // (the adventure chosen's: glJourAsk)
+async function glJourAsk() {                                  // (read for the one followed, unless it is the last played, which came with the game)
+  const key = GL.key, log = glLog(), last = GL.bonus && GL.bonus.journal, [platform, game] = key.split("/");
+  const data = !last || !log || log.id === last.adventure ? null : await api("bonus_journal", { platform, game, adventure: log.id }).catch(() => null);
+  if (GL.key === key) GL.jour = data && { key, data };
+}
 function glJourChain(J = glJourOf()) {
   if (!J || !J.next) return { shown: [], next: null };
   const todo = J.steps.slice(J.steps.findIndex((s) => s.id === J.next)).filter((s) => !s.done && !s.passed), n = todo.findIndex((s) => !glOwned("journal." + s.id));
@@ -235,16 +240,11 @@ function glJourChain(J = glJourOf()) {
 }
 const glJourText = (k) => { const s = t(`${GL.bonus.journal_texts}.${k}`, GL.bonus.names).replace(/\{b\d{7}#\d+\}/g, "…"); return s[0].toUpperCase() + s.slice(1); };
 async function glJournal(fresh) {
-  const box = $("gl-grid"), key = GL.key, log = glLog();
-  let J = GL.bonus.journal;
-  if (log && log.id !== J.adventure) {
-    const [platform, game] = key.split("/");
-    J = await api("bonus_journal", { platform, game, adventure: log.id }).catch((e) => { toast(e.message, true); return J; });
-    if (GL.key !== key || GL.kind !== "journal") return;
-  }
-  const was = GL.jour && GL.jour.key === key ? GL.jour.data : null;
-  GL.jour = J === GL.bonus.journal ? null : { key, data: J };
-  if (JSON.stringify(was) !== JSON.stringify(GL.jour && GL.jour.data)) glTabs();
+  const box = $("gl-grid"), key = GL.key, was = JSON.stringify(glJourOf());
+  await glJourAsk();
+  if (GL.key !== key || GL.kind !== "journal") return;
+  const J = glJourOf();
+  if (was !== JSON.stringify(J)) glTabs();
   box.onwheel = box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.ondblclick = null;
   box.style.backgroundImage = "";
   // (each step its number in the journal, and when it was done once the port noted it; a click on the step to reveal reveals it; the last one revealed by hand: a button hides it again)

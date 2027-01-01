@@ -6,12 +6,12 @@ DQ6M. Read by the hub too: this module imports nothing of the port.
 Its counts (core/progress_v2.py): "arena" the slime arena's wins (each rank twice, the last one once), "contest" the best dresser contest's ranks, "curling" the courses whose score to beat was beaten,
 "dreams" those found; its events: "vocation" (one taken up), "job.<vocation>" (mastered), "master.<character>", "jobs.<character>" (every vocation mastered: the hero and his six companions, all those who join)."""
 
-FINAL = (238, 239, 240, 241, 242, 243)                        # Mortamor's forms: the game's end
+FINAL = (242, 243)                                            # Mortamor's head, his third battle: the game's end
 BOSSES_OUTSIDE = tuple(range(200, 235)) + (236, 237, 238, 246)          # the bosses the bestiary leaves out
 PAGES, LOOT_PAGES = 197, 197                                  # the bestiary's pages, those whose monster has an item to drop
-TREASURES = 404                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles)
-NOT_ITEMS = frozenset({50, 243, 270, 271} | set(range(257, 269)))          # (those found nowhere)
-ITEMS = tuple(i for i in range(1, 272) if i not in NOT_ITEMS)
+TREASURES = 396                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles; not those of the game's own test map)
+NOWHERE = frozenset({50, 243, 270, 271, *range(257, 269)})     # (the items the game gives nowhere: most of them, the DS game's players exchanged them)
+ITEMS = tuple(i for i in range(1, 272) if i not in NOWHERE)
 HEROES = (1,)
 PARTY = (1, 2, 3, 4, 5, 6, 7)                                 # the hero, Carver, Milly, Nevan, Ashlynn, Terry, Amos
 LEVEL_99 = tuple((n,) for n in PARTY)                         # (level 99 for each of them)
@@ -23,13 +23,13 @@ SWIFT = 20 * 3600
 POINTS_NAME = 'DQ6M'
 BASIC, ADVANCED, LAST = 5, 10, 15                             # a vocation mastered: the first nine, those they lead to, the hero's and the two monsters'
 SPELLS = 60                                                   # the spells its characters learn
-# who joins, the hero with them, in the order they do: (the character's number, the last level it reaches, 0: a name of its own, what it learns by itself, no vocation needed)
+# who joins, the hero with them, in the order they do (Terry before the monsters): (the character's number, the last level it reaches, 0: a name of its own, what it learns by itself, no vocation needed)
 COMPANIONS = (
     (1, 99, 0, (33, 45, 179, 181)), (2, 99, 0, (78, 130, 146)), (3, 99, 0, (7, 13, 24, 27, 35, 38, 45, 48, 59, 180)),
     (5, 99, 0, (1, 4, 5, 24, 27, 28, 30, 33, 34, 179, 180)), (4, 99, 0, (10, 11, 19, 22, 26, 45, 48, 51, 56, 59, 60)), (7, 99, 0, (45, 154)),
+    (6, 99, 0, (2, 4, 5, 6, 8, 10, 11, 14, 19, 20, 22, 24, 25, 26, 27, 28, 30, 31, 34, 35, 38, 45, 48, 51, 56, 59, 60, 74, 79, 104, 107, 128, 131, 132, 133, 134, 137, 138, 144, 147, 148, 149)),
     (24, 99, 0, (30, 38, 45, 74, 83, 134)), (26, 99, 0, (45, 48, 51, 54, 55)), (25, 16, 0, (4, 43, 122, 126, 179)), (28, 99, 0, (38, 113, 114, 115, 117)),
     (29, 99, 0, (45, 48, 56, 57, 61, 73, 103, 129, 155)), (23, 99, 0, (82, 100, 130, 187, 191, 192)), (9, 99, 0, (5, 24, 38, 48, 112)),
-    (6, 99, 0, (2, 4, 5, 6, 8, 10, 11, 14, 19, 20, 22, 24, 25, 26, 27, 28, 30, 31, 34, 35, 38, 45, 48, 51, 56, 59, 60, 74, 79, 104, 107, 128, 131, 132, 133, 134, 137, 138, 144, 147, 148, 149)),
     (8, 99, 0, (57, 110, 111, 112, 133, 134, 141)), (27, 99, 0, (48, 51, 54, 55, 57)),
 )
 OWN = {n: frozenset(learns) for n, _top, _monster, learns in COMPANIONS}
@@ -62,7 +62,7 @@ LIST = (
     ("brutus", 10, ("beaten", 216)),
     ("jamirus", 15, ("beaten", 217)),
     ("tests", 15, ("beaten_all", (218, 219, 220))),
-    ("flying_bed", 5, ("message", (31068,))),
+    ("flying_bed", 5, ("message", (31072,))),
     ("spiegel", 15, ("beaten", 221)),
     ("loreleis_harp", 10, ("owned", 241)),
     ("ultimate_key", 5, ("owned", 253)),
@@ -84,7 +84,7 @@ LIST = (
     ("metal_king_sword", 10, ("owned", 21)),
     ("mortamor", 60, ("beaten_any", FINAL)),
     ("nokturnus", 40, ("beaten", 246)),
-    ("nokturnus_mortamor", 50, ("message", (99187,))),        # (Nokturnus beaten fast enough, he beats Mortamor himself)
+    ("nokturnus_mortamor", 50, ("message", (99190,))),        # (Nokturnus beaten fast enough, he beats Mortamor himself)
     # --- the vocations ---
     ("job_1", BASIC, ("event", "job.1")),
     ("job_2", BASIC, ("event", "job.2")),

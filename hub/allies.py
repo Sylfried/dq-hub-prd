@@ -22,8 +22,8 @@ RANKS, WON = (0x12, 0x13, 0x18, 0x1D, 0x22, 0x27, 0x2C, 0x30), (0x11, 0x17, 0x1C
 ASKS = {10: (1, 2), 11: (1, 3), 12: (2, 4), 13: (3, 4), 14: (6, 7, 8), 15: (5, 9)}
 ANY, SCROLLS = {16: (10, 13, 14, 15)}, {17: 0xFE, 18: 0xFF}  # (the hero's: one of them for the hero of the game, all for the others)
 
-# in the order they join (DQ V's monsters after them, in the order of the bestiary; DQ VI's: the chapter and the place of the command that has each join, 308, Lizzie once Terry has)
-ORDER = {4: (1, 3, 12, 4, 5, 6, 7, 16, 17, 8, 9, 19, 20, 21, 22, 23, 25), 5: (1, 2, 3, 16, 5, 6, 7, 17, 4, 9, 10, 11, 13, 14, 12, 58, 59, 82), 6: (1, 2, 3, 5, 4, 7, 24, 26, 25, 28, 29, 23, 9, 6, 8, 27)}
+# in the order they join (DQ V's monsters after them, in the order of the bestiary; DQ VI's: the chapter and the place of the command that has each join, 308, Lizzie once Terry has; Terry, a man, before the monsters)
+ORDER = {4: (1, 3, 12, 4, 5, 6, 7, 16, 17, 8, 9, 19, 20, 21, 22, 23, 25), 5: (1, 2, 3, 16, 5, 6, 7, 17, 4, 9, 10, 11, 13, 14, 12, 58, 59, 82), 6: (1, 2, 3, 5, 4, 7, 6, 24, 26, 25, 28, 29, 23, 9, 8, 27)}
 YOUNG = {5: (3, 6, 16)}                                      # (those one meets again grown up)
 UNNAMED = {202: 64}                                          # (DQ IV: a spell without a name out of battle, the one of battle it is)
 # what the party's actions show in a battle: the monster they are shown on, the nearest to a dummy; the action's kind in its row; the kinds that hurt, that knock down, that send away (DQ IV's: its

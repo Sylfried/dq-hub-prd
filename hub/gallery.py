@@ -1191,22 +1191,26 @@ def view(key, name):
     return gallery4.dq4_view(key, *map(int, n.split(".")), fight=int(fight) if fight else None)
 
 
-def views(key, lang):
-    """Those of them a game's pages may ask that are not recorded yet, by name."""
+def views(key, lang, again=False):
+    """Those of them a game's pages may ask that are not recorded yet, by name (again: those recorded by an earlier version too: gallery4.BEFORE)."""
     data = json.loads(gzip.decompress(answer("gallery_models", *key.split("/"), lang)))["result"]
     beasts = [m for m in data["models"] if m["kind"] in ("monsters", "forms")]
     chains = [m["forms"] for m in beasts if m.get("forms") and not m.get("looks") and not m.get("stances")]
     names = [*(m["n"] for m in beasts), *(f"{a}.{b}" for c in chains for a, b in zip(c, c[1:])),
-             *[f"f{s['n']}-0" for s in data["skills"] if s["sort"] == "away"][:1],      # (all of them at once)
+             *[n for n in (f"f{s['n']}-0" for s in data["skills"] if s["field"]) if not _recorded(key, n, again)][:1],      # (all of them at once)
              *(f"b{z['row']}.{i}" for z in data["groups"]["zones"] if len(z.get("line") or ()) > 1 for i in range(len(z["line"]))),
              *(f"{what}-{aim}" for what in (*(f"s{s['n']}" for s in data["skills"] if s["fight"]), *(how + str(n) for n, hard, use in data["arms"] for how, has in (("w", True), ("c", hard), ("u", use)) if has),
                                             *(f"u{n}" for n in data["things"])) for aim in {1: range(4), 2: (0, 2)}.get(allies.reach(key, what), (0,)))]
-    return [n for n in dict.fromkeys(map(str, names)) if not gallery4.view_file(key, n.replace(".", "-")).is_file()]
+    return [n for n in dict.fromkeys(map(str, names)) if not _recorded(key, n, again)]
 
 
-def record(key, lang, many=1, wait=None):
-    """Those of views() recorded, with what the draws may add to each (gallery4.dq4_cast), by `many` engines at once; wait(): called between two of them. -> how much is done, from 0 to 1, as it goes"""
-    todo, left, out, busy = collections.deque(views(key, lang)), threading.Lock(), queue.Queue(), set()
+def _recorded(key, name, again):
+    return any(gallery4.view_file(key, name.replace(".", "-"), v).is_file() for v in (gallery4.VIEWS, *(() if again else (gallery4.BEFORE,))))
+
+
+def record(key, lang, many=1, wait=None, again=False):
+    """Those of views() recorded, with what the draws may add to each (gallery4.dq4_cast), by `many` engines at once; wait(): called between two of them. -> (how many are done, out of how many), as it goes"""
+    todo, left, out, busy = collections.deque(views(key, lang, again)), threading.Lock(), queue.Queue(), set()
     names = set(todo)
 
     def work(n):
@@ -1225,12 +1229,14 @@ def record(key, lang, many=1, wait=None):
                 try:
                     if wait:
                         wait()
+                    if _recorded(key, name, False):
+                        gallery4.counted(key, name.replace(".", "-"))
                     data = view(key, name)
                     if data and name[0] in "swcu" and name.count("-") == 1:
                         got = json.loads(zlib.decompress(data))
                         more = [f"{name}-p{i}" for i in range(got["picks"] or 0)] or [f"{name}-a{i}" for i in range(1, 1 << len(got["adds"]))]
                         with left:
-                            todo.extend(x for x in more if not gallery4.view_file(key, x).is_file())
+                            todo.extend(x for x in more if not _recorded(key, x, again))
                             names.update(todo)
                 except Exception:                            # (this one: asked again by the page)
                     pass
@@ -1250,8 +1256,8 @@ def record(key, lang, many=1, wait=None):
                 threads.pop()
             else:
                 done += 1
-                yield done / len(names)
-    gallery4.said(key, lang)
+                yield done, len(names)
+    yield from gallery4.saying(key, lang)
 
 
 def _read(platform, game):

@@ -616,8 +616,8 @@ class Data:
         except OSError as ex:
             self.log('Old maps in the cache not deleted: %s' % ex)
 
-    def prepare(self, stop):
-        """Extracts in the background, at a relaxed pace, all the maps, sprite sheets and monster textures not yet in the cache: the game never has to read
+    def prepare(self, stop, counted=False):
+        """Extracts in the background, at a relaxed pace (counted: somebody waits for it, at full speed, how far it is said as it goes), all the maps, sprite sheets and monster textures not yet in the cache: the game never has to read
         the big data pack in the middle of a game again (the first unknown map, a well for example, froze the screen during the read). When everything is ready, the memory is
         freed, and subsequent launches no longer touch the pack. `stop`: Event to interrupt."""
         try:
@@ -639,8 +639,10 @@ class Data:
             failures = set(entries.get('failures', []))
             t_start = time.time(); n_done = 0
             self.log('Preparing the cache in the background (once only, about a minute and a half; the game stays playable)...')
-            for kind, n, f in self._elements(entries):
+            elements = self._elements(entries)
+            for i, (kind, n, f) in enumerate(elements):
                 if stop.is_set(): return
+                if counted: self.log('%d/%d files' % (i, len(elements)))
                 if os.path.exists(os.path.join(self.cache, f)) or n in failures: continue
                 t = time.perf_counter()
                 try:
@@ -654,7 +656,7 @@ class Data:
                 except Exception as ex:
                     failures.add(n); self.log('Preparation: %s %s skipped (%s)' % (kind, n, str(ex)[:60]))
                 n_done += 1
-                time.sleep(min(0.25, 1.0 * (time.perf_counter() - t)) + 0.01)          # relaxed pace
+                if not counted: time.sleep(min(0.25, 1.0 * (time.perf_counter() - t)) + 0.01)          # relaxed pace
             entries['failures'] = sorted(failures)
             with open(fp + '.tmp', 'w', encoding='utf-8') as fh: json.dump(entries, fh)
             os.replace(fp + '.tmp', fp)
@@ -673,7 +675,7 @@ if __name__ == '__main__':
     stop = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.buffer.read(), stop.set()), daemon=True).start()
     try:
-        Data(sys.argv[1], sys.argv[2], log=lambda *a: print(*a, flush=True)).prepare(stop)
+        Data(sys.argv[1], sys.argv[2], log=lambda *a: print(*a, flush=True)).prepare(stop, '--count' in sys.argv)
     finally:
         # The "daemon" thread above is blocked in `sys.stdin.buffer.read()` and holds its lock: a normal interpreter shutdown ends in
         # `Fatal Python error: _enter_buffered_busy` and code 134 (SIGABRT) as soon as the preparation finishes before the game. The process exits without going through it.

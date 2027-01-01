@@ -1,15 +1,9 @@
 // The first page (#/library): the launcher, from which every game of the catalogue is chosen, and the player's played. The page where games are added (#/welcome), the first one of a new hub. The search over both (Ctrl + K).
 "use strict";
 
-const playIcon = lineIcon('<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>', 16);
 const pageTitle = (text, more = "") => `<div class="htop"><h1 class="t page-title" tabindex="-1">${esc(text)}</h1>${more}</div>`;
 const playerGames = () => SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => g.port && !twinOff(g.key)).map((g) => ({ ...g, plat: p }))).sort((a, b) => SIDE_MAIN.indexOf(a.series) - SIDE_MAIN.indexOf(b.series));
 const platformName = (g) => (g.key in TWIN ? "NES · Famicom" : shortPlatform(g.plat)) + (g.edition ? " · " + g.edition : "");
-// a game started from its card, in its language, from its title screen
-async function playFrom(key) {
-  const info = await gameInfo(key);
-  await playGame(key, gameLanguage(key, info.languages.map((l) => l.code)));
-}
 
 // --- the launcher: a game chosen among those of a list (the player's, his favourites, a family, every one), in a wheel, a grid or a list, its picture behind, from where it is played and its parts opened ---
 const HOME = { list: [], at: null, asked: 0, kept: {} };      // (kept: how each game played here stands, read before the page shows: nothing comes late)
@@ -125,21 +119,15 @@ APP.views.home = {
     clearTimeout(HOME.timer);                                 // (what is known of a game not played here: once one stays on it)
     if (!HOME.kept[key]) HOME.timer = setTimeout(async () => { await gameInfo(key).catch(() => null); if (HOME.at === key && $("launch") && homeScreens(g).length) this.back(g); }, 160);
   },
-  // what is behind: a picture of the game, then a film of it, silent
+  // what is behind: a picture of the game
   async back(g) {
-    const box = $("launch").querySelector(".lback"), shots = homeScreens(g), img = homeIs("back") ? shots[0] || homeArt(g, "cover") : "", film = homeIs("video") && !noMotion() && ((LIB.info[g.key] || {}).videos || [])[0];
+    const box = $("launch").querySelector(".lback"), shots = homeScreens(g), img = homeIs("back") ? shots[0] || homeArt(g, "cover") : "";
     if (img && !(await picture(img)) || HOME.at !== g.key || !box.isConnected) return;
     const old = [...box.children], layer = document.createElement("div");
     layer.className = "llayer" + (shots.length ? "" : " soft");
     if (img) layer.style.backgroundImage = `url('${img}')`;
     box.append(layer);
     layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: noMotion() || !old.length ? 1 : 350 }).finished.then(() => old.forEach((x) => x.remove()), () => {});
-    if (film && homeIs("back")) setTimeout(() => {
-      if (HOME.at !== g.key || !layer.isConnected) return;
-      const v = Object.assign(document.createElement("video"), { src: art(g.key, "videos/" + film), muted: true, loop: true, autoplay: true, playsInline: true });
-      v.onplaying = () => v.classList.add("on");
-      layer.append(v);
-    }, 1200);
   },
   info(g, fades) {
     const box = $("l-info"), was = fades && !noMotion() && box.childElementCount ? box.cloneNode(true) : null, logo = homeArt(g, "logo"), fav = homeFavs().includes(g.key), played = g.status === "playable";
@@ -184,7 +172,7 @@ APP.views.home = {
     const row = (label, name, list, at) => `<div class="lrow"><span id="lk-${name}">${esc(label)}</span><span class="seg" role="radiogroup" aria-labelledby="lk-${name}">${list.map(([v, l, icon]) => `<button type="button" role="radio" data-name="${name}" data-v="${v}" aria-checked="${String(v) === String(at)}">${icon ? lineIcon(icon, 16) : ""}${esc(l)}</button>`).join("")}</span></div>`;
     const toggle = (label, name) => `<div class="lrow"><span>${esc(label)}</span><button type="button" role="switch" class="switch" data-name="${name}" aria-checked="${homeIs(name)}" aria-label="${esc(label)}"><span></span></button></div>`;
     const { pop } = glPopover(btn, "lookpop", row(t("home.layout"), "view", Object.entries(HOME_VIEWS).map(([k, icon]) => [k, t("home.view." + k), icon]), homeView()) + row(t("home.pic"), "pic", HOME_PICS.map((k) => [k, t("home.pic." + k)]), homePic()) +
-      row(t("home.size"), "size", [["0.8", t("home.size.s")], ["1", t("home.size.m")], ["1.25", t("home.size.l")]], store("hub.home.size") || "1") + toggle(t("home.back"), "back") + toggle(t("home.video"), "video"));
+      row(t("home.size"), "size", [["0.8", t("home.size.s")], ["1", t("home.size.m")], ["1.25", t("home.size.l")]], store("hub.home.size") || "1") + toggle(t("home.back"), "back"));
     pop.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { store("hub.home." + b.dataset.name, b.dataset.v); b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", x === b)); this.fill(); }));
     pop.querySelectorAll(".switch").forEach((b) => (b.onclick = () => { const on = !homeIs(b.dataset.name); store("hub.home." + b.dataset.name, on ? "1" : "0"); b.setAttribute("aria-checked", on); this.fill(); }));
     pop.querySelectorAll(".seg").forEach((s) => arrowList(s, "button", (x) => x.click(), true));
@@ -297,12 +285,12 @@ function findThings() {
 function findOpen() {
   if (document.querySelector(".modal.find")) return;
   document.querySelectorAll(".modal").forEach((m) => m.remove());
-  const games = [...sideSeriesOf(SIDE.lib).values()].flatMap((s) => s.entries);
+  const games = SIDE.lib.platforms.flatMap((p) => p.games.filter((g) => !twinOff(g.key)).map((g) => ({ ...g, plat: p })));
   const shown = APP.views[APP.current] === APP.views.gallery && GL.data && GL.key;
   const items = [
     ...(shown ? glKinds().filter((k) => k !== "play").map((k) => ({ label: k === "settings" ? t("gl.tab.settings") : glTabName(k), sub: $("gl-title").textContent, hash: `#/library/${GL.key}/${k}` })) : []),
     ...games.map((g) => ({ label: listTitle(g), sub: g.plat.name + (g.edition ? " · " + g.edition : "") + (g.status === "playable" ? "" : " · " + t(g.status === "files" ? "side.files" : "st." + g.status)), hash: "#/library/" + g.key, mine: g.status === "playable", tile: g, more: g.title + " " + (g.subtitle || "") })),
-    ...["library", "studio", "translation"].map((k) => ({ label: t("nav." + k), sub: "", hash: "#/" + k, mine: true })), { label: t("add.title"), sub: "", hash: "#/welcome", mine: true },
+    ...[["home", "library"], ["studio", "studio"], ["translation", "translation"], ["jukebox", "jukebox"]].map(([k, to]) => ({ label: t("nav." + k), sub: "", hash: "#/" + to, mine: true })), { label: t("add.title"), sub: "", hash: "#/welcome", mine: true },
     ...APP.views.settings.sections.map((k) => ({ label: t("set." + k), sub: t("nav.settings"), hash: "#/settings/" + k })),
     ...APP.views.settings.finds.map(([k, sec]) => ({ label: t(k), sub: t("nav.settings") + " · " + t("set." + sec), hash: "#/settings/" + sec })),
     ...(shown ? findThings() : []),

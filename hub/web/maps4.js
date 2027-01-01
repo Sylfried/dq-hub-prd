@@ -13,7 +13,8 @@ const M4_PIXEL = 0.036, M4_BODY = [0.65, 1];                  // a pixel of a ch
 const M4_KEEP = 120, M4_FILES = 500;                          // the maps kept ready, those whose files are (a megabyte each at most)
 const M4_TWO = 2 * Math.PI;
 const M4_WORLD_MUSIC = { 1: 5, 2: 7, 3: 9, 4: 12 }, M4_WAGON_MUSIC = 20;
-const M4_SOUND = { exit: "SE0305", door: "SE0309", found: "SE0326", words: "SE0300" };      // (a container's: its kind's own, S.stage.sounds)
+const M4_SOUND = { exit: "SE0305", door: "SE0309", found: "SE0326" };      // (a container's: its kind's own, S.stage.sounds)
+const m4Words = (p) => "SE0" + (p.words || 300);             // (someone's voice: the port's core/map_state.py)
 const M4_WELL = 5;                                            // (a way out's number, its high four bits: a well, or its rope below)
 const M4_ROSE = 135, M4_MOST = 4;                             // (DQ IV's; the most who walk together)
 // what is a game's own: its horse and its wagon, how far one behind another on a world, the chapter its other worlds are open from (one each), the icon of some gold, its medal, how fast what is found
@@ -87,7 +88,7 @@ function m4ChapterFor(id, among = m4Chapters()) {
 function m4Explored(id) {
   const f = glFile(), n = m4World(id);
   if (!f || m4Won(f)) return true;
-  if (f.save.state && f.save.state.map === id) return true;
+  if (f.save.state && f.save.state.map === id && !f.adventure.explored.since) return true;      // (after a reset: what was entered since alone)
   return n >= 0 ? m4SeenTiles(n).some((v) => v) : m4Seen(f).includes(id) || (GL.data.maps4.wells[id] || []).some((from) => m4Seen(f).includes(from));      // (a well: seen from beside it)
 }
 // the tiles of a world a journal explored: the port's notes (and the game's own veil), around the places it entered too
@@ -99,7 +100,7 @@ function m4SeenTiles(n) {
   for (let i = 0; i < out.length; i++) out[i] = (raw.charCodeAt(i >> 3) || 0) >> (7 - (i & 7)) & 1;
   const around = (x, y) => { for (let dy = -M4_AROUND; dy <= M4_AROUND; dy++) for (let dx = -M4_AROUND; dx <= M4_AROUND; dx++) if (dx * dx + dy * dy <= M4_AROUND * M4_AROUND + 4) out[((y + dy + size) % size) * size + (x + dx + size) % size] = 1; };
   const st = f.save.state, W = M4.worlds && M4.worlds[n];
-  if (st && m4World(st.map) === n) around(st.x >> 4, st.y >> 4);
+  if (st && m4World(st.map) === n && !E.since) around(st.x >> 4, st.y >> 4);
   const been = new Set(m4Seen(f).map((id) => (GL.data.maps4.outside[id] || []).join()));
   if (W) for (const p of W.places) if (been.has(n + "," + p.id)) around(p.x >> 4, (p.y - p.h / 2) >> 4);
   M4.tiles[n] = { key, out };
@@ -1601,7 +1602,7 @@ function m4Draw(S, fresh, at) {
   glGameFont();
   m4Side(S.id);
   m4Music(S);
-  [...Object.values(M4_SOUND), ...(world ? [] : Object.values(S.stage.sounds).map(m4Noise))].forEach(glFetchSound);
+  [...Object.values(M4_SOUND), ...people.map(m4Words), ...(world ? [] : Object.values(S.stage.sounds).map(m4Noise))].forEach(glFetchSound);
   m4Icons();
   if (!world) m4Ahead(hots.map(m4To)); else if (at != null || here) m4Ahead(hots.map((p) => [Math.hypot(p.x - start.x, p.y - start.y), p.map]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => x[1]));
   const spots = [...box.querySelectorAll(world ? ".m4place" : ".m4exit")], chestEls = [...box.querySelectorAll(".m4thing")], actEls = [...box.querySelectorAll(".m4act")], pop = box.querySelector(".glpop");
@@ -1721,11 +1722,11 @@ function m4Draw(S, fresh, at) {
   };
   const actOf = (x) => acts.find((a) => a.kind === "open" && x.i && a.i.some((i) => x.i.includes(i)));
   const change = (a) => { m4Act(S, a, here ? me : null); marks(); };
-  const use = (x, held) => { if (open === x) return close(); close(); const a = !f && !x.p && actOf(x); if (a && !m4Opened(S, a)) change(a); else if (!f && x.kind === "ground") { S.used.add(-x.n); marks(); } if (x.p) { if (!held) glSound(M4_SOUND.words); } else if (glRevealOn()) rise(x); tell(x); };
+  const use = (x, held) => { if (open === x) return close(); close(); const a = !f && !x.p && actOf(x); if (a && !m4Opened(S, a)) change(a); else if (!f && !x.p && !x.i.length) { S.used.add(-x.n); marks(); } if (x.p) { if (!held) glSound(m4Words(x.p)); } else if (glRevealOn()) rise(x); tell(x); };
   actEls.forEach((b, i) => (b.onclick = () => { b.blur(); change(acts[i]); }));
   chestEls.forEach((b, i) => {
     b.onclick = (ev) => use(things[i], ev.detail);
-    if (things[i].p) glTalks(b, M4_SOUND.words);
+    if (things[i].p) glTalks(b, m4Words(things[i].p));
   });
   const marks = () => {
     const on = glRevealOn();
@@ -1839,7 +1840,8 @@ function m4Draw(S, fresh, at) {
     if (x.p) {
       const z = x.p.s || 1, w = M4_BODY[0] / 2 * z, h = M4_BODY[1] * z;
       for (const [i, j] of [[-w, 0], [w, h]]) put(x.p.x + R[0] * i + U[0] * j, x.p.y + U[1] * j, x.p.z + R[2] * i + U[2] * j);
-    } else if (x.kind === "ground") for (const [i, j] of [[-0.3, -0.15], [0.3, 0.45]]) put(x.x + R[0] * i + U[0] * j, x.y + U[1] * j, x.z + R[2] * i + U[2] * j);
+    } else if (x.kind === "chest" && !x.i.length) for (const [i, j] of [[-1, -1], [1, 1]]) put(x.x + 0.875 * i, x.y, x.z + 0.875 * j);      // (a square of a T'n'T board)
+    else if (!x.i.length) for (const [i, j] of [[-0.3, -0.15], [0.3, 0.45]]) put(x.x + R[0] * i + U[0] * j, x.y + U[1] * j, x.z + R[2] * i + U[2] * j);
     else for (const i of x.i) {
       if (!m4Alive(S, i)) continue;
       const m = S.obj[i].m;

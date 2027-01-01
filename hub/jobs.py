@@ -1,6 +1,6 @@
 """Long tasks of the hub (patch, downloads, phone), run in a thread: the page starts one, then reads its state.
 
-A task function receives a Job: job.log(text), job.progress(fraction or None, text), job.cancelled (an Event), and
+A task function receives a Job: job.log(text), job.progress(fraction or None, text, files: how many are done out of how many, step: which one it is out of how many), job.cancelled (an Event), and
 returns its result (shown by the page). An exception ends the task with its message.
 """
 import itertools, threading, time, traceback
@@ -12,7 +12,7 @@ class Cancelled(Exception):
 
 class Job:
     def __init__(self, title, lasting=False):
-        self.title, self.state, self.lines, self.fraction, self.text = title, "running", [], None, ""
+        self.title, self.state, self.lines, self.fraction, self.text, self.files, self.step = title, "running", [], None, "", None, None
         self.result, self.error, self.started = None, None, time.time()
         self.cancelled = threading.Event()
         self.lasting = lasting                  # (a game being launched: it goes on when the hub closes)
@@ -23,14 +23,14 @@ class Job:
         if self.cancelled.is_set():
             raise Cancelled()
 
-    def progress(self, fraction=None, text=""):
-        self.fraction, self.text = fraction, text
+    def progress(self, fraction=None, text="", files=None, step=None):
+        self.fraction, self.text, self.files, self.step = fraction, text, files, step
         if self.cancelled.is_set():
             raise Cancelled()
 
     def view(self, since=0):
         return {"title": self.title, "state": self.state, "lines": self.lines[since:], "count": len(self.lines),
-                "fraction": self.fraction, "text": self.text, "result": self.result, "error": self.error}
+                "fraction": self.fraction, "text": self.text, "files": self.files, "step": self.step, "result": self.result, "error": self.error}
 
 
 _JOBS, _COUNT, _LOCK = {}, itertools.count(1), threading.Lock()
@@ -53,7 +53,7 @@ def start(title, fn, *args, lasting=False, **kwargs):
             job.lines.append({"text": traceback.format_exc(limit=3), "level": "debug"})
             job.state, job.error = "error", str(e) or type(e).__name__
         finally:
-            job.fraction, job.text = None, ""
+            job.fraction, job.text, job.files, job.step = None, "", None, None
     threading.Thread(target=run, daemon=True).start()
     return jid
 

@@ -204,7 +204,7 @@ def build_battle(tracking, t, defeat=False):
         if tracking.names.get(first.get(e['name'])) == e['name']: e['num'] = first[e['name']]
     return {'t': int(t), 'enemies': enemies, 'gold': int(tracking.gold) if won else 0, 'xp': int(tracking.xp) if won else 0, 'outcome': outcome,
             'objects': [{'name': o['name'], 'id': o['id']} for o in tracking.objects] if won else [],
-            'monsters': [(m['num'], m['defeated']) for m in tracking.monsters]}          # (each monster seen and whether it was defeated: core/progress.py)
+            'monsters': [(m['num'], m['defeated'], m['fled'] or m['vanished']) for m in tracking.monsters]}          # (each monster seen, whether it was defeated, whether it left: core/progress.py)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------- reading the engine

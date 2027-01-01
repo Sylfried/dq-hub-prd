@@ -225,6 +225,7 @@ class Pause:
             e = 62.4 / 64.0 * w; ic.blit(x + (w - e) / 2, y + (h - e) / 2, width=e, height=e)
 
     # ---- opening / closing
+    HELP_H = HELP_H
     FROZEN_PAGES = ()                                 # pages that stop the game behind them: NONE (no menu pauses the game; the history and the "Quit" question used to stop it). The game runs behind all pages, with no key or click (see Window.tick)
 
     SHARP_PAGES = ('interface', 'display')          # pages where the game stays sharp behind the menu: the interface editor places elements on it, Affichage shows its settings on it
@@ -489,7 +490,7 @@ class Pause:
             LG.select_language(v)
             if J.language_pending(): self._info(N_('language.reload_language_at_menu_close') if J.on_title() else N_('language.reload_language_at_title'))          # (the APKs are read when the game starts; it starts again on the title screen)
         lang = self._choice('language.title', list(LG.CHOICES), lambda: R['language'], set_('language', set_language), off=self.new_game and not J.live_languages(), default=RG.DEFAULT['language'])          # (above "Fullscreen"; applies immediately, the game goes on in the language; grayed in a new game's panel only when the game must start again for it: that would drop the game being started)
-        lang['hint'] = 'language.tool_language_hint   language.system_language_hint   language.game_language_hint'
+        lang['hint'] = 'language.hint   language.system_language_hint'
         win = self._choice('display.fullscreen', [False, True], lambda: J.is_fullscreen, J.set_full_screen)          # (toggle: the old setting; F11 and Alt + Enter do the same thing; no "default value" button: windowed (No) is only the setting's default, settings.DEFAULT)
         win['hint'] = 'display.fullscreen_borderless_window_resolution_screen   display.f11_alt_enter_switches_between'
         msaa = self._choice('display.antialiasing', list(MSAA_CHOICES), lambda: R['msaa'], set_('msaa'), default=RG.DEFAULT['msaa'])
@@ -944,7 +945,7 @@ class Pause:
             if section: put(); lines.append(dict(t='sep', l=section))
             far = n not in pr.unlocked and not reach(n, k)
             cards.append(dict(t='act', l=AW.title(n, core), v=value(n), points='%d %s' % (p, pr.A.POINTS_NAME), done=n in pr.unlocked, off=far,
-                              hint=(tr('achievements.out_of_reach') + '   ' if far else '') + AW.description(n, core) + '  (%d %s)' % (p, pr.A.POINTS_NAME)))
+                              hint=(tr('achievements.out_of_reach') + '   ' if far else '') + AW.description(n, core) + '  (%d\u00a0%s)' % (p, pr.A.POINTS_NAME)))
         put()
         return lines
 
@@ -1819,6 +1820,8 @@ class Pause:
         self.left_zones = []; self.page_rect = None
         if two is None: self._draw_page(self.screen_page); return
         xl, xr, top, wl, wr, kk, hb = two
+        if self.screen_page in self.SHARP_PAGES:                                   # (the game is sharp behind: the windows darker, for their texts to be read over it)
+            for x, w in ((xl, wl), (xr, wr)): dark = pyglet.shapes.Rectangle(x, top - hb, w, hb, color=(0, 0, 0)); dark.opacity = 140; dark.draw()
         if self.screen_page == 'root':
             self._draw_page('root', 'left', (xl, top, wl, hb), kk); self._border(xr, top - hb, wr, hb, kk)
             self._help_zone(xr, top - hb, wr, kk, self._described(self._entries_root(), self.selected.get('root', 0)))          # (the help of the root's line, in the empty frame)          # the root is chosen: its window alone, on the left (a page shows on its right only once opened: click, Enter, right)
@@ -2221,10 +2224,13 @@ class Pause:
     def _help_zone(self, x, y0, w, k, entry):
         """Help zone at the bottom of the right frame (two windows; like the description window of Dragon Quest VII's menus): the help of the line under the pointer or chosen,
         its sentences in one paragraph of up to 3 lines (no pop-up), under a thin separator."""
+        self.help_text(x, y0, w, k, (entry.get('hint') or self._line_helptext(entry)) if entry else '')          # (the line's own description; the keys and the mouse only for a line without one: a key, a state slot)
+
+    def help_text(self, x, y0, w, k, text):
+        """A text in the help zone (the history's: menus/ui_history.py)."""
         import re
         fz = 14 * k; lh = fz * 1.6; hz = HELP_H * k; m = 30 * k
         pyglet.shapes.Line(x + m, y0 + hz, x + w - m, y0 + hz, thickness=max(1.0, k), color=(110, 110, 110)).draw()
-        text = (entry.get('hint') or self._line_helptext(entry)) if entry else ''          # (the line's own description; the keys and the mouse only for a line without one: a key, a state slot)
         if not text: return
         lines = LG.wrap('  ·  '.join(tr(t) for t in re.split(r'\s{3,}', text.strip()) if t), w - 2 * m, lambda t: self._label(t, fz, translate=False).content_width)
         if len(lines) > 3: lines = lines[:3]; lines[-1] += ' …'

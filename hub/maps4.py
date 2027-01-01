@@ -5,6 +5,7 @@ elsewhere: hub/maps56.py); coordinates are the port's (x east, y up, z north: th
 import functools
 import importlib.util
 import json
+import math
 import re
 import struct
 import subprocess
@@ -299,24 +300,36 @@ def found(key):
         for row in (furniture(key, d) if d else {}).values():
             if row["item"]:
                 out.setdefault(row["item"], {})[name] = True
+    from . import minigames
+    for n, name in minigames.dug(key) if key != DQ4 else ():
+        out.setdefault(n, {})[name] = True
     return {n: list(maps) for n, maps in out.items()}
 
 
 # the commands of the scripts by which the story gives an item (or takes it: another number than 0 there): (the command, where the item is among its numbers, where that is told, none: it always gives)
 GIVES = {DQ4: ((18, 0, 2),), "mobile/dq5": ((55, 1, 3), (309, 0, 1)), "mobile/dq6": ((150, 1, 3), (161, 0, 1), (325, 0, None))}
+PUTS_ON = {"mobile/dq5": 260}                                 # (the one that has a member wear things: its number, then five of them)
+BROUGHT = {"mobile/dq5": {255: "caout1", 258: "mjout", 260: "mjout"}}      # (worn by those who join, found nowhere else: Harry's clothes, Debora's whip and dress; where they join)
 
 
 def given(key):
-    """{an item: [the maps whose story gives it]}."""
-    from . import sound_contexts
-    out, ops = {}, {op: (i, take) for op, i, take in GIVES[key]}
-    for name in links(key):
-        for _, op, raw in sound_contexts.script_commands(_asset(key, f"script/{name}.bin")) if _there(key, f"script/{name}.bin") else ():
+    """{an item: [the maps whose story gives it, or a minigame there; "world0": the world itself]}."""
+    from . import minigames, sound_contexts
+    out, ops = {n: {name: True} for n, name in BROUGHT.get(key, {}).items()}, {op: (i, take) for op, i, take in GIVES[key]}
+    for name in [*links(key), "field"]:
+        d = _asset(key, f"script/{name}.bin") if _there(key, f"script/{name}.bin") else b""
+        for p, op, raw in sound_contexts.script_commands(d):
             if op in ops:
                 i, take = ops[op]
                 v = struct.unpack_from("<4i", raw.ljust(20, b"\0"), 4)
-                if v[i] > 0 and (take is None or not v[take]):
-                    out.setdefault(v[i], {})[re.sub(r"(?<=\w\w)ev\d+$", "", name)] = True      # (a place's copy for a scene of the story: the place)
+                got = [v[i]] if take is None or not v[take] else []
+            else:
+                got = struct.unpack_from("<5i", d, p + 8) if op == PUTS_ON.get(key) else ()
+            for n in got:
+                if n > 0:
+                    out.setdefault(n, {})["world0" if name == "field" else re.sub(r"(?<=\w\w)ev\d+$", "", name)] = True      # (a place's copy for a scene of the story: the place)
+    for n, name in minigames.prizes(key) if key != DQ4 else ():
+        out.setdefault(n, {})[name] = True
     return {n: list(maps) for n, maps in out.items()}
 
 
@@ -383,6 +396,23 @@ def people(key, d, name):
 THINGS = (("door", "door"), ("tbox", "chest"), ("tubo", "jar"), ("taru", "jar"), ("tansu", "drawer"), ("hikidashi", "drawer"))
 
 
+LEAF, FOLIAGE = 44, 0xD001                                    # (the leaves of DQ IV's World Tree, a kind of furniture: found anywhere on its foliage, a surface: TownActionWalk::getSekaijyuUid)
+
+
+def _squares(key, d, rows):
+    """{uid: its place} of the containers nothing draws: a square of a T'n'T board of DQ V (its uid on its polygon), the foliage (the piece of it nearest to its middle)."""
+    at = _blocks(d)[2] + 0x10
+    count, off = struct.unpack_from("<H", d, at)[0], struct.unpack_from("<I", d, at + 0x24)[0]
+    middle = lambda points: [sum(v) / len(points) for v in zip(*points)]      # noqa: E731
+    if key == DQ4:
+        leaf = next((uid for uid, r in rows.items() if r["kind"] == LEAF), None)
+        on = [middle(points) for points, _, _, surface, _ in polygons(key, d) if surface == FOLIAGE] if leaf else []
+        amid = middle(on) if on else None
+        return {leaf: min(on, key=lambda p: math.dist(p, amid))} if on else {}
+    uids = [struct.unpack_from("<H", d, at + off + 0x60 * i + 0x42)[0] for i in range(count)]
+    return {uid: middle(points) for uid, (points, *_) in zip(uids, polygons(key, d)) if uid in rows} if key == "mobile/dq5" else {}
+
+
 def things(key, d, c, script=None):
     """The doors and containers (the empty ones too) of a map (its .stg, its picture's objects: the port's cache), what shines on its ground (its script's): [{i: its objects, kind (THINGS; other;
     ground), n, x, y, z, item, gold, monster, flag}], and {an object (uid): the sound it makes, opened}."""
@@ -402,6 +432,9 @@ def things(key, d, c, script=None):
         row = rows.get(uid)
         if row and uid not in of and (row["item"] or row["gold"]):
             out.setdefault(("ground", uid), {**row, "i": [], "kind": "ground", "x": r3(x / 4096), "y": r3(y / 4096), "z": r3(-z / 4096)})
+    for uid, (x, y, z) in _squares(key, d, rows).items():
+        if uid not in of and (rows[uid]["item"] or rows[uid]["gold"]):
+            out.setdefault(("square", uid), {**rows[uid], "i": [], "kind": "other" if key == DQ4 else "chest", "x": r3(x), "y": r3(y), "z": r3(z)})
     return [dict(t, n=n) for (_, n), t in out.items() if t["kind"] in ("door", "chest") or n in sounds or t.get("item") or t.get("gold") or t.get("monster")], sounds
 
 
@@ -422,7 +455,6 @@ def container(key, kind, icon=False):
     """A kind of container (THINGS), as its game draws it: the first one of its maps by itself, seen as in a town (PNG, a pixel of its texture each, see-through around), or (icon) from its front, in the
     middle of a square, the same for them all; drawn once; None without the port's maps."""
     import io
-    import math
     import numpy as np
     from PIL import Image
     f = gallery4._kept_folder(key) / f"{gallery4.TAKES}-{'icon-' * icon}{kind}.png"
@@ -957,7 +989,7 @@ def engine(key):
 
 def state(key, map, adventure=None, at=None, step=None, time=None):
     """A map as a log's adventure has it, or (Libre) as the game has it at a step of its story and a time of day: {music, tint, top,
-    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
+    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow, words: their sound}], objects, event (the port's core/map_state.py),
     exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party, party: who travels then: DQ IV's members' numbers, DQ V's and VI's [[a member, its sheet]], glints: where something shines on the ground, shows: the battles' models it shows}; none without
     the engine."""
     logs = [(progress._dq456_id(mode, n), f, log(key, str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(key[7:])]
@@ -986,7 +1018,7 @@ def state(key, map, adventure=None, at=None, step=None, time=None):
 
 def moment(a):
     """What a map holds (core/map_state.py state), for the page."""
-    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow"), p), h=p[0] & 0xFFF) for p in a["people"]]
+    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow", "words"), p), h=p[0] & 0xFFF) for p in a["people"]]
     return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints", "solids", "holes")}, "people": people}
 
 
@@ -1023,9 +1055,6 @@ def log(key, path, mtime):
         return None
 
 
-FINAL = {DQ4: (174, *range(205, 211)), "mobile/dq5": range(231, 235), "mobile/dq6": range(238, 244)}      # the last boss's forms (the port's persistence/achievements.py)
-
-
 def explored(key, record, state):
     """What an adventure explored: {maps: the port's notes (its rules' file), none: kept before them, opened: {a map: [its objects
     opened, an empty container too]}, worlds: [the tiles of each world it saw, a bit each, base64, with the game's own veil], won: its
@@ -1033,6 +1062,7 @@ def explored(key, record, state):
     import base64
     import zlib
     import numpy as np
+    from . import bonus
     record = record if isinstance(record, dict) else {}
     noted = record.get("worlds") if isinstance(record.get("worlds"), dict) else {}
     worlds = []
@@ -1049,7 +1079,7 @@ def explored(key, record, state):
         worlds.append(base64.b64encode(np.packbits(seen).tobytes()).decode())
     maps, opened = record.get("maps"), record.get("opened")
     return {"maps": [m for m in maps if isinstance(m, str)] if isinstance(maps, list) else None, "opened": opened if isinstance(opened, dict) else {}, "worlds": worlds,
-            "won": bool(set(FINAL[key]) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
+            "won": bool(set(bonus.achievements(key).FINAL) & {n for n in (record.get("facts") or {}).get("beaten", ()) if isinstance(n, int)})}
 
 
 def solid(key, n):

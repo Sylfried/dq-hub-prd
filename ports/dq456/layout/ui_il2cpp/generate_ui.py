@@ -83,7 +83,7 @@ def main():
             done_count += 1
             if res is not None: types[str(k)] = res
             elif err: failures[k] = err
-            if done_count % 10 == 0 or done_count == n: log('  %d / %d' % (done_count, n))
+            log('%d/%d files' % (done_count, n))
     for k, e in failures.items(): log('Type %d: subprocess failed: %s' % (k, e))
     if not types: raise SystemExit('No type could be read (details: %s)' % LOG)
     bad = {k: v.get('err') for k, v in types.items() if v.get('err')}

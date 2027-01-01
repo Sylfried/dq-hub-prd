@@ -8,15 +8,16 @@ Its "chapter": the generation (1 the childhood, 2 ten years later, 3 eight years
 FINAL = (232, 233, 234)                                       # Grandmaster Nimzo's last forms: the game's end
 BOSSES_OUTSIDE = (225, 226, 227, 61, 64, 67, 76, 141, 165, 17, 228, 82, 87, 88, 230, 235, 231, 232, 229)          # the bosses the bestiary leaves out, in the story's order
 PAGES, LOOT_PAGES = 202, 202                                  # the bestiary's pages, those whose monster has an item to drop
-TREASURES = 582                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles)
-NOT_ITEMS = frozenset({0, 220, 224, 231, 232, 241, 249, 256, 262, 263})          # (no item; the second copies of the quests' items, unused entries)
+TREASURES = 532                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles, the T'n'T boards'; not those of the DS game's nine other boards)
+NOWHERE = frozenset({256, *range(264, 275)})                  # (the items the game gives nowhere: one without a name, those the DS game's players exchanged)
+NOT_ITEMS = frozenset({0, 220, 224, 231, 232, 241, 249, 262, 263}) | NOWHERE          # (no item; the second copies of the quests' items, unused entries)
 ITEMS = tuple(i for i in range(1, 275) if i not in NOT_ITEMS)
 HEROES = (1,)
 WIVES = (4, 9, 10)                                            # Bianca, Nera, Debora
 ZENITH_SWORD = (27,)
 LEVEL_99 = (HEROES, WIVES, (13,), (14,))                      # (level 99 for each of them)
 KINDS = 67                                                    # the monsters that can be recruited
-BOARDS = 6                                                    # the T'n'T boards (their maps' first two letters)
+BOARDS = 5                                                    # the T'n'T boards (their maps' first two letters; the DS game had nine more, 'sw', which nothing leads to here)
 MUSEUM = 5                                                    # the museum's best level
 LOW_LEVEL = 30
 SWIFT = 20 * 3600
@@ -135,7 +136,7 @@ LIST = (
     ("rich", 15, ("gold", 100000)),
     ("zoom_all", 20, ("event", "zoom_all")),
     ("recruits_20", 15, ("events", "kind.", 20)),
-    ("starkers", 30, ("message", (30104, 30114, 30120))),    # (Estark's son joins the party)
+    ("starkers", 30, ("message", (30107, 30117, 30123))),    # (Estark's son joins the party)
     ("recruits_all", 60, ("events", "kind.", KINDS)),
     ("big_book", 60, ("count", "bestiary", PAGES)),
     ("all_defeated", 80, ("count", "beaten_all", PAGES + len(BOSSES_OUTSIDE))),

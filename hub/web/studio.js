@@ -64,32 +64,27 @@ function stPicture(m, fi = 0) {
 }
 
 APP.views.studio = {
+  ...TOOL_KEYS,
   async show(args) {
-    SIDE.only = new Set(ST_GAMES); SIDE.go = (k) => go("#/studio/" + k);
-    const asked = args.length >= 2 ? args[0] + "/" + args[1] : null;
-    const key = ST_GAMES.includes(asked) ? asked : ST_GAMES.includes(store("hub.studio.game")) ? store("hub.studio.game") : ST_GAMES[0];
-    if (!SIDE.lib) SIDE.lib = await api("library").catch(() => null);
-    if (APP.views[APP.current] !== this) return;
+    SIDE.can = new Set(ST_GAMES); SIDE.go = (k) => go("#/studio/" + k);
+    const key = [args.slice(0, 2).join("/"), store("hub.studio.game"), ST_GAMES[0]].find((k) => sideVersions(k).length);
     store("hub.studio.game", key);
-    if (SIDE.lib) whenShown(() => sideAt(key));
-    $("view").innerHTML = `<div class="studio"><h1 class="sr">${esc(t("nav.studio"))}</h1>
-      <header class="ghead"><div class="ghrow"><div role="tablist" class="hscroll" id="st-plats" aria-label="${esc(t("platforms"))}"></div><span class="stwhat">${esc(t("st.title"))}</span>${introButton()}</div></header>
-      <div class="stbody" id="st-body"><div class="skel sk-cards"></div></div></div>`;
-    const own = TI_KEYS.includes(key);
-    intro(own ? "titles" : "studio");
-    if (SIDE.lib) platTabs($("st-plats"), sideVersions(key).filter((e) => ST_GAMES.includes(e.key)), key, (k) => go("#/studio/" + k));
+    whenShown(() => sideAt(key));
+    $("view").innerHTML = `<div class="studio">${gameHead(t("nav.studio"), introButton())}<div class="stbody" id="st-body"></div></div>`;
+    gameHeadSet(key, SIDE.go);
+    const own = TI_KEYS.includes(key), wait = () => toolWait($("st-body"), "studio", key);
     ST.key = key; ST.part = null; stStop();
+    if (toolWaits(key)) { $("intro").hidden = true; return wait(); }
+    intro(own ? "titles" : "studio");
     if (own) { await tiShow(key); return; }
     const [platform, game] = key.split("/");
     let data = null, list = [];
-    const e = SIDE.lib && sideVersions(key).find((x) => x.key === key);
-    if (!e || e.provided) try { [data, list] = await Promise.all([api("gallery_models", { platform, game, lang: LANG }), api("studio_designs", { platform, game })]); } catch (e) { data = null; }
+    try { [data, list] = await Promise.all([api("gallery_models", { platform, game, lang: LANG }), api("studio_designs", { platform, game })]); } catch (e) { return; }
     if (APP.views[APP.current] !== this || ST.key !== key) return;
-    if (!data) { $("st-body").innerHTML = `<p class="muted stnone">${esc(t("st.files"))}</p>`; return; }
     ST.data = data; ST.list = list;
     ST.els = data.models.filter((m) => m.kind === "resources" && m.group !== "palettes");
     ST.title = ST.els.find((m) => m.id === "title.title_screen");
-    if (!ST.title) { $("st-body").innerHTML = `<p class="muted stnone">${esc(t("st.none"))}</p>`; return; }
+    if (!ST.title) return wait();
     glGameFont();
     if (document.fonts) await document.fonts.load('32px "gf-nes"').catch(() => {});
     if (APP.views[APP.current] !== this || ST.key !== key) return;
@@ -205,8 +200,7 @@ function stHead() {
   const D = stDoc(), box = $("st-head");
   if (!box) return;
   if (D.smooth) { smHead(box, D); return; }
-  box.innerHTML = `<button type="button" class="btn dd langdd" id="st-pick" aria-haspopup="listbox" title="${esc(t("language"))}"><span class="strong">${esc(langName(ST.lang))}</span>${D.dirty ? `<span class="stdirty" title="${esc(t("st.unsaved"))}" aria-label="${esc(t("st.unsaved"))}"></span>` : ""}<span class="caret">▾</span></button>
-    <button type="button" class="btn dd" id="st-restart" aria-haspopup="listbox">${esc(t("st.restart"))}<span class="caret">▾</span></button>
+  box.innerHTML = `<button type="button" class="btn dd" id="st-restart" aria-haspopup="listbox">${esc(t("st.restart"))}<span class="caret">▾</span></button>
     <span class="muted small">${D.w} × ${D.h}</span>
     <span class="stbarend"><button type="button" class="btn btn-a" id="st-save">${stIcon(ST_ICONS.save, 16)}<span>${esc(t("st.save"))}</span></button>
     <button type="button" class="btn" id="st-export">${stIcon(GL_ED_ICONS.export, 16)}<span>${esc(t("gl.ed.export"))}</span></button>
@@ -214,11 +208,11 @@ function stHead() {
     ${D.saved ? `<button type="button" class="btn icon" id="st-delete" title="${esc(t("st.delete"))}" aria-label="${esc(t("st.delete"))}">${stIcon(GL_ED_ICONS.delete, 16)}</button>` : ""}</span>`;
   // the languages made (and the one shown, not saved yet); at the end of the list another one added: its title screen
   // the game's, saved at once
-  $("st-pick").onclick = () => {
+  gameHeadLang(langName(ST.lang), D.dirty ? `<span class="stdirty" title="${esc(t("st.unsaved"))}" aria-label="${esc(t("st.unsaved"))}"></span>` : "", (b) => {
     const codes = [...new Set([...ST.list.map((x) => x.language), ST.lang])];
-    dropdown($("st-pick"), codes.map((c) => { const x = ST.list.find((y) => y.language === c); return { value: c, label: langName(c), sub: x ? t("st.frames.n", { n: x.frames }) : t("st.notsaved") }; })
+    dropdown(b, codes.map((c) => { const x = ST.list.find((y) => y.language === c); return { value: c, label: langName(c), sub: x ? t("st.frames.n", { n: x.frames }) : t("st.notsaved") }; })
       .concat([{ value: "+", label: t("lang.add"), add: true }]), ST.lang, (c) => { if (c === "+") { stAddLanguage(); return; } stCommit(); stTextCommit(); stLanguage(c); });
-  };
+  });
   const stAddLanguage = () => {
     const have = new Set(ST.list.map((x) => x.language)), list = (APP.allLanguages || []).filter((l) => !have.has(l.code));
     const box = modal(`<h2 class="t h2">${esc(t("lang.add"))}</h2><p class="muted small">${esc(t("st.lang.add.text"))}</p>

@@ -15,8 +15,7 @@ with its code as it is now (on the same port, in the same console), and the page
 the hub's choices kept in the browser, what its view keeps (the page tells the hub where it is: ping, here; the hub
 started again gives it back once: resume). Its window is hub/__main__.py's: kept, its page loaded again
 (DQ_HUB_SHELL: this process opens no window, it says where it serves in DQ_HUB_READY); without it, this process's own
-window opens again; a page in the browser or Edge reloads itself when it finds the hub again. The page's button moves the
-hub between its window and the browser (hub_switch: started again there, the page left behind closed).
+window opens again; a page in the browser or Edge reloads itself when it finds the hub again.
 
 The page calls POST /api/<method> with a JSON object of arguments; the answer is {"ok": true, "result": ...} or
 {"ok": false, "error": "..."}. The server listens on 127.0.0.1 only, and every call carries the token of the page.
@@ -92,7 +91,7 @@ class Api:
         self.bye = None                                          # when the page last said goodbye (closed, or reloading)
         self.goto = None                                         # where a port asks the page to go (an achievement's card)
         self.reload = None                                       # (python -m hub: the hub started again, its code as it is now)
-        self.mode, self.switch_to = None, None                   # "app" or "browser"; the one asked for the next start (hub_switch)
+        self.mode = None                                         # "app" or "browser"
         self.quit, self.front, self.ui = threading.Event(), False, {}     # (its page in hub/__main__.py's window: shell)
         self.devtools = False                                    # (F1's debugger: WebView2's developer tools asked for, shell)
         self.booted = threading.Event()                          # (the page's first view: the warm-up after it)
@@ -152,9 +151,9 @@ class Api:
             while games.playing():
                 time.sleep(2)
         for key in gallery4.DQ456_GALLERY:                       # (what their battles play that the preparation has not recorded: a game added since, never beside one played)
-            quietly(lambda: [None for _ in gallery.record(key, mine, 2, wait)])
-        for n in (4, 5, 6):
-            quietly(prepare.rooms, n)
+            quietly(lambda: [None for _ in gallery.record(key, mine, 2, wait, True)])
+        for key in gallery4.DQ456_GALLERY:
+            quietly(prepare.rooms, key)
         with self.work:
             todo = [p["game"] for p in quietly(self.workshop.projects) or [] if p["ready"] and mine in [x["code"] for x in p["languages"]] and not self.workshop.checked(p["game"], mine)]
         for game in todo:
@@ -228,12 +227,10 @@ class Api:
         if name == "bye":                                        # (the page closed, or reloading: it pings again if so)
             self.bye = time.time()
             return None
-        if name in ("hub_reload", "hub_switch"):                 # (Ctrl+R in the page: as in the console; False: the page alone)
-            to = args.pop("to", None) if name == "hub_switch" else None    # (the hub in its window or in the browser: started again so)
+        if name == "hub_reload":                                 # (Ctrl+R in the page: as in the console; False: the page alone)
             self.here = args or self.here
-            if not self.reload or to not in (None, "app", "browser"):
+            if not self.reload:
                 return False
-            self.switch_to = to
             threading.Thread(target=self.reload, daemon=True).start()
             return True
         if name == "resume":                                     # (once: the first page after a reload)
@@ -434,20 +431,21 @@ def _slime():
 
 
 def _boot():
-    """The page's screen until its first page is all there (app.js): the loading screens' slime and its words, or the logo before any slime was made, as its
-    window's (hub/__main__.py screen)."""
+    """The page's screen until its first page is all there (app.js, which says how far it is: loadsSaid): the loading screens' slime and its words, or the logo before any slime was made,
+    as its window's (hub/__main__.py screen)."""
     import base64, html
     f = _slime()
     pic = f'<img class="ok" alt="" src="data:image/png;base64,{base64.b64encode(open(f, "rb").read()).decode()}">' if f else (WEB / "logo.svg").read_text("utf-8")
     s = library.settings()
     try:
-        words = library.ui_texts(s.get("language") or "en-us").get("launch.loading") or ""
+        texts = library.ui_texts(s.get("language") or "en-us")
     except (OSError, ValueError, KeyError):                     # (no pack of the hub's texts: the slime alone)
-        words = ""
+        texts = {}
     look = s.get("screen") if isinstance(s.get("screen"), dict) else {}      # (the colours the page showed last, its window's screen's: library.set_screen_look)
     style = "".join(f"{k}:{v};" for k, v in (("background", look.get("bg")), ("color", look.get("text")), ("font-family", look.get("font"))) if v)     # (a plain colour)
-    return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}">{_bands()}<div class="loading" role="status">{pic}<span>{html.escape(words.rstrip(".… "))}'
-            f'<span class="dots" aria-hidden="true"></span></span>{"" if f else '<span class="bar"><i></i></span>'}</div></div>')
+    return (f'<div class="hubscreen" id="hub-boot" style="{html.escape(style)}" data-files="{html.escape(texts.get("launch.files", ""))}">{_bands()}<div class="loading" role="status">{pic}'
+            f'<span>{html.escape(texts.get("launch.loading", "").rstrip(".… "))}<span class="dots" aria-hidden="true"></span></span>'
+            '<span class="lstep" aria-hidden="true"><span class="lbar"><i></i></span><span class="lwhat"></span><span class="lcount"></span></span></div></div>')
 
 
 def _bands():
@@ -890,9 +888,8 @@ def main(argv=None):
     if reload.is_set():                                         # Ctrl+R: the hub again (hub/__main__.py), on its port, in this console
         print("\n" + ui["launch.reloading"], flush=True)
         now = "app" if shell or window["own"] or edge else "browser"
-        to = api.switch_to or now                               # (hub_switch: in its window or the browser; their page closes)
-        args = ["--" + to, "--port", str(server.server_address[1]),
-                "--resume", json.dumps(api.here or {}, ensure_ascii=False)] + (["--keep-page"] if to == now == "browser" else [])
+        args = ["--" + now, "--port", str(server.server_address[1]),
+                "--resume", json.dumps(api.here or {}, ensure_ascii=False)] + (["--keep-page"] if now == "browser" else [])
         Path(again).write_text(json.dumps(args, ensure_ascii=False), "utf-8")
         return RELOAD
     if console:

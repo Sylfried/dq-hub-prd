@@ -1,5 +1,5 @@
 """The game engine (libdq4core.so, ARM64) running in an emulator + decoding of what it asks of Unity."""
-import math, os, random, re, struct, zipfile, unicorn
+import functools, math, os, random, re, struct, zipfile, unicorn
 import numpy as np
 from ports.dq456 import games as GM
 from ports.dq456.core import emu_core as T
@@ -925,7 +925,7 @@ class Engine:
     battle_revive = 0                        # option "Allies revived at the end of a battle" (0 = like the game, 1 with 1 HP, 2 with all their HP): see _battle_end_revive
     told_fight = False                       # the last battle was started by a script (a boss, the story's fights; the mimics too), not met at random: a scene follows it (Encount::brew's caller)
     battle_lost = False                      # the last battle ended with the party wiped out (Global::endBattle's argument: _battle_end_hooks)
-    excellent_moves = 0                      # excellent moves landed since the engine started (_battle_end_hooks; core/progress.py)
+    battle_hp = ()                           # the party's HP as the last battle ended (the same)
     casino_events = None                     # what the casino did for the achievements, in order (_casino_watch_hooks; core/progress.py takes them)
     battle_intro = False                     # a battle's entry cascade has just started (set by _start_battle_effect, read and cleared by History: the replay of a battle starts from there)
     exp_rate = 1.0                           # "Experience gained" (Esc menu > Difficulty): factor of a won battle's experience (1 = the game); see _reward_hooks
@@ -1319,6 +1319,7 @@ class Engine:
         self._shops_done = None; self._spells_done = None          # (the shops' lists and the level-up tables of the state: written again at the next reading)
 
     @staticmethod
+    @functools.lru_cache(maxsize=4)
     def _french_texts(pack):
         """True if the game's texts are French (the French patch): the first monster's definite article ("@2") is French. The engine itself does not know it (the French texts run as language 1, English)."""
         try:
@@ -1575,7 +1576,11 @@ class Engine:
     def _repair_pack_index(self):
         """After a savestate is loaded: the data pack's index it carries made true for these files (the savestate of another version of the files, a language patched before
         the port ran on the original files: every member elsewhere), and its open files forgotten (FileOpen keeps one per member; a savestate restores none)."""
-        own = self.__dict__.get('_pack_entries'); t = self._pack_table() if own else None
+        own, known = self.__dict__.get('_pack_entries'), self.__dict__.get('_pack_true')
+        if own and known and struct.unpack('<Q', self.core.mem(self._pack_places[1], 8))[0] == known[0]:          # (a state of this session: its index as it was left here, its open files apart)
+            raw = np.frombuffer(self.core.mem(known[0], len(known[1])), np.uint8).reshape(-1, PACK_ENTRY).copy(); raw[:, 0x14:] = 0
+            if raw.tobytes() == known[1]: self.core.mem_w(*known); return
+        t = self._pack_table() if own else None
         if t is None: return
         at, raw, names = t; old = bytes(raw)
         for name, i in names:
@@ -1583,6 +1588,7 @@ class Engine:
             if v is not None: struct.pack_into('<II', raw, i + 8, v[0], v[1]); struct.pack_into('<H', raw, i + 0x12, v[2])
             struct.pack_into('<Q', raw, i + 0x14, 0)
         if bytes(raw) != old: self.core.mem_w(at, bytes(raw))
+        self._pack_true = at, bytes(raw)
 
     def lib_prints(self):
         """The engine fingerprints a savestate may come from: this library, and the patched libraries of the languages read in this session (language_files.KNOWN; the earlier
@@ -2733,24 +2739,16 @@ class Engine:
         self._flush_tb('tactics')
 
     def _battle_end_hooks(self):
-        """Global::endBattle's argument kept in `battle_lost` (true: the party wiped out, the game's own church takes over: _battle_end_revive revives nobody); an excellent
-        move counted in `excellent_moves` (a write of a value other than 0 to BaseAction::kaishinFlag_; DQ V / VI: a party member's HaveStatusInfo::setKaishin(true): core/progress.py, its
-        achievement)."""
+        """Global::endBattle's argument kept in `battle_lost` (true: the party wiped out, the game's own church takes over: _battle_end_revive revives nobody), the party's HP in `battle_hp`, before the
+        options that heal or revive it (core/progress.py)."""
         c = self.core; a = c.export('_ZN6Global9endBattleEb')
         if not a: self._record_missing('end of a battle: Global::endBattle not found, "Allies revived at the end of a battle" has no effect')
         else:
-            def _end(uc, ad, sz, u): self.battle_lost = bool(uc.reg_read(c.XREG[1]) & 1)
-            c.uc.hook_add(unicorn.UC_HOOK_CODE, _end, None, a, a)
-        k = c.export('_ZN6status10BaseAction12kaishinFlag_E'); s = c.export('_ZN6status14HaveStatusInfo10setKaishinEb')
-        if ENGINE_V2:
-            if not s: return
-            def _kaishin(uc, ad, sz, u):
-                if uc.reg_read(c.XREG[1]) & 1 and struct.unpack('<i', c.mem(uc.reg_read(c.XREG[0]) - HEAL_V2[GM.profile().key][1] + self.cheats.KIND, 4))[0] == 0: self.excellent_moves += 1
-            c.uc.hook_add(unicorn.UC_HOOK_CODE, _kaishin, None, s, s); self._flush_tb('end of a battle')
-        elif k:
-            def _excellent(uc, access, ad, size, value, u):
-                if value & 0xff: self.excellent_moves += 1
-            c.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, _excellent, None, k, k)
+            def _end(uc, ad, sz, u):
+                self.battle_lost = bool(uc.reg_read(c.XREG[1]) & 1)
+                try: self.battle_hp = [struct.unpack('<H', c.mem(hs + self.cheats.HP, 2))[0] for _n, hs in self.cheats.members()]
+                except Exception: self.battle_hp = []
+            c.uc.hook_add(unicorn.UC_HOOK_CODE, _end, None, a, a); self._flush_tb('end of a battle')
 
     def _casino_watch_hooks(self):
         """DQ IV (DQ V / VI: core/minigames_v2.py), the casino's achievements (what Dragon Warrior lacks), in `casino_events` (read-only hooks): 'jackpot', the slot machine's top line

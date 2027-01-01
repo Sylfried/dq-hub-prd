@@ -127,7 +127,7 @@ class Folders:
         if not self.patched(language): return self.apk_for(language)
         log('Game: patching the original files into %s...' % language)
         game = 'mobile/' + self.game
-        try: return str(HUB.build(game, language, HUB.patched_dir(game, language), log=lambda line, *_: log('  ' + line)))
+        try: return str(HUB.build(game, language, HUB.patched_dir(game, language), log=lambda line, *_: log('  ' + line), count=lambda n, of: log('%d/%d files' % (n, of))))
         except (OSError, ValueError) as ex: raise RuntimeError(str(ex))
 
     # ---- saves -------------------------------------------------------------------------------------------------------------------

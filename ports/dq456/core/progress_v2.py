@@ -8,6 +8,7 @@ DQ VI's chapters: g_Story + 4, less one (script::cmdSetChapter): 1 until Murdaw 
 dresser contest won, the dreams found (the scripts that free a dream from a bookshelf set them); the slime arena's wins (g_ArenaData, a bit each: a rank won once, twice; the last one once), the best
 score of each slime curling course (g_CurlingData), the vocations' levels (HaveJob, in a member's status)."""
 import struct
+from collections import Counter
 
 from ports.dq456.core import progress as PR
 from ports.dq456.core.challenges_v2 import EVENT_MONSTERS, FIRST_MONSTER, FLAGS, INVENTORY
@@ -38,20 +39,24 @@ class ProgressV2(PR.Progress):
 
     def _won(self, engine, nums):
         try:
-            c, ch = engine.core, engine.cheats
-            if any(struct.unpack('<H', c.mem(hs + ch.HP, 2))[0] == 1 for _n, hs in ch.members()): self._happen("events", "by_a_thread")
+            if 1 in engine.battle_hp: self._happen("events", "by_a_thread")
             if nums & set(self.A.FINAL): self.on_final(); self._end(self.end_conditions(engine))
         except Exception as ex: engine._record_missing('progress: the battle won not noted: %r' % (ex,))
 
     def _slots(self, c, have):
-        """[(item, worn)] of a BaseHaveItem (a member's, or the bag)."""
+        """[(item, how many, worn)] of a BaseHaveItem (a member's, or the bag)."""
         slots, count = struct.unpack('<Qi', c.mem(have + 8, 12))
         if not slots or not 0 < count <= 512: return []
         raw = bytes(c.mem(slots, SLOT * count))
-        return [(struct.unpack_from('<H', raw, SLOT * i)[0], raw[SLOT * i + 3] & 1) for i in range(count) if raw[SLOT * i] | raw[SLOT * i + 1]]
+        return [(struct.unpack_from('<H', raw, SLOT * i)[0], max(1, raw[SLOT * i + 2]), raw[SLOT * i + 3] & 1) for i in range(count) if raw[SLOT * i] | raw[SLOT * i + 1]]
+
+    def _items(self, c, have):
+        out = Counter()
+        for i, n, _worn in self._slots(c, have): out[i] += n
+        return out
 
     def zenith_sword_held(self, engine):
-        try: return any(i in self.A.ZENITH_SWORD and w for _n, hs in engine.cheats.members() for i, w in self._slots(engine.core, hs - engine.cheats.STATUS_IN_INFO + INVENTORY[self.game]))
+        try: return any(i in self.A.ZENITH_SWORD and w for _n, hs in engine.cheats.members() for i, _many, w in self._slots(engine.core, hs - engine.cheats.STATUS_IN_INFO + INVENTORY[self.game]))
         except Exception: return False
 
     LAST_CHAPTER = 3
@@ -61,28 +66,26 @@ class ProgressV2(PR.Progress):
         party = X(PR.G_PARTY); chapter = self.chapter(engine)
         if not party or not chapter or chapter > self.LAST_CHAPTER: return
         self._fact("chapter", chapter)
-        owned, cursed = set(), set()
+        owned, cursed = Counter(), set()
         members = ch.members()
         if self.mine is not None and self.priming is None: self._seeds(engine, members)
+        self._joined({n: 0 if ch.guest(n) else c.mem(hs + ch.LEVEL, 1)[0] for n, hs in members}, chapter)
         for n, hs in members:
-            self._fact("joined", n); self._fact("joined", "%d@%d" % (n, chapter))
-            level = c.mem(hs + ch.LEVEL, 1)[0]
             if ch.guest(n): continue
-            self._fact("levels", (str(n), level))
-            if n in A.HEROES: self._fact("level", level)
             info = hs - ch.STATUS_IN_INFO
-            owned |= {i for i, _w in self._slots(c, info + INVENTORY[self.game])}
+            owned += self._items(c, info + INVENTORY[self.game])
             if c.call(X(CURSED[self.game]), info if self.game == 'dq5' else info + INVENTORY[self.game], label='isSpell') & 1: cursed.add(n)
             self._spells(engine, n, info)
-        owned |= {i for i, _w in self._slots(c, party + ch.SACK)}
-        for i in owned:
-            if 0 < i < 0x400: self._fact("owned", i)
+        owned += self._items(c, party + ch.SACK)
+        self._carries(owned)
         self._curses({n for n, _hs in members}, cursed)
         self._fact("gold", u32(party + ch.GOLD))
         cat = self._catalog_of(engine)
         flags = bytes(c.mem(X(STAGE) + TAKEN[self.game], 0x100))
         br = X(PR.RESULT); seen = bytes(c.mem(br + BOOK_SEEN[self.game], 32)); page = lambda p: struct.unpack('<2H', c.mem(br + BOOK_ENTRY * p, 4))
         pages = {p: page(p) for p in cat['pages']}
+        for p, (_d, i) in pages.items():
+            if i: self._fact("dropped", cat['pages'][p])
         counts = {"treasures": sum(1 for f in cat['flags'] if f >> 3 < len(flags) and flags[f >> 3] >> (f & 7) & 1),
                   "bestiary": sum(1 for p in pages if seen[p >> 3] >> (p & 7) & 1), "loot": sum(1 for _d, i in pages.values() if i),
                   "beaten_all": sum(1 for d, _i in pages.values() if d) + sum(1 for m in A.BOSSES_OUTSIDE if m in self.facts["beaten"]),
@@ -107,13 +110,13 @@ class ProgressV2(PR.Progress):
         return {}
 
     def _catalog_of(self, engine):
-        """The containers' "taken" flags (randomizer/items.py's catalog of the game files), the bestiary's pages that have a monster; read once."""
+        """The containers' "taken" flags (randomizer/items.py's catalog of the game files), the bestiary's pages that have a monster, {a page: its monster}; read once."""
         if self._catalog is None:
             c = engine.core
             from ports.dq456.debug.book import PAGES
             from ports.dq456.randomizer import items as IT
             f, br = c.export(PAGE_MONSTER), c.export(PR.RESULT); pages = range(PAGES[self.game])
-            named = [p for p in pages if c.call(f, br, p, label='getMonsterIndex') & 0xffffffff not in (0, 0xffffffff)]
+            named = {p: m for p in pages for m in [c.call(f, br, p, label='getMonsterIndex') & 0xffffffff] if m not in (0, 0xffffffff)}
             self._catalog = {'flags': sorted(IT.Catalog.from_fs(c.fs, self.game).slots), 'pages': named}
         return self._catalog
 
@@ -131,19 +134,20 @@ class ProgressDQ6(ProgressV2):
 
     def _spells(self, engine, member, info):
         bits = int.from_bytes(engine.core.mem(info + ACTION_BITS, 28), 'little')
-        for n in range(1, 224):
-            if bits >> n & 1 and n not in FIELD_FORMS:
-                self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
-                if n in self.A.OWN.get(member, ()): self._event("knows.%d.%d" % (member, n))
+        known = {n for n in range(1, 224) if bits >> n & 1 and n not in FIELD_FORMS}; now = self._learns(member, known)
+        for n in known:
+            self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n, now)
+            if n in self.A.OWN.get(member, ()): self._event("knows.%d.%d" % (member, n), now)
 
     def _own(self, engine, members, flag):
         c = engine.core; X = c.export
         for n, hs in members:
             job = struct.unpack('<I', c.mem(hs + HAVE_JOB + JOB, 4))[0]; levels = bytes(c.mem(hs + HAVE_JOB + JOB_LEVELS, 19))
-            if job in JOBS: self._event("vocation")
-            done = [j for j in JOBS if levels[j] == MASTERED]
-            for j in done: self._event("job.%d" % j)
-            if len(done) == len(JOBS):
+            done = [j for j in JOBS if levels[j] == MASTERED]; full = len(done) == len(JOBS)
+            was, self._jobs[n] = self._jobs.get(n), (job, levels); comes = self.priming is None and was != (job, levels)          # (a vocation taken, a rank reached)
+            if job in JOBS: self._event("vocation", comes); self._event("had.%d" % job, comes)
+            for j in done: self._event("job.%d" % j, comes and full)
+            if full:
                 self._event("jobs.%d" % n)
                 if n in self.A.PARTY: self._event("master.%d" % n)
         best = struct.unpack('<6H', c.mem(X(CURLING) + CURLING_BEST, 12))

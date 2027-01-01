@@ -94,10 +94,14 @@ function gpStand(place, m, k, x, y) {
 }
 const gpShade = (m) => (glMet(m) ? m : { ...m, palettes: m.palettes.map((c) => c.map((x) => x && "#000000")) });      // (one never met: its shadow)
 // (Dragon Warrior, Dragon Quest: one of them, its battle's window whole)
-function gpFoe(place, m, z) {
-  const B = GL.data.battle, scene = B[(z.line && m.battle) || z.scenes[""]] || B.dungeon, cv = document.createElement("canvas"), room = place.closest(".gpsheet"), k = glSnap(Math.min((room.clientWidth - 240) / scene.w, (room.clientHeight - 300) / scene.h));
-  cv.width = scene.w; cv.height = scene.h; cv.style.width = cv.style.height = "100%";
+function gpRoom(place, scene) {
+  const room = place.closest(".gpsheet"), k = glSnap(Math.min((room.clientWidth - 240) / scene.w, (room.clientHeight - 300) / scene.h));
   place.style.width = scene.w * k + "px"; place.style.height = scene.h * k + "px"; room.style.setProperty("--fh", scene.h * k + "px");
+}
+function gpFoe(place, m, z) {
+  const B = GL.data.battle, scene = B[(z.line && m.battle) || z.scenes[""]] || B.dungeon, cv = document.createElement("canvas");
+  cv.width = scene.w; cv.height = scene.h; cv.style.width = cv.style.height = "100%";
+  gpRoom(place, scene);
   glPaintBattle(cv.getContext("2d"), scene, gpShade(m));
   place.replaceChildren(cv);
 }
@@ -329,7 +333,7 @@ function gpMap(box) {
       known ? gpSheet(z) : `<div class="gpup"><div class="gimonbox">${glItemQ()}</div><div class="gpin"><h3 aria-level="2" class="mystery">${GL_UNKNOWN}</h3></div></div>`}</article>`;
     const card = first ? ((shown.innerHTML = html), shown.firstElementChild) : swap(shown, html), press = card.querySelector(".glpress");
     if (press) press.onclick = () => (known ? glHide(b) : glUnveil(b));
-    if (known) gpBind(z, card); else if (!gpOne()) ftWhole(card.querySelector(".gimonbox"));
+    if (known) gpBind(z, card); else if (gpOne()) gpRoom(card.querySelector(".gimonbox"), GL.data.battle.dungeon); else ftWhole(card.querySelector(".gimonbox"));
   };
   const choose = (z) => onceReady(shown, gpReady(z), () => { S.was = of(S.id); S.id = z.id; pick(z.id); sheet(); });
   const draw = async () => {

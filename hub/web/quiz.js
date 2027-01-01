@@ -211,7 +211,7 @@ async function glQuizSound(el, q, Q) {
   if (cut) from = L.from ??= Math.random() * (whole - most);
   end = cut ? from + most : whole;
   el.innerHTML = `<span class="glqbars" aria-hidden="true">${GL_QUIZ_BARS}</span><div class="glqplay"><button type="button" class="btn btn-a icon jplay"></button>${
-    free ? `<input type="range" class="jseek" min="0" max="1000" value="0" aria-label="${esc(t("jb.progress"))}">` : `<span class="glqbar"><span style="width: 0"></span></span>`}<span class="muted small">${clock(end - from)}</span></div>`;
+    free ? `<input type="range" class="jseek" min="0" max="1000" value="0" aria-label="${esc(t("jb.progress"))}">` : `<span class="glqbar"><span style="width: 0"></span></span>`}<span class="muted small">${lasts(end - from)}</span></div>`;
   const play = el.querySelector(".jplay"), bar = el.querySelector(".glqplay").children[1];
   const show = () => {
     play.innerHTML = a.paused ? JB_ICON.play : JB_ICON.pause; play.title = t(a.paused ? "gl.quiz.replay" : "video.pause"); play.setAttribute("aria-label", play.title); play.disabled = left < 1 && (a.paused || !free);
@@ -315,16 +315,16 @@ function glQuizHome(box, last) {
   const result = last && last.over ? `<section class="glqresult"><b>${esc(t("gl.quiz.result", { good: last.good, n: last.qs.length, points: last.gained }))}</b>${
     last.good === last.qs.length ? `<span>${esc(t("gl.quiz.perfect", { times: glTimes(GL_QUIZ_PERFECT) }))}</span>` : ""}</section>` : "";
   box.style.setProperty("--icons", GL.data.icons ? `url("${GL.data.icons}")` : "none");
-  box.innerHTML = `<div class="panel glq"><div class="glqmain">${result}<section class="glqcard"></section></div>
+  box.innerHTML = `<div class="glq"><div class="panel glqone"><div class="glqmain">${result}<section class="glqcard"></section></div>
     <div class="glqside"><section class="glqbest"></section><section class="glqrules"><h3 aria-level="2">${esc(t("gl.quiz.rules.t"))}</h3><p>${esc(t("gl.quiz.rules", { gain: GL_QUIZ_GAIN, two: glTimes(GL_QUIZ_CHOICES[2]), six: glTimes(GL_QUIZ_CHOICES[6]), nine: glTimes(GL_QUIZ_CHOICES[9]), times: glTimes(GL_QUIZ_PERFECT) }))}</p>
       <p>${esc(t("gl.quiz.rules.level", { normal: glTimes(GL_QUIZ_LEVELS[2]), hard: glTimes(GL_QUIZ_LEVELS[3]) }))}</p><p>${esc(t("gl.quiz.rules.timer", { slow: glTimes(glQuizTimed(GL_QUIZ_TIMER[1])), fast: glTimes(glQuizTimed(GL_QUIZ_TIMER[0])), min: GL_QUIZ_TIMER[0], max: GL_QUIZ_TIMER[1] }))}</p></section></div>
-    <div class="glqts" role="radiogroup" aria-label="${esc(t("gl.quiz"))}">${types.map((type) => `<button type="button" role="radio" class="glqt" data-type="${type}"><span class="gsicon" aria-hidden="true">${glIcon(GL_QUIZ_ICONS[type], 20)}</span><span><b>${name(type)}</b><span class="muted small">${under(type)}</span></span></button>`).join("")}</div></div>`;
+    </div><div class="panel glqts" role="radiogroup" aria-label="${esc(t("gl.quiz"))}">${types.map((type) => `<button type="button" role="radio" class="glqt" data-type="${type}"><span class="gsicon" aria-hidden="true">${glIcon(GL_QUIZ_ICONS[type], 20)}</span><span><b>${name(type)}</b><span class="muted small">${under(type)}</span></span></button>`).join("")}</div></div>`;
   const card = box.querySelector(".glqcard"), best = box.querySelector(".glqbest"), keep = (c, held) => { Object.assign(S, c); set(held); };
   // its options (drawn again as one changes: what held the keyboard keeps it), what a set would score at most, its start
   const set = (held) => {
     const { type, choices, level, timer, seconds } = S, at = card.querySelector(".glqset"), n = (S.n = Math.max(GL_QUIZ_STEP, Math.min(most(type), S.n)));
     at.innerHTML = `<span>${esc(t("gl.quiz.questions"))}</span><div class="glqn"><button type="button" class="btn icon small" data-n="-${GL_QUIZ_STEP}" aria-label="−${GL_QUIZ_STEP}"${n <= GL_QUIZ_STEP ? " disabled" : ""}>−</button><b>${n}</b><button type="button" class="btn icon small" data-n="${GL_QUIZ_STEP}" aria-label="+${GL_QUIZ_STEP}"${n >= most(type) ? " disabled" : ""}>+</button></div>
-      ${two(type) ? "" : `<span>${esc(t("gl.quiz.choices"))}</span><div class="opts" role="radiogroup" aria-label="${esc(t("gl.quiz.choices"))}">${Object.keys(GL_QUIZ_CHOICES).filter((k) => k > 2).map((k) => `<button type="button" role="radio" class="opt" aria-checked="${+k === choices}" data-c="${k}">${k}</button>`).join("")}</div>`}
+      <span>${esc(t("gl.quiz.choices"))}</span><div class="opts" role="radiogroup" aria-label="${esc(t("gl.quiz.choices"))}">${Object.keys(GL_QUIZ_CHOICES).filter((k) => (+k === 2) === two(type)).map((k) => `<button type="button" role="radio" class="opt" aria-checked="${two(type) || +k === choices}" data-c="${k}"${two(type) ? " disabled" : ""}>${k}</button>`).join("")}</div>
       <span>${esc(t("gl.quiz.level"))}</span><div class="glqlevel"><div class="opts" role="radiogroup" aria-label="${esc(t("gl.quiz.level"))}">${Object.keys(GL_QUIZ_LEVELS).map((k) => `<button type="button" role="radio" class="opt" aria-checked="${+k === level}" data-l="${k}">${esc(t("gl.quiz.level." + k))}</button>`).join("")}</div><span class="muted small">${esc(t(type === "mix" ? "gl.quiz.vary.mix" : `gl.quiz.vary.${glQuizVary(type)}.${level}`))}</span></div>
       <span>${esc(t("gl.quiz.timer"))}</span><div class="glqsec"><button type="button" role="switch" class="switch" aria-checked="${!!timer}" aria-label="${esc(t("gl.quiz.timer"))}" data-timer><span></span></button>${
         timer ? `<input type="range" min="${GL_QUIZ_TIMER[0]}" max="${GL_QUIZ_TIMER[1]}" step="1" value="${seconds}" data-sec aria-label="${esc(t("gl.quiz.timer"))}"><b>${esc(t("gl.quiz.seconds", { n: seconds }))}</b>` : ""}</div>

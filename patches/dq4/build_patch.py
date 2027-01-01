@@ -636,10 +636,11 @@ def patch_engine(lib):
             msgs.append(f"accented initials (site {k}/2): pattern found {cntD} times, skipped")
     return bytes(b), msgs
 
-def rewrite_zip(src, dst, replacements):
-    """Copies an APK while replacing some entries; the old signatures are removed (it is signed again afterwards)."""
+def rewrite_zip(src, dst, replacements, count=lambda: None):
+    """Copies an APK while replacing some entries; the old signatures are removed (it is signed again afterwards). count(): called at each entry."""
     with zipfile.ZipFile(src) as zb, zipfile.ZipFile(dst, "w") as zo:
         for info in zb.infolist():
+            count()
             if re.match(r"META-INF/.*\.(SF|RSA|DSA|EC)$|META-INF/MANIFEST\.MF$", info.filename, re.I):
                 continue
             zi = zipfile.ZipInfo(info.filename, info.date_time)
@@ -802,6 +803,13 @@ def main():
     T = Texts(nds_files(load_rom(a.rom)), font_bytes, raw_text)
     print(f"  {T.counts[0]} FR files, {T.counts[1]} EN files in the ROM")
     new_files, report, origins = {}, [], {}
+    total, made = sum(1 for n_ in zin.namelist() if n_.endswith(".mpt")) + sum(len(zipfile.ZipFile(p).namelist()) for p in apkdir.glob("*.apk")), [0]
+
+    def count(files=1):
+        """How far it is, read by the hub (hub/games.py build)."""
+        made[0] = min(total, made[0] + files)
+        if made[0] % 25 == 0 or made[0] == total:
+            print(f"{made[0]}/{total} files", flush=True)
     tot = dict(rom=0, patch=0, english=0)
 
     for info in zin.infolist():
@@ -809,6 +817,7 @@ def main():
         if not m:
             continue
         name = m.group(1)
+        count()
         mob = mpt_parse(zin.read(info))
         built, c = [], dict(rom=0, patch=0, english=0)
         org = origins.setdefault(name, {})
@@ -848,6 +857,7 @@ def main():
     print(f"\nWriting {dest} ...")
     with zipfile.ZipFile(dest, "w") as zout:
         for info in zin.infolist():
+            count()
             if re.match(r"META-INF/.*\.(SF|RSA|DSA|EC)$|META-INF/MANIFEST\.MF$", info.filename, re.I):
                 continue                                   # old signatures: signed again afterwards
             data = new_files.get(info.filename)
@@ -884,13 +894,14 @@ def main():
             repl = {}
             notes.append(f"skipped ({type(e).__name__}: {e})")
         if repl:
-            rewrite_zip(src, out / src.name, repl)
+            rewrite_zip(src, out / src.name, repl, count)
         else:
             shutil.copyfile(src, out / src.name)
         for n_ in notes:
             print("  " + n_)
         print(f"  {'modified' if repl else 'copied'} {src.name}")
     (out / "build_report.txt").write_text("\n".join(report), encoding="utf-8")
+    count(total)
     print(f"\nDone. Contents of {out.resolve()}: {', '.join(sorted(os.listdir(out)))}")
 
 if __name__ == "__main__":

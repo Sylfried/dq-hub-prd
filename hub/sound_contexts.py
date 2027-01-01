@@ -99,7 +99,7 @@ def _script_commands(data, length=8):
 # the musics the scripts ask for (cmd_set_music, cmd_play_music); the sound effects the engines play themselves out of the tables below, by the function that does
 # (SoundManager::playSe; {what: numbers}, the hub's texts jb.sfx.<what>), the same numbers in the three games but those of DQ4, DQ5, DQ6
 SONG_COMMANDS = {4: (134,), 5: (210, 214), 6: (70, 74)}
-ENGINE = {"menu": (300, 301, 302, 303, 304), "rise": (326, 629), "hit": tuple(range(400, 407)), "heal": (1129,), "screen": (1105,)}
+ENGINE = {"menu": (300, 304), "high": (301,), "voice": (302,), "deep": (303,), "rise": (326, 629), "hit": tuple(range(400, 407)), "heal": (1129,), "screen": (1105,)}
 ENGINES = {4: {"field": (572, 573, 1124), "fight": (457, 459, 461, 646)}, 5: {"dragon": (363,), "puzzle": (1110, 1137), "truck": (1146, 1147, 1148, 1149, 1177, 1178), "way": (1136,), "use": (1115,)}, 6: {"ice": (1192,)}}
 
 

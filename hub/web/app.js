@@ -33,6 +33,30 @@ function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => (
 
 function store(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (e) { return null; } }
 
+// How far what loads is (loading): the files the page asked since nothing was on its way any more, those that came; its own scripts first
+const LOADS = { all: 0, done: 0 };
+function asked(p) {
+  if (LOADS.done === LOADS.all && !document.querySelector(".hubload:not([hidden]), #hub-boot")) LOADS.all = LOADS.done = 0;
+  LOADS.all++;
+  const came = () => { LOADS.done++; loadsSaid(); };
+  p.then(came, came); loadsSaid();
+  return p;
+}
+const loadsSaid = () => document.querySelectorAll("#hub-boot, .hubload").forEach((x) => { if (!x.hidden && x.querySelector(".lstep")) loadStep(x, LOADS.all ? { part: LOADS.done / LOADS.all, files: [LOADS.done, LOADS.all] } : {}); });
+const got = window.fetch.bind(window);
+window.fetch = (url, how) => (/\/api\/(ping|pad_state|here|bye|job|job_status)$/.test(url) ? got(url, how) : asked(got(url, how)));      // (not what goes on by itself)
+for (const s of document.scripts) if (s.src && s !== document.currentScript) asked(new Promise((ok) => { s.onload = s.onerror = ok; }));
+// a loading's own part: how far it is (null: not known), what it is about, which step out of how many, how many of its files out of how many
+function loadStep(el, { part = null, what = "", step, files }) {
+  const [bar, name, count] = el.querySelector(".lstep").children;
+  if (files && files[1]) part = files[0] / files[1];
+  bar.classList.toggle("part", part != null); bar.style.setProperty("--part", 100 * (part || 0) + "%");
+  name.textContent = what;
+  count.textContent = [step && step[1] > 1 && t("launch.step", { n: step[0], all: step[1] }), part != null && `${Math.floor(100 * part)} %`,
+    files && files[1] && (el.dataset.files || t("launch.files")).replace("{n}", files[0]).replace("{all}", files[1])].filter(Boolean).join(" · ");
+}
+const jobStep = (el, j) => loadStep(el, { part: j.fraction, what: (j.text || "").replace(/^@(.+?)…?$/, (_, k) => t(k.includes(".") ? k : "job." + k)).replace(/…$/, ""), step: j.step, files: j.files });      // (a task's)
+
 async function api(name, args) {
   const r = await fetch("/api/" + name, { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(args || {}) });
   const d = await r.json();
@@ -106,22 +130,22 @@ function runJob(task, args, title, autoClose, inline) {
   const done = () => { if (counted) APP.busy = Math.max(0, APP.busy - 1); };
   const job = new Promise(async (resolve, reject) => {
     const id = await api("job", { task, title: title || task, ...(args || {}) });
-    if (inline) {                     // (no window: the caller shows it going)
+    if (inline) {                     // (no window: how far it is, to the caller)
       for (let since = 0; ;) {
         const j = await api("job_status", { id, since });
-        since += j.lines.length;
+        since += j.lines.length; inline(j);
         if (j.state === "done") { resolve(j.result); return; }
         if (j.state !== "running") { reject(new Error(j.state === "cancelled" ? t("job.cancelled") : j.error)); return; }
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, 120));
       }
     }
     const box = document.createElement("div");
     box.className = "jobwin modal";
     box.innerHTML = `<div class="jobbox panel" role="dialog" aria-modal="true"><div class="t h2">${esc(title || task)}</div>
-      ${loading()}<div class="jobbar" hidden><span></span></div><div class="muted jobtext"></div><div class="joblog"></div>
+      ${loading()}<div class="joblog"></div>
       <div class="acts"><button type="button" class="btn" data-act="cancel">${key("B")}${esc(t("cancel"))}</button></div></div>`;
     $("app").appendChild(box);
-    const bar = box.querySelector(".jobbar span"), text = box.querySelector(".jobtext"), log = box.querySelector(".joblog"), btn = box.querySelector("[data-act]");
+    const log = box.querySelector(".joblog"), btn = box.querySelector("[data-act]");
     btn.focus();
     let since = 0, done = false;
     btn.onclick = () => { if (done) box.remove(); else api("job_cancel", { id }); };
@@ -133,9 +157,7 @@ function runJob(task, args, title, autoClose, inline) {
         const div = document.createElement("div"); div.className = "jl " + line.level; div.textContent = line.text; log.appendChild(div);
       }
       log.scrollTop = log.scrollHeight;
-      bar.style.width = Math.round(100 * (j.fraction || 0)) + "%";
-      bar.parentNode.hidden = j.fraction == null;
-      text.textContent = j.text && j.text[0] === "@" ? t("job." + j.text.slice(1)) : j.text || "";
+      jobStep(box, j);
       if (j.state !== "running") {
         done = true;
         box.querySelector(".loading").remove();
@@ -147,7 +169,7 @@ function runJob(task, args, title, autoClose, inline) {
         if (j.state === "done") { if (autoClose) setTimeout(() => box.remove(), 1200); resolve(j.result); } else reject(new Error(j.error));
         return;
       }
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 200));
     }
   });
   job.then(done, done);
@@ -155,10 +177,10 @@ function runJob(task, args, title, autoClose, inline) {
 }
 
 // What loads (the loading screens as DQ IV, V and VI's own): a slime of the games at rest (the one of this start of the
-// hub, its window's: hub/server.py _slime; a bar without it), its words under it, their three dots coming one by one
+// hub, its window's: hub/server.py _slime), its words under it, their three dots coming one by one, then how far it is (loadStep)
 const SLIME = { url: null };
 fetch("/slime/now.png").then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) SLIME.url = URL.createObjectURL(b); }).catch(() => {});
-const loading = (words) => `<div class="loading" role="status">${SLIME.url ? `<img src="${SLIME.url}" alt="">` : '<span class="bar"><i></i></span>'}<span>${esc((words || t("jb.loading")).replace(/[.…\s]+$/, ""))}<span class="dots" aria-hidden="true"></span></span></div>`;
+const loading = (words) => `<div class="loading" role="status">${SLIME.url ? `<img src="${SLIME.url}" alt="">` : ""}<span>${esc((words || t("jb.loading")).replace(/[.…\s]+$/, ""))}<span class="dots" aria-hidden="true"></span></span><span class="lstep" aria-hidden="true"><span class="lbar"><i></i></span><span class="lwhat"></span><span class="lcount"></span></span></div>`;
 
 // --- loadings: nothing shown before it is wholly there (its data, its pictures, no part of it still to
 // come: .sk, aria-busy); what was on screen stays meanwhile (a copy of it over its place), the loading's slime and its words at the
@@ -170,7 +192,7 @@ function holdCorner(by) {
   let el = $("hub-load");
   if (!el) { el = document.createElement("div"); el.id = "hub-load"; el.className = "hubload"; el.hidden = true; $("app").append(el); }
   if (!HOLD.n) { el.hidden = true; return; }
-  if (el.hidden) HOLD.timer = setTimeout(() => { el.innerHTML = loading(); el.hidden = false; }, 150);     // (what comes at once: no slime)
+  if (el.hidden) HOLD.timer = setTimeout(() => { el.innerHTML = loading(); el.hidden = false; loadsSaid(); }, 150);     // (what comes at once: no slime)
 }
 // what the drawing under way still waits for (a picture, a part's data): pushed by what draws it
 function waitFor(p) {
@@ -183,7 +205,7 @@ function whenShown(change) { if (HOLD.after) HOLD.after.push(change); else chang
 const PICS = new Map();                                     // (pictures read once: each the same object again, decoded)
 function picture(src) {
   if (!PICS.has(src)) {
-    const p = new Promise((ok) => { const img = new Image(); img.onload = () => img.decode().then(() => ok(img), () => ok(img)); img.onerror = () => ok(null); img.src = src; });
+    const p = asked(new Promise((ok) => { const img = new Image(); img.onload = () => img.decode().then(() => ok(img), () => ok(img)); img.onerror = () => ok(null); img.src = src; }));
     p.then((img) => { p.done = true; p.img = img; });
     PICS.set(src, p);
   }
@@ -530,13 +552,13 @@ function onceReady(place, wait, change) {
 const seenSoundBase = (s) => (s && typeof s.sound_base === "number" ? s.sound_base : 0x7F);
 // (a text as it is looked for: without its accents nor its capitals)
 const seekable = (x) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-// what is shown by hand whatever was played: the hub's setting {game: [a part, or one thing's key]} (bonus.js GL_TAB_OF)
 // One game on two machines, each with its own pictures, its own languages: Dragon Quest (Famicom), in Japanese, and Dragon Warrior (NES), in the others. Chosen by its language alone; what is known of one is known of the other (hub/progress.py TWIN).
 const TWIN = { "famicom/dq1": "nes/dq1", "nes/dq1": "famicom/dq1" }, TWIN_KEY = "nes/dq1", TWIN_JP = "famicom/dq1";
 const twinChosen = () => ((APP.settings.game_languages || {})[TWIN_KEY] || LANG) === "ja-jp" ? TWIN_JP : TWIN_KEY;
 const twinHas = (key) => SIDE.lib.platforms.some((p) => p.games.some((g) => g.key === key && g.status === "playable"));
 const twinOff = (key) => { const at = twinChosen(); return key in TWIN && key === (twinHas(at) || !twinHas(TWIN[at]) ? TWIN[at] : at); };      // (the other side of it: in no list; the one whose file is there first)
 const oneGame = (key) => (key === TWIN_JP ? TWIN_KEY : key);       // (what is kept of both)
+// what is shown by hand whatever was played: the hub's setting {game: [a part, or one thing's key]} (bonus.js GL_TAB_OF)
 const BY_HAND = new WeakMap();                                // (each game's list, as a set)
 const byHand = (game) => ((APP.settings && APP.settings.unlocked) || {})[oneGame(game)];
 function unlocked(game, tab) {
@@ -565,30 +587,33 @@ const skeleton = {
 };
 
 // --- the menu on the left: every main game (a game: its versions on every platform, the catalogue's games of one series), then the spin-offs
-// by family; each shown as on the platform chosen for it (its picture, its title: Dragon Warrior on the NES), with its state; folded, the
-// pictures alone. The translator, the Studio and the jukebox: their own games (SIDE.only, and what a click does there: SIDE.go). The groups and the
+// by family; each shown as on the platform chosen for it (its picture, its title: Dragon Warrior on the NES), with its state. The same in the translator, the Studio and
+// the jukebox, each game with its state there (SIDE.can: those it has; SIDE.go: what a click does): one still to come opens its page that waits (toolWait). The groups and the
 // families open and close; another game shown closes those it is not in and opens its own. ---
-const SIDE = { lib: null, pick: {}, open: new Set(["main"]), only: null, at: null, go: null };
-const STATUS_DOT = { playable: "var(--accent)", files: "var(--muted)", source: "var(--text)", soon: "var(--line)" };
+const SIDE = { lib: null, pick: {}, open: new Set(["main"]), can: null, at: null, go: null };
+const STATUS_DOT = { playable: "var(--accent)", ready: "var(--accent)", files: "var(--muted)", source: "var(--text)", soon: "var(--line)" };
 const SIDE_MAIN = ["dq1", "dq2", "dq1-2", "dq3", "dq25", "dq4", "dq5", "dq6", "dq7", "dq8", "dq9", "dq10", "dq11"];
 const SIDE_FAMILIES = [["monsters", /^dqm/], ["heroes", /^heroes/], ["builders", /^builders/], ["dungeon", /^(torneko|yangus)/],
   ["slime", /slime/], ["itadaki", /^(itadaki|fortune)/], ["others", /./]];
 try { SIDE.pick = JSON.parse(store("hub.side.pick") || "{}") || {}; } catch (e) { SIDE.pick = {}; }
-// the catalogue's games by series, each with its versions in the order of the platforms (only: these alone)
-function sideSeriesOf(lib, only) {
+// what a game is in the part shown: in the library, as it is; in a tool, there, without its files or to come
+const sideState = (e) => (!SIDE.can ? e.status : !SIDE.can.has(e.key) ? "soon" : e.status === "files" ? "files" : "ready");
+// (a game on two machines: one of them in the library; in a tool, those it has)
+const sideHides = (key) => (SIDE.can && key in TWIN ? SIDE.can.has(TWIN[key]) && !SIDE.can.has(key) : twinOff(key));
+// the catalogue's games by series, each with its versions in the order of the platforms
+function sideSeries() {
   const by = new Map();
-  for (const p of lib.platforms) for (const g of p.games) {
-    if (only ? !only.has(g.key) : twinOff(g.key)) continue;
+  for (const p of SIDE.lib.platforms) for (const g of p.games) {
+    if (sideHides(g.key)) continue;
     if (!by.has(g.series)) by.set(g.series, { id: g.series, entries: [] });
-    by.get(g.series).entries.push({ ...g, plat: p });
+    by.get(g.series).entries.push({ ...g, plat: p, status: sideState(g) });
   }
   return by;
 }
-const sideSeries = () => sideSeriesOf(SIDE.lib, SIDE.only);
 // the versions of the game a key is one of (the platforms of the page's header)
 const sideVersions = (key) => ([...sideSeries().values()].find((s) => s.entries.some((e) => e.key === key)) || { entries: [] }).entries;
 // the version shown for a game: the one open, else the one chosen last, else its first playable one, else the first one that would be with its files, else its first one
-const sideEntry = (s) => s.entries.find((e) => e.key === SIDE.at) || s.entries.find((e) => e.key === SIDE.pick[s.id]) || s.entries.find((e) => TWIN[e.key] && TWIN[e.key] === SIDE.pick[s.id]) || s.entries.find((e) => e.status === "playable") || s.entries.find((e) => e.status === "files") || s.entries[0];
+const sideEntry = (s) => s.entries.find((e) => e.key === SIDE.at) || s.entries.find((e) => e.key === SIDE.pick[s.id]) || s.entries.find((e) => TWIN[e.key] && TWIN[e.key] === SIDE.pick[s.id]) || s.entries.find((e) => ["playable", "ready"].includes(e.status)) || s.entries.find((e) => e.status === "files") || s.entries[0];
 // the groups of the menu a game is in: "main", or "spin" and its family
 const sideFamily = (id) => SIDE_FAMILIES.find(([, re]) => re.test(id))[0];
 const sideGroups = (e) => (SIDE_MAIN.includes(e.series) ? ["main"] : ["spin", sideFamily(e.series)]);
@@ -606,15 +631,15 @@ function sideTile(el, e) { const img = tilePic(e); el.style.backgroundImage = im
 function sideRender(pressed) {      // (pressed: a head was, its list rolls open or closed)
   const box = $("side-games");
   if (!box || !SIDE.lib) return;
-  const mini = $("app").classList.contains("folded"), here = ["library", "translation", "studio", "jukebox"].includes(APP.current);
-  const all = sideSeries(), first = (s) => s.entries.map((e) => e.released || "9").sort()[0], isOpen = (id) => mini || SIDE.open.has(id);
+  const here = ["library", "translation", "studio", "jukebox"].includes(APP.current);
+  const all = sideSeries(), first = (s) => s.entries.map((e) => e.released || "9").sort()[0], isOpen = (id) => SIDE.open.has(id);
   const item = (s) => {
     const e = sideEntry(s), img = tilePic(e), on = here && s.entries.some((x) => x.key === SIDE.at);
-    return `<button type="button" class="sitem sgame${on ? " on" : ""}${e.status === "playable" ? "" : " off"}" data-id="${esc(s.id)}" title="${esc(listTitle(e))}"${on ? ' aria-current="page"' : ""}><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(e.mark)}</span>
+    return `<button type="button" class="sitem sgame${on ? " on" : ""}${["playable", "ready"].includes(e.status) ? "" : " off"}" data-id="${esc(s.id)}" title="${esc(listTitle(e))}"${on ? ' aria-current="page"' : ""}><span class="stile"${img ? ` style="background-image:url('${img}')"` : ""}>${img ? "" : esc(e.mark)}</span>
       <span class="stext"><span class="sname">${esc(listTitle(e))}</span><span class="sstate"><span class="dot" style="background:${STATUS_DOT[e.status]}"></span>${esc(t(e.status === "files" ? "side.files" : "st." + e.status))}</span></span></button>`;
   };
   const family = ([f]) => {
-    const list = [...all.values()].filter((s) => !SIDE_MAIN.includes(s.id) && sideFamily(s.id) === f), name = t("side.fam." + f), open = SIDE.open.has(f) && !mini;
+    const list = [...all.values()].filter((s) => !SIDE_MAIN.includes(s.id) && sideFamily(s.id) === f), name = t("side.fam." + f), open = SIDE.open.has(f);
     return !list.length ? "" : `<button type="button" class="sitem sfam" data-id="${f}" aria-expanded="${open}" title="${esc(name)}"><span class="stile">${esc(name.charAt(0))}</span>
       <span class="stext"><span class="sname">${esc(name)}</span><span class="sstate">${list.length}</span></span><span class="caret">▾</span></button>${open ? `<div class="sfamlist" data-of="${f}">${list.sort((a, b) => first(a).localeCompare(first(b))).map(item).join("")}</div>` : ""}`;
   };
@@ -624,7 +649,6 @@ function sideRender(pressed) {      // (pressed: a head was, its list rolls open
   box.querySelectorAll(".sgame").forEach((b) => (b.onclick = () => { const k = sideEntry(all.get(b.dataset.id)).key; if (SIDE.go) SIDE.go(k); else go("#/library/" + k); }));
   box.querySelectorAll(".sgrp, .sfam").forEach((b) => (b.onclick = () => {
     const id = b.dataset.id;
-    if (mini) { SIDE.open.add("spin").add(id); return smoothly(() => sideFold(false), "side"); }       // (folded: the menu opens on the family)
     if (!SIDE.open.delete(id)) SIDE.open.add(id);
     sideRender(true);
   }));
@@ -655,33 +679,55 @@ async function modeSwitch() {
     if (APP.current === "settings") route();                     // (Appearance: the mode chosen)
   } finally { done(b); }
 }
-// folded: the pictures alone (kept in this browser)
-function sideFold(mini) {
-  $("app").classList.toggle("folded", mini);
-  store("hub.side.mini", mini ? "1" : "0");
-  sideRender();
-  const b = $("side-fold");
-  b.title = t(mini ? "side.unfold" : "side.fold"); b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", !mini);
-  b.querySelector("span").textContent = b.title;
+// The header of a game's page, the same in the library and in the tools: the game as the menu names it, what it is in (a tool), then its version (a list of those it has, each with
+// its state) and its language, what the part adds after them
+const gameHead = (what = "", more = "") => `<header class="ghead"><div class="ghrow"><span class="stile" id="gl-icon" aria-hidden="true"></span><h1 class="t" id="gl-title" tabindex="-1"></h1>${what ? `<span class="stwhat">${esc(what)}</span>` : ""}
+      <span class="ghver">${key("LB")}<button type="button" class="btn dd" id="gl-version" aria-haspopup="listbox"></button>${key("RB")}</span><button type="button" class="btn dd" id="gl-lang" aria-haspopup="listbox" hidden></button>${more}</div></header>`;
+function gameHeadSet(at, pick) {
+  const all = sideVersions(at), g = all.find((e) => e.key === at);
+  if (!g) return;
+  const name = (e) => (!SIDE.can && e.key in TWIN ? "NES · Famicom" : e.plat.name) + (e.edition ? " · " + e.edition : ""), b = $("gl-version");
+  $("gl-title").textContent = listTitle(g);
+  sideTile($("gl-icon"), g);
+  b.disabled = all.length < 2;
+  b.innerHTML = `<span class="muted">${esc(t("version"))}</span><span class="strong">${esc(name(g))}</span><span class="caret">▾</span>`;
+  b.onclick = () => dropdown(b, all.map((e) => ({ value: e.key, label: name(e), sub: ["playable", "ready"].includes(e.status) ? "" : t(e.status === "files" ? "side.files" : "st." + e.status) })), at, pick);
 }
-// a game's platforms as tabs (the header of the library, of the translator): each its logo or its name, a remake's edition
-// beside it; pick(key) once chosen
-function platTabs(box, entries, at, pick) {
-  const first = !box.children.length;
-  box.innerHTML = entries.map((e) => `<button type="button" role="tab" class="t ptab-big${e.status === "playable" ? "" : " off"}" aria-selected="${e.key === at}" data-key="${esc(e.key)}" title="${esc(e.plat.name + (e.edition ? " · " + e.edition : ""))}">${
-    e.plat.logo ? `<img src="/art/platforms/${encodeURIComponent(e.plat.logo)}" alt="${esc(e.plat.name)}">` : esc(shortPlatform(e.plat))}${e.edition ? `<span class="ed">${esc(e.edition)}</span>` : ""}</button>`).join("") + `<span class="marker"></span>`;
-  box.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => { if (b.dataset.key !== at) pick(b.dataset.key); }));
-  placeMarker(box, box.querySelector("[aria-selected=true]"), "x", first);
+// LB / RB: the version before or after the one shown, in a tool
+function toolVersion(d) {
+  const all = sideVersions(SIDE.at), to = all[all.findIndex((e) => e.key === SIDE.at) + d];
+  if (to) SIDE.go(to.key);
+  return true;
+}
+// a tool's keys on a pad: the version, the menu's game
+const TOOL_KEYS = { hints: () => [["LB", t("key.platform")], ["LT", t("key.game")]], pad: { LB: () => toolVersion(-1), RB: () => toolVersion(1), LT: () => sideStep(-1), RT: () => sideStep(1) } };
+function gameHeadLang(label, more, pick) {
+  const b = $("gl-lang");
+  b.hidden = false; b.onclick = () => pick(b);
+  b.innerHTML = `<span class="muted">${esc(t("language"))}</span><span class="strong">${esc(label)}</span>${more}<span class="caret">▾</span>`;
+}
+// A tool's page of a game it has not (or whose files are not there): what the tool looks like, in shapes, behind the game and why
+const WAITS = {
+  jukebox: () => Array.from({ length: 24 }, (_, i) => `<rect x="${100 + i % 3 * 220}" y="${70 + Math.floor(i / 3) * 62}" width="${[150, 190, 120, 170, 140][i * 7 % 5]}" height="16" rx="8"/>`).join("") + '<circle cx="940" cy="290" r="160"/><circle cx="940" cy="290" r="50" class="hole"/><circle cx="940" cy="290" r="10"/><path d="M1076 120h20l-8 250h-16z"/><rect x="0" y="600" width="1200" height="100"/><circle cx="130" cy="650" r="26" class="hole"/><rect x="190" y="644" width="890" height="12" rx="6" class="hole"/>',
+  studio: () => Array.from({ length: 9 }, (_, i) => `<rect x="100" y="${30 + i * 56}" width="36" height="36" rx="6"/>`).join("") + '<rect x="220" y="40" width="600" height="430" rx="6"/><path d="M320 210h400v22H320zM380 250h280v14H380zM430 380h180v16H430z" class="hole"/><path d="M520 90l16 34 37 5-27 26 7 37-33-18-33 18 7-37-27-26 37-5z" class="hole"/>' + Array.from({ length: 8 }, (_, i) => `<rect x="900" y="${40 + i * 52}" width="${i % 3 ? 200 : 120}" height="${i % 3 ? 32 : 14}" rx="6"/>`).join("") + Array.from({ length: 11 }, (_, i) => `<rect x="${20 + i * 108}" y="570" width="96" height="90" rx="6"/>`).join(""),
+  translation: () => Array.from({ length: 6 }, (_, i) => `<rect x="${100 + i * 118}" y="40" width="98" height="26" rx="13"/>`).join("") + '<rect x="100" y="120" width="400" height="330" rx="12"/><rect x="530" y="120" width="210" height="330" rx="12"/><path d="M140 210h320v76H140zM140 330h320v76H140zM570 210h130v76H570zM570 330h130v76H570z" class="hole"/><rect x="780" y="40" width="330" height="620" rx="12"/><path d="M806 110h278v50H806zM806 210h278v100H806zM964 334h120v36H964zM806 420h90v32h-90zM910 420h60v32h-60zM984 420h80v32h-80z" class="hole"/>',
+};
+const toolWaits = (at) => sideVersions(at).find((e) => e.key === at).status !== "ready";
+function toolWait(box, tool, at) {
+  const g = sideVersions(at).find((e) => e.key === at), files = g.status === "files";
+  box.innerHTML = `<div class="twait"><svg class="twdrawn" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${WAITS[tool]()}</svg>
+    <section class="twcard panel">${SLIME.url ? `<img class="twslime" src="${SLIME.url}" alt="">` : ""}<span class="stile" aria-hidden="true"></span><h2 class="t">${esc(listTitle(g))}</h2><p class="muted small">${esc([g.plat.name + (g.edition ? " · " + g.edition : ""), g.released && released(g.released)].filter(Boolean).join(" · "))}</p>
+      <p class="strong">${esc(t(files ? "side.files" : "soon"))}</p><p class="muted">${esc(t(files ? "st.files" : "not.yet"))}</p><div class="acts">${files ? `<a class="btn btn-a" href="#/library/${g.key}/settings">${esc(t("add.files"))}</a>` : ""}<a class="btn" href="#/library/${g.key}">${esc(t("home.open"))}</a></div></section></div>`;
+  sideTile(box.querySelector(".twcard .stile"), g);
 }
 
 // --- settings: the look (theme.css, themes.json: every element of every theme a choice of its own, a
 // theme only a choice of each of them at once), the help for the eyes, the language ---
 let LOOKS = { elements: [], options: {}, fonts: {}, titles: {}, presets: {} };      // (themes.json, read at the start)
 let THEMES = [];
-// The theme of the game shown (its catalogue's, else its platform's), when the player follows it: the library's game, the
-// translator's.
+// The theme of the game shown (its catalogue's, else its platform's), when the player follows it: the library's, a tool's
 function gameThemeOf() {
-  const key = APP.current === "translation" ? (typeof S !== "undefined" && S.game) : ["library", "gallery", "bonus", "jukebox", "game"].includes(APP.current) ? SIDE.at : null;
+  const key = ["library", "translation", "studio", "jukebox"].includes(APP.current) ? SIDE.at : null;
   const e = key && SIDE.lib && SIDE.lib.platforms.flatMap((p) => p.games).find((g) => g.key === key);
   return e && LOOKS.presets[e.theme] ? e.theme : null;
 }
@@ -780,7 +826,6 @@ async function setLanguage(code) {
   const dir = (APP.allLanguages.find((l) => l.code === LANG) || {}).dir;
   document.documentElement.dir = dir === "rtl" ? "rtl" : "ltr";
   localise(document);
-  if ($("side-fold")) sideFold($("app").classList.contains("folded"));
   sideRender();
   langWidth();
 }
@@ -862,7 +907,7 @@ const viewOf = (parts) => { const v = APP.views[parts[0]]; return !v || (v === A
 function route() {
   const parts = hashParts(), name = viewOf(parts);
   const nav = ["home", "welcome"].includes(name) ? "library" : name === "library" ? "" : name, v = APP.views[name];
-  if (APP.current !== name) { SIDE.only = null; SIDE.go = null; }        // (the translator's own games and clicks: its own)
+  if (APP.current !== name) { SIDE.can = null; SIDE.go = null; }        // (a tool's own games and clicks: its own)
   APP.current = name; APP.args = parts.slice(1);
   $("app").dataset.view = name;
   document.querySelectorAll(".modal").forEach((m) => m.remove());
@@ -918,30 +963,16 @@ async function gameAdded(refused) {
 }
 // (reloaded only once the hub is another one, started again: a ping lost while it was busy reloaded the page again and again)
 function findHub(again) {
-  if (APP.left) return;
   fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : Promise.reject())).then((page) => {
     if (!page.includes(`window.TOKEN = "${window.TOKEN}"`)) { APP.busy = 0; location.reload(); } else again();
   }).catch(() => setTimeout(() => findHub(again), 1000));
 }
-// The hub reloading or gone to its other place, a game being launched: a screen of its own over the page, as its window
+// The hub reloading, a game being launched: a screen of its own over the page, as its window
 // shows while it starts (hub/__main__.py)
 function hubScreen(key, words) {
   let el = $("hub-screen");
   if (!el) { el = document.createElement("div"); el.id = "hub-screen"; el.className = "hubscreen"; $("app").appendChild(el); }   // (in the theme's colours)
-  el.innerHTML = key === "switch.left" ? `${$("side").querySelector(".slogo").outerHTML}<div>${esc(t(key))}</div>` : (APP.bands || "") + loading(t(key, words));      // (its bands of covers, as the first one's)
-}
-// The hub in the browser, or back in its window: started again there, where the page was; the page
-// left behind closes (its window: hidden by the hub; a tab, or Edge's window: closed if the browser lets it, else it says so)
-function hubSwitch(to) {
-  fetch("/api/hub_switch", { method: "POST", headers: { "X-Token": window.TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ ...here(), to }) })
-    .then((r) => r.json()).then((r) => {
-      if (!r || !r.ok || !r.result) return;
-      APP.busy = 0;
-      if (window.pywebview) { hubScreen("launch.reloading"); return; }
-      APP.left = true;
-      hubScreen("switch.left");
-      setTimeout(() => window.close(), 300);
-    }).catch(() => {});
+  el.innerHTML = (APP.bands || "") + loading(t(key, words));      // (its bands of covers, as the first one's)
 }
 // The page closed (its tab, its window): the hub told, and it closes a few seconds later unless a page comes back (a reload
 // pings at once: the hub without a console closes cleanly with its page). A task running: asked first.
@@ -1264,15 +1295,11 @@ async function debugPanel() {
 window.addEventListener("DOMContentLoaded", async () => {
   new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) pictures(n); })
     .observe($("app"), { childList: true, subtree: true });
-  const sw = $("hub-switch"), to = window.MODE === "browser" ? "app" : "browser";      // (in its window: to the browser; there: back)
-  sw.dataset.tTitle = sw.querySelector("span").dataset.t = "switch." + to; sw.hidden = false; sw.onclick = () => hubSwitch(to);
   [APP.settings, APP.languages, APP.allLanguages, SIDE.lib, LOOKS] = await Promise.all([api("settings"), api("ui_languages"), api("languages"), api("library"),
     fetch("/themes.json").then((r) => r.json())]);
   THEMES = Object.keys(LOOKS.presets);
   applyTheme(APP.settings);
   await Promise.all([setLanguage(APP.settings.language), uiFonts()]);
-  sideFold(store("hub.side.mini") === "1");
-  $("side-fold").onclick = () => smoothly(() => sideFold(!$("app").classList.contains("folded")), "side");
   $("find-open").onclick = findOpen;
   $("mode-switch").onclick = modeSwitch;
   if (DARK_PC) DARK_PC.addEventListener("change", () => {      // (the PC's mode changed: followed at once, Appearance too)

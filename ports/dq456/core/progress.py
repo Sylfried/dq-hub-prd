@@ -15,6 +15,10 @@ the world maps its party came near: the hub's maps): an achievement already unlo
 No achievement is retroactive: it is unlocked when the adventure reaches it, as it happens; what a save or a savestate held when it was loaded (`priming`) unlocks
 nothing, but a battle won or a message shown again then does (`happened`).
 
+After a reset (`strict`, in the file), what a save holds as it is loaded (`held`) is not noted either, only what comes then: an item more, a level, a count or a switch it had not; and with it what leads to it (a
+companion's level: the companion; what it learns: all it knows; a count, a level: the achievements of the lower ones). The adventure's record begins again too, with the mark of the reset; what it had done
+before stays apart in it (`before`: "held"), for what something new completes, and for the earlier steps of the hub's journal.
+
 Where it comes from (the window gives it, Game._step):
 - the battles finished (core/history.py: the battle sensor's report, its monsters and whether each was defeated; a monster arena fight is not the party's)
   and the messages shown (their numbers; only those an achievement needs are kept);
@@ -22,7 +26,8 @@ Where it comes from (the window gives it, Game._step):
 - every CHECK_EVERY steps, the game's own state (DQ IV's; DQ V and VI: core/progress_v2.py): the chapter, the story's switches (g_GlobalFlag: the hub's journal), the party's members, their levels and items, the bag, the gold,
   the medals given to the mini medal king (g_Party + 0x2f0), the containers taken (the "taken" flags, StageStatus + 0x15a, of the randomizer's catalog's
   containers), the bestiary (g_BattleResult: a page met, defeated, its item obtained), the destinations of Zoom (StageStatus + 0x118, the chapter 5 ones of
-  cmn::CommonRuraData::storyFlagCompare); and, in a battle, an excellent move (Engine.excellent_moves, written by BaseAction::kaishinFlag_);
+  cmn::CommonRuraData::storyFlagCompare);
+- an excellent move: its message in a battle, then the damage it does (EXCELLENT: the engine draws it before the target dodges);
 - the casino (Engine.casino_events): the slot machine's jackpot, a monster arena bet won on the highest odds, poker's double or nothing to its end;
   Pioneer Town's stages (its maps ss1out to ss5out).
 """
@@ -32,6 +37,7 @@ import os
 import struct
 import time
 import zlib
+from collections import Counter
 
 from ports.dq456.persistence import achievements as A
 from ports.dq456.persistence.write_dir import atomic_write
@@ -48,7 +54,7 @@ SWITCHES, SWITCHES_SIZE = '_ZN6status12g_GlobalFlagE', 128      # the story's sw
 RESULT, EXCEL = '_ZN6status14g_BattleResultE', '_ZN6status10excelParamE'
 RURA_TABLE = '_ZN3cmn14CommonRuraData16storyFlagCompareE'
 PARTY_MEMBERS, PARTY_SLOTS, STRIDE, HAVE_STATUS, HAVE_STATUS_INFO = 0x304, 13, 0x530, 0x58, 0x10
-LEVEL, HP = 0xe, 0x22                                         # HaveStatus + 0xe: the level (byte); + 0x22: the HP
+LEVEL = 0xe                                                   # HaveStatus + 0xe: the level (byte)
 GUEST = 0xf                                                   # HaveStatus + 0xf: 0 for a guest (the game does not level it up)
 GOLD, MEDALS_GIVEN, BAG = 0x2e0, 0x2f0, 0x10                   # g_Party + ...: the gold, the medals given to the mini medal king, the bag (BaseHaveItem)
 INVENTORY, WORN = 0x78, 0x150 + 0xc                            # HaveStatusInfo + 0x78: the items (BaseHaveItem: + 8 the slots, 4 bytes each, + 0x10 their number);
@@ -68,6 +74,7 @@ WORLD_SIZES = {'dq4': (256, 192, 192), 'dq5': (256, 192, 192, 192), 'dq6': (256,
 SIGHT, FIELD_TYPE = 6, 4                                       # how far around the party they are explored; g_Global + 4: the one shown
 OPENS = 2                                                      # an object's animation as it is opened or broken (TownFurnitureObject::openObject; one opened before is loaded with 3)
 WORLDS_EVERY = 300                                             # the steps between two writes of the tiles explored
+EXCELLENT = {'dq4': 801052, 'dq5': 801046, 'dq6': 801140}      # "an excellent move!", said of the party alone (an enemy's: 3 further); the damage it does: 6 further
 DOUBLE_OVER, DOUBLE_TWELFTH, DOUBLE_WON = 824035, 824039, 824049        # poker's double or nothing: over 10000 tokens; its twelfth round; a round won
 
 
@@ -82,7 +89,9 @@ class Progress:
         self.enemies, self.maps, self.musics, self.sounds = set(), set(), set(), set()
         self.facts = self._no_facts()
         self.unlocked, self.unearned = {}, {}                    # achievement -> when (seconds since 1970); unlocked without points
-        self.reset_mark = None
+        self.reset_mark, self.strict = None, False
+        self.held, self.before = self._no_facts(), self._no_facts()
+        self._forget()
         self.texts = {}                                           # {language: {achievement: its description with the game's names}} (the hub shows them: it has no engine)
         self.paused = lambda: False                              # (a battle replayed: nothing noted)
         self.cheated = lambda: False                              # a cheat used in the adventure: no points
@@ -101,7 +110,7 @@ class Progress:
         self.changed = False
         self.steps = 0
         self._arena = False                                       # (the battle played is a monster arena fight)
-        self._excellent = 0                                       # (the engine's count of excellent moves already seen)
+        self._excellent = False                                   # (an excellent move said, its damage not yet)
         self._twelfth = False                                     # (poker: the twelfth round of double or nothing under way)
         self._catalog = None                                      # (the containers' "taken" flags; the bestiary's pages with an item to drop)
         self._read()
@@ -109,6 +118,21 @@ class Progress:
     @staticmethod
     def _no_facts():
         return {**{name: set() for name in SETS}, "chapter": 0, "level": 0, "gold": 0, "levels": {}, "counts": {}}
+
+    @classmethod
+    def _all(cls, *some):
+        """Several facts as one: whatever one of them has, the highest of their numbers."""
+        out = cls._no_facts()
+        for facts in some:
+            for name, v in facts.items():
+                if name in SETS: out[name] |= v
+                elif isinstance(v, dict): out[name] = {k: max(v.get(k, 0), out[name].get(k, 0)) for k in {**v, **out[name]}}
+                else: out[name] = max(v, out[name])
+        return out
+
+    def _forget(self):
+        """What was loaded is looked at anew; the last check's: the items carried, the party, what each knows, its vocation."""
+        self.held = self._no_facts(); self._carried, self._party, self._known, self._jobs = None, None, {}, {}
 
     @classmethod
     def _facts_of(cls, facts):
@@ -131,7 +155,11 @@ class Progress:
     def adventure(self, record, new):
         """The adventure played: its record ({"facts", "done", "times"}, its rules' file), None for one played before it was kept (what was unlocked counts as
         done, without a date); `new`: a new game (nothing done)."""
-        self.mine, self.done, self.mine_changed = self._no_facts(), set(), True; self._cursed = frozenset()
+        self.mine, self.done, self.mine_changed = self._no_facts(), set(), True; self._cursed = frozenset(); self._forget()
+        if self.strict and not new and not (isinstance(record, dict) and record.get("reset") == self.reset_mark):          # (of before the reset: it begins again; its seeds stay, the game keeps nothing of them)
+            record = record if isinstance(record, dict) else {}
+            record = {"maps": [], "held": self._kept(self._all(*(self._facts_of(record.get(k)) for k in ("facts", "held")))), **{k: record[k] for k in ("seeds", "seeds_since") if k in record}}
+        self.before = self._facts_of(record.get("held")) if self.strict and not new else self._no_facts()
         self.priming = 'new' if new else 'held' if isinstance(record, dict) else 'untold'
         self.times = {}
         record_ = record if isinstance(record, dict) and not new else {}
@@ -146,11 +174,11 @@ class Progress:
         if isinstance(record, dict):
             times = record.get("times")
             if isinstance(times, dict): self.times = {k: v for k, v in times.items() if isinstance(v, (int, float))}
-            self.mine = self._facts_of(record.get("facts")); self.done = {n for n in record.get("done", ()) if n in self.points}; self.mine_changed = False
+            self.mine = self._facts_of(record.get("facts")); self.done = {n for n in record.get("done", ()) if n in self.points}; self.mine_changed = "facts" not in record
 
     def loaded(self):
         """A savestate loaded: what it holds unlocks nothing."""
-        self._cursed = frozenset(); self._stats = {}; self.steps = CHECK_EVERY - 1          # (checked at the next step)
+        self._cursed = frozenset(); self._stats = {}; self.steps = CHECK_EVERY - 1; self._forget()          # (checked at the next step)
         if self.mine is not None and self.priming != 'untold': self.priming = 'held'
 
     def set_texts(self, language, texts):
@@ -164,6 +192,7 @@ class Progress:
         record = {"facts": self._kept(self.mine), "done": sorted(self.done), "times": dict(self.times)}
         record.update(maps=sorted(self.explored), opened={m: sorted(v) for m, v in self.opened.items()}, worlds={str(n): base64.b64encode(zlib.compress(bytes(b))).decode() for n, b in self.worlds.items()})
         if self.seeds_since is not None: record.update(seeds=self.seeds, seeds_since=self.seeds_since)
+        if self.strict: record.update(reset=self.reset_mark, held=self._kept(self.before))
         self._worlds_changed = False
         return record
 
@@ -221,7 +250,7 @@ class Progress:
             with open(self.path, encoding='utf-8') as f: data = json.load(f)
         except (OSError, ValueError, TypeError): return
         if not isinstance(data, dict): return
-        self.reset_mark = data.get("reset")
+        self.reset_mark, self.strict = data.get("reset"), data.get("strict") is True
         self.facts = self._facts_of(data.get("facts"))
         got = data.get("achievements") if isinstance(data.get("achievements"), dict) else {}
         self.unlocked = {k: v for k, v in got.items() if k in self.points and isinstance(v, (int, float))}
@@ -237,14 +266,26 @@ class Progress:
         if value not in found and not self.off: found.add(value); self.changed = True
 
     # --- what unlocks the achievements ---
-    def _fact(self, name, value):
-        if self.paused(): return
+    def _was_held(self, name, value):
+        """Whether what was loaded had this fact (after a reset: nothing new); as long as it is looked at, it does."""
+        held, at, v = (self.held[name], *value) if name in ("levels", "counts") else (self.held, name, value)
+        if name in SETS:
+            if self.priming: held[name].add(v)
+            return v in held[name]
+        if self.priming: held[at] = max(v, held.get(at, 0))
+        return v <= held.get(at, 0)
+
+    def _fact(self, name, value, now=False):
+        """Notes a fact (now: it has just come, whatever was loaded). -> whether it was new."""
+        if self.paused() or self.strict and self.priming != 'new' and not now and self._was_held(name, value): return False
+        came = False
         for facts, mine in ((None if self.cheated() or self.off else self.facts, False), (self.mine, True)):          # (a cheat, the normal game: the adventure's own facts only)
             if facts is None: continue
             if name in SETS: new = value not in facts[name]
             elif name in ("levels", "counts"): new = value[1] > facts[name].get(value[0], 0)
             else: new = value > facts[name]
             if not new: continue
+            came = True
             if name in SETS: facts[name].add(value)
             elif name in ("levels", "counts"): facts[name][value[0]] = value[1]
             else: facts[name] = value
@@ -252,22 +293,49 @@ class Progress:
                 self.mine_changed = True
                 if self.priming not in ('held', 'untold') and name in DATED: self.times.setdefault("%s.%s" % (name, value), round(time.time()))
             else: self.changed = True
+        return came
 
-    def _event(self, name):
-        self._fact("events", name)
+    def _event(self, name, now=False):
+        self._fact("events", name, now)
 
     def _happen(self, name, value):
         """A fact that has just happened (`_fact`: one that is so)."""
-        self._fact(name, value); self.happened[name].add(value)
+        self._fact(name, value, now=True); self.happened[name].add(value)
+
+    def _joined(self, members, chapter):
+        """The party ({a member: its level, 0: it gains none}): who joins it, the level each one reaches, and with it that it is there."""
+        was, self._party = self._party, members
+        for n, level in members.items():
+            comes = was is not None and self.priming is None and n not in was; here = (n, "%d@%d" % (n, chapter))
+            for x in here: self._fact("joined", x, now=comes)
+            if not level: continue
+            if self._fact("levels", (str(n), level), now=comes):
+                for x in here: self._fact("joined", x, now=True)
+            if n in self.A.HEROES: self._fact("level", level)
+
+    def _carries(self, items):
+        """What the party carries ({an item: how many}): one more of an item than at the last check: it has just been had."""
+        was, self._carried = self._carried, items
+        for i, n in items.items():
+            if 0 < i < 0x400: self._fact("owned", i, now=was is not None and self.priming is None and n > was.get(i, 0))
+
+    def _learns(self, member, known):
+        """Whether a member has just learnt something (known: all it knows), or just come: then all of it is told."""
+        was, self._known[member] = self._known.get(member), known
+        return self.priming is None and (was is None or bool(known - was))
 
     def _check(self):
         """Unlocks what the adventure reaches, as it happens; what was unlocked before: on_again. What it had reached when it was loaded, and, in a new game, the counts
         made of every adventure's: done, without a word."""
         happened, self.happened = self.happened, self._no_facts()
         if self.paused() or self.off: return
-        cheated = self.cheated()
+        cheated = self.cheated(); whole = None
+        if self.strict and self.mine is not None and self.priming != 'new':          # (after a reset: what the new facts complete, with what was there before)
+            before = self._all(self.before, self.held)
+            if self.priming and before != self.before: self.before, self.mine_changed = before, True
+            whole = self._all(before, self.mine)
         for name, _, kind in self.list:
-            now = A.reached(kind, happened)
+            now = A.reached(kind, happened) or whole is not None and not self.priming and name not in self.done and A.reached(kind, whole) and not A.reached(kind, before)
             if (name in self.done or self.mine is None) and (not now or cheated or name in self.unlocked): continue
             if not now and not A.reached(kind, self.mine): continue
             if not now and (self.priming in ('held', 'untold') or self.priming == 'new' and kind[0] == 'count'): self._done(name, again=False)
@@ -310,20 +378,22 @@ class Progress:
     # --- what the window gives ---
     def message(self, mid):
         """A message shown (its number in the game's files)."""
+        said, self._excellent = self._excellent, mid == EXCELLENT.get(self.game)
+        if said and mid == EXCELLENT[self.game] + 6 and not self._arena: self._happen("events", "excellent"); self._check()
         if mid in self.A.WATCHED: self._happen("events", "msg.%d" % mid); self._check()
 
     def battle(self, b, engine=None):
-        """A battle finished (core/history.py's report, with 'monsters': [(number, defeated)] and 'outcome')."""
+        """A battle finished (core/history.py's report, with 'monsters': [(number, defeated, gone: fled or vanished)] and 'outcome'). Beaten: in a battle won, all but those gone (a form that
+        changed into the next one is not "defeated"); in one left, those defeated; in one lost, none."""
         if self.paused() or self._arena: self._arena = False; return
-        monsters = [(n, d) for n, d in b.get('monsters', ()) if isinstance(n, int)]
-        for n, _d in monsters: self._add(self.enemies, n)
+        monsters = [m for m in b.get('monsters', ()) if isinstance(m[0], int)]
+        for n, *_ in monsters: self._add(self.enemies, n)
         won = b.get('outcome') == 'victory'
         if b.get('outcome') == 'defeat': self.on_wipe()
-        for n, d in monsters:
-            if d or won: self._happen("beaten", n)
+        nums = {n for n, defeated, gone in monsters if defeated or won and not gone} if b.get('outcome') != 'defeat' else set()
+        for n in nums: self._happen("beaten", n)
         if won:
             self._happen("events", "victory")
-            nums = {n for n, _d in monsters}
             if engine is not None and self.list: self._won(engine, nums)
         self._check()
 
@@ -332,8 +402,7 @@ class Progress:
         Minimalist), the game's end."""
         try:
             members = self._members(engine)
-            hp = [struct.unpack('<H', engine.core.mem(hs + HP, 2))[0] for _n, hs in members]
-            if 1 in hp: self._happen("events", "by_a_thread")
+            if 1 in engine.battle_hp: self._happen("events", "by_a_thread")
             if nums & set(A.FOO_CHOW) and len(members) == 2: self._happen("events", "foo_chow_two")
             if nums & set(A.FINAL):
                 self.on_final()
@@ -355,18 +424,15 @@ class Progress:
             try: self._explore(engine, st, game_map)
             except Exception: pass
         if self.game == 'dq4' and game_map in TOWN_STAGES:
-            stage = TOWN_STAGES.index(game_map); seen = [n for n in range(stage) if TOWN_STAGES[n] in self.explored]          # (its stages since the last one the adventure saw)
-            reached = ['town.%d' % n for n in range(seen[-1] + 1 if seen else max(1, stage), stage + 1)] + ['migrant_town'] * (game_map == TOWN_STAGES[-1])
-            if any(f is not None and not f['events'].issuperset(reached) for f in (self.facts, self.mine)):
+            stage = TOWN_STAGES.index(game_map); seen = [n for n in range(stage) if TOWN_STAGES[n] in self.explored]          # (its stages since the last one the adventure saw; after a reset, all of those before)
+            reached = ['town.%d' % n for n in range(seen[-1] + 1 if seen else 1 if self.strict else max(1, stage), stage + 1)] + ['migrant_town'] * (game_map == TOWN_STAGES[-1])
+            if any(f is not None and not (f['events'] | self.held['events']).issuperset(reached) for f in (self.facts, self.mine)):
                 for e in reached: self._event(e)
-                self._check()
+                if not self.strict or not self.priming: self._check()
         if getattr(engine, 'casino_events', None): self._casino(engine.casino_events)
         if engine.cheats is None: return
         try:
-            if st.part == _part_battle(engine):
-                self._arena = self._arena_fight(engine)
-                if not self._arena and engine.excellent_moves > self._excellent: self._happen("events", "excellent")
-            self._excellent = engine.excellent_moves
+            if st.part == _part_battle(engine): self._arena = self._arena_fight(engine)
         except Exception: pass
         self.steps += 1
         if self.steps % CHECK_EVERY or not engine.in_game(): return
@@ -416,21 +482,17 @@ class Progress:
             if switches >> n & 1: self._fact("switches", n)
         members = self._members(engine)
         if self.mine is not None and self.priming is None: self._seeds(engine, members)
-        owned, cursed = set(), set()
+        owned, cursed, levels = Counter(), set(), {n: c.mem(hs + LEVEL, 2) for n, hs in members}
+        self._joined({n: level if grows and 0 < level <= 99 else 0 for n, (level, grows) in levels.items()}, chapter)
         for n, hs in members:
-            self._fact("joined", n); self._fact("joined", "%d@%d" % (n, chapter))
-            level, grows = c.mem(hs + LEVEL, 2); info = hs - HAVE_STATUS + HAVE_STATUS_INFO
-            if grows and 0 < level <= 99:
-                self._fact("levels", (str(n), level))
-                if n in A.HEROES: self._fact("level", level)
+            grows = levels[n][1]; info = hs - HAVE_STATUS + HAVE_STATUS_INFO
             if n not in A.HEROES or chapter >= 5:               # (before chapter 5, the hero's items are the last adventure loaded's: not the player's)
-                owned |= self._items(c, info + INVENTORY)
+                owned += self._items(c, info + INVENTORY)
                 if grows: self._spells(engine, n, info)
             if grows and c.call(X(CURSED), info, label='isSpell') & 1: cursed.add(n)
-        owned |= self._items(c, party + BAG)
+        owned += self._items(c, party + BAG)
         self._curses({n for n, _hs in members}, cursed)
-        for i in owned:
-            if 0 < i < 0x400: self._fact("owned", i)
+        self._carries(owned)
         self._fact("gold", u32(party + GOLD))
         counts = {"medals": min(u32(party + MEDALS_GIVEN), 99)}
         stage = X(G_STAGE); flags = bytes(c.mem(stage + FURN_FLAGS, 64))
@@ -439,7 +501,7 @@ class Progress:
         br = X(RESULT); seen = bytes(c.mem(br + BOOK_SEEN, 28)); entries = bytes(c.mem(br, BOOK_ENTRY * A.PAGES))
         met = [p for p in range(A.PAGES) if seen[p >> 3] >> (p & 7) & 1]
         counts["bestiary"] = len(met)
-        for p in met: self._add(self.enemies, cat['pages'][p])          # (the book of the adventure: met in it, before the port too)
+        for p in met if not self.strict else (): self._add(self.enemies, cat['pages'][p])          # (the book of the adventure: met in it, before the port too)
         beaten_pages = sum(1 for p in range(A.PAGES) if struct.unpack_from('<H', entries, BOOK_ENTRY * p)[0])
         dropped = [p for p in cat['loot'] if struct.unpack_from('<H', entries, BOOK_ENTRY * p + 2)[0]]
         counts["loot"] = len(dropped)
@@ -462,11 +524,11 @@ class Progress:
     def _spells(self, engine, member, info):
         """The spells a member knows ("spell.<n>": n its battle form, or its field one if it has no other), its other abilities ("skill.<n>"), and all it learned ("knows.<member>.<n>")."""
         at, slots = ACTIONS[self.game]; v = struct.unpack('<%dH' % (3 * slots), engine.core.mem(info + at, 6 * slots))
-        known = {a or b for a, b in zip(v[::3], v[1::3])} - {0}
-        for n in known: self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n)
+        known = {a or b for a, b in zip(v[::3], v[1::3])} - {0}; now = self._learns(member, known)
+        for n in known: self._event(("spell.%d" if n in engine.challenges.spells else "skill.%d") % n, now)
         who = 1 if member in self.A.HEROES else getattr(self.A, 'row', int)(member)
         if who in getattr(self.A, 'KNOWN', ()):
-            for n in known: self._event("knows.%d.%d" % (who, n))
+            for n in known: self._event("knows.%d.%d" % (who, n), now)
 
     def hero_level(self, engine):
         try: return max((engine.core.mem(hs + engine.cheats.LEVEL, 1)[0] for n, hs in engine.cheats.members() if n in self.A.HEROES), default=0)
@@ -479,11 +541,13 @@ class Progress:
 
     @staticmethod
     def _items(c, have):
-        """The items of a BaseHaveItem (a member's, or the bag)."""
-        slots, count = struct.unpack('<Q', c.mem(have + 8, 8))[0], struct.unpack('<i', c.mem(have + 0x10, 4))[0]
-        if not slots or not 0 < count <= 256: return set()
-        raw = bytes(c.mem(slots, 4 * count)); items = [raw[4 * i] for i in range(count) if raw[4 * i]]
-        return set(items)
+        """The items of a BaseHaveItem (a member's, or the bag): {an item: how many}."""
+        slots, count = struct.unpack('<Q', c.mem(have + 8, 8))[0], struct.unpack('<i', c.mem(have + 0x10, 4))[0]; out = Counter()
+        if not slots or not 0 < count <= 256: return out
+        raw = bytes(c.mem(slots, 4 * count))
+        for i in range(0, 4 * count, 4):
+            if raw[i]: out[raw[i]] += max(1, raw[i + 2])
+        return out
 
     def _catalog_of(self, engine):
         """The containers' "taken" flags (randomizer/items.py's catalog of the game files), the bestiary's pages whose monster drops an item, the bits
@@ -508,8 +572,10 @@ class Progress:
         except (OSError, ValueError, AttributeError, TypeError): mark = None
         if mark == self.reset_mark: return False
         self.enemies, self.maps, self.musics, self.sounds = set(), set(), set(), set()
-        self.facts, self.unlocked, self.unearned = self._no_facts(), {}, {}
+        self.facts, self.unlocked, self.unearned, self.strict = self._no_facts(), {}, {}, False
+        was = {"facts": self._kept(self.mine), "held": self._kept(self.before), "seeds": self.seeds, "seeds_since": self.seeds_since} if self.mine is not None else None
         self._read(); self.reset_mark = mark
+        if self.strict and was is not None: self.adventure(was, False)          # (the adventure played begins again too)
         return True
 
     def save(self):
@@ -517,7 +583,7 @@ class Progress:
         if not self.path or self._follow_reset() or not self.changed: self.changed = False; return False
         data = {"format": FORMAT, "game": self.game, "enemies": sorted(self.enemies), "maps": sorted(self.maps), "musics": sorted(self.musics),
                 "sounds": sorted(self.sounds), "facts": self._kept(self.facts), "achievements": self.unlocked,
-                **({"unearned": self.unearned} if self.unearned else {}), **({"reset": self.reset_mark} if self.reset_mark is not None else {}),
+                **({"unearned": self.unearned} if self.unearned else {}), **({"reset": self.reset_mark} if self.reset_mark is not None else {}), **({"strict": True} if self.strict else {}),
                 **({"texts": self.texts} if self.texts else {})}
         if atomic_write(self.path, json.dumps(data, separators=(",", ":")).encode('utf-8')) is not None: return False
         self.changed = False

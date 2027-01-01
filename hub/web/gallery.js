@@ -40,8 +40,7 @@ const glName = (m) => {                                     // (the resources: b
 function glFrame() {
   if ($("gl-grid")) return;
   $("view").innerHTML = `<div class="page gpage">
-    <header class="ghead"><div class="ghrow"><span class="stile" id="gl-icon" aria-hidden="true"></span><h1 class="t" id="gl-title" tabindex="-1"></h1>
-      <span class="ghver">${key("LB")}<button type="button" class="btn dd" id="gl-version" aria-haspopup="listbox"></button>${key("RB")}</span><button type="button" class="btn dd" id="gl-lang" aria-haspopup="listbox" hidden></button>${PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`}</div></header>
+    ${gameHead("", PRD ? "" : `<button type="button" class="glpoints glsp" id="gl-sp" hidden></button>`)}
     <section class="jside">
       <div class="stabs-row jkinds">${key("LT")}<div class="stabs-in" role="tablist" id="gl-groups" aria-label="${esc(t("key.section"))}"></div>${key("RT")}<span class="glscore" id="gl-score" hidden></span></div>
       <div class="gbody"><nav class="gparts" id="gl-kinds" hidden></nav><div class="gpart">
@@ -49,16 +48,8 @@ function glFrame() {
         <div class="glgrid" id="gl-grid"></div></div></div>
     </section></div>`;
 }
-// The header: the game as the menu names it, and its version (a list of those it has, those the hub cannot play yet too)
 function glHead() {
-  const all = sideVersions(GL.key), g = all.find((e) => e.key === GL.key);
-  if (!g) return;
-  const name = (e) => (e.key in TWIN ? "NES · Famicom" : e.plat.name) + (e.edition ? " · " + e.edition : ""), b = $("gl-version");
-  $("gl-title").textContent = listTitle(g);
-  sideTile($("gl-icon"), g);
-  b.disabled = all.length < 2;
-  b.innerHTML = `<span class="muted">${esc(t("version"))}</span><span class="strong">${esc(name(g))}</span><span class="caret">▾</span>`;
-  b.onclick = () => dropdown(b, all.map((e) => ({ value: e.key, label: name(e), sub: e.status === "playable" ? "" : t(e.status === "files" ? "side.files" : "st." + e.status) })), GL.key, (k) => go("#/library/" + k));
+  gameHeadSet(GL.key, (k) => go("#/library/" + k));
   glLang();
   if (!PRD) glSp();
 }
@@ -69,8 +60,7 @@ async function glLang() {
   if (b.hidden) return;
   const info = await gameInfo(key), all = langsOf(info), at = gameLanguage(key, info.languages.map((l) => l.code));
   if (GL.key !== key || !b.isConnected) return;
-  b.innerHTML = `<span class="muted">${esc(t("language"))}</span><span class="strong">${esc(langName(at))}</span><span class="caret">▾</span>`;
-  b.onclick = () => dropdown(b, all.map((l) => ({ value: l.code, label: langName(l.code) })), at, async (c) => { if (await chooseLanguage(key, c)) return; glLang(); if (GL.kind === "play") route(); });
+  gameHeadLang(langName(at), "", () => dropdown(b, all.map((l) => ({ value: l.code, label: langName(l.code) })), at, async (c) => { if (await chooseLanguage(key, c)) return; glLang(); if (GL.kind === "play") route(); }));
 }
 // The SP (success points): every game's achievements' points together, at the top right of the library (the development edition alone); a click: each platform's games, their points of those to win (hub/bonus.py sp);
 // their icon the points' of the game shown (glPointsIcon, drawn again with them: glPoints)
@@ -189,6 +179,7 @@ function glSource(id) {                                     // (one chosen, or L
     if (GL.data.maps4) { store(m4Kept("chapter"), m4Chapters().at(-1)); store(m4Kept("step"), ""); M4.free = null; }
   } else { store("hub.gallery.journal." + GL.key, id); if (GL.kind === "maps" || GL.source !== "free") GL.source = null; }
   Object.assign(GL, { walkKey: null, opened: null, mapId: null }); M4.key = null;
+  if (GL.kind === "maps") glJourAsk().then(glTabs);           // (chosen on the map: the journal's count, in the list of the parts)
 }
 // how it stands (hub/progress.py standing): asked once, again when it is saved; the parts that tell it wait for it (glCards)
 const glStandKey = (log) => (log ? [GL.key, LANG, log.id, glLatestOf(log).time].join("|") : "");
@@ -217,7 +208,7 @@ function glAdventure() {
   box.innerHTML = list.length < 2 ? `<span class="gladv">${said}</span>` : `<button type="button" class="btn small dd" id="gl-log" aria-haspopup="listbox">${said}<span class="caret">▾</span></button>`;
   if (list.length < 2) return;
   const when = (a) => new Date(glLatestOf(a).time * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" });
-  $("gl-log").onclick = () => dropdown($("gl-log"), list.map((a) => ({ value: a.id, label: glLogName(a), sub: when(a) })), log.id, (id) => { glSource(id); hold($("view"), () => { glTabs(); return glCards(false); }); });
+  $("gl-log").onclick = () => dropdown($("gl-log"), list.map((a) => ({ value: a.id, label: glLogName(a), sub: when(a) })), log.id, (id) => { glSource(id); hold($("view"), async () => { await glJourAsk(); glTabs(); return glCards(false); }); });
 }
 // What the part shown lets choose, at the right of its tabs: what is shown of it, all of it shown, hidden again or unlocked for good (bonus.js glEvery)
 function glControls() {
@@ -413,8 +404,11 @@ async function glOpen(k, want = "play") {
   const [, seen, saves, viewed, points, tr, data] = await Promise.all([sheet, ask("progress_seen"), ask("progress_saves", { lang: LANG }), ask("progress_viewed"), ask("bonus_state", { lang: LANG }), tracks, models]);
   if (!current()) return;
   [GL.seen, GL.saves, GL.viewed, GL.bonus] = [seen, saves, viewed, points];      // (what was played: it may have been meanwhile)
+  await glJourAsk();
+  if (!current()) return;
   if (tr) GL.tracks = tr;
   if (data) { GL.data = data; GL.dataKey = key; } else if (!models) GL.dataKey = key;       // (not read: asked again the next time)
+  GL.data.every = GL.data.every || GL.data.items || []; GL.data.items = GL.data.every.filter((i) => !i.none || glItemMine(i));      // (what the game gives nowhere: shown only once it is had)
   GL.kind = glKinds().includes(want) ? want : "play";
   GL.part[glGroupOf(GL.kind)] = GL.kind;
   glTabs();

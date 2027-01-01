@@ -17,7 +17,7 @@ const glItemStat = (k) => (GL.data.stats && GL.data.stats[k]) || glStatLabel(k);
 // a cell of the game's icons (hub/gallery.py: 32 x 32 pixels, 32 a row), none in a game without any
 const glItemIcon = (cell, more = "") => (GL.data.icons ? `<span class="giicon" style="--x:${cell % 32};--y:${cell >> 5}" ${more}></span>` : "");
 // a place a shop is in, shown by its name once explored (DQ IV: any of its maps)
-const glPlaceSeen = (id) => !GL.seen || glGiven("maps") || m4Group(id).maps.some((m) => GL.seen.maps.includes(m.id));
+const glPlaceSeen = (id) => !GL.seen || glGiven("maps") || !m4Group(id) || m4Group(id).maps.some((m) => GL.seen.maps.includes(m.id));      // (none: a world itself)
 const glHidden = (names) => [...new Set(names)].sort((a, b) => (a === GL_UNKNOWN) - (b === GL_UNKNOWN));      // (what is not known yet: last, once)
 function glSoldAt(i) {                                      // (a place named once explored, or its shop unlocked)
   const nes = !!GL.data.maps, sells = (s) => !["prizes", "medals", "trade", "curse"].includes(s.kind) && s.lists.some((l) => (l.items || []).some((x) => (nes ? x.name === i.name : x.n === i.n)));
@@ -25,7 +25,7 @@ function glSoldAt(i) {                                      // (a place named on
 }
 // where a chest (DQ IV: a chest, a jar, a drawer) holds it, its place named once seen
 function glFoundAt(i, how = "found") {                        // (how: found in a container, or given by the story)
-  if (GL.data.maps4) return glHidden((i[how] || []).filter(m4Group).map((id) => (glOpenTab("items") || glPlaceSeen(id) ? m4Place(id) : GL_UNKNOWN)));
+  if (GL.data.maps4) return glHidden((i[how] || []).filter((id) => m4Group(id) || m4World(id) >= 0).map((id) => (glOpenTab("items") || glPlaceSeen(id) ? (m4Group(id) ? m4Place(id) : m4Name(id)) : GL_UNKNOWN)));
   const seen = (m) => glOpenTab("items") || glMapSeen(m);
   return GL.data.maps && how === "found" ? glHidden(GL.data.maps.groups.flatMap((g) => g.maps).filter((m) => (m.chests || []).some((c) => c.name === i.name)).map((m) => (seen(m) ? glMapName(m) : GL_UNKNOWN))) : [];
 }
@@ -55,7 +55,7 @@ function glShelf(box, rows, o) {
     const el = first ? ((place.innerHTML = html), place.firstElementChild) : swap(place, html);
     at = k;
     if (!el.querySelector("button, a")) el.tabIndex = 0;      // (its text alone: the keyboard scrolls it)
-    o.pick(rows[k], el);
+    o.pick(rows[k], el, (then) => onceReady(side, read(k), () => { at = -1; go(k); if (then) then(place.firstElementChild); }));
     const press = el.querySelector(".glpress"), r = rows[k];
     if (press) press.onclick = () => (r.known ? glHide(r.b) : glUnveil(r.b));
     setTimeout(async () => {                                // (those beside it, then all the others, the nearest first, read ahead: nothing to wait for then)
@@ -242,7 +242,7 @@ const glStats = () => (GL.data.battle.exact ? ["hp", "mp", "atk", "def", "agi", 
 // (DQ IV's: shown once it dropped in the game, or by hand: glDropKnown)
 const glDropOf = (m) => { const i = m.drop && glItemOf(m.drop); return !i ? "--" : glDropKnown(m) ? i.name || GL_UNKNOWN : GL_UNKNOWN; };
 const glDropKnown = (m) => glAll() || !GL.seen || !GL.seen.drops || GL.seen.drops.includes(m.n) || glOwned("drop." + m.n);
-const glStatLabel = (k) => GL.data.battle.texts[k] || t("gl.stat." + k);
+const glStatLabel = (k) => (/^(gold|exp)$/.test(k) ? t("gl.beast." + k) : GL.data.battle.texts[k] || t("gl.stat." + k));
 // an enemy's stat as its window shows it: the game's, never changing in the battle; one the game draws
 // at each battle, its lowest and highest ("3-4"): its HP (a quarter of them at most taken off; not the Dragonlord's true
 // form), its gold (192 to 255 / 256 of it)
@@ -306,7 +306,7 @@ function glBattleMusic(forms, at, battle) {
   return "BGM" + String((last && of[last.n]) || (battle && battle.music) || of[0]).padStart(2, "0");
 }
 // A battle's picture (fights.js), then what is played there beside the time of the day, then its sceneries in a grid: the same from one sheet to the next (stays), what they say changed by glSceneBar
-const glBattleHtml = (stays) => `<div class="gibs" data-stays="${stays}"><div class="gimonbox"></div><div class="gibun"><div class="ftacts"></div><button type="button" class="btn glform" hidden></button>
+const glBattleHtml = (stays) => `<div class="gibs" data-stays="${stays}"><div class="gimonbox"></div><div class="gibun"><div class="ftacts"></div><button type="button" class="btn small glform" hidden></button>
   <div class="seg gibgtime" role="radiogroup" aria-label="${esc(t("gl.map4.time"))}">${[2, 3, 4].map((n) => `<button type="button" role="radio" data-time="${n}">${esc(t("gl.map4.time." + n))}</button>`).join("")}</div></div>
   <div class="gibgrow" role="radiogroup" aria-label="${esc(t("gl.view.bg"))}"></div></div>`;
 // its sceneries (at: [{key, id: a scenery, names: its places}], now: the one shown), each as it looks then, the times at which the one shown looks the same greyed; pick(a scenery, a time)

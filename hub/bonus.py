@@ -10,8 +10,10 @@ An achievement obtained in an adventure where a cheat was used gives no points (
 still to win).
 """
 
+import functools
 import importlib.util
 import json
+import operator
 import os
 import re
 import time
@@ -164,6 +166,7 @@ def _port(key):
 # is not found: the message file of what it speaks of; the engine's number n is there at n - 1, DQ V's characters at n)
 CALLED = {"joined": "b1001000", "beaten": "b1002000", "owned": "b1000000", "job": "b1006000"}
 SAME_TEXT = {"treasure_c": "treasure", "treasure_b": "treasure", "treasure_a": "treasure", "mortamor": "nimzo"}     # (the dq456 port's DESCRIPTIONS: one text for several)
+SAME_NAME = {"medal_prizes": "mini_medals"}      # (its TITLES: one name for several)
 
 
 def _companion(key, a, name):
@@ -219,7 +222,7 @@ def state(platform, game, lang="en-us"):
     def desc(n, kind):
         if n in each:
             return of_companion(n, kind, ".desc")
-        own = names.get(f"achievements.{SAME_TEXT.get(n, n)}.desc")           # (its own words first: the port's copy may be older)
+        own = names.get(f"achievements.{n}.desc") or names.get(f"achievements.{SAME_TEXT.get(n)}.desc")          # (its own words first: the port's copy may be older)
         said = ", ".join(dict.fromkeys(words[k] for k in called[n][1] if words.get(k))) if not own and n in called else ""
         if said and f"achievements.desc_{called[n][0]}" in names:
             own = names[f"achievements.desc_{called[n][0]}"] % said
@@ -230,7 +233,7 @@ def state(platform, game, lang="en-us"):
         return text % counted[1] if counted else text
     section = None
     sections = {n: (section := a.SECTIONS.get(n, section)) for n, _, _ in a.LIST}       # (the one each is in: the ports' SECTIONS)
-    items = [{"id": n, "section": sections[n], "points": p, "name": of_companion(n, kind) if n in each else named(names.get(f"achievements.{n}", n)), "desc": desc(n, kind),
+    items = [{"id": n, "section": sections[n], "points": p, "name": of_companion(n, kind) if n in each else named(names.get(f"achievements.{SAME_NAME.get(n, n)}", n)), "desc": desc(n, kind),
               "done": unlocked.get(n) or official.get("achievements"), "unearned": None if n in unlocked or "achievements" in official else unearned.get(n), "progress": a.progress_of(kind, facts)}
              for n, p, kind in a.LIST]
     beaten = lambda n: n in unlocked or n in unearned      # noqa: E731
@@ -288,33 +291,35 @@ def _adventure_log(platform, game, adventure):
 
 
 def journal(platform, game, adventure=None):
-    """{adventure: its id (`adventure`, else the one played last) or None, steps: [{id, done, at (when, or None: before the
+    """{adventure: its id (`adventure`, else the one of the newest save, as the game's page shows, else the one played last) or None, steps: [{id, done, at (when, or None: before the
     port kept it), passed, ch: its chapter (0: a game without any)}], next: the next step's id or None (the quest accomplished)} of a game with
-    a journal (JOURNALS), else None. Unlocked for good: every step done."""
+    a journal (JOURNALS), else None. Unlocked for good: every step done. After a reset (progress.since), what the adventure did since alone, and the steps before the last of these but those it is known to have left
+    undone (what it had done before: its record's `held`)."""
     key = f"{platform}/{game}"
     steps = JOURNALS.get(key)
     if not steps:
         return None
-    if adventure is None:
-        ident, record = progress.last_adventure(platform, game)
-    else:                                                    # (the one chosen)
-        ident, record = adventure, progress._rules(platform, game, adventure).get("achievements")
-        record = record if isinstance(record, dict) else {}
+    adventure = adventure or ((progress.saves(platform, game) or {}).get("latest") or [None])[0]
+    ident, record = (adventure, progress.record(platform, game, adventure)) if adventure else progress.last_adventure(platform, game)
     facts = record.get("facts") if isinstance(record.get("facts"), dict) else {}
     explored = record.get("explored") if isinstance(record.get("explored"), dict) else {}
     times = record.get("times") if isinstance(record.get("times"), dict) else {}
-    flags = facts.get("flags") if isinstance(facts.get("flags"), dict) else {}
-    log = _adventure_log(platform, game, ident)
-    held = {**{k: set(facts.get(k) or ()) for k in ("owned", "joined")}, "switches": {*(facts.get("switches") or ()), *log.get("switches", ())}, "map": set(explored.get("maps") or ()),
-            "chapter": range(max(facts["chapter"] if isinstance(facts.get("chapter"), int) else 0, log.get("chapter", 0)) + 1)}
+    again = progress.since(key) is not None
+    log = {} if again else _adventure_log(platform, game, ident)
+    number = lambda x, k: x[k] if isinstance(x.get(k), int) else 0      # noqa: E731
+    whole = lambda *all_: {**{k: {n for x in all_ for n in x.get(k) or ()} for k in ("owned", "joined", "switches", "map")}, "chapter": range(max(number(x, "chapter") for x in all_) + 1),      # noqa: E731
+                           "flags": {k: functools.reduce(operator.or_, (number(x.get("flags") or {}, k) for x in all_)) for k in ("mods", "player", "story")}}
+    now = whole(facts, log, {"map": explored.get("maps")})
+    held = record.get("held") if isinstance(record.get("held"), dict) else {}
+    before = whole(facts, held) if again and any(any(v.values()) if isinstance(v, dict) else v for v in held.values()) else None      # (none: begun since)
 
-    def met(c):
+    def met(c, held=now):
         if c[0] == "any":
-            return any(met(x) for x in c[1:])
-        if c[0] in held:
-            return c[1] in held[c[0]]
-        v = flags.get(c[1], 0)
-        return isinstance(v, int) and bool(v & c[2])
+            return any(met(x, held) for x in c[1:])
+        return bool(held["flags"].get(c[1], 0) & c[2]) if c[0] == "flag" else c[1] in held[c[0]]
+
+    def unsure(c):                                           # (what an adventure had before it does not always say: an item used since, a place)
+        return any(map(unsure, c[1:])) if c[0] == "any" else c[0] in ("owned", "joined", "map")
 
     def when(c):                                             # (the first of its conditions met, by the adventure's times)
         if c[0] == "any":
@@ -322,9 +327,10 @@ def journal(platform, game, adventure=None):
         t = met(c) and times.get(f"flags.{c[1]}.{c[2]}" if c[0] == "flag" else f"{'maps' if c[0] == 'map' else c[0]}.{c[1]}")
         return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
     out, upcoming, given = [], None, "journal" in _part(progress._hub(platform, game), "official")          # (given: unlocked for good)
-    for name, done, until in steps:
-        d = met(done) or given
-        passed = not d and until is not None and met(until)
+    last = max((i for i, (_, done, _) in enumerate(steps) if met(done)), default=-1) if before else -1
+    for i, (name, done, until) in enumerate(steps):
+        d = met(done) or given or i < last and (met(done, before) or unsure(done))
+        passed = not d and until is not None and (met(until) or i < last)
         out.append({"id": name, "done": d, "at": when(done) if d else None, "passed": passed, "ch": until[1][1] - 1 if key in JOURNAL_TEXTS else 0})      # (its chapter: the one before the one that passes it, _story)
         if upcoming is None and not d and not passed:
             upcoming = name
@@ -405,15 +411,15 @@ def unlock(platform, game, tab=None):
 
 
 def reset(platform, game):
-    """The progression of a game back to nothing: what the port noted (seen, achievements; it follows the new mark) and what
-    the hub keeps (viewed, the quizzes' scores, what was unlocked for good)."""
+    """The progression of a game back to nothing: what the port noted (seen, achievements, what each adventure did; it follows the new mark) and what
+    the hub keeps (viewed, the quizzes' scores, what was unlocked for good). What the saves hold then counts no more: only what is discovered from now on (strict)."""
     if f"{platform}/{game}" not in MODULES:
         raise LookupError(game)
     key = f"{platform}/{game}"
     for path in (progress.port_file(k) for k in (key, progress.TWIN.get(key)) if k):      # (both machines')
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"format": 1, "reset": round(time.time(), 3)}), "utf-8")
+        temporary.write_text(json.dumps({"format": 1, "reset": round(time.time(), 3), "strict": True}), "utf-8")
         os.replace(temporary, path)
     progress._hub_write(platform, game, {})
     return state(platform, game)

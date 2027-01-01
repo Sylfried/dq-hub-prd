@@ -435,7 +435,7 @@ def _dq4_scene(key, c, k, sharp=False):
 # hub/sound_contexts.py), so that an update of the hub does not read DQ IV again, many seconds, when it
 # changes something else (the game's page long to come after each update)
 TAKES, SCENES = "take3", ("scene4", "scene6s")               # (what a container shows, a scenery as large as the game's own, a small one: their files' names)
-DQ4_KEPT = {"monsters": 10, "sold": 2, "found": 1, "given": 1, "games": 3, "groups": 7, "holds": 2}
+DQ4_KEPT = {"monsters": 10, "sold": 2, "found": 2, "given": 2, "games": 3, "groups": 7, "holds": 3}
 
 
 ASLEEP = {DQ4: 801485, "mobile/dq5": 801662, "mobile/dq6": 801997}      # (the message of one that sleeps)
@@ -445,8 +445,8 @@ def _dozed(key):
     """A monster that slept as its actions were recorded (before 0.16.0, none of them awake): recorded again. -> their names"""
     import zlib
     out = []
-    for f in _kept_folder(key).glob(f"view{VIEWS}-*.z"):
-        name = f.name[len(f"view{VIEWS}-"):-2]
+    for f in _kept_folder(key).glob(f"view{BEFORE}-*.z"):
+        name = f.name[len(f"view{BEFORE}-"):-2]
         try:
             acts = json.loads(zlib.decompress(f.read_bytes())).get("acts", ()) if name.isdigit() else ()
         except (ValueError, zlib.error):                     # (a file cut short)
@@ -463,8 +463,15 @@ def _dozed(key):
 def tidy():
     """What an older version of the hub kept and nothing reads any more (drawn or recorded otherwise since: another number in its name), deleted."""
     for key in ASLEEP:
+        for f in _kept_folder(key).glob(f"said{BEFORE}-*.json"):      # (the same texts, but those out of a battle: each recorded again, for someone who needs it)
+            kept = json.loads(f.read_text("utf-8"))
+            kept["views"] = {name: texts for name, texts in kept.get("views", {}).items() if name[0] != "f"}
+            f.with_name(f.name.replace(str(BEFORE), str(VIEWS), 1)).write_text(json.dumps(kept, ensure_ascii=False, separators=(",", ":")), "utf-8")
+            f.unlink()
+        for f in _kept_folder(key).glob(f"view{BEFORE}-f*.z"):
+            f.unlink()
         _dozed(key)
-    now, cache = (TAKES, *SCENES, f"view{VIEWS}", f"said{VIEWS}", SHEETS), sources.DATA / "cache"
+    now, cache = (TAKES, *SCENES, f"view{VIEWS}", f"view{BEFORE}", f"said{VIEWS}", SHEETS), sources.DATA / "cache"
     for f in (cache / "gallery").glob("mobile-*/*"):
         if f.suffix == ".pickle" and f.stem.split("-")[0] not in DQ4_KEPT or re.match(r"(take|scene|view|said|sheet)\d|res-h\d", f.name) and f.name.split("-")[0] not in now:
             f.unlink()
@@ -595,8 +602,9 @@ def _dq4_monsters(key, apk, libs):
 
 
 # --- what a monster does in its battle, as the game's own engine plays it (the port's core/battle_view.py, in the process of hub/maps4.py): its actions, a boss's changes of
-# form, a monster's of a fight of the story among those it is met with, each recorded once, kept (VIEWS: raised when what is recorded changes) ---
-VIEWS = 7
+# form, a monster's of a fight of the story among those it is met with, each recorded once, kept (VIEWS: raised when what is recorded changes; BEFORE: those recorded without what their numbers may be,
+# shown as they are until it is added: counted) ---
+VIEWS, BEFORE = 8, 7
 
 
 def _action_row(key, n):
@@ -613,14 +621,14 @@ def _actions(key):
     return sorted({a for at in range(4, len(d) - 59, 60) for a in struct.unpack_from("<6H", d, at + 0x12)})
 
 
-def dq4_view(key, n, to=None, fight=None):
+def dq4_view(key, n, to=None, fight=None, quick=False):
     """A monster's actions, its change into the form `to`, or those of the nth monster of a fight of the story (its row), for the page (hub/web/fights.js), JSON bytes compressed: {cells, acts}, {cells, to, frames, sounds}
-    or {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}, null for a change no battle plays; None without the engine."""
+    or {cells, acts, troop: [[a monster, its feet from the middle: x, y]]}, null for a change no battle plays; None without the engine. (quick: the engine's answer, what its numbers may be alone.)"""
     import zlib
     from . import maps4
     f = view_file(key, f"{n if fight is None else f'b{fight}-{n}'}{f'-{to}' if to else ''}")
-    if f.is_file():
-        return f.read_bytes()
+    if not quick and _view_kept(f):
+        return _view_kept(f)
     known = {m["n"]: m for m in _dq4_read(key)[0]}
     fights = [z for z in _dq4_kept(key, "groups", _dq456_files(key), lambda: None)["zones"] if "line" in z] if fight is not None or to else []
     line = next((z["line"] for z in fights if z["id"] == f"b{fight}"), []) if fight is not None else None
@@ -634,34 +642,64 @@ def dq4_view(key, n, to=None, fight=None):
         return got and _keep_view(f, {**got, "scene": {"map": told[0], **got["scene"], "moment": {**maps4.moment(got["scene"]["moment"]), "exits": {}}}})
     chain = next(({c, *later} for c, later in CHANGES[key].items() if to in later), ())
     row, sizes = next((z["row"] for z in fights if len(z["line"]) == 1 and z["line"][0] in chain), None), _view_sizes(key)      # (a boss's change: in its own fight)
-    got = maps4.engine(key).ask({"view": n, "fight": fight, "sizes": sizes} if line else {"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "row": row, "sizes": sizes})
-    return got and _keep_view(f, got if line else {**{k: got[k] for k in ("cells", "solids") if k in got}, **(got["changes"][0] if to else {"acts": got["acts"]})})
+    got = maps4.engine(key).ask({"view": n, "fight": fight, "sizes": sizes, "quick": quick} if line else {"view": n, "stances": [] if to else [n], "changes": [[_before(key, to), to]] if to else [], "row": row, "sizes": sizes, "quick": quick})
+    return got if quick else got and _keep_view(f, got if line else {**{k: got[k] for k in ("cells", "solids") if k in got}, **(got["changes"][0] if to else {"acts": got["acts"]})})
 
 
-def dq4_cast(key, name):
+def dq4_cast(key, name, quick=False):
     """What an action of the party's ("s<it>"), a weapon ("w<item>", "c<item>": a critical hit) or an item used ("u<item>") does, as dq4_view gives a monster's, with what may come with it: "-<which of
     the dummies it is aimed at>", then "-a<the additions that come, a bit each>" or "-p<which of its outcomes>" (adds: how many each is drawn among: it comes once in so many; picks: how many outcomes,
-    each as often). None: no engine."""
+    each as often). None: no engine. (quick: as dq4_view.)"""
     from . import allies, maps4
     what, aim, how, which = re.fullmatch(r"([swcu]\d+)(?:-([0-3]))?(?:-([ap])(\d+))?", name).groups()
     reach = allies.reach(key, what)
     aim = {1: int(aim or 0), 2: int(aim or 0) // 2 * 2}.get(reach, 0)
     f = view_file(key, f"{what}-{aim}" + (f"-{how}{which}" if how else ""))
-    if f.is_file():
-        return f.read_bytes()
+    if not quick and _view_kept(f):
+        return _view_kept(f)
     more = {"adds" if how == "a" else "pick": int(which)} if how else {}
-    got = maps4.engine(key).ask({"view": allies.dummy(key), "party": {**allies.turn(key, what, aim), **more}, "sizes": _view_sizes(key)})
-    return got and _keep_view(f, got)
+    got = maps4.engine(key).ask({"view": allies.dummy(key), "party": {**allies.turn(key, what, aim), **more}, "sizes": _view_sizes(key), "quick": quick})
+    return got if quick else got and _keep_view(f, got)
+
+
+def counted(key, name):
+    """A view recorded before what its numbers may be was (BEFORE), with it, under its new name; those aimed at another of the dummies with the first one's. A change of form: as it was."""
+    import zlib
+    party = re.fullmatch(r"([swcu]\d+)-(\d)(.*)", name)
+    if party and party[2] != "0":
+        return
+    fight, n, to = re.fullmatch(r"(?:b(\d+)-)?(\d+)(-\d+)?", name).groups() if not party else (None, None, None)
+    acts = []
+    if not to:
+        got = dq4_cast(key, name, True) if party else dq4_view(key, int(n), fight=fight and int(fight), quick=True)
+        if not got:
+            return
+        acts = got["acts"]
+    for n in [f"{party[1]}-{i}{party[3]}" for i in range(4)] if party else [name]:
+        was, left = view_file(key, n, BEFORE), list(acts)
+        if was.is_file():
+            view = json.loads(zlib.decompress(was.read_bytes()))
+            for a in (view or {}).get("acts", ()):
+                same = next((i for i, b in enumerate(left) if all(a.get(k) == b.get(k) for k in ("of", "action", "state"))), None) if a.get("said") else None
+                a["numbers"] = left.pop(same)["numbers"] if same is not None else []
+            view_file(key, n).write_bytes(zlib.compress(json.dumps(view, separators=(",", ":")).encode(), 6))
+            was.unlink()
+
+
+def outside(key):
+    """What of the Skills tab is used out of a battle, in one too or not: {its number there: [the action a menu has of it, what the one it is for needs (allies.turn), whether it is for everyone]}."""
+    from . import allies
+    return {s["n"]: [s["out"] or s["n"], allies.turn(key, f"s{s['n']}")["needs"], s["many"] > 2] for s in allies.listing(key, "en-us")["skills"] if s["field"]}
 
 
 def dq4_out(key, name):
-    """What an action ("f<it>-<where: 0 a town, 1 a cave, 2 a world>") says and sounds out of a battle: one act, as dq4_view gives a monster's; those of the game asked together, a few seconds."""
+    """What an action of outside() ("f<it>-<where: 0 a town, 1 a cave, 2 a world>") says and sounds out of a battle: one act, as dq4_view gives a monster's; those of the game asked together, a few seconds."""
     from . import allies, maps4
     f = view_file(key, name)
     if not f.is_file():
         town, cave = allies.OUT[allies._v(key)]
-        casts, (world, place) = [s["n"] for s in allies.listing(key, "en-us")["skills"] if s["sort"] == "away"], maps4.outside(key)[town]
-        got = maps4.engine(key).ask({"casts": casts, "places": [[town, None], [cave, None], [f"world{world}", 0x7000 | place]]})
+        casts, (world, place) = outside(key), maps4.outside(key)[town]
+        got = maps4.engine(key).ask({"casts": list(casts.values()), "places": [[town, None], [cave, None], [f"world{world}", 0x7000 | place]]})
         if not got:
             return None
         for where, rows in enumerate(got["casts"]):
@@ -673,6 +711,16 @@ def dq4_out(key, name):
 def said(key, lang):
     """{a view (dq4_view's, dq4_cast's name): [[what the game's window says, one message after another] an action]} of those recorded, in the language the game shows for this one of the hub (NOBODY: what its
     hero is called), written by the game's own engine; kept, those not read yet added. An action of the party's is its first member's who has it."""
+    reads = saying(key, lang)
+    while True:
+        try:
+            next(reads)
+        except StopIteration as end:
+            return end.value
+
+
+def saying(key, lang):
+    """said(), its views read a hundred at a time. -> (how many are, out of how many), as it goes"""
     import zlib
     from . import allies, games, maps4
     with _SAID:
@@ -682,14 +730,15 @@ def said(key, lang):
         if kept.get("stamp") != stamp:
             kept = {"stamp": stamp, "views": {}}
         views, first = kept["views"], f"view{VIEWS}-"
-        new = sorted(x.name[len(first):-2] for x in f.parent.glob(first + "*.z") if x.name[len(first):-2] not in views) if f.parent.is_dir() else []
+        new = sorted({x.name[len(first):-2] for v in (VIEWS, BEFORE) for x in f.parent.glob(f"view{v}-*.z")} - set(views)) if f.parent.is_dir() else []
         if new:
             has = {f"s{s['n']}": s["by"][0][0] for s in allies.listing(key, "en-us")["skills"] if s["by"]}
             folder = str(games.build(key, lang, games.patched_dir(key, lang))) if patched else None
             for i in range(0, len(new), 100):
+                yield i, len(new)
                 rows, ask = {}, []
                 for name in new[i:i + 100]:
-                    got, who = json.loads(zlib.decompress(view_file(key, name).read_bytes())) or {}, has.get(re.sub("^f", "s", name.split("-")[0]), 1) if name[0] in "swcuf" else None
+                    got, who = json.loads(zlib.decompress((view_file(key, name) if view_file(key, name).is_file() else view_file(key, name, BEFORE)).read_bytes())) or {}, has.get(re.sub("^f", "s", name.split("-")[0]), 1) if name[0] in "swcuf" else None
                     rows[name] = [[[n, [[*m[:3], who, *m[4:]] if who and m[2] == PARTY_NAME and m[3] == 1 else m for m in made]] for _, n, made in (x for x in a.get("said", ()) if len(x) > 1)] for a in got.get("acts", ())]
                     ask += [x for a in rows[name] for x in a]
                 texts = iter((maps4.engine(key).ask({"said": ask, "language": lang, "folder": folder, "hero": NOBODY}) or {}).get("said") or [None] * len(ask))
@@ -701,8 +750,13 @@ def said(key, lang):
 _SAID, NOBODY, PARTY_NAME = threading.Lock(), "\u00a4", 0x5000000   # (PARTY_NAME: what makes a name of the party in a message, the port's core/battle_view.py MEMBER; 1: who acts)
 
 
-def view_file(key, name):
-    return _kept_folder(key) / f"view{VIEWS}-{name}.z"
+def view_file(key, name, version=VIEWS):
+    return _kept_folder(key) / f"view{version}-{name}.z"
+
+
+def _view_kept(f):
+    """A view's file, or the one of BEFORE; None: not recorded."""
+    return next((x.read_bytes() for x in (f, f.with_name(f.name.replace(f"view{VIEWS}", f"view{BEFORE}", 1))) if x.is_file()), None)
 
 
 def _view_sizes(key):
@@ -790,7 +844,6 @@ def _dq4_picture_scene(key, name, small=False):
     """A battle scenery as JPEG bytes (drawn once, kept in data/cache/gallery; small: for the bestiary's choice of sceneries and
     the cards of the groups' zones, a wide picture), None without the port's map."""
     import io
-    from PIL import Image
     if not re.fullmatch(r"btl\w{1,12}", name):
         return None
     folder = _kept_folder(key)
@@ -937,7 +990,7 @@ def dq4_groups(key, groups):
 def _dq4_models(key, lang):
     """models() of DQ IV, V or VI: its monsters, each on its battles' sceneries (battle: {scenes: {name: {times: {a time of the day: its map}}}, w, h: the
     battle's screen, feet: where the monsters stand on it, camera: its matrix, by columns: hub/web/maps4.js m4Battle}), its items, its shops, its games, its maps."""
-    from . import allies, gallery56, maps4, minigames, odds, sound_contexts, tips
+    from . import allies, bonus, gallery56, maps4, minigames, odds, sound_contexts, tips
     items, _ = _dq4_read(key)
     names = sound_contexts.game_names(key, lang, [m["key"] for m in items])
     up = lambda s: s[:1].upper() + s[1:] if s else None      # noqa: E731
@@ -962,6 +1015,7 @@ def _dq4_models(key, lang):
     sold = _dq4_kept(key, "sold", _dq456_files(key), lambda: maps4.sold(key)) if maps else {}
     found = _dq4_kept(key, "found", _dq456_files(key), lambda: maps4.found(key)) if maps else {}
     given = _dq4_kept(key, "given", _dq456_files(key), lambda: maps4.given(key)) if maps else {}
+    nowhere = bonus.achievements(key).NOWHERE                # (the page shows one only once it is had: by the randomizer, a cheat)
 
     def item(i):                                             # (an important item: the hub's words too, by its name's gender)
         name = f"b1000000#{i['n'] - 1}"
@@ -971,6 +1025,8 @@ def _dq4_models(key, lang):
                    fx=[told(f) for f in i["fx"]])
         if i["kind"] == "key":
             out["use"] = "moment.f" if re.match("@0F", texts.get(name) or "") else "moment"
+        if i["n"] in nowhere:
+            out["none"] = True
         return out
     out = {"fps": DQ4_FPS, "kinds": ["monsters", "tiles"] + (["maps"] if maps else []), "maps": None, "maps4": maps, "messages4": True, "games": minigames.listing(key, lang),
            "tips": tips.listing(key, lambda keys: sound_contexts.game_names(key, lang, keys)), "groups": dq4_groups(key, maps["groups"]) if maps else None,

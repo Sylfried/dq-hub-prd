@@ -14,7 +14,7 @@ apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder o
 
 {said: [[a message's number, what it is made of (core/battle_view.py)]], language, folder: of its patched files or none, hero: what its hero is called} -> {said: [their texts]}
 
-{casts: [an action], places: [[a map or world<n>, the exit arrived by]]} -> {casts: [a place: [an action: {said, sounds}]]} (core/field_cast.py).
+{casts: [[an action, what its target needs: dead, ill or none, whether it is for everyone]], places: [[a map or world<n>, the exit arrived by]]} -> {casts: [a place: [an action: {said, sounds}]]} (core/field_cast.py).
 
 Another question, a monster's battle: ports/dq456/core/battle_view.py ({view: a monster, stances, changes, sizes} or {view, fight, sizes}; {between, sizes}).
 
@@ -32,6 +32,8 @@ SOLID = 1000                                          # a character that is a 3D
 EIGHT = frozenset((83, 100, 103, 106, 109, 112, 115, 118, 121, 124, 126, 127, 136, 137, 193))      # DQ IV's sheets of 8 rows (DQ V and VI: a character's identifier says how many, bits 16 to 19)
 LOADED, SETTLED = 90, 24                                     # steps waited for at most, then those of the map's first scripts
 PARTY = 8                                                    # the party's characters, in the engine's list
+# The sound of what a townsman says, one of four by his look, or as a script gives him (the DS's voices: the phone's version plays the first alone): in his record, 48 for the first
+WORDS, VOICE, NEXT = (300, 301, 302, 303), 48, {'dq6': 0x120}      # (NEXT: how far the next townsman's record is, DQ IV and V: a list of them)
 WORLD = 14                                                   # the game's part: a world
 GROUND_SHADER = 4                                            # DQ V, VI: a model laid on the map (Custom/DssaNormal)
 HOLES = 0x1dc                                                # status::StageInfo::setFieldChange: how many of the holes of DQ VI's upper world are filled
@@ -65,7 +67,7 @@ class Worker:
         from ports.dq456.debug import catalog as CAT
         self.ENGINE, self.CAT, self.apk = ENGINE, CAT, apk
         self.folder = folder
-        self.engine = self.loaded = self.battle = self.dummy = self.fights = None            # (battle: the monsters', an engine of its own; dummy: the one the party's actions are shown on; fights: that engine as each battle starts from)
+        self.quick = False; self.engine = self.loaded = self.battle = self.dummy = self.fights = None            # (quick: the battles' next ones; battle: the monsters', an engine of its own; dummy: the one the party's actions are shown on; fights: that engine as each battle starts from)
 
     def start(self):
         self.engine = self.ENGINE.Engine(self.apk, self.folder, self.folder)
@@ -137,25 +139,32 @@ class Worker:
         for name, at in q['places']:
             self.ground(); self.call(self.CAT.SET_EVENT_FLAG, view.STEP); self.call(self.CAT.SET_EVENT_PARTY, view.STEP)
             self.go(name, at); self.run(SETTLED)
-            who = self.call('_ZN6status11PartyStatus15getPlayerStatusEi', self.engine.core.export('_ZN6status7g_PartyE'), 0) + view.STATUS
-            for fn in ('8setMpMaxE', '5setMpE'): self.call(battle_view.INFO + fn + view.SHORT, who, 500)
+            party = self.engine.core.export('_ZN6status7g_PartyE'); who = [self.call('_ZN6status11PartyStatus15getPlayerStatusEi', party, i) for i in range(2)]
+            for m in who:                                                                     # (its first two hurt: what heals is of some use)
+                for fn, value in (('8setHpMaxE', 500), ('5setHpE', 100), ('8setMpMaxE', 500), ('5setMpE', 500)): self.call(battle_view.INFO + fn + view.SHORT, m + view.STATUS, value)
             kept = savestates.snapshot(self.engine); rows = []
-            for action in q['casts']: savestates.apply(self.engine, kept); rows.append(self.engine.caster.cast(action))
+            for action, needs, everyone in q['casts']:
+                savestates.apply(self.engine, kept)
+                if needs == battle_view.DEAD: self.call(battle_view.INFO + '8setDeathEv', who[1] + view.STATUS)
+                if needs == battle_view.ILL: self.call('_ZN6status12StatusChange5setupE' + view.UNDER[1], who[0] + view.UNDER[0], view.ILLS[0], 0)
+                rows.append(self.engine.caster.cast(action, int(needs == battle_view.DEAD), everyone))
             out.append(rows)
         return {'casts': out}
 
     def fight(self, first, row=None, groups=None):
         """A battle against one monster, groups of them or the fight of the story of a row, from the same state each time."""
         from ports.dq456.core import battle_view
-        self.ground(); battle = battle_view.OF[self.key](self.engine, self.CAT)
+        self.ground(); battle = battle_view.OF[self.key](self.engine, self.CAT); battle.quick = self.quick
         battle.start(first, row, groups); self.battle = battle
 
     def view(self, q):
         from ports.dq456.core import battle_view
-        monster, row, sizes = q['view'], q.get('fight'), q['sizes']
+        monster, row, sizes, self.quick = q['view'], q.get('fight'), q['sizes'], False
         if q.get('party'):                                                                    # (what the party does to a monster: its battle goes on)
             if self.battle is None or self.dummy != monster: self.fight(monster, None, [(monster, 2), (monster, 2)]); self.battle.still(); self.battle.ready(); self.dummy = monster
+            self.battle.quick = q.get('quick', False)
             return self.battle.answer_party(**q['party'], sizes=sizes)
+        self.quick = q.get('quick', False)
         if row is not None:
             if self.battle is None or self.battle.fight != row: self.fight(None, row)
             return self.battle.answer_fight(monster, sizes)
@@ -228,17 +237,32 @@ class Worker:
             elif kind == 'anim': objects.setdefault(i, {})['anim'] = v[0]
             elif kind in ('pos', 'rot'): objects.setdefault(i, {})[kind] = r(v[0])
             elif kind == 'alpha': objects.setdefault(i, {})['alpha'] = v[0]
-        people = []
+        people, voices = [], self.voices()
         for slot, p in sorted(s.sprites.items()):
             if slot < party or p['pos'] is None or len(p['pos']) < 3 or not p.get('visible', True) or p['col'][3] < 0.02: continue
             people.append([p['id'] & 0xfff, *r(p['pos']), way(p), round(float(p.get('scale', 1.0)), 3), round(float(p['col'][3]), 3), [*p.get('sleeping_rot', (0.0, 0)), round(float(s.sleeping_height), 4)] if p.get('sleeping') else None,
-                           p.get('shadow', True) is not False])
+                           p.get('shadow', True) is not False, self.voice(slot - PARTY, p['id'] & 0xfff, voices)])
         me = s.sprites.get(0); line = [p['id'] & 0xfff for slot, p in sorted(s.sprites.items()) if slot < PARTY and p['pos'] is not None and p.get('visible', True)]
         solids = [[m['id'] - SOLID, *r(m['pos']), round(float(m['rot'][1]) - 180.0, 2)] for _, m in sorted(s.fbx.items()) if m['id'] > SOLID and m['visible'] and s.part != WORLD]
         return {'line': line, 'glints': self.glints(), 'shows': self.shows(), 'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0] - FIRST_CHAPTER.get(self.key, 0), 'music': s.music, 'tint': r(s.tint),
                 'top': r(s.top_background) if s.top_background else None, 'bottom': r(s.bottom_background) if s.bottom_background else None,
                 'me': r(me['pos']) + [way(me)] if me and me['pos'] else None, 'party': self.members(), 'people': people, 'solids': solids, 'objects': objects, 'event': event,
                 'links': self.changed(), 'places': self.places() if s.part == WORLD else [], 'holes': struct.unpack('<i', self.memory('_ZN6status11g_StageInfoE', 4, HOLES))[0] if self.key == 'dq6' else 0}
+
+    def voices(self):
+        """DQ IV's voices by look (param::CharaVoice); DQ V's and VI's records have theirs."""
+        if self.key != 'dq4': return {}
+        n = struct.unpack('<I', self.memory('_ZN5param10CharaVoice5size_E', 4))[0]
+        rows = struct.unpack('<%dH' % (2 * n), self.engine.core.mem(self.call('_ZN5param13getCharaVoiceEv'), 4 * n)); return dict(zip(rows[::2], rows[1::2]))
+
+    def voice(self, i, look, looks):
+        """The sound of what the town's character i says."""
+        if i < 0 or self.engine.state.part == WORLD: return WORDS[0]
+        space = '_ZN' if self.key == 'dq4' else '_ZN3twn'; core = self.engine.core; at = core.export(space + '20TownCharacterManager11m_singletonE') + 8
+        who = at + NEXT[self.key] * i if self.key in NEXT else struct.unpack('<Q', core.mem(at + 8 * i, 8))[0]
+        if self.key == 'dq4' and not self.call(space + '17TownCharacterBase10checkVoiceEv', who) & 1: return looks[look] if looks.get(look) in WORDS else WORDS[0]
+        v = (self.call(space + '17TownCharacterBase8getVoiceEv', who) & 0xff) - VOICE
+        return WORDS[v] if 0 <= v < len(WORDS) else WORDS[0]
 
     def glints(self):
         s = self.engine.state; ours = [k for k, m in s.models.items() if m == GLINTS[self.key]] if s.part != WORLD else []

@@ -29,6 +29,7 @@ const EQ = '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>';
 const JB_SPIN = '<span class="jspin" aria-hidden="true"></span>';
 
 const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const lasts = (s) => clock(s && Math.max(1, s));             // (how long a sound is: never 0:00)
 // A sound's title (hub texts music.<platform>.<game>.<n>, sfx... for the sound effects: the official one where there is
 // one, in the hub's language; DQ IV-VI's other sound effects: named by the server from where the game plays them, with
 // the game's own names), else "Music 12". Dragon Quest (Famicom): Dragon Warrior's titles (the same pieces, the same numbers).
@@ -362,7 +363,7 @@ function jbRows(fresh) {
       const b = jbBonus(x), hand = jbByHand(x), name = esc(jbName(x, JB.key));
       if (!jbHeard(x)) return `<button type="button" class="jrow unheard${jbCame(x)}" data-v="${b}" title="${esc(t("bonus.unveil"))}"><span class="jn">${x.n}</span><span class="jname mystery">${GL_UNKNOWN}</span><span class="jeye">${glIcon(GL_EYE_ICON, 15)}</span></button>`;
       return `<div class="jcell" data-v="${b}"><button type="button" class="jrow${hand ? " glmanual" : ""}${jbCame(x)}" data-id="${x.id}" data-v="${b}" title="${hand ? esc(t("jb.hide")) : name}"><span class="jn">${x.n}</span><span class="jname" data-own="${jbOwnKey(x, JB.key)}">${name}${newDot(jbNew(x))}</span><span class="jd">${
-        clock(x.loop ? x.loop[1] : x.seconds)}</span></button>${hand ? `<button type="button" class="btn icon ghost small jhide" data-b="${b}" title="${esc(t("bonus.hide"))}" aria-label="${esc(t("bonus.hide"))} : ${name}">${glIcon(GL_NOEYE_ICON, 15)}</button>` : ""}</div>`;
+        lasts(x.loop ? x.loop[1] : x.seconds)}</span></button>${hand ? `<button type="button" class="btn icon ghost small jhide" data-b="${b}" title="${esc(t("bonus.hide"))}" aria-label="${esc(t("bonus.hide"))} : ${name}">${glIcon(GL_NOEYE_ICON, 15)}</button>` : ""}</div>`;
     };
     box.innerHTML = KINDS.map((k) => {
       const all = JB.tracks.filter((x) => x.kind === k), heard = all.filter(jbHeard).length, shown = all.filter((x) => (own ? glShows(jbHeard(x)) : jbHeard(x)));
@@ -418,7 +419,7 @@ function jbShow() {
     }
     intro.style.width = R ? (R[0] / len * 100) + "%" : "0";
     intro.hidden = !R || R[0] / len * $(p + "-seek").offsetWidth < 44;
-    $(p + "-len").textContent = clock(len);
+    $(p + "-len").textContent = lasts(len);
     const sb = $(p + "-speed");
     sb.textContent = jbSpeedText(JB.rate); sb.classList.toggle("on", JB.rate !== 1);
     sb.title = t("jb.speed") + " : " + jbSpeedText(JB.rate); sb.setAttribute("aria-label", sb.title);
@@ -491,7 +492,7 @@ async function jbLoad(k) {
   const g = JB.games.find((x) => x.key === k), box = $("jb-list");
   if (!g || !g.ready) {
     box.dataset.key = "";
-    box.innerHTML = `<div class="jempty"><p class="muted">${esc(t(g ? "jb.missing" : "jb.none"))}</p>${g ? `<a class="btn" href="#/library/${esc(k)}">${esc(t("jb.sheet"))}</a>` : ""}</div>`;
+    box.innerHTML = `<div class="jempty"><p class="muted">${esc(t(g ? "st.files" : "not.yet"))}</p></div>`;
     return;
   }
   const lib = typeof GL !== "undefined" && GL.key === k && GL.dataKey === k + "|" + LANG;               // (read when the game opened in the library: at once)
@@ -519,18 +520,17 @@ async function jbLoad(k) {
 
 // Every game's jukebox: the menu lists the games there are, as for the translator; of the one chosen, what was heard or unlocked, played as in its own jukebox
 APP.views.jukebox = {
-  hints: () => [["LT", t("key.game")]],
-  pad: { LT: () => sideStep(-1), RT: () => sideStep(1) },
+  ...TOOL_KEYS,
   async show(args) {
     JB.games = await api("jukebox").catch(() => JB.games);
     if (APP.views[APP.current] !== this) return;
-    const can = JB.games.filter((g) => g.ready && !twinOff(g.key)).map((g) => g.key), key = [args.slice(0, 2).join("/"), JB.curKey, store("hub.jukebox.game"), can[0]].find((k) => can.includes(k));
-    SIDE.only = new Set(can); SIDE.go = (k) => go("#/jukebox/" + k);
-    $("view").innerHTML = `<div class="studio"><header class="ghead"><div class="ghrow"><h1 class="t" tabindex="-1">${esc(t("nav.jukebox"))}</h1><span class="stwhat">${esc(key ? jbGame(key).title : "")}</span></div></header><div class="glgrid gljuke" id="jb-page"></div></div>`;
-    if (!key) { $("jb-page").innerHTML = `<div class="jempty"><p class="muted">${esc(t("jb.games.none"))}</p><a class="btn" href="#/welcome">${esc(t("add.title"))}</a></div>`; return; }
+    SIDE.can = new Set(JB.games.map((g) => g.key).filter((k) => !twinOff(k))); SIDE.go = (k) => go("#/jukebox/" + k);
+    const key = [args.slice(0, 2).join("/"), JB.curKey, store("hub.jukebox.game"), ...SIDE.can].find((k) => k && sideVersions(k).length), there = !toolWaits(key);
     store("hub.jukebox.game", key);
     whenShown(() => sideAt(key));
-    return jbMount($("jb-page"), key, true);
+    $("view").innerHTML = `<div class="studio">${gameHead(t("nav.jukebox"))}<div class="${there ? "glgrid gljuke" : "waitbox"}" id="jb-page"></div></div>`;
+    gameHeadSet(key, SIDE.go);
+    return there ? jbMount($("jb-page"), key, true) : toolWait($("jb-page"), "jukebox", key);
   },
 };
 // --- the keyboard, as YouTube's, for the sound or video in sight: the sheet's video in the library,

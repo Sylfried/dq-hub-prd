@@ -4,8 +4,7 @@ its page reloads it with its code as it is now, its page where it was. Its argum
 The hub's window is this process's (the hub sooner, its reload too): shown at once with a screen of
 its own (the hub loading), while hub/server.py starts beside it; the page loaded as soon as it serves. What this version of the hub
 needs first (its modules, what hub/prepare.py makes) is said on that screen, before hub/server.py starts. A reload keeps the
-window (its screen: the hub reloading) and loads the page again where it was. In the browser (the page's button,
-hub_switch): the window hidden, shown again when the hub comes back in it (made then if there was none). Without
+window (its screen: the hub reloading) and loads the page again where it was. In the browser (--browser): no window. Without
 pywebview, hub/server.py opens the page its own way (Edge in app mode, else the browser).
 
 dq_hub.bat and the shortcuts start it with pythonw, without a console. However it ends (its window closed, its page
@@ -106,9 +105,10 @@ def _ask(text):
 
 
 # --- the screen of its window while the hub starts or reloads: the loading screens' slime (kept by hub/gallery.py slime,
-# drawn at random; without it, the hub's logo, a bar going by), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look).
-# Under its words, what is installed or prepared and how far it is (Hub.prepare); without a slime, hub/first_start.ps1 shows the same screen ---
-STEP = '<div class="step"><div class="bar"><i></i></div><div role="status"></div></div>'
+# drawn at random; without it, the hub's logo), in the theme the page showed last (the hub's settings, "screen": hub/library.py set_screen_look).
+# Under its words, a bar (going by as long as nothing says how far it is), then what is installed or prepared, which step it is out of how many, how many of its files are done (Hub.prepare);
+# hub/first_start.ps1 shows the same screen, and so does the page (hub/server.py STEP, hub/web/app.js loadStep) ---
+STEP = '<div class="step"><div class="bar"><i></i></div><div class="what" role="status"></div><div class="count"></div></div>'
 LOOK = {"bg": "#EAEFF8", "text": "#121722", "accent": "#8A6200", "font": '"Segoe UI",system-ui,sans-serif'}   # (the default look's: light)
 
 
@@ -201,26 +201,24 @@ def bands():
 def screen(words, look=LOOK):
     """Its window's screen while the hub starts or reloads (`words`: what it does), in `look`'s colours and font."""
     from html import escape
-    picture, words = words and slime() or logo(), words.rstrip(".… ")      # (no slime made yet: the logo in its place)
-    dots = '<span class="dots"></span>' if words else ""
+    picture, words = slime() or logo(), words.rstrip(".… ")      # (no slime made yet: the logo in its place)
     return ('<!doctype html><html><head><meta charset="utf-8"><title>DQ HUB</title><script>document.documentElement.style.setProperty("--dpr",devicePixelRatio);'
-            'function step(what,part){const s=document.querySelector(".step"),b=s.firstChild;s.classList.toggle("on",!!what);s.lastChild.textContent=what;'
+            'function step(what,count,part){const[b,w,c]=document.querySelector(".step").children;w.textContent=what;c.textContent=count;'
             'b.classList.toggle("part",part!==null);b.style.setProperty("--part",part+"%")}</script>' + fonts(look["font"]) + '<style>'
             f'html,body{{margin:0;height:100%;background:{look["bg"]};color:{look["text"]};font:600 20px {look["font"]};cursor:progress}}'     # (a plain colour, the theme's)
             'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;overflow:hidden}svg{width:176px;height:150px}'
-            f'.bar{{width:240px;height:4px;border-radius:2px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
+            f'.bar{{width:280px;height:6px;border-radius:3px;background:color-mix(in srgb,{look["text"]} 15%,transparent);overflow:hidden}}'
             f'.bar i{{display:block;width:35%;height:100%;background:{look["accent"]};animation:go 1.2s ease-in-out infinite}}'
-            '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}.bar.part i{width:var(--part);animation:none;transition:width .4s}'
-            '.step{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px;line-height:1.3;white-space:nowrap}.ld .step{position:absolute;top:calc(100% + 4px);visibility:hidden}'
-            '.step>:last-child{min-height:1.3em}.ld .step.on{visibility:visible}'
-            'img{image-rendering:pixelated;zoom:calc(round(2*var(--dpr,1),1)/(2*var(--dpr,1)))}.dots{display:inline-block;width:1.2em;text-align:left}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
+            '@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(290%)}}.bar.part i{width:var(--part);animation:none}'
+            '.step{display:flex;flex-direction:column;align-items:center;gap:6px;height:64px;font-size:15px;line-height:20px;white-space:nowrap}.count{font-size:14px;font-weight:500;opacity:.8;font-variant-numeric:tabular-nums}'
+            'img{image-rendering:pixelated;zoom:calc(round(2*var(--dpr,1),1)/(2*var(--dpr,1)))}.dots{display:inline-block;width:0;white-space:nowrap}.dots::after{content:"";animation:dots 1.6s step-end infinite}'
             '@keyframes dots{25%{content:"."}50%{content:".."}75%{content:"..."}}'
             '.bands{position:fixed;left:-30vw;right:-30vw;top:50%;display:flex;flex-direction:column;gap:2.4vh;transform:translateY(-50%) rotate(-12deg);pointer-events:none}'
-            '.band{height:19vh;overflow:hidden}.ld{position:fixed;right:4vw;bottom:5vh;display:flex;flex-direction:column;align-items:center;gap:16px}'
+            '.band{height:19vh;overflow:hidden}.ld{position:fixed;right:4vw;bottom:3vh;min-width:360px;display:flex;flex-direction:column;align-items:center;gap:12px}'
             '.band i{display:block;height:100%;background:repeat-x 0 0/auto 100%;animation:run calc(9s * var(--r)) linear infinite}'
             '.band.b i{animation-direction:reverse}@keyframes run{to{background-position-x:calc(-19vh * var(--r))}}'
             '@media (prefers-reduced-motion:reduce){.band i{animation:none}}'
-            f'</style></head><body>{bands() if words else ""}' + (f'<div class="ld">{picture}<div>{escape(words)}{dots}</div>{STEP}</div>' if words else picture) + '</body></html>')
+            f'</style></head><body>{bands()}<div class="ld">{picture}<div>{escape(words)}<span class="dots"></span></div>{STEP}</div></body></html>')
 
 
 def language(saved):
@@ -281,23 +279,31 @@ class Hub:
     def prepare(self):
         """What this version of the hub and the games added need before it starts (install.todo), said on its window's screen: its modules, then what it makes from the
         player's files (hub/prepare.py, in a process of its own, its errors in data/logs/hub-prepare.log)."""
-        def step(what, part=None):
-            if not self.closed:
-                self.window.evaluate_js(f"step({json.dumps(what)},{json.dumps(part)})")
+        words, last = {k: text("launch." + k, self.language) for k in ("step", "files", "modules")}, [0, None]
+
+        def step(n, of, what, done, total):
+            """A file more is done (or the step begins): which step out of how many, what it makes, how many of its files out of how many (0: not known)."""
+            now = time.monotonic()
+            if self.closed or last[1] == n and done != total and now - last[0] < .08:      # (as fast as the eye follows, not faster)
+                return
+            last[:] = now, n
+            part = 100 * done // total if total else None
+            count = [words["step"].format(n=n, all=of)] if of > 1 else []
+            count += [f"{part} %", words["files"].format(n=done, all=total)] if total else []
+            self.window.evaluate_js(f"step({json.dumps(what)},{json.dumps(' · '.join(count))},{json.dumps(part)})")
         self.window.events.loaded.wait(20)
         note("window: its screen shown")                 # (hub/first_start.ps1 closes its own window)
         if not install.ready():
-            step(text("launch.modules", self.language))
-            install.install_modules()
+            step(1, 1, words["modules"], 0, 0)
+            install.install_modules(count=lambda done, of: step(1, 1, words["modules"], done, of))
         if not self.closed:
             with open(os.path.join(ROOT, "data", "logs", "hub-prepare.log"), "w", encoding="utf-8") as log:
                 self.work = subprocess.Popen([install.python(), "-m", "hub.prepare"], cwd=ROOT, env=dict(os.environ, PYTHONUTF8="1"), stdin=subprocess.DEVNULL,
                                              stdout=subprocess.PIPE, stderr=log, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 for line in self.work.stdout:
-                    part = re.fullmatch(r" *(\d+) % (.*)\n", line)
-                    if part:
-                        step(part[2], int(part[1]))
-            step("")
+                    step(*json.loads(line))
+            if not self.closed:                              # (closed meanwhile: no window to tell it to)
+                self.window.evaluate_js('step("","",null)')
 
     def start(self):
         if os.path.exists(self.ready_path):
@@ -392,17 +398,12 @@ class Hub:
     def show(self, at):
         url, _, part = at.partition("#")                # (an address of its own each time: WebView2 does not load again the one it shows, a reload stayed on its screen)
         self.window.load_url(f"{url}?n={time.monotonic_ns()}" + (f"#{part}" if part else ""))
-        self.window.show()                              # (hidden while the hub was in the browser)
-        hub.to_front(self.window)                       # (back from the browser: the focus)
+        self.window.show()
+        hub.to_front(self.window)
         self.window.events.loaded.wait(20)
 
-    def hide(self):
-        self.window.load_html(screen("", self.look))    # (its page stopped: the browser shows it now)
-        self.window.hide()
-
     def life(self):
-        """Until the hub ends: its page shown (in the window, else by hub/server.py), hub/server.py started again at each
-        reload. -> "window" when the page should be in a window this process has not made yet (made on the main thread)."""
+        """Until the hub ends: its page shown (in the window, else by hub/server.py), hub/server.py started again at each reload."""
         while True:
             if self.proc is None:                       # (its first start, or a reload)
                 if self.window is not None and self.mode() == "app" and install.todo():      # (something to install or to prepare first)
@@ -416,11 +417,9 @@ class Hub:
                     return None
                 self.start()
             ready = self.ready or self.wait_ready()
-            here = bool(ready and ready["mode"] == "app" and self.shell)
-            if here and self.window is None:
-                return "window"
-            if self.window is not None and not self.closed and ready:
-                self.show(ready["at"]) if here else self.hide()
+            here = bool(ready and self.window is not None)
+            if here and not self.closed:
+                self.show(ready["at"])
             if ready:
                 note("ready: " + ready["url"])
                 try:
@@ -451,12 +450,10 @@ class Hub:
                 return None
             with open(self.reload_path, encoding="utf-8") as f:
                 self.args = json.load(f)
-            if self.window is not None and self.mode() == "app":
+            if self.window is not None:
                 saved = settings()                      # (the language and theme it showed last)
                 self.language, self.look = language(saved), look_of(saved)
                 self.window.load_html(screen(text("launch.reloading", self.language), self.look))
-            elif self.window is not None and not self.closed:
-                hub.let_front()                         # (to the browser: it takes the focus as it opens)
             self.proc = self.ready = None
 
     def windowed(self):
@@ -509,9 +506,10 @@ class Hub:
         if self.mode() is None:                         # (its console asks: hub/server.py)
             self.wait_ready()
         mode = (self.ready or {}).get("mode") or self.mode()
-        if not (mode == "app" and self.shell) and self.life() != "window":
-            return self.code
-        return self.windowed()
+        if mode == "app" and self.shell:
+            return self.windowed()
+        self.life()
+        return self.code
 
 
 def run(console):

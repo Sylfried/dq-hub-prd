@@ -17,6 +17,10 @@ counts what its hero holds at its first check as done, and the achievements of a
 No achievement is retroactive: it is unlocked when the adventure reaches it, as it happens; what a save or a savestate held when
 it was loaded (`priming`) unlocks nothing, but an enemy defeated again then does (`happened`).
 
+After a reset (`strict`, in the file), what a save holds as it is loaded (`held`) is not noted either, only what comes then: an item
+more, a level, a flag it had not. The adventure's record begins again too, with the mark of the reset; what it had done before stays
+apart in it (`before`: "held"), for what something new completes, and for the earlier steps of the hub's journal (the dq456 port's: the same).
+
 Hooks (names of the community disassembly; hooks listed in CLAUDE.md): InitFight (fixed bank, A = the enemy), DoEndFight's second form of the
 Dragonlord (bank 0), InitMusicSFX (bank 1, A = the music, or the sound effect from $80). The map, the hero's square, the doors
 opened and the chests picked up on the current map are read in the RAM after each frame (frame()).
@@ -25,6 +29,7 @@ opened and the chests picked up on the current map are read in the RAM after eac
 import base64
 import json
 import time
+from collections import Counter
 from pathlib import Path
 
 
@@ -43,9 +48,9 @@ DISCOVERED = 5                            # the overworld discovered around wher
 AROUND = [(dx, dy) for dy in range(-DISCOVERED, DISCOVERED + 1) for dx in range(-DISCOVERED, DISCOVERED + 1)
           if dx * dx + dy * dy <= DISCOVERED * DISCOVERED + DISCOVERED]          # (a round patch)
 MUSIC_LAST, SOUND_FIRST = 0x1A, 0x80
-# For the achievements: an enemy defeated (EnemyDefeated, EnNumber; the Dragonlord's second form: the end), an excellent move;
-# what the hero is and holds (the internal RAM), read every CHECK_EVERY frames.
-ENEMY_DEFEATED, EXCELLENT_MOVE = 0xE96B, 0xE628
+# For the achievements: an enemy defeated (EnemyDefeated, EnNumber; the Dragonlord's second form: the end), an excellent move drawn, the blow that lands (PlyrHitEn: the enemy may dodge that
+# move too, StartEnemyTurn then); what the hero is and holds (the internal RAM), read every CHECK_EVERY frames.
+ENEMY_DEFEATED, EXCELLENT_MOVE, PLYR_HIT_EN, START_ENEMY_TURN = 0xE96B, 0xE628, 0xE69A, 0xEB1B
 # What is said, noted for the achievements: the byte after the call (DoDialogHiBlock: $100 more), the same in the Japanese program: Erdrick's tablet, "But thou must!", the half of the world taken from the
 # Dragonlord, the morning after a night at the inn with the princess, the golem asleep.
 SAID = frozenset((0x103, 0xB6, 0xCA, 0x08, 0xF3))
@@ -54,6 +59,7 @@ LEVEL, GOLD, EQUIPMENT, KEYS, HERBS, BAG, SPELLS, HIT_POINTS = 0xC7, 0xBC, 0xBE,
 FLAGS = {"mods": 0xCF, "player": 0xDF, "story": 0xE4}
 GOT_GWAELIN, CURSED = 0x01, 0xC0
 CHECK_EVERY = 30
+SETS = ("defeated", "owned", "events")    # the facts that are sets
 
 
 SAVE_PLAY_TIME = 30                       # seconds between two writes of the play time
@@ -99,7 +105,8 @@ class Progress:
         self.explored = None                              # and {"maps": {its numbers}, "world": the overworld's squares} (the hub's maps)
         self.was_cursed = False                           # (the hero cursed at the last check: its curse lifted since?)
         self.unlocked = {}                                # achievement -> when (seconds since 1970)
-        self.reset_mark = None                            # the hub's last reset of the progression, as read
+        self.reset_mark, self.strict = None, False        # the hub's last reset of the progression, as read; what a save holds tells nothing since
+        self.held, self.before, self.carried = self._no_facts(), self._no_facts(), None      # (carried: what the hero held at the last check, how many)
         self.paused = lambda: False                       # (a cheat on: nothing noted for the achievements)
         self.off = False                                  # the normal game: nothing noted (no bonus from it), but a speedrun's own facts
         self.on_unlock = lambda name: None
@@ -118,7 +125,10 @@ class Progress:
         script.chain(machine, END_BOSS, lambda cpu: self._enemy(cpu.a), bank=END_BOSS_BANK)
         script.chain(machine, INIT_MUSIC, lambda cpu: self._sound(cpu.a), bank=INIT_MUSIC_BANK)
         script.chain(machine, ENEMY_DEFEATED, self._defeated, first=True)     # (before the randomizer puts a boss back)
-        script.chain(machine, EXCELLENT_MOVE, lambda cpu: self._event("excellent"))
+        self.excellent = False                            # (the blow under way is an excellent move)
+        script.chain(machine, EXCELLENT_MOVE, lambda cpu: self._blow(True))
+        script.chain(machine, PLYR_HIT_EN, lambda cpu: self._blow(False, landed=True))
+        script.chain(machine, START_ENEMY_TURN, lambda cpu: self._blow(False))
         script.chain(machine, script.DIALOG_LO, lambda cpu: self._said(cpu, 0))
         script.chain(machine, script.DIALOG_HI, lambda cpu: self._said(cpu, 0x100))
 
@@ -127,11 +137,19 @@ class Progress:
         return {"defeated": set(), "owned": set(), "level": 0, "spells": 0, "gold": 0, "flags": {k: 0 for k in FLAGS}, "events": set()}
 
     @classmethod
+    def _all(cls, *some):
+        """Several facts as one: whatever one of them has, the highest of their numbers."""
+        out = cls._no_facts()
+        for facts in some:
+            out.update({k: out[k] | facts[k] for k in SETS}, **{k: max(out[k], facts[k]) for k in ("level", "spells", "gold")}, flags={k: out["flags"][k] | facts["flags"][k] for k in FLAGS})
+        return out
+
+    @classmethod
     def _facts_of(cls, facts):
         """Facts as kept in a file (lists) -> as kept here (sets), what is not valid dropped."""
         out = cls._no_facts()
         facts = facts if isinstance(facts, dict) else {}
-        for name in ("defeated", "owned", "events"):
+        for name in SETS:
             out[name] = {x for x in facts.get(name, ()) if isinstance(x, (int, str))}
         for name in ("level", "spells", "gold"):
             if isinstance(facts.get(name), int):
@@ -152,6 +170,10 @@ class Progress:
             self.mine, self.opened, self.explored = None, None, None
             return
         self.mine, self.done, self.mine_changed = self._no_facts(), set(), True
+        self.held, self.carried = self._no_facts(), None
+        if self.strict and not new and not (isinstance(record, dict) and record.get("reset") == self.reset_mark):     # (of before the reset: it begins again)
+            record = {"held": self._kept(self._all(*(self._facts_of((record or {}).get(k)) for k in ("facts", "held"))))}
+        self.before = self._facts_of(record.get("held")) if self.strict and not new else self._no_facts()
         self.priming = "new" if new else "held" if isinstance(record, dict) else "untold"
         self.opened, self.was_cursed, self.times = {"doors": set(), "chests": set()}, False, {}
         self.explored = {"maps": set(), "world": bytearray(WORLD * WORLD // 8)}
@@ -173,7 +195,7 @@ class Progress:
             self.done = {n for n in record.get("done", ()) if n in achievements.POINTS}
             times = record.get("times") if isinstance(record.get("times"), dict) else {}
             self.times = {k: v for k, v in times.items() if isinstance(k, str) and isinstance(v, (int, float))}
-            self.mine_changed = False
+            self.mine_changed = "facts" not in record
 
     def adventure_record(self):
         """The adventure's record to keep, when it changed since the last call; else None."""
@@ -183,12 +205,13 @@ class Progress:
         return {"facts": self._kept(self.mine), "done": sorted(self.done), "times": dict(self.times),
                 "opened": {k: sorted(list(c) for c in v) for k, v in (self.opened or {}).items()},
                 **({"explored": {"maps": sorted(self.explored["maps"]), "world": base64.b64encode(bytes(self.explored["world"])).decode("ascii")}}
-                   if self.explored else {})}
+                   if self.explored else {}), **({"reset": self.reset_mark, "held": self._kept(self.before)} if self.strict else {})}
 
     def loaded(self):
         """A state loaded (a savestate, a battle replayed): what the hero was before it says nothing of this moment, and what it
         holds unlocks nothing."""
         self.was_cursed = False
+        self.held, self.carried = self._no_facts(), None
         self.frames = CHECK_EVERY - 1                     # (checked at the next frame)
         if self.mine is not None and self.priming != "untold":
             self.priming = "held"
@@ -197,7 +220,7 @@ class Progress:
         data, other = self._file(self.path), self._file(self.twin) if self.twin else {}
         if not data and not other:
             return
-        reset = data.get("reset")
+        reset, self.strict = data.get("reset"), data.get("strict") is True
         data = achievements.together(data, other) if other else data
         self.reset_mark = reset
         self.facts = self._facts_of(data.get("facts"))
@@ -250,19 +273,30 @@ class Progress:
         return False
 
     # --- what unlocks the achievements ---
-    def _fact(self, name, value):
-        if self.paused():
+    def _was_held(self, name, value):
+        """Whether what was loaded had this fact (after a reset: nothing new); as long as it is looked at, it does."""
+        if name in SETS:
+            if self.priming:
+                self.held[name].add(value)
+            return value in self.held[name]
+        if self.priming:
+            self.held[name] = max(value, self.held[name])
+        return value <= self.held[name]
+
+    def _fact(self, name, value, now=False):
+        """Notes a fact (now: it has just come, whatever was loaded)."""
+        if self.paused() or self.strict and self.priming != "new" and not now and self._was_held(name, value):
             return
         if self.cheated() or self.off:                    # (the adventure's own facts only)
             pass
-        elif name in ("defeated", "owned", "events"):
+        elif name in SETS:
             self._add(self.facts[name], value)
         elif value > self.facts[name]:
             self.facts[name] = value
             self.changed = True
         mine = self.mine
-        if mine is not None and (value not in mine[name] if name in ("defeated", "owned", "events") else value > mine[name]):
-            if name in ("defeated", "owned", "events"):
+        if mine is not None and (value not in mine[name] if name in SETS else value > mine[name]):
+            if name in SETS:
                 mine[name].add(value)
                 self._stamp(f"{name}.{value}")
             else:
@@ -276,12 +310,18 @@ class Progress:
 
     def _happen(self, name, value):
         """A fact that has just happened (`_fact`: one that is so)."""
-        self._fact(name, value)
+        self._fact(name, value, now=True)
         self.happened[name].add(value)
 
     def _event(self, name):
         self._happen("events", name)
         self._check()
+        return False
+
+    def _blow(self, excellent, landed=False):
+        if landed and self.excellent:
+            self._event("excellent")
+        self.excellent = excellent
         return False
 
     def _said(self, cpu, block):
@@ -309,39 +349,39 @@ class Progress:
     def _hero(self):
         ram = self.machine.ram
         for name, address in FLAGS.items():
-            if ram[address] & ~self.flags[name] and not self.paused() and not self.off:
-                self.flags[name] |= ram[address]
+            bits = ram[address]
+            if self.strict and self.priming != "new":
+                if self.priming:
+                    self.held["flags"][name] |= bits
+                bits &= ~self.held["flags"][name]
+            if bits & ~self.flags[name] and not self.paused() and not self.off:
+                self.flags[name] |= bits
                 self.changed = True
-            if ram[address] & ~self.facts["flags"][name] and not self.paused() and not self.cheated() and not self.off:
-                self.facts["flags"][name] |= ram[address]
+            if bits & ~self.facts["flags"][name] and not self.paused() and not self.cheated() and not self.off:
+                self.facts["flags"][name] |= bits
                 self.changed = True
-            if self.mine is not None and ram[address] & ~self.mine["flags"][name] and not self.paused():
+            if self.mine is not None and bits & ~self.mine["flags"][name] and not self.paused():
                 for bit in (1 << b for b in range(8)):
-                    if ram[address] & ~self.mine["flags"][name] & bit:
+                    if bits & ~self.mine["flags"][name] & bit:
                         self._stamp(f"flags.{name}.{bit}")
-                self.mine["flags"][name] |= ram[address]
+                self.mine["flags"][name] |= bits
                 self.mine_changed = True
         self._fact("level", ram[LEVEL])
         self._fact("spells", bin(ram[SPELLS]).count("1") + bin(ram[FLAGS["mods"]] & 0x03).count("1"))
         self._fact("gold", ram[GOLD] | (ram[GOLD + 1] << 8))
         equipment = ram[EQUIPMENT]
-        for key, value in (("weapon", equipment >> 5), ("armor", (equipment >> 2) & 7), ("shield", equipment & 3)):
-            if value:
-                self._fact("owned", f"{key}.{value}")
-        if ram[KEYS]:
-            self._fact("owned", "key")
-        if ram[HERBS]:
-            self._fact("owned", "herb")
+        carried = Counter({f"{key}.{value}": 1 for key, value in (("weapon", equipment >> 5), ("armor", (equipment >> 2) & 7), ("shield", equipment & 3)) if value})
+        carried.update({k: ram[at] for k, at in (("key", KEYS), ("herb", HERBS)) if ram[at]})
+        carried.update(f"item.{item}" for i in range(4) for item in (ram[BAG + i] & 0x0F, ram[BAG + i] >> 4) if item)
+        was, self.carried = self.carried, carried
+        for item, many in carried.items():                # (one more of it than at the last check: it has just been had)
+            self._fact("owned", item, now=was is not None and not self.priming and many > was.get(item, 0))
         cursed = bool(ram[FLAGS["mods"]] & CURSED)
         if cursed:
             self._fact("events", "cursed")
         elif self.was_cursed and not self.paused():          # (the curse lifted: the same adventure, no state loaded since)
             self._fact("events", "uncursed")
         self.was_cursed = cursed
-        for i in range(4):
-            for item in (ram[BAG + i] & 0x0F, ram[BAG + i] >> 4):
-                if item:
-                    self._fact("owned", f"item.{item}")
 
     def _check(self):
         """Unlocks what the adventure reaches, as it happens; what was unlocked before: on_again. What it had reached when it was
@@ -349,10 +389,15 @@ class Progress:
         happened, self.happened = self.happened, self._no_facts()
         if self.paused() or self.off:
             return
-        cheated = self.cheated()
+        cheated, whole = self.cheated(), None
+        if self.strict and self.mine is not None and self.priming != "new":     # (after a reset: what the new facts complete, with what was there before)
+            before = self._all(self.before, self.held)
+            if self.priming and before != self.before:
+                self.before, self.mine_changed = before, True
+            whole = self._all(before, self.mine)
         for name, _, kind in achievements.LIST:
             count = kind[0] in ("count", "events")
-            now = not count and achievements.reached(kind, happened)
+            now = not count and achievements.reached(kind, happened) or whole is not None and not self.priming and name not in self.done and achievements.reached(kind, whole) and not achievements.reached(kind, before)
             if (name in self.done or self.mine is None) and (not now or cheated or name in self.unlocked):
                 continue
             if not now and not achievements.reached(kind, self.facts if count and not cheated else self.mine):
@@ -431,7 +476,7 @@ class Progress:
             self.place = place
             self._add(self.maps, place[0])
             if place[0] in achievements.TOWNS:
-                self._fact("events", f"town.{place[0]}")
+                self._fact("events", f"town.{place[0]}", now=not self.priming)
             if place[0] == OVERWORLD and not self.off:
                 self._see(place[1], place[2])
             if self.explored is not None and not self.paused():     # (the adventure's own: its maps, its overworld)
@@ -445,11 +490,11 @@ class Progress:
         # clearing its lists only after it changed the map number)
         listed = {(found is self.chests, cart[i], cart[i + 1]) for found, at in ((self.doors, doors), (self.chests, chests))
                   for i in range(at, at + 16, 2) if cart[i] or cart[i + 1]}
-        if place[0]:
+        if place[0] and not (self.strict and self.priming == "held"):            # (after a reset: those of what was loaded are not opened now)
             for chest, x, y in listed - self.listed:
                 self._add(self.chests if chest else self.doors, (place[0], x, y))
                 if chest:
-                    self._fact("events", f"chest.{place[0]}.{x}.{y}")
+                    self._fact("events", f"chest.{place[0]}.{x}.{y}", now=True)
                 if self.opened is not None and not self.paused():          # (the adventure's too)
                     self.opened["chests" if chest else "doors"].add((place[0], x, y))
                     self.mine_changed = True
@@ -483,9 +528,12 @@ class Progress:
             return False
         self.enemies, self.maps, self.musics, self.sounds, self.chests, self.doors = set(), set(), set(), set(), set(), set()
         self.world = bytearray(WORLD * WORLD // 8)
-        self.facts, self.unlocked, self.unearned, self.flags = self._no_facts(), {}, {}, {k: 0 for k in FLAGS}
+        self.facts, self.unlocked, self.unearned, self.flags, self.strict = self._no_facts(), {}, {}, {k: 0 for k in FLAGS}, False
+        was = {"facts": self._kept(self.mine), "held": self._kept(self.before)} if self.mine is not None else None
         self._read()
         self.reset_mark = mark
+        if self.strict and was is not None:               # (the adventure played begins again too)
+            self.adventure(was, False, timed=True)
         return True
 
     def save(self):
@@ -498,7 +546,7 @@ class Progress:
                 "sounds": sorted(self.sounds), "chests": sorted(list(c) for c in self.chests),
                 "doors": sorted(list(c) for c in self.doors), "flags": self.flags,
                 "world": base64.b64encode(bytes(self.world)).decode("ascii"), "facts": facts, "achievements": self.unlocked, **({"unearned": self.unearned} if self.unearned else {}),
-                **({"reset": self.reset_mark} if self.reset_mark is not None else {})}
+                **({"reset": self.reset_mark} if self.reset_mark is not None else {}), **({"strict": True} if self.strict else {})}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(".tmp")
         temporary.write_text(json.dumps(data, separators=(",", ":")), "utf-8")

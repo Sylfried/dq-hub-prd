@@ -134,9 +134,9 @@ APP.views.settings = {
       m += card(t("set.media"), this.mediaHtml());
     } else if (sec === "programs") {
       const y = APP.system;
-      m += card(t("set.programs"), `<table class="simple"><tr><td class="strong">${esc(t("prog.python"))}</td><td>${esc(y.python)}</td></tr>
-        <tr><td class="strong">${esc(t("prog.window"))}</td><td>${esc(y.window ? t("prog.ok") : t("prog.window.no"))}</td></tr>
-        <tr><td class="strong">${esc(t("prog.webview2"))}</td><td>${esc(y.webview2 || t("prog.missing"))}</td></tr></table>
+      m += card(t("set.programs"), `<table class="simple progs"><tr><td class="strong">${esc(t("prog.python"))}</td><td>${esc(y.python)}</td><td></td></tr>
+        <tr><td class="strong">${esc(t("prog.window"))}</td><td>${esc(y.window ? t("prog.ok") : t("prog.window.no"))}</td><td></td></tr>
+        <tr><td class="strong">${esc(t("prog.webview2"))}</td><td>${esc(y.webview2 || t("prog.missing"))}</td><td></td></tr></table>
         <h2 class="lbl section">${esc(t("prog.phone.title"))}</h2><div id="progs" class="muted small">${esc(t("phone.reading"))}</div>`);
     }
     const again = this.shown === sec && document.querySelector("#view .settings");
@@ -352,7 +352,7 @@ APP.views.settings = {
     const p = await api("programs");
     if (!$("progs")) return;
     const row = (name, ok, where) => `<tr><td class="strong">${esc(name)}</td><td class="${ok ? "" : "bad"}">${esc(ok ? t("prog.ok") : t("prog.missing"))}</td><td class="muted small">${esc(where || "")}</td></tr>`;
-    let h = `<table class="simple">${p.phone.map((x) => row(x.name, x.ok, x.where)).join("")}${row(t("prog.title"), p.title, "")}${row(t("prog.ffmpeg"), !!p.ffmpeg, p.ffmpeg)}</table><div class="acts">`;
+    let h = `<table class="simple progs">${p.phone.map((x) => row(x.name, x.ok, x.where)).join("")}${row(t("prog.title"), p.title, "")}${row(t("prog.ffmpeg"), !!p.ffmpeg, p.ffmpeg)}</table><div class="acts">`;
     if (p.phone.some((x) => !x.ok)) h += `<button type="button" class="btn btn-a" data-job="programs">${esc(t("phone.download"))}</button>`;
     if (!p.title) h += `<button type="button" class="btn" data-job="title_modules">${esc(t("prog.title.install"))}</button>`;
     if (!p.ffmpeg) h += `<button type="button" class="btn" data-job="ffmpeg">${esc(t("media.ffmpeg.get"))}</button>`;

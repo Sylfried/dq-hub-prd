@@ -20,6 +20,7 @@ from pathlib import Path
 from translation import sources
 from translation.pack import Pack, own_text, pack_path
 from . import install
+from .library import said
 
 ROOT = Path(__file__).resolve().parent.parent
 PATCHES = sources.PATCHES
@@ -71,7 +72,7 @@ def _sound_stand_in():
 def install_title_modules(job):
     """The modules of the title screens (UnityPy, Pillow, numpy), the whole list of the hub's installed again."""
     if not install.install_modules(again=True) or not title_ready():
-        raise RuntimeError("the modules could not be installed (internet needed)")
+        raise RuntimeError(said("said.modules"))
     return True
 
 
@@ -96,7 +97,7 @@ def title_bundle(n, pack, pictures, log=print):
             if o.type.name == "Texture2D" and o.peek_name() in pictures:
                 found.setdefault(o.peek_name(), []).append(o.read())
         if any(len(found.get(k, ())) != 1 for k in pictures):
-            raise RuntimeError("the title screen's pictures are not where they were expected (another version of the game?)")
+            raise RuntimeError(said("said.title"))
         return {k: v[0] for k, v in found.items()}
     env = UnityPy.load(bundle)
     count = len(env.objects)
@@ -106,7 +107,7 @@ def title_bundle(n, pack, pictures, log=print):
     made = env.file.save(packer="original")
     again = UnityPy.load(made)                                # (read again before it is taken)
     if len(again.objects) != count or any(t.image.size != pictures[k].size or ImageChops.difference(t.image.convert("RGBA"), pictures[k]).getbbox() for k, t in textures(again).items()):
-        raise RuntimeError("the title screen could not be written")
+        raise RuntimeError(said("said.title"))
     cache.parent.mkdir(parents=True, exist_ok=True)
     for old in cache.parent.glob("*.bin"):                  # (the ones of former pictures or files: 60 MB each)
         old.unlink()
@@ -139,9 +140,9 @@ def official_languages(game):
     return [c for v in sources.versions(platform, name) for c in v["languages"]]
 
 
-def build(game, code, out, log=None, title=None):
+def build(game, code, out, log=None, title=None, count=None):
     """The patched APK files of game in language code, in the folder out (made again only when needed). title: the title screen of a phone's files (hub/titles.py
-    shown), put in them; the port draws it itself, so its files go without. -> out"""
+    shown), put in them; the port draws it itself, so its files go without. count(done, of): how many of their files are made, as it goes. -> out"""
     log = log or (lambda *a: None)
     st = status(game)
     if code not in st["patch_languages"]:
@@ -155,16 +156,21 @@ def build(game, code, out, log=None, title=None):
     n = _n(game)
     tmp = out.with_name(out.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
-    r = subprocess.run([sys.executable, str(PATCHES / f"dq{n}" / "build_patch.py"), "--rom", str(sources.ds_rom(n)),
-                        "--apk-dir", str(sources.mobile_dir(n)), "--out", str(tmp), "--pack", str(pack_path(game, code))],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"),
-                       creationflags=0x08000000 if os.name == "nt" else 0)
-    for line in (r.stdout or "").splitlines():
-        if line.strip():
-            log(line, "debug")
+    with subprocess.Popen([sys.executable, str(PATCHES / f"dq{n}" / "build_patch.py"), "--rom", str(sources.ds_rom(n)),
+                           "--apk-dir", str(sources.mobile_dir(n)), "--out", str(tmp), "--pack", str(pack_path(game, code))],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"),
+                          creationflags=0x08000000 if os.name == "nt" else 0) as r:
+        last = ""
+        for line in filter(None, map(str.rstrip, r.stdout)):
+            done = re.fullmatch(r"(\d+)/(\d+) files", line)
+            if done and count:
+                count(int(done[1]), int(done[2]))
+            elif not done:
+                log(line, "debug")
+                last = line
     if r.returncode:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise RuntimeError("the patch failed: " + (r.stderr or r.stdout).strip().splitlines()[-1])
+        raise RuntimeError(said("said.patch", why=last.strip()))
     if title and title_ready():
         from . import titles
         P, config, pack = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq_title_screen"), tmp / APK_FILES[1], tmp / APK_FILES[2]
@@ -197,7 +203,7 @@ def patch(job, game, code, dest=None):
     """The patched files, for another device: data/exports/<platform>/<game>/<code>/, then copied into dest (a folder
     the player chose) when given."""
     from . import titles
-    out = build(game, code, sources.DATA / "exports" / game / code, log=job.log if job else None, title=titles.in_game(game, code))
+    out = build(game, code, sources.DATA / "exports" / game / code, log=job.log if job else None, title=titles.in_game(game, code), count=job and (lambda n, of: job.progress(n / of, "@patch", [n, of])))
     names = sorted(f.name for f in out.glob("*.apk"))
     if dest:
         dest = Path(dest)
@@ -230,10 +236,10 @@ def rom_patch(job, game, code, dest):
     return {"file": str(patched_rom.write(rom, dest, found, title))}
 
 
-# The lines the games write as they start, and the step each one starts (the page says it in its language: job.@<step>).
-STEPS = [("structure of the game code", "code"), ("original window layout", "layout"), ("Game: patching the original files", "patch"),
-         ("Game: APK files in", "start")]
-SHARE = {"modules": 0.2, "code": 0.4, "layout": 0.6, "patch": 0.8, "start": 0.85, "window": 1}
+# The lines the games write as they start, and the step each one begins (a text of the page), in their order; those a start always has (an adventure log's: its map).
+STEPS = [("structure of the game code", "job.code"), ("original window layout", "job.layout"), ("Game: patching the original files", "job.patch"), ("Loading the engine", "launch.engine"),
+         ("Loading the save", "launch.save"), ("Loading the map", "launch.map"), ("Menus: original layout", "launch.screens")]
+ALWAYS = ("launch.engine", "launch.save", "launch.screens")
 
 
 _playing = None                                         # (the process of the game started last, once its window shows)
@@ -252,7 +258,7 @@ def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
     if version and version.get("port") is False:
         raise ValueError(f"{game}: the port cannot play the version {version['title']} ({version['region']}) yet")
     if not st["play"]:
-        raise ValueError(f"{game}: files missing: " + ", ".join(st["missing"]))
+        raise ValueError(said("said.missing", files=", ".join(st["missing"])))
     command, env = [install.python(), "-u", "-m"], dict(os.environ, PYTHONUTF8="1")      # (its output in UTF-8, as its log is written, whatever the Windows code page)
     if platform == "mobile":
         command += ["ports.dq456", *_mobile_args(game, st, code, slot, saves)] + (["--no-logos"] if no_logos else [])
@@ -266,9 +272,8 @@ def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
         command.append(f"--studio={studio.folder(game)}")                      # (the Studio's title screens: the port takes its language's)
     if os.name != "nt":
         raise OSError("the games run on Windows")
-    job.progress(SHARE["modules"], "@modules" if not install.ready() else "@start")
-    if not install.install_modules():
-        raise RuntimeError("the modules could not be installed (internet needed)")
+    if not install.install_modules(count=lambda done, of: job.progress(done / (of or 1), "@modules", [done, of])):
+        raise RuntimeError(said("said.modules"))
     title = (version or {}).get("title") or next(g["title"] for p in sources.catalog()["platforms"] if p["id"] == platform
                                                  for g in p["games"] if g["id"] == name)
     before = set(game_windows(title))
@@ -285,7 +290,8 @@ def play(job, game, code="en-us", slot=0, no_logos=False, saves=None):
                                     stderr=subprocess.STDOUT, creationflags=hidden)
     global _playing
     _playing = None
-    launched = watch_launch(job, proc, log, lambda: set(game_windows(title)) - before, {"launched": game, "language": code, "log": str(log)})
+    launched = watch_launch(job, proc, log, lambda: set(game_windows(title)) - before, {"launched": game, "language": code, "log": str(log)},
+                            [s for _, s in STEPS if s in ALWAYS or s == "launch.map" and slot] if platform == "mobile" else [])
     _playing = proc
     return launched
 
@@ -307,10 +313,18 @@ def _mobile_args(game, st, code, slot, saves):
     return args
 
 
-def watch_launch(job, proc, log, new_windows, result, timeout=1200):
-    """Follows a game started hidden: its lines to the log, its steps to the progress; returns result once a new
+def watch_launch(job, proc, log, new_windows, result, steps=(), timeout=1200):
+    """Follows a game started hidden: its lines to the log, its steps to the progress (steps: those it has, the others added as they come); returns result once a new
     window of the game shows; an error with its last lines if it stops first."""
-    state = {"seen": 0}
+    state, steps, order = {"seen": 0, "at": None}, list(steps), [s for _, s in STEPS]
+
+    def go(at, files=None):
+        state["at"] = at
+        if at not in steps:
+            steps.append(at)
+            steps.sort(key=order.index)
+        n = steps.index(at)
+        job.progress((n + (files[0] / files[1] if files else 0)) / len(steps), "@" + at, files, [n + 1, len(steps)])
     lines, start = [], time.time()
 
     def read(final=False):
@@ -324,11 +338,15 @@ def watch_launch(job, proc, log, new_windows, result, timeout=1200):
         state["seen"] += len(chunk)
         for line in chunk.splitlines():
             if line.strip():
+                done = re.fullmatch(r"\s*(\d+)/(\d+) files", line)
+                if done and state["at"]:
+                    go(state["at"], [int(done[1]), int(done[2])])
+                    continue
                 lines.append(line.strip())
                 job.log(line.strip(), "info")
                 found = next((st for marker, st in STEPS if marker in line), None)
                 if found:
-                    job.progress(SHARE[found], "@" + found)
+                    go(found)
     try:
         while True:
             read()
@@ -343,10 +361,10 @@ def watch_launch(job, proc, log, new_windows, result, timeout=1200):
                 read(final=True)
                 if rc in (0, 3):
                     return result
-                raise RuntimeError(" ".join(lines[-3:]) or f"the game stopped (code {rc})")
+                raise RuntimeError(" ".join(lines[-3:]) or said("said.stopped", n=rc))
             if time.time() - start > timeout:
                 return result
-            time.sleep(0.3)
+            time.sleep(0.1)
     except BaseException:
         if proc.poll() is None and job.cancelled.is_set():
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

@@ -76,6 +76,22 @@ def port_data(key):
     return bonus.achievements(key).together(data, other)
 
 
+def since(key):
+    """The mark of a game's last reset: nothing its saves held then counts any more, only what is discovered since (the ports' progress.py `strict`); None: never reset."""
+    data = _json(port_file(key)) or {}
+    return data.get("reset") if data.get("strict") is True else None
+
+
+def _record(key, got):
+    """What an adventure did itself as its port noted it (its rules' "achievements"); of one not played since the last reset, its seeds alone."""
+    got, mark = got if isinstance(got, dict) else {}, since(key)
+    return got if mark is None or got.get("reset") == mark else {"maps": [], **{k: got[k] for k in ("seeds", "seeds_since") if k in got}}
+
+
+def record(platform, game, adventure):
+    return _record(f"{platform}/{game}", _rules(platform, game, adventure).get("achievements"))
+
+
 def _rom_name(key):
     rom = sources.famicom_rom() if key == JAPANESE else sources.nes_rom()
     return rom.stem if rom else None
@@ -257,7 +273,7 @@ _still = lambda v: tuple(v) if isinstance(v, list) else v      # noqa: E731
 
 
 def seen(platform, game, alone=False):
-    """{enemies, maps, musics, sounds: [numbers of the game], members: {who joined the party (hub/allies.py): the highest level reached}, skills: [the actions learnt], jobs: [the vocations mastered, 0: someone has one] (DQ IV-VI), chests, doors: [[map, x, y]] opened, story: [the triggers ever
+    """{enemies, maps, musics, sounds: [numbers of the game], members: {who joined the party (hub/allies.py): the highest level reached}, skills: [the actions learnt], jobs: [the vocations mastered, 0: someone has one], had: [those someone has had] (DQ IV-VI), chests, doors: [[map, x, y]] opened, story: [the triggers ever
     made, whichever adventure, deleted or not], world: base64 of the overworld's squares discovered (a bit each) or "",
     achievements: [unlocked]}: what the port noted, and what the saves show. None for a game nothing
     notes. A game on two machines (TWIN): what was seen on either (alone: on this one)."""
@@ -281,7 +297,7 @@ def seen(platform, game, alone=False):
                 "sounds": ints("sounds"), "chests": [], "doors": [], "story": [], "world": "", "achievements": sorted(done), "sound_base": 0,
                 "items": sorted({n for n in facts.get("owned", ()) if isinstance(n, int) and not isinstance(n, bool)}),
                 "drops": sorted({n for n in facts.get("dropped", ()) if isinstance(n, int) and not isinstance(n, bool)}),
-                "members": members, "skills": sorted(number(("spell", "skill"))), "jobs": sorted(number(("job",)) | ({0} if "vocation" in facts.get("events", ()) else set()))}
+                "members": members, "skills": sorted(number(("spell", "skill"))), "jobs": sorted(number(("job",)) | ({0} if "vocation" in facts.get("events", ()) else set())), "had": sorted(number(("had",)))}
     if key not in GAMES:
         return None                                              # (nothing noted of it: all of it open)
     if not alone:
@@ -298,7 +314,8 @@ def seen(platform, game, alone=False):
         given = b""
     if len(given) == len(world):
         world[:] = given
-    logs = [r for mode in BONUS_MODES for r in _logs(_battery(key, mode)).values()]
+    told = since(key) is None                                     # (after a reset: nothing of what the saves show)
+    logs = [r for mode in BONUS_MODES for r in _logs(_battery(key, mode)).values()] if told else []
     flags = [_flags(r[LOG_MODS], r[LOG_PLAYER], r[LOG_STORY]) for r in logs]
     facts = data.get("facts") if isinstance(data.get("facts"), dict) else {}
     items = {_item_of(f) for f in facts.get("owned", ()) if isinstance(f, str)} - {None}
@@ -310,7 +327,7 @@ def seen(platform, game, alone=False):
         if isinstance(noted, dict):                              # (every flag ever set, deleted adventures' too)
             flags.append(_flags(*(noted.get(k) if isinstance(noted.get(k), int) else 0 for k in ("mods", "player", "story"))))
     jp = key == JAPANESE
-    for ident, _, doc in _states(key):
+    for ident, _, doc in _states(key) if told else ():
         if _normal(platform, game, ident):
             continue
         ram = doc["ram"]
@@ -333,7 +350,7 @@ def seen(platform, game, alone=False):
     unlocked = data.get("achievements") if isinstance(data.get("achievements"), dict) else {}
     return {"enemies": sorted(enemies), "maps": sorted(maps), "musics": sorted(musics), "sounds": sorted(sounds),
             "chests": sorted(map(list, chests)), "doors": sorted(map(list, doors)), "story": sorted({t for f in flags for t in _done(f)}), "world": base64.b64encode(bytes(world)).decode() if any(world) else "",
-            "achievements": sorted(unlocked), "items": sorted(items), "members": {"1": max(1, facts.get("level") if isinstance(facts.get("level"), int) else 1)}, "skills": [], "jobs": []}
+            "achievements": sorted(unlocked), "items": sorted(items), "members": {"1": max(1, facts.get("level") if isinstance(facts.get("level"), int) else 1)} if maps else {}, "skills": [], "jobs": [], "had": []}
 
 
 # the items a hero holds (the glossary): their index in ItemCostTbl's order (hub/gallery.py
@@ -436,10 +453,10 @@ def last_adventure(platform, game):
     except OSError:
         files = []
     for f in files:
-        doc = _json(f)
-        record = doc.get("achievements") if isinstance(doc, dict) else None
-        if isinstance(record, dict) and doc.get("mode") != "normal" and isinstance(record.get("facts"), dict) and any(record["facts"].values()):
-            return logs.get(f, f.stem), record
+        doc = _json(f) or {}
+        kept = _record(key, doc.get("achievements"))
+        if doc.get("mode") != "normal" and isinstance(kept.get("facts"), dict) and any(kept["facts"].values()):
+            return logs.get(f, f.stem), kept
     return newest, {}
 
 
@@ -527,10 +544,10 @@ def _from_state(doc, japanese=False):
 def _explored(platform, game, adventure, flags, states, jp):
     """What an adventure explored and opened (the hub's maps show a save's): {maps: [numbers], world:
     base64 of its overworld's squares or "", doors, chests: [[map, x, y]]}: its record (the port's, its rules' file), and what its
-    logs' flags and savestates show (an adventure played before the port kept it)."""
-    record = (_rules(platform, game, adventure).get("achievements") or {})
-    got = record.get("explored") if isinstance(record.get("explored"), dict) else {}
-    opened = record.get("opened") if isinstance(record.get("opened"), dict) else {}
+    logs' flags and savestates show (an adventure played before the port kept it), nothing of these after a reset (`since`)."""
+    kept, told = record(platform, game, adventure), since(f"{platform}/{game}") is None
+    got = kept.get("explored") if isinstance(kept.get("explored"), dict) else {}
+    opened = kept.get("opened") if isinstance(kept.get("opened"), dict) else {}
     maps = {n for n in got.get("maps", ()) if isinstance(n, int)}
     places = lambda k: {tuple(c) for c in opened.get(k, ()) if isinstance(c, list) and len(c) == 3 and all(isinstance(n, int) for n in c)}   # noqa: E731
     doors, chests = places("doors"), places("chests")
@@ -541,11 +558,11 @@ def _explored(platform, game, adventure, flags, states, jp):
         given = b""
     if len(given) == len(world):
         world[:] = given
-    for f in flags:
+    for f in flags if told else ():
         for byte, bit, numbers in ENTERED:
             if f[byte] & bit:
                 maps.update(numbers)
-    for doc in states:
+    for doc in states if told else ():
         ram = doc["ram"]
         if not ram[MAP_NUMBER]:
             continue
@@ -556,17 +573,18 @@ def _explored(platform, game, adventure, flags, states, jp):
         for found, at in ((doors, DOORS_JP if jp else DOORS), (chests, TREASURES_JP if jp else TREASURES)):
             found.update((ram[MAP_NUMBER], where[i], where[i + 1]) for i in range(at, at + 16, 2) if where[i] or where[i + 1])
     return {"maps": sorted(maps), "world": base64.b64encode(bytes(world)).decode() if any(world) else "",
-            "doors": sorted(map(list, doors)), "chests": sorted(map(list, chests))}
+            "doors": sorted(map(list, doors)), "chests": sorted(map(list, chests)), "since": not told}
 
 
 def _story(platform, game, adventure):
     """The triggers an adventure made (its save or a savestate, the most advanced; a savestate deleted
     takes nothing away): its saves' and what its record noted (the port's, every flag it ever set)."""
-    record = _rules(platform, game, adventure["id"]).get("achievements") or {}
-    noted = (record.get("facts") or {}).get("flags") if isinstance(record.get("facts"), dict) else None
+    kept = _rules(platform, game, adventure["id"]).get("achievements") or {}
     made = {t for s in adventure["saves"] if s.get("state") for t in s["state"].get("story", ())}
-    if isinstance(noted, dict):
-        made.update(_done(_flags(*(noted.get(k) if isinstance(noted.get(k), int) else 0 for k in ("mods", "player", "story")))))
+    for facts in (kept.get("facts"), kept.get("held")):      # (held: of before a reset)
+        noted = facts.get("flags") if isinstance(facts, dict) else None
+        if isinstance(noted, dict):
+            made.update(_done(_flags(*(noted.get(k) if isinstance(noted.get(k), int) else 0 for k in ("mods", "player", "story")))))
     return sorted(made)
 
 
@@ -593,7 +611,7 @@ def saves(platform, game, lang="en-us"):
         from . import maps4
         for a, (mode, n, k, f) in zip(out, shown):               # (its maps: where each party is, hub/maps4.py)
             state = a["saves"][0]["state"] = maps4.log(key, str(f), f.stat().st_mtime)
-            a.update(hero=state["hero"] if state else None, explored=maps4.explored(key, _rules(platform, game, a["id"]).get("achievements"), state))
+            a.update(hero=state["hero"] if state else None, explored={**maps4.explored(key, record(platform, game, a["id"]), state if since(key) is None else None), "since": since(key) is not None})
         latest = max(out, key=lambda a: a["saves"][0]["time"]) if out else None
         return {"adventures": out, "latest": [latest["id"], latest["id"]] if latest else None}
     if key not in GAMES:
@@ -603,15 +621,15 @@ def saves(platform, game, lang="en-us"):
     text = JA.hero_text if jp else ADV.hero_text
     name = _rom_name(key)
     out, by = [], {}
-    logs = [(mode, n, record) for mode in BONUS_MODES for n, record in sorted(_logs(_battery(key, mode)).items())]
-    for mode, n, record in logs:
+    logs = [(mode, n, held) for mode in BONUS_MODES for n, held in sorted(_logs(_battery(key, mode)).items())]
+    for mode, n, held in logs:
         known = (_json(SAVES / key / "savestates" / name / ("logs.json" if mode == "enhanced" else f"logs-{mode}.json")) or {}).get("logs", {})
         entry = known.get(str(n + 1)) if isinstance(known, dict) and isinstance(known.get(str(n + 1)), dict) else {}
-        hero = ADV.hero(record)
+        hero = ADV.hero(held)
         ident = entry.get("game") if entry.get("name") == hero and ADV.ID.fullmatch(str(entry.get("game"))) else ("" if mode == "enhanced" else mode + ".") + f"log{n + 1}"
-        f = _flags(record[LOG_MODS], record[LOG_PLAYER], record[LOG_STORY])
+        f = _flags(held[LOG_MODS], held[LOG_PLAYER], held[LOG_STORY])
         king = {"id": "king", "time": entry.get("saved") if isinstance(entry.get("saved"), (int, float)) else None, "picture": None,
-                "state": dict(START, dir="down" if jp else START["dir"], look=_look(record[LOG_EQUIPMENT], record[LOG_PLAYER]), story=_done(f)),
+                "state": dict(START, dir="down" if jp else START["dir"], look=_look(held[LOG_EQUIPMENT], held[LOG_PLAYER]), story=_done(f)),
                 "_flags": f}
         adventure = by.get(ident)
         if adventure:                                              # (a log copied: the same adventure)
@@ -673,23 +691,22 @@ def standing(platform, game, adventure, lang="en-us"):
             name, n = (m["name"] or "").strip(), allies.member(key, m["n"])
             if n in icons:                                   # (who follows without fighting, DQ IV's Rose: no companion)
                 members.setdefault(str(n), []).append({**m, "name": here.get(usual.get(name)) or name or None, "face": allies.face(key, allies.first_face(key) + m["icon"] if "icon" in m else icons[n])})
-        kept = _rules(platform, game, adventure).get("achievements")
-        kept = kept if isinstance(kept, dict) else {}
+        kept = record(platform, game, adventure)
         for m in (m for all_ in members.values() for m in all_):      # (what its seeds gave by then, as its port noted them: core/progress.py _seeds)
             m["seeds"] = [sum(x[3] for x in kept.get("seeds") or () if x[0] <= (got["played"] or 0) + 1 and x[1] == m["n"] and x[2] == i) for i in range(7)]
         return {"gold": got["gold"], "members": members, "bag": got["bag"], "book": got["book"], "seeds_since": kept.get("seeds_since")}
     if key not in GAMES:
         return None
     found = next((a for a in saves(platform, game)["adventures"] if a["id"] == adventure and a["log"]), None)
-    record = found and _logs(_battery(key, found["mode"])).get(found["log"] - 1)
-    if not record:
+    log = found and _logs(_battery(key, found["mode"])).get(found["log"] - 1)
+    if not log:
         return None
     from . import gallery
     rows = gallery.models(platform, game)["allies"][0]["rows"]
-    exp, gold = struct.unpack_from("<2H", record)
-    row, worn = max((x for x in rows if x[1] <= exp), key=lambda x: x[0]), sorted(_items(record[LOG_EQUIPMENT], 0, 0, bytes(4)))
-    bag = {str(n): 1 for n in _items(0, 0, 0, record[LOG_BAG:LOG_BAG + 4])} | {k: v for k, v in (("17", record[LOG_HERBS]), ("18", record[LOG_KEYS])) if v}
-    hero = {"name": found["hero"], "level": row[0], "exp": exp, "now": list(record[LOG_NOW:LOG_NOW + 2]), "stats": None, "worn": worn, "has": worn, "knows": []}
+    exp, gold = struct.unpack_from("<2H", log)
+    row, worn = max((x for x in rows if x[1] <= exp), key=lambda x: x[0]), sorted(_items(log[LOG_EQUIPMENT], 0, 0, bytes(4)))
+    bag = {str(n): 1 for n in _items(0, 0, 0, log[LOG_BAG:LOG_BAG + 4])} | {k: v for k, v in (("17", log[LOG_HERBS]), ("18", log[LOG_KEYS])) if v}
+    hero = {"name": found["hero"], "level": row[0], "exp": exp, "now": list(log[LOG_NOW:LOG_NOW + 2]), "stats": None, "worn": worn, "has": worn, "knows": []}
     return {"gold": gold, "members": {"1": [hero]}, "bag": bag, "book": None}
 
 

@@ -158,7 +158,7 @@ def install_ffmpeg(job):
     work = Path(tempfile.mkdtemp(prefix="dq_hub_dl_"))
     try:
         z = phone._download(job, FFMPEG_URL, work / "ffmpeg.zip", "ffmpeg")
-        job.progress(None, "unpacking")
+        job.progress(None, "@unpack")
         dest = phone.programs_dir() / "ffmpeg"
         dest.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(z) as zf:
@@ -174,7 +174,7 @@ def install_ffmpeg(job):
 def _to_mp4(src, dest):
     ff = find_ffmpeg()
     if not ff:
-        raise RuntimeError("ffmpeg is missing (Settings › Dependencies)")
+        raise RuntimeError(library.said("said.tool", tool="ffmpeg"))
     tmp = dest.with_name(dest.name + ".converting")
     rc, out = phone.run([ff, "-y", "-v", "error", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
@@ -189,7 +189,7 @@ def _to_png(src, dest):
     try:
         from PIL import Image
     except ImportError:
-        raise RuntimeError("a TIFF picture needs Pillow (Settings › Dependencies: the title screen's modules)")
+        raise RuntimeError(library.said("said.tool", tool="Pillow"))
     tmp = dest.with_name(dest.name + ".converting")
     with Image.open(src) as im:
         im.save(tmp, "PNG")
@@ -201,7 +201,7 @@ def settle(src, folder, name, video, move=False):
     the page can show it: checked by its first bytes, made PNG or MP4 when needed. -> its path"""
     ext = sniff(src)
     if video and ext not in VIDEO_IN or not video and ext not in PICTURE_IN:
-        raise ValueError(f"{Path(src).name}: not a {'video' if video else 'picture'} the hub knows")
+        raise ValueError(library.said("said.kind", name=Path(src).name, kinds="MP4, WebM, AVI, MKV, MOV, WMV..." if video else "PNG, JPG, WebP, GIF, BMP, AVIF, TIFF"))
     folder.mkdir(parents=True, exist_ok=True)
     if ext in (".tif", ".tiff"):
         dest = folder / (name + ".png")
@@ -236,7 +236,7 @@ def convert(job):
     """Makes MP4 and PNG copies of the player's videos and pictures the page cannot show (the originals stay)."""
     todo, done = _unshown(), 0
     for i, f in enumerate(todo):
-        job.progress(i / len(todo), f"{i + 1} / {len(todo)} · {f.name}")
+        job.progress(i / len(todo), f.name, [i, len(todo)])
         try:
             settle(f, f.parent, f.stem, video=f.parent.name == "videos")
             done += 1
@@ -264,7 +264,7 @@ def _protect(text):
     buf = ctypes.create_string_buffer(data, len(data))
     src, out = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
     if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
-        raise OSError("Windows could not protect the secret")
+        raise OSError(library.said("said.secret.save"))
     try:
         return {"dpapi": base64.b64encode(ctypes.string_at(out.p, out.n)).decode("ascii")}
     finally:
@@ -283,7 +283,7 @@ def _reveal(stored):
     buf = ctypes.create_string_buffer(data, len(data))
     src, out = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
     if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(src), None, None, None, None, 0, ctypes.byref(out)):
-        raise OSError("Windows could not read the secret (saved by another Windows account?)")
+        raise OSError(library.said("said.secret.read"))
     try:
         return ctypes.string_at(out.p, out.n).decode("utf-8")
     finally:
@@ -593,9 +593,9 @@ def download(job, items, again=False):
             job.log(text, level)
 
         def progress(self, fraction=None, text=""):
-            job.progress((self.i + (fraction or 0)) / len(todo), f"{self.i + 1} / {len(todo)} · {text}")
+            job.progress((self.i + (fraction or 0)) / len(todo), text, [self.i, len(todo)])
     for i, (key, part, name, folder, f, links, scrapers) in enumerate(todo):
-        job.progress(i / len(todo), f"{i + 1} / {len(todo)} · {key} {name}")
+        job.progress(i / len(todo), f"{key} {name}", [i, len(todo)])
         got = None
         for source in [s for s in order if s == "hub" or s in scrapers]:
             try:

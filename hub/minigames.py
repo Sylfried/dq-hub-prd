@@ -208,6 +208,21 @@ def _places(key, stamp):
     return out
 
 
+def dug(key):
+    """[(An item, the T'n'T board of DQ V where it is dug up)]: the twelve rows of sugoroku_data a board has, an item in each."""
+    rows = _rows(key, "sugoroku_data") if key == "mobile/dq5" else []
+    return [(struct.unpack_from("<H", r, 4)[0], name) for name, first in V_BOARDS.items() for r in rows[first:first + 12]]
+
+
+def prizes(key):
+    """[(An item, the map where a minigame of DQ V or VI gives it)]: the tombola's, the slimes' arena's, the style contest's."""
+    f = _files(key)[0]
+    at, maps = _places(key, (str(f), f.stat().st_mtime)), _maps(key)
+    given = {"tombola": [x[2] + 1 for x in TOMBOLA]} if key == "mobile/dq5" else {
+        "slimopolis": [r[12] for r in _rows(key, "arena_param")[1:]], "contest": [r[4] for r in _rows(key, "dresser_rank_list")[1:]]}
+    return [(n, maps[m]) for game, items in given.items() for n in items if n for m in at.get(game, ()) if m in maps]
+
+
 def _machines(key, places):
     """The slot machines of DQ V or VI, by casino: their price, their lines, what they give back, how often they pay."""
     n = int(key[-1])

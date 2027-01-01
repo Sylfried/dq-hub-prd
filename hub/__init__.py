@@ -2,7 +2,7 @@
 hub/__main__.py's window and hub/server.py's.)"""
 import os
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 
 # The loading screens' slime: a game drawn among those whose slimes are made, then one of its slime family, each one
 # possible, one per start of the hub; a game without animations (Dragon Warrior, Dragon Quest) its slimes still. {game: {monster: (the monster
@@ -108,16 +108,8 @@ def on_console_screen(window):
         print("The window on the console's screen:", e)
 
 
-def let_front():
-    """Windows gives the focus only to the program in front, or to one it allows: the hub's window, when the player moves the
-    hub to the browser, lets the browser about to open take it."""
-    if os.name == "nt":
-        import ctypes
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)        # (ASFW_ANY: until the player's next input)
-
-
 def to_front(window):
-    """pywebview's window in front with the focus, whoever has it now (the browser the hub leaves, a port): the program in
+    """pywebview's window in front with the focus, whoever has it now (a port): the program in
     front's input joined for a moment, as Windows asks of a program that was not."""
     if os.name != "nt":
         return
