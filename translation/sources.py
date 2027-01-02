@@ -303,15 +303,16 @@ def read_mobile(n, apk, code="en-us"):
 
 
 def read_ds(n, rom):
-    """{language code: {"bXXXXXXX#N": text}} of the European DS ROM, every language it has."""
+    """{language code: {"bXXXXXXX#N": text}} of the European DS ROM, every language it has, its codes as the mobile's engine has them."""
     P = patch(n)
+    codes = P.get("actors_to_mobile", str)
     files = P["nds_files"](P["load_rom"](str(rom)))
     out = {}
     for code, folder in DS_FOLDERS.items():
         texts = {}
         for name, data in sorted(P["rom_texts"](files, folder).items()):
             for mid, raw, _ in P["mpt_parse"](data)["msgs"]:
-                texts[f"{name[:-4]}#{mid}"] = raw.decode("utf-8", "replace")
+                texts[f"{name[:-4]}#{mid}"] = codes(raw.decode("utf-8", "replace"))
         if texts:
             out[code] = texts
     return out

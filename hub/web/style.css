@@ -650,7 +650,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .strip .card { position: absolute; max-height: calc(100% - 30px - 18px); box-sizing: border-box; overflow: hidden; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
   user-select: text; border-radius: 16px; box-shadow: 0 10px 24px rgba(0, 0, 0, .28); opacity: .5; cursor: pointer; transition: opacity .25s, box-shadow .25s; }
 .strip .card .ctop { flex: none; display: flex; flex-direction: column; gap: 14px; }      /* (its top stays: ID, where it shows, the values of its keys) */
-.strip .card .cbody { flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: 14px; margin-right: -8px; padding-right: 8px;
+.strip .card .cbody { flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: 14px; margin: 0 -8px -2px 0; padding: 0 8px 2px 0;
   will-change: scroll-position; overscroll-behavior-y: contain; }      /* (its own layer: its scroll smooth) */      /* (the rest scrolls, upward only: the strip takes the sideways one) */
 .strip .card:not(.sel) .cbody { overflow: hidden; }      /* (only the card in the middle scrolls) */
 .strip .card:hover { opacity: .75; }
@@ -698,9 +698,13 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .chead .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag.todo { border-color: #F2B33D; color: var(--text); }
 /* the values a text's keys show in its windows */
-.vals { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--surface2); contain: inline-size; }      /* (as wide as the windows, never wider) */
-.vals .val { display: flex; gap: 8px; align-items: center; }
-.vals .vbtn { display: inline-flex; gap: 6px; align-items: center; min-height: 34px; max-width: 320px; padding: 4px 10px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(14px * var(--k, 1)) var(--font); cursor: pointer; }
+.vals { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; padding: 8px 12px 10px; border-radius: 10px; background: var(--surface2); contain: inline-size; }      /* (as wide as the windows, never wider) */
+.vals { max-height: 34vh; overflow: hidden auto; overscroll-behavior: contain; } @media (max-height: 860px) { .vals { max-height: 24vh; } }      /* (the windows keep most of the card) */
+.vals > .lbl, .vals .val { grid-column: 1 / -1; } .vals .val { display: grid; grid-template-columns: subgrid; } .vals .val > .k { align-self: start; min-height: 28px; }
+.vals .vset { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.vals .seg { padding: 2px; background: var(--bg); } .vals .seg button { min-height: 24px; padding: 0 9px; } .vals .seg button:is([aria-checked=true], [aria-pressed=true]) { background: var(--surface2); }
+.vals .seg span { display: inline-block; } .vals .seg span::first-letter { text-transform: uppercase; }      /* (the words of the codes) */
+.vals .vbtn { display: inline-flex; gap: 6px; align-items: center; min-height: 28px; max-width: 320px; padding: 2px 10px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(14px * var(--k, 1)) var(--font); cursor: pointer; }
 .vals .vbtn > span:not(.caret) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vals .vbtn .arrow, .vals .vbtn .caret { color: var(--dim); }
 .vals .vbtn .fr, .vmenu .vrow .fr { color: #2FBF7A; }
@@ -709,7 +713,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .vmenu .vgroup { padding: 8px 12px 4px; font-size: calc(11px * var(--k, 1)); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .vmenu .vrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 12px; width: 100%; }
 .vmenu .vforms { display: grid; grid-template-columns: 1fr 1fr; }
-.vals select, .vals input { min-height: 34px; max-width: 260px; box-sizing: border-box; padding: 4px 8px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(14px * var(--k, 1)) var(--font); }
+.vals input { min-height: 28px; max-width: 260px; box-sizing: border-box; padding: 2px 8px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(14px * var(--k, 1)) var(--font); }
 .vals input[type=number] { width: 90px; }
 /* its windows: DQ IV-VI two by two (DS and mobile side by side, English above), Dragon Warrior side by side */
 .cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }

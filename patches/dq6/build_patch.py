@@ -34,6 +34,11 @@ CYR = str.maketrans({  # "stylised" text (Russian letters) of the DS -> Latin le
     "з": "e", "З": "E", "н": "h", "ц": "u", "Ц": "U", "ш": "w", "м": "m", "Г": "G", "г": "g", "Я": "R",
 })
 
+def actors_to_mobile(t):
+    """A battle's line said otherwise by some companions: the DS asks who acts by his number (%O0970% to 0976, 0980 to 0987, named in its own tests, b0999000), the mobile by the place of his name
+    (%N2000% to 2140: libdq6core.so, macro_getMacroStat, which answers nothing to the others)."""
+    return re.sub(r"%O09(7[0-6]|8[0-7])%X", lambda m: "%%N2%02d0%%X" % (int(m[1]) - (70 if m[1] < "80" else 73)), t)
+
 # ------------------------------------------------------------------ MPT0 format (same on DS / mobile)
 def mpt_parse(b):
     assert b[:4] == b"MPT0", "not an MPT0 file"
@@ -87,7 +92,7 @@ def fix_hyphen_breaks(t, keep):
     return re.sub(r"(\w-)[ \t]*\r?\n[ \t]*(?=\w)", r"\1", t)
 
 def fr_to_mobile(t, keep_nl=False):
-    t = t.translate(CYR)
+    t = actors_to_mobile(t.translate(CYR))
     # DS glyphs missing from the mobile font: inner quotes, signature dash, « ; », « Niv. », « G »
     t = t.replace("ⓥⓗ", "ⓥ").replace("ⓘⓦ", "ⓦ").replace("ⓗ", "ⓥ").replace("ⓘ", "ⓦ")
     t = t.replace("ⓚⓛ", "—").replace("ⓛ", "")

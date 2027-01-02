@@ -123,6 +123,7 @@ def split_form(text, like=""):
 _VAR = re.compile(r"%([A-Z]\d*)%X|%Y|%Z")
 _NAMES = re.compile(r"(%0)?(%a\d{5,6})")
 _ASKED = re.compile(r"%a\d\d(\d{3,4})|%([A-Z])(\d{3,4})%X")
+_LEADER = re.compile(r"%(?:a\d\d|[A-Z])(0?1[12]0)(?!\d)")
 _TOKEN = re.compile(r"\{([^{}\n]+)\}")
 _LEAD = re.compile(r"^(?:\s*(?:%3|%0(?!%a)))+")
 _TAIL = re.compile(r"%4\s*$")
@@ -132,9 +133,10 @@ CONDITIONS = {"A": "masculine", "B": "feminine", "C": "neuter", "M": "plural", "
               "H": "= 1", "I": "≤ 1"}
 PARTY = {("R", "0000"): "feminine", ("L", "0000"): "sisters"}      # (the whole party, no value of its own: women alone; DQ IV's two sisters both there)
 LEADS = "096"                                                      # (O, these three digits, then who leads it: 0 the hero; DQ IV's others: Project.spoken)
-# The values by their place (the others: a number when a variant counts them, else a name); what the editor's keyboard lets a variant go by, for each.
+# The values by their place (the others: a number when a variant counts them, else a name): who leads is 0120, a guest of the party too, or 0110, its own members alone; what a variant can go by for
+# each (Values.asks).
 KINDS = {"0090": "hero", "0110": "leader", "0120": "leader", "0860": "group"}
-GOES_BY = {"hero": "ABGK", "leader": "ABGK", "group": "HI", "number": "HI", "name": "ABCMEGKDN"}
+GOES_BY = {"hero": "ABGK", "leader": "ABCGK", "group": "HI", "number": "HI", "name": "ABCMEGKDN"}
 CUT = "‧"
 _LABEL_BREAK = r"[ \t]*\r?\n?[ \t]*;|\r?\n"
 NUMBERS = {"0430", "0770", "0810", "0820", "0821", "0822", "0823", "0824", "0825", "0826", "0827", "0828", "0829",
@@ -228,8 +230,17 @@ class Values:
             return "{%s} %s" % (words["leader"], who) if who else cond
         return f"{self.token(place, words)} {words.get(word, word)}" if word and place in self.at else cond
 
+    def asks(self, place):
+        """The codes of what a variant can go by at a place: what the engine answers there (macro_getMacroStat and TextHook::getMacroStat: in DQ V and VI the hero is a man, never asked, and there are no
+        sisters; the party's names, 0220, are one or several; who acts, 0010, may be his own target, 0180), then what the texts ask of it beside."""
+        kind, full, n = self.at[place][0], place.zfill(4), len(place)
+        never = ("AB" if kind == "hero" and n == 4 else "") + ("" if full == "0220" else "D") + ("" if full == "0180" and "0010"[-n:] in self.at else "N")
+        party = {"group": [x + p[-n:] for (x, p), word in PARTY.items() if n == 3 or word != "sisters"], "leader": ["O" + (LEADS + str(i))[-n:] for i in range(10 if n == 3 else 1)]}.get(kind, [])
+        of = lambda c: kind == "leader" if c[0] == "O" else kind == "group" if (c[0], c[1:].zfill(4)) in PARTY else c[1:] == place       # noqa: E731
+        return list(dict.fromkeys([*(x + place for x in GOES_BY[kind] if x not in never), *party, *filter(of, self.conds)]))
+
     def goes_by(self, words=None):
-        """{what a variant can go by: its code}: what each value can answer, the party, then the texts' own."""
+        """{what a variant typed can go by: its code}: what each value can answer in one game or another, the party, then the texts' own."""
         digits = len(next(iter(self.at), "0000"))
         party = [x + p[-digits:] for x, p in PARTY] + ["O" + (LEADS + str(i))[-digits:] for i in range(10)]
         return {self.said(c, words): c for c in (*(x + p for p, (kind, _, _) in self.at.items() for x in GOES_BY[kind]), *party, *self.conds)}
@@ -593,21 +604,17 @@ class Project:
         if self.method != "official-alignment" or "#" not in key:
             return []
         words, of = self.spoken(), Values(self.source[key], self.given_values(key))
-        sides, values = {}, []
-        for said, c in of.goes_by(words).items():
-            place, letter = c[1:].zfill(4), c[0]
-            party = PARTY.get((letter, place))
-            if said == c or party == "sisters" and self.n != 4:               # (no word for it; the sisters, in DQ IV alone)
-                continue
-            tip = "leads" if letter == "O" else "women" if party == "feminine" else party or CONDITIONS[letter]
-            at = "leader" if letter == "O" else "group" if party else c[1:]
-            sides.setdefault(at, []).append({"put": "⟨%s%s‸|⟩" % (said, words["colon"]), "say": said, "tip": "cond." + self.COND_TEXTS.get(tip[:1], tip)})
-        order = ("hero", "leader", "group", "name", "number")
+        def side(c, said):
+            party = PARTY.get((c[0], c[1:].zfill(4)))
+            tip = "leads" if c[0] == "O" else "women" if party == "feminine" else party or CONDITIONS[c[0]]
+            return {"put": "⟨%s%s‸|⟩" % (said, words["colon"]), "say": said, "tip": "cond." + self.COND_TEXTS.get(tip[:1], tip)}
+        order, values = ("hero", "leader", "group", "name", "number"), []
         spelled = self.language[:2] not in ("ja", "ko", "zh")            # (no article, no plural, no capital in the others)
         for place, (kind, _, _) in sorted(of.at.items(), key=lambda x: order.index(x[1][0])):
             names = [of.token(place, words, f) for f in (FORMS if spelled and kind == "name" else ("00",))]
             forms = [{"put": x} for n in names for x in (n, capital(n))] if spelled and kind not in ("group", "number") else []
-            values.append({"put": names[0], "tip": "guide.dq456." + kind, "on": True, "more": forms + sides.pop(place, []) + sides.pop(kind, [])})
+            sides = [side(c, said) for c in of.asks(place) if (said := of.said(c, words)) != c]      # (one without a word of its own: not offered)
+            values.append({"put": names[0], "tip": "guide.dq456." + kind, "on": True, "more": forms + sides})
         layout = [{"put": self.MARKS[m], "mark": "chip." + ("break" if m == "newline" else m), "tip": "guide.dq456." + m, "on": m in marks} for m in self.MARKS]
         return ([["values", values]] if values else []) + [["layout", layout]]
 
@@ -905,12 +912,13 @@ class Project:
 
     def given_values(self, key):
         """The codes of what the game fills in a text of DQ IV-VI beside what its English says: the values of its DS versions (one the English leaves out is there all the same) and,
-        in a message, those it always knows: the hero, who leads the party, how many they are."""
+        in a message, those it always knows: the hero, who leads the party (at the place this language's text asks), how many they are."""
         if "#" not in key:                                      # (a port's own text: its own places)
             return ""
         has = {kind for kind, _, _ in Values(self.source[key]).at.values()}
         ref, digits = self._ref(key) or key, 3 if self.n == 4 else 4
-        known = ["%a00" + p[-digits:] for p in ("0090", "0120", "0860") if KINDS[p] not in has] if key.startswith("b0") else []
+        lead = _LEADER.search(self.result(key)[1]) or _LEADER.search(self.official.get(ref) or "")
+        known = ["%a00" + p for p in ("0090"[-digits:], lead[1] if lead else "0120"[-digits:], "0860"[-digits:]) if KINDS[p.zfill(4)] not in has] if key.startswith("b0") else []
         found = [m for T in self.cache["official"]["texts"].values() for m in _ASKED.finditer(T.get(ref) or "")]
         return "".join(known + [m[0] for m in found if (m[1] or m[3]).zfill(4) not in KINDS])
 
@@ -1031,6 +1039,7 @@ class Project:
         found = self.found(key, text, origin, measure)
         who = re.match(r"@a([^@]*)@b", text) or re.match(r"@a([^@]*)@b", self.source[key])
         self._levels[key] = {lv for lv, _, _ in found} | ({"note"} if e.get("note") else set())     # (the checks filter)
+        fills = Values(self.source[key], self.given_values(key), text, self.official_text(ref, key) if ref else "", *([] if key in self.state else [self.official_en[key]])) if self.method == "official-alignment" else None
         return {"key": key, "file": key.split("#")[0] if "#" in key else key.split(".")[0],
                 "english": self.english.get(key, ""), "translation": self.state.get(key, ""), "alike_en": self.alike_en.get(key), "alike": self.alike(key), "source": self.source[key], "origin": origin, "text": text, "given": self.given(key, text),
                 "official_key": ref, "official_en": ds_shown(self.official_en.get(ref, "")) if ref else "",
@@ -1040,8 +1049,8 @@ class Project:
                 "checks": found_json(found),
                 "measure": measure, "zone": self.zone(key), "length": len(text) if self.method == "from-scratch" else None, "info": self.info.get(key, {}),
                 "context": self.context(key), "where": self.where(key),
-                "names": {c: t for t, c in Values(self.source[key], self.given_values(key), text, self.official_text(ref, key) if ref else "", *([] if key in self.state else [self.official_en[key]])).tokens().items()}      # (in English: the page says each in the language of its text)
-                if self.method == "official-alignment" else {}}
+                "names": {c: t for t, c in fills.tokens().items()} if fills else {},      # (in English: the page says each in the language of its text)
+                "goes_by": {p: "".join(dict.fromkeys(c[0] for c in fills.asks(p))) for p in fills.at} if fills else {}}      # (the letters of the variants that can go by each)
 
     # --- the screen's questions ---
     def files(self):
@@ -1145,7 +1154,7 @@ class Project:
         return {"game": self.game, "language": self.language, "title": self.title, "method": self.method,
                 "language_name": language_name(self.language), "total": len(self.keys), "measured": bool(self.adv),
                 "english": list(ENGLISH) if self.english else [], "translation": list(self.STATES), "original": self.original, "official": bool(self.official), "files": self.files(),
-                "percent": self.percent(), "engine": bool(self.engine), "checks": self.check_counts(complete=False), "words": {"en": sources.words("en-us"), "own": self.words},
+                "percent": self.percent(), "engine": bool(self.engine), "checks": self.check_counts(complete=False), "words": {"en": self.spoken(True), "own": self.spoken()},
                 "table": [{"english": e, "translation": t, "count": n} for (e, t), n in sorted(table.items())]}
 
     def _file(self, key):

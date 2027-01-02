@@ -312,7 +312,7 @@ function fontsReady() {                     // the game's fonts loaded (a missin
 // What the game shows of a text, in the window of the place where it shows (style.css .win; its size: the row's zone, in
 // the game's units): no code nor mark (a name as its word, the first of variants, a label's line breaks), each bubble
 // a window, the speaker on top.
-const DW_SHOWN = { wait: "▼", pause: "", s: "s", blank: "\u00a0", indent: "", empty: "", copy: "", end_sub: "", nop: "" };
+const DW_SHOWN = { wait: "▼", pause: "", blank: "\u00a0", indent: "", empty: "", copy: "", end_sub: "", nop: "" };
 const KEY_WORDS = [], KEY_CHAR = new Map(), KEY_RE = /[\u{F0000}-\u{FFFFD}]/gu;   // a key the game fills (a name, an item, a number): one character of its own while the text is compared,
 const keyMark = (w) => {                                                       // shown as its word on a lighter ground (style.css .dkey)
   if (!KEY_CHAR.has(w)) { KEY_CHAR.set(w, String.fromCodePoint(0xF0000 + KEY_WORDS.length)); KEY_WORDS.push(w); }
@@ -327,8 +327,8 @@ function gameText(raw, r, lang, ds) {        // lang: the language of its window
   let s = raw || "", who = "";
   if (S.summary.method !== "official-alignment") {
     const val = (w) => { const k = DW_KINDS[w]; return k ? valueOf({ id: k, kind: k }, lang, 0, w.startsWith("a_")) : null; };
-    const one = (S.vals || {}).number != null && S.vals.number !== "" && +S.vals.number === 1;
-    s = s.replace(/\{([a-z_]+)\}/g, (m, w) => w === "s" ? (one ? "" : "s") : DW_SHOWN[w] != null ? DW_SHOWN[w] : val(w) != null ? keyMark(val(w)) : /^[0-9a-f]{2}$/.test(w) ? "" : keyMark(codeWord(w, lang)));
+    const many = stateOf({ id: "number", kind: "number" }, "number") === 1 ? "" : "s", point = { s: many, points: " Point" + many, amount_points: `${keyMark(val("amount") ?? codeWord("amount", lang))} Point${many}` };
+    s = s.replace(/\{([a-z_]+)\}/g, (m, w) => point[w] != null ? point[w] : DW_SHOWN[w] != null ? DW_SHOWN[w] : val(w) != null ? keyMark(val(w)) : /^[0-9a-f]{2}$/.test(w) ? "" : keyMark(codeWord(w, lang)));
     return { who: "", pages: [glued(s)] };
   }
   if (r.file === "port") s = glued(s, " \u2060");       // (its own space, narrower than the font's no-break one)
@@ -344,7 +344,7 @@ function gameText(raw, r, lang, ds) {        // lang: the language of its window
     return keyMark(big && w ? w[0].toUpperCase() + w.slice(1) : w);
   };
   s = s.replace(/^(?:\s*(?:%3|%0(?!%a)))+/, "").replace(/%4\s*$/, "").replace(/%4(\s*㈡\s*)%3/g, "$1")
-    .replace(/[\s\S]*/, (x) => pickVariants(x, r, lang))                // (the side of each variant the values make, else the first)
+    .replace(/[\s\S]*/, (x) => pickVariants(x, r, lang))                // (the side of each variant that its value shows)
     .replace(/(%0)?(%a\d+)/g, (m, big, c) => word(c, big)).replace(/%0/g, "").replace(/㈢ ?/g, "").replace(TAGS, "");
   if (ds && r.file.startsWith("b0")) s = dsFlow(s);
   if (foreign(lang)) s = s.replace(/\t/g, "\u2003");            // (a tab of the game: 15 units, translation/gamefont.py)
@@ -391,21 +391,28 @@ function nameGuess(code, src) {             // what a name of DQ IV-VI likely is
 // A name code of DQ IV-VI: %a + its form (2 digits: 0 the name, 1 its plural, 2 with the definite article, 3 the plural
 // with it, 4 with the indefinite article, 5 the plural with it) + its place (the game's slot; the variants name it too).
 const codeOf = (c) => { const d = c.slice(2); return { form: +d.slice(0, 2), slot: d.slice(2) }; };
-function rowVars(r) {                       // [{id, kind, label, guess, slot}]: one per place a value goes (its codes together)
+const VALUE_WORDS = ["hero", "leader", "group", "name", "number"];      // (in the order of the editor's keyboard)
+// The texts of a card (the DS's English aside), the translation as it is typed.
+const textsOf = (r) => [r.source, (S.detail && S.detail.key === r.key ? S.detail.live : null) ?? r.text, r.official].join("\n");
+function rowVars(r) {                       // [{id, kind, word, label, guess, slots, goes, shown}]: a value of its texts, with its places (who leads has two), the letters of the variants that can go by it, whether a text says it
   if (S.summary.method === "official-alignment") {
-    const by = new Map();
+    const by = new Map(), texts = textsOf(r);
     Object.entries(r.names || {}).forEach(([code, token]) => {
       const { slot } = codeOf(code), [w, n] = token.slice(1, -1).split(" "), word = /name/.test(w) ? "name" : w;      // (its plain name, whatever the form)
-      const kind = { hero: "hero", number: "number", group: "number" }[word] || "name", own = (r.source + (r.text || "") + (r.official || "")).includes(slot);
-      if (own && !by.has(slot)) by.set(slot, { id: kind === "hero" ? "hero" : "slot:" + slot, kind, label: `{${codeWord(word + (n ? " " + n : ""), "fr")}}`, guess: word === "leader" ? "character" : kind === "name" ? nameGuess(code, r.source) : null, slot });
+      const party = VALUE_WORDS.indexOf(word) < 3, id = party ? word : "slot:" + slot, kind = { hero: "hero", number: "number", group: "number" }[word] || "name";
+      if (!party && !texts.includes(slot)) return;
+      if (!by.has(id)) by.set(id, { id, kind, word, label: `{${codeWord(word + (n && !party ? " " + n : ""), "fr")}}`, guess: word === "leader" ? "character" : kind === "name" ? nameGuess(code, r.source) : null, slots: [], goes: "", shown: false });
+      const v = by.get(id);
+      if (v.slots.includes(slot)) return;
+      v.slots.push(slot); v.goes += r.goes_by[slot] || ""; v.shown = v.shown || new RegExp("%a\\d\\d" + slot).test(texts);
     });
-    return [...by.values()];
+    return [...by.values()].sort((a, b) => VALUE_WORDS.indexOf(a.word) - VALUE_WORDS.indexOf(b.word));
   }
   if (!isNes()) return [];
   const seen = new Set(), out = [];
-  for (const [, w] of ((r.source || "") + (r.text || "")).matchAll(/\{([a-z_]+)\}/g)) {
+  for (const [, w] of textsOf(r).matchAll(/\{([a-z_]+)\}/g)) {
     const kind = DW_KINDS[w];
-    if (kind && !seen.has(kind)) { seen.add(kind); out.push({ id: kind, kind, label: `{${codeWord(kind === "number" ? "amount" : kind, "fr")}}`, guess: kind }); }
+    if (kind && !seen.has(kind)) { seen.add(kind); out.push({ id: kind, kind, word: kind, label: `{${codeWord(kind === "number" ? "amount" : kind, "fr")}}`, guess: kind, slots: kind === "number" ? [""] : [], goes: kind === "number" && !isKana() ? "H" : "", shown: true }); }
   }
   return out;
 }
@@ -426,42 +433,67 @@ function valueOf(v, lang, form, article) {  // the value chosen for a key in its
   const n = nameAt(e, lang, form || 0);
   return article && e.art ? joinArt(e.art[lang === "en" ? 0 : 1], n) : n;      // (Dragon Warrior's {a_enemy})
 }
-const varOf = (r, code) => { const { slot } = codeOf(code); return rowVars(r).find((v) => v.slot === slot); };
-// Which side of a variant %L<slot>%X…%Y…%Z the game shows, from the value at its slot (the first when it has none):
-// A, B, C (Q) the gender of the name (masculine, feminine, neuter); H one (English), I one or none (French), D one; M a
-// noun said in the plural; G a name the French elides (d', l'); E a name without an article; the others (the story) the first.
-function variantFirst(letter, slot, r, lang) {
-  const v = rowVars(r).find((x) => x.slot === slot), x = v ? (S.vals || {})[v.id] : null, known = x != null && x !== "";
-  const e = known && v.kind === "name" ? entryOf(x) : null, f = e && typeof e.en !== "string" ? (lang === "en" ? e.en : e.fr) || {} : null;
-  const gender = v && v.kind === "hero" ? (S.vals.hero_gender || "M") : f && f["0"] ? f["0"] : null;
-  const num = v && v.kind === "number" && known ? +x : null;
-  switch (letter) {
-    case "A": case "Q": return gender ? gender === "M" : true;
-    case "B": return gender ? gender === "F" : false;
-    case "C": return gender ? gender === "N" : false;
-    case "H": case "D": return num != null ? num === 1 : true;
-    case "I": return num != null ? num <= 1 : true;
-    case "M": return f ? f["8"] === "Y" : true;
-    case "K": case "J": return e ? /s$/i.test(nameOf(e, lang)) : true;
-    case "G": case "F": return f ? f["9"] === "Y" : v && v.kind === "hero" && known ? /^[aeiouyàâäéèêëîïôöûüœæ]/i.test(String(x)) : true;
-    case "E": return f ? !f["2"] : true;
-    default: return true;
+const varOf = (r, code) => { const { slot } = codeOf(code); return rowVars(r).find((v) => v.slots.includes(slot)); };
+// What a variant %L<place>%X…%Y…%Z goes by, by its letter (the engine's: translation/workshop.py CONDITIONS): the gender and the number, one of several, then what is true or not. O: who leads; S and
+// the letters without a word: their code.
+const FACETS = { gender: "ABCQ", number: "HIMD", vowel: "GF", ends_s: "KJ", bare: "E", self: "N", feminine: "R", sisters: "L" };
+const facetOf = (c) => Object.keys(FACETS).find((k) => FACETS[k].includes(c[0])) || (c[0] === "O" ? "leads" : c);
+// The value a variant goes by: that of its place; the party for who is in it (and for whether who leads is alone), who leads it for its name.
+const goesBy = (v, c) => (c[0] === "O" ? v.word === "leader" : "RL".includes(c[0]) || /^D0?1[12]0$/.test(c) ? v.word === "group" : v.slots.includes(c.slice(1)));
+// What a value is: as its buttons say, else as the name or the number chosen for it is, else a man, one, a name with its article that begins with no vowel; the hero leads.
+function stateOf(v, what, lang = "fr") {
+  const vals = S.vals || {}, own = vals[v.id + "/" + what], x = vals[v.id];
+  if (own != null) return own;
+  const e = v.kind === "name" ? entryOf(x) : null, f = e && ((lang === "en" ? e.en : e.fr) || {}), said = e ? nameOf(e, lang) : v.kind === "hero" ? x || "" : "";
+  switch (what) {
+    case "gender": return (f && f["0"]) || "M";
+    case "number": return v.kind !== "number" ? (f && f["8"] === "Y" ? 2 : 1) : x == null || x === "" ? (isNes() ? 2 : 1) : +x;
+    case "vowel": return f ? f["9"] === "Y" : /^[aeiou]/i.test(said);
+    case "ends_s": return /s$/i.test(said);
+    case "bare": return !!f && !f["2"];
+    case "leads": return "960";
+    default: return !FACETS[what];
   }
 }
-const VARIANT = /%([A-Z])(\d*)%X((?:(?!%[A-Z]\d*%X)[\s\S])*?)(?:%Y((?:(?!%[A-Z]\d*%X)[\s\S])*?))?%Z/g;
-function pickVariants(s, r, lang) { let was; do { was = s; s = s.replace(VARIANT, (m, L, slot, x, y) => (variantFirst(L, slot, r, lang) ? x : y || "")); } while (s !== was); return s; }
+function variantFirst(c, r, lang) {         // whether the game shows its first side
+  const now = stateOf(rowVars(r).find((v) => goesBy(v, c)) || {}, facetOf(c), lang), gender = { A: "M", Q: "M", B: "F", C: "N" }[c[0]];
+  if (gender) return now === gender;
+  if (FACETS.number.includes(c[0])) return c[0] === "M" ? now !== 1 : c[0] === "I" ? now <= 1 : now === 1;
+  return c[0] === "O" ? now === c.slice(-3) : now;
+}
+const VARIANT = /%([A-Z]\d*)%X((?:(?!%[A-Z]\d*%X)[\s\S])*?)(?:%Y((?:(?!%[A-Z]\d*%X)[\s\S])*?))?%Z/g;
+function pickVariants(s, r, lang) { let was; do { was = s; s = s.replace(VARIANT, (m, c, x, y) => (variantFirst(c, r, lang) ? x : y || "")); } while (s !== was); return s; }
+// The values of the card in the middle, a line each: what its texts say of it to choose (a name, a number), then a button for each side of a variant the game can show there, greyed when none of the
+// card's texts has one.
 function valsHtml(r) {
-  const vs = rowVars(r);
+  const vs = rowVars(r), texts = (r.official_en || "") + textsOf(r);
   if (!vs.length) return "";
-  const dq = S.summary.method === "official-alignment";
-  return `<div class="vals"><span class="lbl">${esc(t("vals"))}</span>${vs.map((v, i) => {
-    const cur = (S.vals || {})[v.id] ?? "", e = v.kind === "name" || ["item", "enemy", "spell"].includes(v.kind) ? entryOf(cur) : null;
-    const ctl = v.kind === "hero" ? `<input type="text" data-val="${i}" maxlength="12" value="${esc(cur)}" placeholder="${esc(codeWord("hero", "fr"))}">` +
-        (dq ? `<select data-gender aria-label="${esc(t("val.gender"))}"><option value="M"${S.vals.hero_gender !== "F" ? " selected" : ""}>${esc(t("val.male"))}</option><option value="F"${S.vals.hero_gender === "F" ? " selected" : ""}>${esc(t("val.female"))}</option></select>` : "")
-      : v.kind === "number" ? `<input type="number" data-val="${i}" min="0" value="${esc(cur)}" placeholder="0">`
+  const asked = isNes() ? (/\{(s|points|amount_points)\}/.test(texts) ? ["H"] : []) : [...new Set([...texts.matchAll(/%([A-Z]\d+)%X/g)].map((m) => m[1]))];
+  return `<span class="lbl">${esc(t("vals"))}</span>` + vs.map((v, i) => {
+    const cur = (S.vals || {})[v.id] ?? "", e = v.kind === "hero" || v.kind === "number" ? null : entryOf(cur);
+    const ctl = !v.shown ? "" : v.kind === "hero" ? `<input type="text" data-val="${i}" maxlength="12" value="${esc(cur)}" placeholder="${esc(codeWord("hero", "fr"))}" aria-label="${esc(v.label)}">`
+      : v.kind === "number" ? `<input type="number" data-val="${i}" min="0" value="${esc(cur)}" placeholder="0" aria-label="${esc(v.label)}">`
       : `<button type="button" class="vbtn" data-pick="${i}">${e ? `<span>${esc(nameOf(e, "en"))}</span><span class="arrow">→</span><span class="fr">${esc(nameOf(e, "fr"))}</span>` : `<span class="muted">${esc(t("val.none"))}</span>`}<span class="caret">▾</span></button>`;
-    return `<div class="val"><span class="k">${esc(v.label)}</span>${ctl}</div>`;
-  }).join("")}</div>`;
+    return `<div class="val" role="group" aria-label="${esc(v.label)}"><span class="k">${esc(v.label)}</span><div class="vset">${ctl}${sidesHtml(v, i, asked.filter((c) => goesBy(v, c)))}</div></div>`;
+  }).join("");
+}
+function sidesHtml(v, i, asked) {           // asked: what the variants of the card's texts go by for this value
+  const takes = v.goes + asked.map((c) => c[0]).join(""), has = (letters) => asked.some((c) => letters.includes(c[0])), now = (what) => stateOf(v, what);
+  const side = (what, to, text, on, can, tip, one) => `<button type="button" ${one ? 'role="radio" aria-checked' : "aria-pressed"}="${can && on}" data-side="${i}/${what}/${to}"${can ? "" : " disabled"} title="${esc(!can ? t("val.off") : tip ? t("cond." + tip) : "")}"><span>${esc(text)}</span></button>`;
+  const of = (label, sides) => `<div class="seg" role="radiogroup" aria-label="${esc(label)}">${sides.join("")}</div>`, single = (...a) => `<div class="seg">${side(...a)}</div>`;
+  let h = "";
+  if (/[ABCQ]/.test(takes)) h += of(t("val.gender"), [["M", "masculine", "ABCQ"], ["F", "feminine", "ABQ"], ...(takes.includes("C") ? [["N", "neuter", "C"]] : [])].map(([to, w, by]) => side("gender", to, t("chip." + w), now("gender") === to, has(by), w, true)));
+  if (/[HIMD]/.test(takes)) h += of(t("chip.number"), [[1, t("val.one"), v.kind === "number" && "one"], [2, t("chip.plural"), v.kind === "name" && "plural"]].map(([to, text, tip]) => side("number", to, text, (now("number") === 1) === (to === 1), has("HIMD"), tip, true)));
+  for (const w of Object.keys(FACETS).slice(2)) if ([...FACETS[w]].some((L) => takes.includes(L))) h += single(w, "", t("chip." + w), now(w), has(FACETS[w]), w === "feminine" ? "women" : w);
+  if (takes.includes("O")) for (const n of [...new Set(["960", ...asked.filter((c) => c[0] === "O").map((c) => c.slice(-3))])])      // (the hero, then those the texts name)
+    h += single("leads", n, n === "960" ? t("chip.hero") : (n < 970 && S.summary.words.own["O" + n[2]]) || "O0" + n, now("leads") === n, asked.some((c) => c.endsWith(n)), n < 970 && "leads");
+  return h + asked.filter((c) => facetOf(c) === c).map((c) => single(c, "", c, now(c), true)).join("");
+}
+function pressSide(r, i, what, to) {        // a button pressed: every window shows that side
+  const v = rowVars(r)[i], now = stateOf(v, what);
+  if (what === "number" && v.kind === "number") { if ((now === 1) !== (to === "1")) S.vals[v.id] = to; }
+  else S.vals[v.id + "/" + what] = what === "gender" ? to : what === "number" ? +to : what === "leads" ? (now === to ? "" : to) : !now;
+  refreshCells();
 }
 function underAnchor(menu, anchor) {        // (a list under what opens it, over it when there is more room there)
   const a = anchor.getBoundingClientRect(), below = window.innerHeight - a.bottom, under = below > 320 || below > a.top;
@@ -690,7 +722,8 @@ function cardInner(r, sel) {
   const head = `<div class="chead"><div class="cid"><span class="k">${esc(r.key)}${bad ? `<span class="dot ${bad}" title="${esc(r.checks.map(checkText).join(" · "))}"></span>` : ""}</span>${ctxHtml(r)}</div>
     <div class="tags"><button type="button" class="mark" aria-pressed="${marked(r.key)}" title="${esc(t(marked(r.key) ? "mark.unset" : "mark.set"))}" aria-label="${esc(t(marked(r.key) ? "mark.unset" : "mark.set"))}">${RIBBON}</button>${isAligned() && r.english ? `<span class="tag e-${r.english.replace(" ", "-")}">${esc(t("eng." + r.english))}</span>` : ""}${gone(r) ? "" : `<span class="tag${r.translation === "to do" ? " todo" : ""}">${esc(t("tr." + r.translation))}</span>`}</div></div>`;
   const live = sel && S.detail && S.detail.key === r.key ? S.detail.live : null;
-  return `<div class="ctop">${head}${sel ? valsHtml(r) : ""}</div><div class="cbody"><div class="cellsbox"${sel ? ' id="cells"' : ""}>${cardCells(r, live)}</div></div>`;
+  const vals = sel ? valsHtml(r) : "";
+  return `<div class="ctop">${head}${vals && `<div class="vals">${vals}</div>`}</div><div class="cbody"><div class="cellsbox"${sel ? ' id="cells"' : ""}>${cardCells(r, live)}</div></div>`;
 }
 function bindCard(el, r, sel) {             // a card's arrow (where it shows) and bookmark; the middle one's values (the windows of every card again)
   el.querySelectorAll(".ctog").forEach((b) => (b.onclick = (ev) => {
@@ -702,11 +735,27 @@ function bindCard(el, r, sel) {             // a card's arrow (where it shows) a
   const mk = el.querySelector("button.mark");
   if (mk) mk.onclick = (ev) => { ev.stopPropagation(); toggleMark(r.key); };
   if (!sel) return;
-  const keep = (id, value) => { S.vals[id] = value; refreshCells(); };
-  el.querySelectorAll("[data-val]").forEach((x) => { const v = rowVars(r)[+x.dataset.val]; x.oninput = x.onchange = () => keep(v.id, x.value); });
-  el.querySelectorAll("[data-gender]").forEach((x) => (x.onchange = () => keep("hero_gender", x.value)));
-  el.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => pickValue(b, rowVars(r)[+b.dataset.pick], (value) => { keep(rowVars(r)[+b.dataset.pick].id, value); drawCard(el, r, true, true); if (S.findText) markFind(); })));
+  const vals = el.querySelector(".vals");
+  if (!vals) return;
+  valsKeys(vals);
+  const keep = (v, value) => {              // (another name: what its buttons said of the one before goes, but the hero's gender)
+    S.vals[v.id] = value;
+    Object.keys(S.vals).forEach((k) => k.startsWith(v.id + "/") && k !== "hero/gender" && delete S.vals[k]);
+    refreshCells();
+  };
+  vals.oninput = (ev) => { if (ev.target.dataset.val) keep(rowVars(r)[ev.target.dataset.val], ev.target.value); };
+  vals.onclick = (ev) => {
+    const b = ev.target.closest("button"), v = b && b.dataset.pick && rowVars(r)[b.dataset.pick];
+    if (v) pickValue(b, v, (value) => keep(v, value)); else if (b) pressSide(r, ...b.dataset.side.split("/"));
+  };
 }
+function drawVals(el, r) {                  // the values of the card in the middle over themselves: their buttons as its texts and what was chosen are now
+  const box = el.querySelector(".vals");
+  if (!box) return;
+  redraw(box, valsHtml(r));
+  valsKeys(box);
+}
+const valsKeys = (box) => box.querySelectorAll("[role=radiogroup]").forEach((g) => arrowList(g, "button:not(:disabled)", (b) => b.click(), true));
 // While the strip slides (no freeze), a card that becomes the middle one, or no more, only changes
 // its look (the one that leaves the middle: its windows glide back to their top); once the card chosen stops in the
 // middle (settled), they are drawn again (its values to fill in), and its text's editor comes.
@@ -746,15 +795,16 @@ function drawCard(el, r, sel, glide) {      // glide: from what it showed (a car
 function renderCells() {                   // the windows of the card in the middle again (its translation as it is typed)
   const d = S.detail, r = d && S.rows.find((x) => x.key === d.key), box = $("cells");
   if (!r || !box) return;
-  morph($("detail"), () => (box.innerHTML = cardCells(r, d.live)), MORPH_CARD);
+  morph($("detail"), () => { box.innerHTML = cardCells(r, d.live); drawVals($("detail"), r); }, MORPH_CARD);
   if (S.findText) markFind();
   scrollBack();
 }
-function refreshCells() {                   // a value chosen: the windows of the cards in sight again
+function refreshCells() {                   // a value chosen, a button pressed: the windows of the cards in sight again
   const cards = cardsShown();
   morph(cards, () => cards.forEach((c) => {
     const r = S.rows[+c.dataset.i], box = c.querySelector(".cellsbox");
     if (r && box) box.innerHTML = cardCells(r, c._sel && S.detail && S.detail.key === r.key ? S.detail.live : null);
+    if (r && c._sel) drawVals(c, r);
   }), MORPH_CARD);
   if (S.findText) markFind();
 }
@@ -879,7 +929,8 @@ function inMiddle() {                       // the card chosen is in the middle,
   return Math.abs(g.strip.scrollLeft - x) < 2;
 }
 function wheelCards(ev) {
-  if (ev.ctrlKey || ev.shiftKey || !S.rows.length || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
+  const vals = ev.target.closest(".card.sel .vals");
+  if (ev.ctrlKey || ev.shiftKey || !S.rows.length || Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || (vals && vals.scrollHeight > vals.clientHeight)) return;      // (its values, too many for a low window: the browser scrolls them)
   const now = performance.now(), gap = now - (S.wheelAt || 0), card = $("lane").querySelector(".card.sel"), body = card && card.querySelector(".cbody");
   S.wheelAt = now;
   // (its place once it is in the middle: the card that comes counts while it slides; the arrows' zones at the sides: never on it)
