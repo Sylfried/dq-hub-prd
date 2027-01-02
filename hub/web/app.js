@@ -515,11 +515,10 @@ function glide(box, sel) {
   box._gliding = g.animate([from, to], { duration: 220, easing: EASE });
   box._gliding.onfinish = () => { box._gliding = null; g.remove(); el.classList.remove("glided"); box.classList.remove("glides"); };
 }
-// The wheel on a row of tabs (only the workshop's files since the same evening, and its cards):
-// up, the tab on the left; down, the one on the right. A notch of a
-// mouse's wheel is one tab; a trackpad's stroke (its events close together, its glide included) one tab too.
-// el.onwheel = wheelTabs((d) => ...): step(-1 or 1).
-function wheelTabs(step) {
+// The wheel from one thing to the next (the workshop's cards): up, the one before; down, the one after. A notch of a
+// mouse's wheel is one; a trackpad's stroke (its events close together, its glide included) one too.
+// el.onwheel = wheelSteps((d) => ...): step(-1 or 1).
+function wheelSteps(step) {
   let at = 0, acc = 0, done = false;
   return (ev) => {
     if (ev.ctrlKey) return;
@@ -535,6 +534,14 @@ function wheelTabs(step) {
     acc += d;
     if (Math.abs(acc) >= 40) { done = true; step(Math.sign(acc)); }
   };
+}
+// The wheel on what the browser does not scroll by itself (a row sideways: across), d pixels further: a notch smoothly, added
+// to the one before when that one is still on its way.
+function wheelBy(el, d, notch, across) {
+  const [at, size, seen] = across ? ["scrollLeft", "scrollWidth", "clientWidth"] : ["scrollTop", "scrollHeight", "clientHeight"], now = performance.now();
+  const from = now - (el._wheeled || 0) < 300 ? el._wheelTo : el[at];
+  el._wheeled = now; el._wheelTo = Math.max(0, Math.min(from + d, el[size] - el[seen]));
+  el.scrollTo({ [across ? "left" : "top"]: el._wheelTo, behavior: notch && !noMotion() ? "smooth" : "auto" });
 }
 // A place waiting for what it needs (a card, a view): the light sweeping over it once it takes more than an instant.
 function busy(el, promise) {                                // (what it waits for: the loading's slime at the bottom right, app.js hold)

@@ -206,8 +206,8 @@ async function refilter() {
 // The filters: one list, a part per kind of filter (several values at once: it stays open, its counts
 // and the texts follow each choice), beside the search: english (DQ IV-VI: how the
 // English stands against the DS's), alike_en, alike (how much alike the mobile's text and the DS's are, in English then in the language: BANDS), translation (done, to do, nothing to do), checks (problems, notes); then the file,
-// the whole width under them (a tab each, scrolled sideways; the arrows or the wheel to the one before or after, a
-// trackpad's sideways stroke scrolls them). The filters work together; the values of one, any of
+// the whole width under them (a tab each, scrolled sideways by the wheel or a trackpad; the arrows to the one before or
+// after). The filters work together; the values of one, any of
 // them; its button shows the values chosen.
 const BANDS = [[100, 100], [90, 99], [75, 89], [50, 74], [25, 49], [0, 24]];      // (translation/workshop.py)
 const bands = () => BANDS.map(([a, z]) => [String(a), a === z ? `${a} %` : t("filter.band", { a, z })]);
@@ -227,20 +227,18 @@ function filtersDraw() {
     `<span class="fid">${esc(x.id)}</span>${x.label ? `<span>${esc(ctxWord(x.label))}</span>` : ""}<span class="fn">${x.count.toLocaleString(LANG)}</span></button>`).join("");   // (the port's own texts)
   const pick = (id) => { if (!id || id === f.file) return; f.file = id; renderFilters(); loadRows(); };
   list.querySelectorAll("[data-file]").forEach((b) => (b.onclick = () => pick(b.dataset.file)));
-  const on = list.querySelector(".on");                   // (the tab chosen in sight)
+  const shown = tabKey() + files.length, on = list.dataset.shown !== shown && list.querySelector(".on");      // (the tab chosen in sight, once: the wheel takes the row where one likes)
+  list.dataset.shown = shown;
   if (on) { const a = on.offsetLeft, z = a + on.offsetWidth, to = a < list.scrollLeft ? a - 40 : z > list.scrollLeft + list.clientWidth ? z - list.clientWidth + 40 : null;
     if (to != null) list.scrollTo({ left: to, behavior: noMotion() ? "auto" : "smooth" }); }
   $("file-prev").disabled = at <= 0; $("file-next").disabled = at < 0 || at >= files.length - 1;
   $("file-prev").onclick = () => pick((files[at - 1] || {}).id);
   $("file-next").onclick = () => pick((files[at + 1] || {}).id);
-  const wheel = wheelTabs((d) => pick((files[at + d] || {}).id));   // (the wheel: up, the file on the left; down, the one on the right)
-  list.parentElement.onwheel = (ev) => {
-    if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {          // (a trackpad's sideways stroke: the tabs scroll, none chosen)
-      ev.preventDefault();
-      list.scrollLeft += ev.deltaX * (ev.deltaMode === 1 ? 40 : 1);
-      return;
-    }
-    wheel(ev);
+  list.parentElement.onwheel = (ev) => {                    // (the tabs scroll, none chosen: a notch, about a tab)
+    if (ev.ctrlKey) return;
+    ev.preventDefault();
+    const d = (Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY) * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? 800 : 1), notch = Math.abs(d) >= 50;
+    wheelBy(list, notch ? 2 * d : d, notch, true);
   };
   const count = (kind, value) => kind === "checks" ? (F && F.checks ? F.checks[value] : F ? null : sm.checks ? sm.checks[value] : null) : counts[kind + ":" + value] || 0;   // (the checks: "…" until counted)
   for (const kind of Object.keys(FILTERS)) f[kind] = (f[kind] || []).filter((v) => FILTERS[kind](sm).some(([x]) => x === v));      // (what this language, this game has: the others' let go)
@@ -873,7 +871,7 @@ function swipe(ev) {
 // and never another card comes, not even at their end; a card that shows everything, and anywhere beside it: from card to card (up,
 // the one before; down, the one after; a notch or a trackpad's stroke: one card). A card that scrolls stops the stroke that
 // brings it: the next notch, or stroke, is its own. Sideways (a trackpad's two fingers, the wheel with Shift): swipe().
-const cardWheel = wheelTabs((d) => move(d));
+const cardWheel = wheelSteps((d) => move(d));
 function inMiddle() {                       // the card chosen is in the middle, not sliding there
   const i = S.rows.findIndex((r) => r.key === S.selected);
   if (i < 0 || !$("strip")) return false;
@@ -893,9 +891,7 @@ function wheelCards(ev) {
   S.wheelGo = false;
   if (body.contains(ev.target)) return;                       // (the browser scrolls it)
   ev.preventDefault();
-  const from = now - (S.bodyAt || 0) < 300 ? S.bodyTo : body.scrollTop;            // (its top, its edges: as on its windows; a notch before the last one's end adds to it)
-  S.bodyAt = now; S.bodyTo = Math.max(0, Math.min(from + d, body.scrollHeight - body.clientHeight));
-  body.scrollTo({ top: S.bodyTo, behavior: notch && !noMotion() ? "smooth" : "auto" });
+  wheelBy(body, d, notch);                                     // (its top, its edges: as on its windows)
 }
 function stripStopped() {
   if (!S.rows.length || !$("strip")) return;
