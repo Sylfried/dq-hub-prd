@@ -34,13 +34,9 @@ const lasts = (s) => clock(s && Math.max(1, s));             // (how long a soun
 // one, in the hub's language; DQ IV-VI's other sound effects: named by the server from where the game plays them, with
 // the game's own names), else "Music 12". Dragon Quest (Famicom): Dragon Warrior's titles (the same pieces, the same numbers).
 const JB_SAME = { "famicom/dq1": "nes/dq1" };
-// the jingles of DQ IV-VI (hub texts music.j.*), by what makes the engines play them (MenuSoundManager, cmn::CommonSoundManager setPlaySound)
-const JB_JINGLES = { "mobile/dq4": { 39: "save", 40: "church", 41: "inn", 43: "cursed", 44: "win1", 45: "win2", 46: "win3" }, "mobile/dq5": { 36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed" },
-  "mobile/dq6": { 36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed" } };
 const jbOwnKey = (tr, k) => `${tr.id.startsWith("BGM") ? "music" : "sfx"}.${(JB_SAME[k] || k).replace("/", ".")}.${tr.n}`;      // (the hub text of its own: written by the edit mode, app.js data-own, where it has none yet)
-const jbTitle = (tr, k) => TEXTS[jbOwnKey(tr, k)]
-  || (tr.id.startsWith("BGM") && (JB_JINGLES[k] || {})[tr.n] ? t("music.j." + JB_JINGLES[k][tr.n]) : tr.title || "");
-const jbName = (tr, k) => jbTitle(tr, k) || t("jb.n." + tr.kind, { n: tr.n });
+const jbTitle = (tr, k) => TEXTS[jbOwnKey(tr, k)] || tr.title || "";
+const jbName = (tr, k) => jbTitle(tr, k) || t("jb.n." + tr.kind, { n: tr.rank });
 const jbGame = (k) => JB.games.find((g) => g.key === (k || JB.key)) || {};
 
 // --- playing: one sound at a time, in a buffer source (its loop as the file gives it) ---
@@ -227,6 +223,7 @@ const jbNew = (x) => { const [k, n] = jbSeenId(x); return !!(JB.seen && JB.viewe
 // (or shown by hand: its key, music.<n> or sound.<n>)
 const jbBonus = (x) => (x.id.startsWith("BGM") ? "music." : "sound.") + x.n;
 const jbPlayed = (x) => !!JB.seen && (x.id.startsWith("BGM") ? JB.seen.musics.includes(x.n) : JB.seen.sounds.includes(x.n + seenSoundBase(JB.seen)));
+const jbCounts = (x) => !x.unused || jbPlayed(x);
 const jbHeard = (x) => jbAll() || jbPlayed(x) || unlocked(JB.key, jbBonus(x));
 // (there only because the tab was unlocked by hand: it comes in, and goes out when hidden again; bonus.js glCame)
 const jbByHand = (x) => !!JB.seen && !JB.every && GL.key === JB.key && glByHand("jukebox", jbPlayed(x), jbBonus(x));
@@ -350,8 +347,8 @@ function jbArm() {
   arm.style.transform = `rotate(${JB.arm.toFixed(3)}deg)`;
 }
 
-// The list: a block a kind, its sounds on as many columns as there is room for: its number, its name (the official title, else "Music 12"; "???" until heard
-// or shown by hand), its length.
+// The list: a block a kind, its sounds on as many columns as there is room for: its rank (the game's own number skips many: under the pointer), its name (the official
+// title, else "Music 12"; "???" until heard or shown by hand), its length. One the game never plays is there only once all of them are shown, and counts for nothing.
 function jbRows(fresh) {
   const box = $("jb-list");
   if (!box || !JB.tracks.length) return;
@@ -361,14 +358,15 @@ function jbRows(fresh) {
     const own = GL.key === JB.key && !JB.every;
     const row = (x) => {
       const b = jbBonus(x), hand = jbByHand(x), name = esc(jbName(x, JB.key));
-      if (!jbHeard(x)) return `<button type="button" class="jrow unheard${jbCame(x)}" data-v="${b}" title="${esc(t("bonus.unveil"))}"><span class="jn">${x.n}</span><span class="jname mystery">${GL_UNKNOWN}</span><span class="jeye">${glIcon(GL_EYE_ICON, 15)}</span></button>`;
-      return `<div class="jcell" data-v="${b}"><button type="button" class="jrow${hand ? " glmanual" : ""}${jbCame(x)}" data-id="${x.id}" data-v="${b}" title="${hand ? esc(t("jb.hide")) : name}"><span class="jn">${x.n}</span><span class="jname" data-own="${jbOwnKey(x, JB.key)}">${name}${newDot(jbNew(x))}</span><span class="jd">${
+      if (!jbHeard(x)) return `<button type="button" class="jrow unheard${jbCame(x)}" data-v="${b}" title="${esc(t("bonus.unveil"))}"><span class="jn">${x.rank}</span><span class="jname mystery">${GL_UNKNOWN}</span><span class="jeye">${glIcon(GL_EYE_ICON, 15)}</span></button>`;
+      return `<div class="jcell" data-v="${b}"><button type="button" class="jrow${hand ? " glmanual" : ""}${jbCame(x)}" data-id="${x.id}" data-v="${b}" title="${hand ? esc(t("jb.hide")) : `${name} (${x.id})`}"><span class="jn">${x.rank}</span><span class="jname" data-own="${jbOwnKey(x, JB.key)}">${name}${newDot(jbNew(x))}</span><span class="jd">${
         lasts(x.loop ? x.loop[1] : x.seconds)}</span></button>${hand ? `<button type="button" class="btn icon ghost small jhide" data-b="${b}" title="${esc(t("bonus.hide"))}" aria-label="${esc(t("bonus.hide"))} : ${name}">${glIcon(GL_NOEYE_ICON, 15)}</button>` : ""}</div>`;
     };
     box.innerHTML = KINDS.map((k) => {
-      const all = JB.tracks.filter((x) => x.kind === k), heard = all.filter(jbHeard).length, shown = all.filter((x) => (own ? glShows(jbHeard(x)) : jbHeard(x)));
-      return shown.length ? `<section class="panel jsec"><h3 aria-level="2">${esc(t("jb." + k))}<span class="jcount">${heard}/${all.length}</span>${newDot(all.some(jbNew))}</h3><div class="jcols">${shown.map(row).join("")}</div></section>` : "";
-    }).join("") || `<p class="muted">${esc(t(own ? "find.none" : "jb.unheard"))}</p>`;
+      const all = JB.tracks.filter((x) => x.kind === k && (jbCounts(x) || jbAll())), to = all.filter(jbCounts), shown = all.filter((x) => (own ? glShows(jbHeard(x)) : jbHeard(x)));
+      const body = shown.length ? `<div class="jcols">${shown.map(row).join("")}</div>` : own || !to.length ? "" : `<p class="muted jnone">${esc(t("jb.unheard"))}</p>`;      // (each game's blocks at their place, one with nothing heard yet says it)
+      return body && `<section class="panel jsec"><h3 aria-level="2">${esc(t("jb." + k))}<span class="jcount">${to.filter(jbHeard).length}/${to.length}</span>${newDot(all.some(jbNew))}</h3>${body}</section>`;
+    }).join("") || `<p class="muted">${esc(t("find.none"))}</p>`;
     // (the next and the previous: those heard of its kind)
     const play = (id) => { const x = JB.tracks.find((y) => y.id === id); JB.kind = x.kind; jbPlay(jbList().indexOf(x)); };
     box.querySelectorAll(".jrow:not(.unheard)").forEach((b) => (b.onclick = () => (JB.cur && JB.curKey === JB.key && b.dataset.id === JB.cur.id && JB.buf ? jbToggle() : play(b.dataset.id))));

@@ -7,7 +7,8 @@
  },
  "platforms": [
   {"id": "famicom", "name": "Famicom", "short": "FC", "group": "nintendo", "box": [133, 92, 20], "edge": "#151515", "material": "cardboard", "theme": "fenetres-classiques", "games": [
-   {"id": "dq1", "title": "Dragon Quest", "released": "1986-05-27", "region": "jp", "versions": [{"id": "", "languages": ["ja-jp"]}], "port": "dw"},
+   {"id": "dq1", "title": "Dragon Quest", "released": "1986-05-27", "region": "jp", "versions": [{"id": "", "languages": ["ja-jp"]}], "port": "dw", "translation": {"method": "from-scratch", "source_language": "ja-jp", "scripts": [], "outputs": ["port"],
+     "files": {"dialog": "dw_dialog", "item": "item_names", "item_b": "dw_item_b", "spell": "spell_names", "enemy": "monster_names", "window": "dw_window"}}},
    {"id": "dq2", "title": "Dragon Quest II", "subtitle": "Akuryō no Kamigami", "released": "1987-01-26", "region": "jp", "versions": [{"id": "", "languages": ["ja-jp"]}]},
    {"id": "dq3", "title": "Dragon Quest III", "subtitle": "Soshite Densetsu e...", "released": "1988-02-10", "region": "jp", "versions": [{"id": "", "languages": ["ja-jp"]}]},
    {"id": "dq4", "title": "Dragon Quest IV", "subtitle": "Michibikareshi Mono-tachi", "released": "1990-02-11", "region": "jp", "versions": [{"id": "", "languages": ["ja-jp"]}]}

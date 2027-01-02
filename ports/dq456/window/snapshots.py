@@ -161,7 +161,7 @@ class SnapshotsMixin:
         for sp in list(e.sprites.values()): self._sheet(sheet_id(sp, e.part == ENGINE.PART_FIELD), self.mode)
         music = viewer.get('music') if viewer else None
         self.sound.restore_bgm(music, e.music if e.music is not None or music is not None else self.engine.engine_bgm())         # the music restarts from the recorded moment (recorded silent: the game's own current track)
-        if getattr(self, '_replay', None) is None: self._backdrop_forget((viewer or {}).get('backdrop'))          # (the blurred place around a battle, behind a mini-game: the savestate's own; a battle played again: the place the player is in)
+        if getattr(self, '_replay', None) is None: self._backdrop_forget((viewer or {}).get('backdrop'))          # (the blurred place around a battle, behind a mini-game: the savestate's own; a battle played again: battle_replay._keep_place)
         if viewer and viewer.get('history_adventure') and hasattr(self.history, 'set_adventure') and not getattr(self.history, 'replaying', False): self.history.set_adventure(viewer['history_adventure'])          # (a state keeps the history in use)
         e.sounds = []
 

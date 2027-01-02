@@ -42,9 +42,9 @@ has no shores, its Dragonlord's true form and its title screen are its own. Its 
 import base64, collections, functools, gzip, io, json, queue, re, struct, threading, time, zlib
 
 from translation import sources
-from translation.pack import Pack, fields, pack_path
+from translation.pack import Pack, fields, own_text, pack_path
 
-from . import allies, encounters, gallery4, jukebox, maps4, tips
+from . import allies, encounters, gallery4, jukebox, library, maps4, tips
 
 GAMES = ("famicom/dq1", "nes/dq1")
 FPS = 60.0988                                            # the NES's frames a second (the durations are in frames)
@@ -208,13 +208,17 @@ _PACKS = {}
 
 
 def _pack(code):
-    """The texts of Dragon Warrior's language pack in a language (none for English: the ROM's), read again when it changes."""
-    path = pack_path("nes/dq1", code)
-    if code == "en-us" or not path.exists():
+    """The texts of Dragon Warrior's language pack in a language (English: what was corrected in the ROM's; Japanese: in Dragon Quest's, as the gallery has them: its pauses a
+    new line), read again when it changes."""
+    path = pack_path(JAPANESE if code == "ja-jp" else "nes/dq1", code)
+    if not path.exists():
         return {}
     stamp = path.stat().st_mtime_ns
     if _PACKS.get(code, (None,))[0] != stamp:
-        _PACKS[code] = (stamp, Pack.load(path).texts)
+        texts = Pack.load(path).texts
+        if code == "ja-jp":
+            texts = {k: own_text(e).replace("{wait}", "{wait}\n").replace("{pause}", "\n").strip("\n") for k, e in texts.items() if own_text(e)}
+        _PACKS[code] = (stamp, texts)
     return _PACKS[code][1]
 
 
@@ -1161,6 +1165,7 @@ def models(platform, game, lang="en-us"):
     if battle:
         text = lambda v: [text(x) for x in v] if isinstance(v, list) else {k: text(x) for k, x in v.items()} if isinstance(v, dict) else _text(words, v, english)
         battle["texts"] = {k: text(v) for k, v in battle["texts"].items()}
+        battle["dummy"] = library.ui_texts(words if words == "ja-jp" or _pack(words) else "en-us")["gl.sk.dummy"]      # (what the skills are tried on, in the language the game shows)
     things = _named(json.loads(json.dumps(_dw_items(raw, battle["hero"]))), words, english) if raw and battle else []
     said = tips.listing(f"{platform}/{game}", lambda keys: {k: _name(words, [k + ".1", k + ".2"] if k.startswith("item") else [k], english) for k in keys})
     return {"fps": FPS, "kinds": list(KINDS), "models": json.loads(json.dumps(out)), "battle": battle, "maps": maps, "items": things, "tips": said, "groups": zones, **party}
@@ -1173,7 +1178,7 @@ def answer(name, platform, game, lang="en-us"):
     """What the page asks of a game as it opens (ANSWERS), as the server sends it: JSON, gzipped. Up to ten megabytes, read in many places in a second or two: kept on the disk until
     the games' files, their maps, the texts or the hub change."""
     key = f"{platform}/{game}"
-    texts = [sources.cache_path(key), *(pack_path(g, c) for g in (key, sources.HUB) for c in ("en-us", lang))]
+    texts = [sources.cache_path(key), *(pack_path(g, c) for g in (key, sources.HUB) for c in dict.fromkeys(("en-us", lang, _game_language(platform, game, lang))))]
     maps = (len(gallery4.dq4_map_names(key)), gallery4.sheets(key)) if key in gallery4.DQ456_GALLERY else None
     make = lambda: gzip.compress(json.dumps({"ok": True, "result": ANSWERS[name](platform, game, lang)}, ensure_ascii=False).encode("utf-8"), 6)      # noqa: E731
     code = sources.code_mark("hub/*.py", "translation/*.py", "ports/dw/*.py", "ports/dq456/core/progress.py", "ports/dq456/world/place_icons.py", "games/catalog.json")
@@ -1205,7 +1210,7 @@ def views(key, lang, again=False):
 
 
 def _recorded(key, name, again):
-    return any(gallery4.view_file(key, name.replace(".", "-"), v).is_file() for v in (gallery4.VIEWS, *(() if again else (gallery4.BEFORE,))))
+    return any(gallery4.view_file(key, gallery4.cast_name(name.replace(".", "-")), v).is_file() for v in (gallery4.VIEWS, *(() if again else (gallery4.BEFORE,))))
 
 
 def record(key, lang, many=1, wait=None, again=False):
@@ -1307,7 +1312,7 @@ def _game_language(platform, game, lang):
 def edit_texts(platform, game, lang):
     """{key: the text shown} of the game's texts in a language that has its pack (the hub's edit mode: its names in Bonus);
     {} for English (the ROM's own), Dragon Quest (its own official texts) or a game without them."""
-    if f"{platform}/{game}" not in GAMES or f"{platform}/{game}" == JAPANESE or not _pack(lang):
+    if f"{platform}/{game}" not in GAMES or lang in ("en-us", "ja-jp") or not _pack(lang):
         return {}
     english = _read(platform, game)[2]                          # (the ROM's English, read once)
     return {k: _text(lang, k, english) for k in english}

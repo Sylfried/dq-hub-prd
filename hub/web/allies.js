@@ -53,11 +53,13 @@ const alLinks = (card) => {
 // --- the Skills tab ---
 const skFoe = () => gpMonster(GL.data.dummy);
 // the sceneries of the game's battles, in the order of its bestiary: [{key, id, at: the maps they are seen in}], for glSceneBar
-const skScenes = () => (GL.data._sceneries ||= [...Map.groupBy(GL.data.models.filter((m) => m.kind === "monsters").flatMap((m) => m.scenes || []), (x) => x.id)].map(([id, all]) => ({ key: id, id, at: [...new Set(all.flatMap((x) => x.at))] })).filter((x) => glTimesOf(x.id).length));
+const skScenes = () => (GL.data._sceneries ||= [...Map.groupBy((alNes() ? [] : GL.data.models).filter((m) => m.kind === "monsters").flatMap((m) => m.scenes || []), (x) => x.id)].map(([id, all]) => ({ key: id, id, at: [...new Set(all.flatMap((x) => x.at))] })).filter((x) => glTimesOf(x.id).length));
+// one is had once a battle was seen on it, whatever the time of the day (the port notes each map it shows); the first one always
+const skSeen = (x) => !GL.seen || x === skScenes()[0] || glTimesOf(x.id).some(([, map]) => GL.seen.maps.includes(map));
 // two groups of two dummies on a scenery's map, their names over them as in a battle; what is already there stays
 async function skStage(place, map) {
   const foe = skFoe(), men = glLineUp([foe, foe, foe, foe]), up = glExtent(foe)[1], F = await glFight(place, men, map);
-  if (F && F !== place.named) { place.named = F; ftNames(place, [0, 2].map((i) => [glName(foe), 2, (men[i][1] + men[i + 1][1]) / 2, up])); }
+  if (F && F !== place.named) { place.named = F; ftNames(place, [0, 2].map((i) => [t("gl.sk.dummies"), 2, (men[i][1] + men[i + 1][1]) / 2, up])); }
 }
 // what is played: on the dummy `i`, one at random when none is asked for, with what the game draws too, as often as it does: one of the outcomes (picks), what comes with it (adds: each once in so many)
 async function skRoll(view, i = Math.floor(4 * Math.random())) {
@@ -132,12 +134,12 @@ function skShow(fresh) {
 }
 // The dummies' scenery, its choice, the time of the day: kept from one skill to the next, drawn again at the window's scale
 function skNow() {
-  const foe = skFoe(), all = skScenes(), now = all.find((x) => GL.skScene && GL.skScene.key === GL.key && x.id === GL.skScene.id) || all[0], [time, map] = now ? glTimesOf(now.id).find(([n]) => n === GL.beastTime) || glTimesOf(now.id)[0] : [];
+  const foe = skFoe(), all = skScenes().filter((x) => skSeen(x) || glOwned("scene." + x.id)), now = all.find((x) => GL.skScene && GL.skScene.key === GL.key && x.id === GL.skScene.id) || all[0], [time, map] = now ? glTimesOf(now.id).find(([n]) => n === GL.beastTime) || glTimesOf(now.id)[0] : [];
   return { all, now, time, map, ready: (to = { map, time }) => glSceneReady({ men: [[foe]], own: all, ...to }) };
 }
 function skSet(place, gibs) {
   const draw = () => {
-    const { all, now, time, map, ready } = skNow(), own = (gibs.at ||= all.map((x) => ({ ...x, names: glPlaceNames(x.at) })));
+    const { now, time, map, ready } = skNow(), own = skScenes().map((x) => { const v = "scene." + x.id, mine = skSeen(x); return { ...x, v, names: glPlaceNames(x.at), shut: !mine && !glOwned(v), hand: glByHand("skills", mine, v) }; });
     glSceneBar(gibs, own, now && own.find((x) => x.id === now.id), time, (x, n) => { GL.skScene = { key: GL.key, id: x.id }; GL.beastTime = n; const at = glTimesOf(x.id); onceReady(place, ready({ map: (at.find(([k]) => k === n) || at[0])[1], time: n }), draw); });
     place.ready = skStage(place, map);
   };
@@ -176,8 +178,10 @@ function alSheet(r) {
   const plate = `<div class="alplate"><span class="alat">${alPortrait(a)}</span><div class="alwho"><h3 aria-level="2">${esc(named)}</h3><span>${esc([named !== kind ? kind : "", me && me.waits ? t("gl.al.waits") : !me && glStand() ? t("gl.al.absent") : ""].filter(Boolean).join(" · ") || `${t("gl.item.num")} ${r.num}`)}</span></div><dl>${
     [[t("gl.al.level"), '<b data-now="level"></b>'], ...["hp", "mp"].map((k, i) => [t("gl.stat." + k), `${me ? `<span class="alnow"><b>${n(me.now[i])}</b> / </span>` : ""}<b data-now="${k}"></b>`])].map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl></div>${
     twins.length ? `<p class="muted">${esc(t("gl.al.twins"))} : ${esc(twins.map((x) => `${x.name} (${t("gl.sk.level", { n: x.level })})`).join(", "))}</p>` : ""}`;
-  const level = `<label class="allevel"><span>${esc(t("gl.al.level"))}</span><input type="range" min="${a.rows[0][0]}" max="${a.last}" value="${Math.max(a.first, (me && me.level) || alLevel(a.n) || a.first)}" step="1"${grows ? "" : " disabled"}><b data-now="level"></b></label>`;      // (one who gains none: the same line, still)
-  const graph = `${level}<div class="algraph"></div>`, curves = grows ? `<div class="alcurves" role="group" aria-label="${esc(t("gl.al.curve"))}">${alStats().map((k, i) => alCurve(a, k, i, top)).join("")}</div>
+  // (the level: as far as it is in the adventure followed, else as far as it is known; one who gains none: the same line, still; then how near the chart is seen)
+  const last = Math.max(a.first, me ? me.level : top), bars = `<div class="albars"><label class="allevel"><span>${esc(t("gl.al.level"))}</span><input type="range" min="${a.rows[0][0]}" max="${last}" value="${me ? last : Math.max(a.first, alLevel(a.n) || 0)}" step="1"${last > a.rows[0][0] ? "" : " disabled"}><b data-now="level"></b></label><label class="alscale"><span>${
+    esc(t("gl.al.scale"))}</span><input type="range" min="0" max="${AL_NEAR}" value="${GL.alNear ?? AL_NEAR}" step="1"><b></b></label></div>`;
+  const graph = `${bars}<div class="algraph"></div>`, curves = grows ? `<div class="alcurves" role="group" aria-label="${esc(t("gl.al.curve"))}">${alStats().map((k, i) => alCurve(a, k, i, top)).join("")}</div>
       <p class="muted">${esc(t("gl.al.exp"))} : <b data-now="exp"></b></p>${top < a.last ? `<p class="muted">${esc(t("gl.al.upto", { n: top }))}</p>` : ""}${note}` : `<p class="muted">${esc(t("gl.al.guest"))}</p>`;
   const spells = learns.map(([at, s]) => (at <= Math.max(top, a.first) ? `<li><span class="muted">${esc(alAt(a, at))}</span><button type="button" class="btn small ghost" data-skill="${s.key}">${esc(s.name)}</button>${alTick(alHas(a, s))}</li>` : `<li><span class="mystery">${GL_UNKNOWN}</span></li>`));
   const may = alJobs().length ? alMay(a) : [], got = (x) => alHas(a, x), list = (x) => (skKnown(x) ? `<button type="button" class="btn small ghost" data-skill="${x.key}"><span>${esc(x.name)}</span>${alTick(got(x))}</button>` : alUnmet(1));
@@ -243,6 +247,8 @@ const AL_SHARES = ["hp", "wis", "str", "agi", "res", "mp", "style"], alShare = (
 const alPercent = (v) => (v - 100 > 0 ? "+" : "") + (v - 100).toLocaleString(LANG) + " %";
 // the most the engine lets each statistic be (BaseStatus::addStrength...: 255 in DQ IV and V, 500 in DQ VI; HP and MP 999; Dragon Warrior, Dragon Quest: a byte), the attack and the defence: that and the best of each kind of equipment
 const alMost = (k) => (alNes() ? 255 : AL_FROM[k] ? alMost(AL_FROM[k]) + AL_SLOTS.reduce((n, kind) => n + Math.max(0, ...GL.data.items.filter((i) => i.kind === kind).map((i) => i[k] || 0)), 0) : k === "hp" || k === "mp" ? 999 : GL.key === "mobile/dq6" ? 500 : 255);
+// how near the chart is seen: what its edge is of that most, in percent, a notch of its bar after another (the last one: all of it)
+const AL_NEAR = 30, alNear = () => +(2 * 50 ** ((GL.alNear ?? AL_NEAR) / AL_NEAR)).toPrecision(2);
 // A shape by statistic: rings: [[its class, v(a statistic): from 0 to 1]], says(a statistic): what is written under its name
 function alShape(stats, rims, shapes, says) {
   const R = 118, point = (i, v) => { const w = Math.PI * 2 * i / stats.length; return [210 + Math.sin(w) * v, 156 - Math.cos(w) * v]; };
@@ -272,7 +278,7 @@ function alWorn(me) {
   const sum = (k) => me.worn.map(glItemOf).reduce((n, i) => n + ((i && i[k]) || 0), 0);
   return { ...Object.fromEntries(AL_OWN().slice(0, 5).map((k) => [k, sum(k)])), atk: sum("atk") + sum("str"), def: sum("def") };
 }
-// One's statistics at the level shown (values: by name, the game's own for it; null: not known yet): what it has by itself (at the level it is in the adventure followed, me: its real ones, the seeds it ate taken off), then
+// One's statistics at the level shown (values: by name, the game's own for it): what it has by itself (at the level it is in the adventure followed, me: its real ones, the seeds it ate taken off), then
 // what is counted with it, at any level (GL.alOff: left out): the seeds it ate, the vocation chosen (DQ VI; GL.alJob: 0 none), what it wears, put together as the engine does. The shape: by itself, dotted, then all of it, each
 // out of the most the game lets it be, whatever is shown; the table: each part
 const alAxes = () => (alNes() ? ["str", "atk", "agi", "def", "hp", "mp"] : ["str", "atk", "agi", "res", "def", ...AL_OWN().slice(3)]);
@@ -283,19 +289,20 @@ function alRow(k, own, seeds, job, gear) {
 function alGraph(box, a, values, me, level) {
   const mine = alTrack(a.n), jobs = alByGrade().filter(alJobKnown), j = GL.alJob === 0 ? null : jobs.find((x) => x.n === GL.alJob) || jobs.find((x) => mine && x.n === mine[0]) || null, n = (v) => v.toLocaleString(LANG);
   const at = (x) => (mine ? mine[1][x.n - 1] : [0, 0]), off = (GL.alOff ||= new Set()), [rank, won] = j ? at(j) : [0, 0], axes = alAxes(), parts = [...(alNes() ? [] : ["seeds"]), ...(alJobs().length ? ["job"] : []), "gear"];
-  const real = !!(values && me && me.stats && (!level || me.level === level)), ate = me && me.seeds ? alBy(me.seeds) : {}, own = real ? Object.fromEntries(AL_OWN().map((k, i) => [k, me.stats[i] - (ate[k] || 0)])) : values;
-  const rows = own && Object.fromEntries(axes.map((k) => [k, alRow(k, own, off.has("seeds") ? {} : ate, j, me && !off.has("gear") ? alWorn(me) : {})]));
+  const real = !!(me && me.stats && (!level || me.level === level)), ate = me && me.seeds ? alBy(me.seeds) : {}, own = real ? Object.fromEntries(AL_OWN().map((k, i) => [k, me.stats[i] - (ate[k] || 0)])) : values;
+  const rows = Object.fromEntries(axes.map((k) => [k, alRow(k, own, off.has("seeds") ? {} : ate, j, me && !off.has("gear") ? alWorn(me) : {})]));
+  const near = alNear(), share = (what) => (k) => Math.min(1, 100 * Math.max(0, rows[k][what]) / alMost(k) / near);
   const part = (v) => `<td>${v ? (v > 0 ? "+" : "−") + n(Math.abs(v)) : '<span class="muted">–</span>'}</td>`, since = ate.str != null && !off.has("seeds") ? (glStand() || {}).seeds_since : 0;
   const count = (k) => `<label class="check"><input type="checkbox" data-count="${k}"${off.has(k) || !me ? "" : " checked"}${me ? "" : " disabled"}><span>${esc(t("gl.al." + k))}</span></label>`;
   box.innerHTML = `<div class="alcounts"><span class="muted">${esc(t("gl.al.count"))}</span><div role="group" aria-label="${esc(t("gl.al.count"))}">${parts.filter((k) => k !== "job").map(count).join("")}</div>${
     jobs.length ? `<span class="muted">${esc(t("gl.al.job"))}</span><div><button type="button" class="btn dd" aria-haspopup="listbox"><span class="strong">${esc(j ? j.name : t("gl.job.without"))}</span>${j && mine ? alStars(rank) : ""}<span class="caret">▾</span></button>${
       j ? `<button type="button" class="btn small ghost" data-ally="j${j.n}">${esc(t("gl.al.sheet"))}</button>` : ""}</div><p class="muted">${
       j && mine ? esc([rank ? (j.ranks[rank - 1] || [])[0] : "", rank > 7 ? t("gl.job.done") : rank ? t("gl.sk.rank", { n: rank }) : t("gl.job.never"), rank && rank < 8 ? t("gl.job.next", { n: n(Math.max(0, j.ranks[rank][1] - won)) }) : ""].filter(Boolean).join(" · ")) : "&nbsp;"}</p>` : ""}</div>
-    ${alShape(axes, [.25, .5, .75, 1], rows ? [["base", (k) => Math.max(0, rows[k].base) / alMost(k)], ["with", (k) => Math.max(0, rows[k].total) / alMost(k)]] : [], (k) => (rows ? n(rows[k].total) : GL_UNKNOWN))}
-    <p class="alkey"><span class="base">${esc(t("gl.al.base"))}</span><span class="with">${esc(t("gl.al.total"))}</span><span class="edge">${esc(t("gl.al.edge"))}</span></p>
+    ${alShape(axes, [.25, .5, .75, 1], [["base", share("base")], ["with", share("total")]], (k) => n(rows[k].total))}
+    <p class="alkey"><span class="base">${esc(t("gl.al.base"))}</span><span class="with">${esc(t("gl.al.total"))}</span><span class="edge">${esc(near < 100 ? t("gl.al.edge.near", { n: `${n(near)} %` }) : t("gl.al.edge"))}</span></p>
     <table class="altable"><thead><tr><td></td><th scope="col">${esc(t("gl.al.base"))}</th>${parts.map((k) => `<th scope="col">${esc(t("gl.al." + k))}</th>`).join("")}<th scope="col">${esc(t("gl.al.total"))}</th><th scope="col">${esc(t("gl.al.max"))}</th></tr></thead><tbody>${axes.map((k) =>
-      `<tr><th scope="row">${esc(alStat(k))}</th>${rows ? `<td>${n(rows[k].base)}</td>${parts.map((x) => part(rows[k][x])).join("")}<td><b>${n(rows[k].total)}</b></td>` : `<td class="mystery">${GL_UNKNOWN}</td>${parts.map(() => part(0)).join("")}<td class="mystery">${GL_UNKNOWN}</td>`}<td class="muted">${n(alMost(k))}</td></tr>`).join("")}</tbody></table>
-    ${level && !alNes() && rows ? `<p class="muted">${esc(t(real ? "gl.al.note.real" : "gl.al.note.plan", { n: level }))}${since == null || since > 60 ? " " + esc(t("gl.al.seeds.since")) : ""}</p>` : ""}`;
+      `<tr><th scope="row">${esc(alStat(k))}</th><td>${n(rows[k].base)}</td>${parts.map((x) => part(rows[k][x])).join("")}<td><b>${n(rows[k].total)}</b></td><td class="muted">${n(alMost(k))}</td></tr>`).join("")}</tbody></table>
+    ${level && !alNes() ? `<p class="muted">${esc(t(real ? "gl.al.note.real" : "gl.al.note.plan", { n: level }))}${since == null || since > 60 ? " " + esc(t("gl.al.seeds.since")) : ""}</p>` : ""}`;
   const again = (sel) => { alGraph(box, a, values, me, level); const b = box.querySelector(sel); if (b) b.focus({ preventScroll: true }); };
   box.querySelectorAll("[data-count]").forEach((b) => (b.onchange = () => { if (b.checked) off.delete(b.dataset.count); else off.add(b.dataset.count); again(`[data-count="${b.dataset.count}"]`); }));
   const b = box.querySelector(".dd");
@@ -336,30 +343,37 @@ function alShow(fresh) {
       alLinks(card);
       card.querySelectorAll(".gpmet [data-z]").forEach((b) => (b.onclick = () => { GL.zone = { key: GL.key, time: 2, ...GL.zone, id: b.dataset.z }; glGo("groups"); }));
       if (!r.known || r.j) return;
-      const a = r.a, [me] = alMine(a), slide = card.querySelector("[type=range]:enabled"), top = alTop(a), head = card.querySelector(".alat canvas"), face = card.querySelector("button.alface"), plots = [...card.querySelectorAll(".alcurve")];
+      const a = r.a, [me] = alMine(a), slide = card.querySelector(".allevel input:enabled"), near = card.querySelector(".alscale input"), graph = card.querySelector(".algraph"), head = card.querySelector(".alat canvas"), face = card.querySelector("button.alface"), plots = [...card.querySelectorAll(".alcurve")];
       if (head) alNesHead(head);
       if (face) face.onclick = () => { store("hub.gallery.face", alFine() ? "pixels" : "fine"); face.setAttribute("aria-pressed", alFine()); };
       // (a curve pressed: larger, at the top; along it, the level follows the pointer)
       plots.forEach((b) => (b.onclick = () => smoothly(() => { GL.alStat = b.getAttribute("aria-pressed") === "true" ? null : b.dataset.stat; plots.forEach((x) => x.setAttribute("aria-pressed", x.dataset.stat === GL.alStat)); })));
       plots.forEach((b) => (b.onpointermove = (ev) => {
-        const p = b.querySelector(".alplot").getBoundingClientRect(), level = Math.round(+slide.min + (slide.max - slide.min) * Math.min(1, Math.max(0, (ev.clientX - p.left) / p.width)));
-        if (b.getAttribute("aria-pressed") === "true" && level !== +slide.value) { slide.value = level; now(); }
+        const p = b.querySelector(".alplot").getBoundingClientRect(), from = a.rows[0][0], level = Math.min(slide ? slide.max : from, Math.round(from + (a.last - from) * Math.min(1, Math.max(0, (ev.clientX - p.left) / p.width))));
+        if (b.getAttribute("aria-pressed") === "true" && slide && level !== +slide.value) { slide.value = level; now(); }
       }));
       plots.forEach((x) => x.setAttribute("aria-pressed", x.dataset.stat === GL.alStat));
       if (plots.length) arrowList(card.querySelector(".alcurves"), ".alcurve", null, "grid");
       const now = () => {                                    // (the statistics of the level chosen)
-        const level = slide ? +slide.value : a.rows[0][0], row = a.rows.find((x) => x[0] === level) || a.rows[0], told = level <= top || !slide;
+        const level = slide ? +slide.value : a.rows[0][0], row = a.rows.find((x) => x[0] === level) || a.rows[0];
         const real = me && me.stats && me.level === level ? me.stats : row.slice(2);      // (its own, the seeds it ate counted, at the level it is)
         card.querySelectorAll(".alnow").forEach((x) => (x.hidden = !!slide && me.level !== level));      // (what is left of them, at the level it is alone)
         const values = { level: level ? String(level) : "–", exp: row[1].toLocaleString(LANG), ...Object.fromEntries(alStats().map((k, i) => [k, real[i].toLocaleString(LANG)])) };
-        card.querySelectorAll("[data-now]").forEach((x) => (x.textContent = told || x.dataset.now === "level" ? values[x.dataset.now] : GL_UNKNOWN));
-        plots.forEach((x) => { const all = a.rows.map((y) => y[+x.dataset.stat + 2]), most = Math.max(...all, 1), dot = x.querySelector("i"); dot.hidden = !told; dot.style.left = 100 * (level - a.rows[0][0]) / (a.rows.length - 1) + "%"; dot.style.bottom = 100 * row[+x.dataset.stat + 2] / most + "%"; });
+        card.querySelectorAll("[data-now]").forEach((x) => (x.textContent = values[x.dataset.now]));
+        plots.forEach((x) => { const all = a.rows.map((y) => y[+x.dataset.stat + 2]), most = Math.max(...all, 1), dot = x.querySelector("i"); dot.style.left = 100 * (level - a.rows[0][0]) / (a.rows.length - 1) + "%"; dot.style.bottom = 100 * row[+x.dataset.stat + 2] / most + "%"; });
+        const shown = near.nextElementSibling.textContent = `${alNear().toLocaleString(LANG)} %`;
+        near.setAttribute("aria-valuetext", shown);
         if (slide) slide.setAttribute("aria-valuetext", t("gl.sk.level", { n: level }));
-        const base = told ? Object.fromEntries(alStats().map((k, i) => [k, row[i + 2]])) : null, gear = card.querySelector(".algear");
-        alGraph(card.querySelector(".algraph"), a, base, me, slide && level);
+        const gear = card.querySelector(".algear");
+        alGraph(graph, a, Object.fromEntries(alStats().map((k, i) => [k, row[i + 2]])), me, slide && level);
         if (gear) alGear(gear, a);
       };
       if (slide) slide.oninput = now;
+      // (nearer, by its bar or the wheel over the chart; two fingers on a touchpad: as far as they go)
+      let rest = 0;
+      const turn = (by) => { rest += by; const whole = Math.round(rest); if (!whole) return; rest -= whole; near.value = +near.value - whole; near.oninput(); };
+      near.oninput = () => { GL.alNear = +near.value; now(); };
+      graph.addEventListener("wheel", (ev) => { if (ev.target.closest(".alradar")) wheelView(ev, (k) => turn(Math.log(k) / Math.log(1.2)), (_, dy) => turn(dy / 40)); }, { passive: false });
       now();
     } });
 }

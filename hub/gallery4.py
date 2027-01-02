@@ -4,6 +4,7 @@ pictures, read from the player's own files (what DQ V and VI keep elsewhere than
 import functools, json, re, struct, threading
 
 from translation import sources
+from translation.pack import pack_path
 
 
 # --- Dragon Quest IV (mobile): its Bestiary as Dragon Warrior's, each monster on its battle's scenery, from the player's files (read in
@@ -470,6 +471,14 @@ def tidy():
             f.unlink()
         for f in _kept_folder(key).glob(f"view{BEFORE}-f*.z"):
             f.unlink()
+        for f in _kept_folder(key).glob("view*-*-[13]*.z"):
+            if cast_name(name := f.stem.split("-", 1)[1]) != name:
+                f.unlink()
+        for f in _kept_folder(key).glob(f"said{VIEWS}-*.json"):      # (before 0.18.0, the name of an item used in DQ VI was not there)
+            if "<ERR" in (text := f.read_text("utf-8")):
+                kept = json.loads(text)
+                kept["views"] = {name: texts for name, texts in kept["views"].items() if "<ERR" not in json.dumps(texts)}
+                f.write_text(json.dumps(kept, ensure_ascii=False, separators=(",", ":")), "utf-8")
         _dozed(key)
     now, cache = (TAKES, *SCENES, f"view{VIEWS}", f"view{BEFORE}", f"said{VIEWS}", SHEETS), sources.DATA / "cache"
     for f in (cache / "gallery").glob("mobile-*/*"):
@@ -646,6 +655,11 @@ def dq4_view(key, n, to=None, fight=None, quick=False):
     return got if quick else got and _keep_view(f, got if line else {**{k: got[k] for k in ("cells", "solids") if k in got}, **(got["changes"][0] if to else {"acts": got["acts"]})})
 
 
+def cast_name(name):
+    """The name what dq4_cast makes is kept under: aimed at the second of a group, another one than before 0.18.0 (a blow went to the first all the same)."""
+    return re.sub(r"^([swcu]\d+-[13])(?!x)", r"\1x", name)
+
+
 def dq4_cast(key, name, quick=False):
     """What an action of the party's ("s<it>"), a weapon ("w<item>", "c<item>": a critical hit) or an item used ("u<item>") does, as dq4_view gives a monster's, with what may come with it: "-<which of
     the dummies it is aimed at>", then "-a<the additions that come, a bit each>" or "-p<which of its outcomes>" (adds: how many each is drawn among: it comes once in so many; picks: how many outcomes,
@@ -654,7 +668,7 @@ def dq4_cast(key, name, quick=False):
     what, aim, how, which = re.fullmatch(r"([swcu]\d+)(?:-([0-3]))?(?:-([ap])(\d+))?", name).groups()
     reach = allies.reach(key, what)
     aim = {1: int(aim or 0), 2: int(aim or 0) // 2 * 2}.get(reach, 0)
-    f = view_file(key, f"{what}-{aim}" + (f"-{how}{which}" if how else ""))
+    f = view_file(key, cast_name(f"{what}-{aim}" + (f"-{how}{which}" if how else "")))
     if not quick and _view_kept(f):
         return _view_kept(f)
     more = {"adds" if how == "a" else "pick": int(which)} if how else {}
@@ -725,7 +739,7 @@ def saying(key, lang):
     from . import allies, games, maps4
     with _SAID:
         f, patched = _kept_folder(key) / f"said{VIEWS}-{lang}.json", lang in games.status(key)["patch_languages"]
-        stamp = games._stamp(key, lang) if patched else ""
+        stamp = games._stamp(key, lang) if patched else str(sources.stamp(pack_path(key, lang)) or "")      # (a language of the game: what was corrected in it)
         kept = json.loads(f.read_text("utf-8")) if f.is_file() else {}
         if kept.get("stamp") != stamp:
             kept = {"stamp": stamp, "views": {}}
@@ -739,7 +753,7 @@ def saying(key, lang):
                 rows, ask = {}, []
                 for name in new[i:i + 100]:
                     got, who = json.loads(zlib.decompress((view_file(key, name) if view_file(key, name).is_file() else view_file(key, name, BEFORE)).read_bytes())) or {}, has.get(re.sub("^f", "s", name.split("-")[0]), 1) if name[0] in "swcuf" else None
-                    rows[name] = [[[n, [[*m[:3], who, *m[4:]] if who and m[2] == PARTY_NAME and m[3] == 1 else m for m in made]] for _, n, made in (x for x in a.get("said", ()) if len(x) > 1)] for a in got.get("acts", ())]
+                    rows[name] = [[[n, [[*m[:3], who, *m[4:]] if who and m[2] == PARTY_NAME and m[3] == 1 else m for m in made if m[3] or m[2] != ITEM_NAME]] for _, n, made in (x for x in a.get("said", ()) if len(x) > 1)] for a in got.get("acts", ())]
                     ask += [x for a in rows[name] for x in a]
                 texts = iter((maps4.engine(key).ask({"said": ask, "language": lang, "folder": folder, "hero": NOBODY}) or {}).get("said") or [None] * len(ask))
                 views.update({name: [[next(texts) for _ in a] for a in acts] for name, acts in rows.items()})
@@ -747,7 +761,7 @@ def saying(key, lang):
         return views
 
 
-_SAID, NOBODY, PARTY_NAME = threading.Lock(), "\u00a4", 0x5000000   # (PARTY_NAME: what makes a name of the party in a message, the port's core/battle_view.py MEMBER; 1: who acts)
+_SAID, NOBODY, PARTY_NAME, ITEM_NAME = threading.Lock(), "\u00a4", 0x5000000, 0x4000000      # (what makes a name of the party in a message, the port's core/battle_view.py MEMBER (1: who acts), or an item's: 0, none)
 
 
 def view_file(key, name, version=VIEWS):
@@ -1039,6 +1053,8 @@ def _dq4_models(key, lang):
                       "scenes": {n: {"w": DQ4_SCENE[0], "h": DQ4_SCENE[1], "times": times, **({"front": FRONTS[n]} if n in FRONTS else {})} for n, times in scenes.items()}},
            "models": _dq4_phases(key, [{**m, "name": up(names.get(m["key"])), "scenes": [x for x in m["scenes"] if x["id"] in scenes],
                                         "battle": next((x["id"] for x in m["scenes"] if x["id"] in scenes), None)} for m in items])}
+    dummy = next(m["key"] for m in items if m["n"] == out["dummy"])
+    out["dummy_as"] = list(dict.fromkeys(sound_contexts.game_names(key, code, [dummy])[dummy] for code in (lang, "en-us")))      # (how the game names it: a language it does not show is in English there)
     if maps:                                                 # (the bosses in the order they are met)
         met, models = {}, out["models"]
         for i, z in enumerate(out["groups"]["zones"]):

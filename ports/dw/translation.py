@@ -1,5 +1,5 @@
-"""A translation of the game's texts (the "game" part of languages/<code>.json), applied to the port's copy of the ROM when the port starts or
-the language changes; the player's ROM file is never changed. Dragon Warrior (USA), first version (PRG0); names of the community
+"""A translation of the game's texts (the "game" part of languages/<code>.json; in English, what was corrected of the ROM's own), applied to
+the port's copy of the ROM when the port starts or the language changes; the player's ROM file is never changed. Dragon Warrior (USA), first version (PRG0); names of the community
 disassembly; see the hooks listed in CLAUDE.md.
 
 - Dialogs: the game finds a text (FindDialogEntry) then reads it a letter at a time (GetROMByte); the port gives it the translated
@@ -17,9 +17,11 @@ disassembly; see the hooks listed in CLAUDE.md.
 - The last battle (LoadEndBossGFX) shows CHR bank 0 at both pattern tables: its letters are bank 0's, where the accented
   letters' tiles are pictures of the title and the credits. The port adds a CHR bank (4: bank 0 with the accented letters)
   and shows it instead, as the patched ROM does (patched_rom.py).
+- The title screen and the end credits (screens.py): their rows of tiles rebuilt, the credits' read at an address of the port's
+  (NES.given: longer than the game's), their letters in a CHR bank of their own (5).
 - The dialog being read (its key and the letters read) is part of the savestates (machine.extras).
-The Japanese version is played as it is: only the names the port's menu shows come from here (those of the US ROM, `names`,
-or of the language's file).
+The Japanese version has no translation: what was corrected of its own texts alone (the "game" of ja-jp.json: japanese.Corrections), and
+the names the port's menu shows (its own in Japanese, else those of the US ROM, `names`, or of the language's file).
 """
 
 import json
@@ -28,10 +30,13 @@ from pathlib import Path
 
 import numpy as np
 
-from . import script, texts, versions
+from . import japanese, screens, script, texts, versions
+from .screens import ACCENTS, CEDILLA
 
 FOLDER = Path(__file__).resolve().parent / "languages"
 PRG0 = 0xCAAF5C6B                     # the version the addresses are for
+OWN, JAPANESE = "en-us", "ja-jp"      # the ROMs' own languages
+GIVEN = 0x5000                        # where the end credits of a translation are read (NES.given)
 FONT_TABLE = 1                        # the 256 background tiles with the letters
 
 # Hooks (bank 1).
@@ -54,8 +59,6 @@ ACTIVE_NT0, ACTIVE_NT1 = 0x002, 0x003
 # other quote tiles, $55 / $56 / $78-$7A copies of the blank tile, ; is in no French text). Window data needs tiles under $80.
 LETTERS = {"é": 0x3E, "è": 0x3F, "à": 0x45, "ê": 0x51, "î": 0x54, "â": 0x55, "ô": 0x56, "û": 0x78, "ù": 0x79, "ç": 0x7A,
            "É": 0x4D}
-ACCENTS = {"́": ("....##..", "...##..."), "̀": ("..##....", "...##..."), "̂": ("...##...", "..#..#..")}
-CEDILLA = "...##..."
 
 
 GLUED = re.compile(r" (?=[!?:;»])|(?<=«) ")       # (French: a space that never ends a line)
@@ -216,6 +219,7 @@ class Translation:
         self.machine, self.rom_crc = machine, rom_crc
         self.japanese = versions.japanese(machine)
         self.code = None
+        self.plain = False                                      # the normal game: the ROM's own texts as they are, without what was corrected of them
         mapper = machine.mapper
         self.banks = list(mapper.prg_banks)                     # (the ROM as it is)
         self.prg = (names or b"") if self.japanese else b"".join(self.banks)
@@ -228,6 +232,7 @@ class Translation:
         self.position = 0
         machine.extras["translation"] = (self._state, self._set_state)
         if self.japanese:
+            self.own = japanese.Corrections(machine, lambda key: setattr(self, "key", key))
             return
         table = texts._description_table
         self.names = {table(self.prg, 1): ("spell.{:02}", None), table(self.prg, 2): ("item.{:02}.1", 1),
@@ -240,15 +245,17 @@ class Translation:
         hooks[BUILD_TEMP_BUF] = self._name
         hooks[ITEM_HALVES_BLANK] = lambda cpu: self._join(cpu, WORK_BUFFER, ITEM_SECOND_HALF)
         hooks[ENEMY_HALVES_BLANK] = lambda cpu: self._join(cpu, NAME_BUFFER, ENEMY_SECOND_HALF)
-        self._add_boss_bank()
+        self._add_banks()
         script.chain(machine, BOSS_CHR_AT, self._boss_chr, bank=0)
+        script.chain(machine, screens.CREDITS_CHR_AT, self._credits_chr, bank=1)
 
     # --- applying a language ---
     def apply(self, code, force=False):
         """The game in language `code` (its file in languages/), or as the ROM has it (no file, another version of the game).
         `force`: the banks made again even for the same language (the randomizer's patches go on them after). -> True when a
         translation is applied."""
-        found = read(code) if self.rom_crc == PRG0 else {}
+        found = ({} if self.plain and (self.japanese or code == OWN) else read(JAPANESE) if self.japanese else
+                 read(code) if self.rom_crc == PRG0 else {})
         if code == self.code and bool(found) == bool(self.done) and not force:
             return bool(self.done)
         self.code, self.done = code, {}
@@ -259,7 +266,9 @@ class Translation:
         boss = mapper.chr_count > BOSS_CHR and not self.japanese
         if boss:
             ppu.tiles[BOSS_CHR * 256:(BOSS_CHR + 1) * 256] = ppu.tiles[:256]
-        if found:
+        if self.japanese:
+            mapper.prg_banks[:], self.done = self.own.apply(found), found
+        elif found:
             self.done = {key: self._bytes(key, text) for key, text in found.items() if key in self.items}
             for char, tile in LETTERS.items():
                 base = texts.encode(__import__("unicodedata").normalize("NFD", char)[0])
@@ -270,22 +279,53 @@ class Translation:
             for at in SCROLL_TEXT_LIMIT:
                 if bank[at - 0x8000 - 1: at - 0x8000 + 1] == b"\xc9\x76":       # (CMP #$76, as the ROM has it)
                     bank[at - 0x8000] = max(LETTERS.values()) + 1
+            self._screens(found, bank)
             mapper.prg_banks[1] = bytes(bank)
         from . import studio_title
         studio_title.apply(self, code)                          # (the hub's Studio: the language's title screen, when it asks for it)
         mapper.update()
-        if self.key:                                            # (a dialog being read goes on in the new language)
+        if self.dialog is not None:                             # (a dialog being read goes on in the new language)
             self.dialog = self._dialog(self.key)
         return bool(self.done)
 
+    def _screens(self, found, bank1):
+        """The title screen and the end credits in the translation (`bank1`: the program's, being made)."""
+        mapper, ppu = self.machine.mapper, self.machine.ppu
+        rows = screens.Screens(self.prg, lambda n: (self.tiles0 if n < 256 else self.tiles)[n & 0xFF], self.items, found)
+        if rows.translated("credits."):
+            data, o = rows.credits(), screens.CREDITS_PTR - 0x8000
+            self.machine.given[:len(data)] = data
+            bank1[o], bank1[o + 1] = GIVEN & 0xFF, GIVEN >> 8
+        if mapper.chr_count > screens.CREDITS_CHR:
+            ppu.tiles[screens.CREDITS_CHR * 256:(screens.CREDITS_CHR + 1) * 256] = self.tiles0
+            for tile, pixels in rows.drawn(rows.credits_letters).items():
+                ppu.tiles[screens.CREDITS_CHR * 256 + tile] = pixels
+        if rows.translated("title."):
+            ptr, table = rows.title()
+            stream, bank0 = screens.run_length(table), bytearray(self.banks[0])
+            if ptr + len(stream) <= screens.TITLE_END:
+                bank0[ptr - 0x8000:ptr - 0x8000 + len(stream)] = stream
+                mapper.prg_banks[0] = bytes(bank0)
+                for tile, pixels in rows.drawn(rows.title_letters).items():
+                    ppu.tiles[tile] = pixels
+
     def name(self, key):
         """A name of the game (item.NN, item_b.NN, enemy.NN: its two parts joined; spell.NN) in the language applied."""
+        if self.japanese and self.code == JAPANESE:
+            key += "" if key.startswith("spell.") else ".1"
+            return self.done.get(key) or self.own.texts.get(key, "")
         found = read_cache(self.code) if self.done or self.japanese else {}
         parts = []
         for k in ((key,) if key.startswith("spell.") else (key + ".1", key + ".2")):
             text = found.get(k) or (self.items[k].english if k in self.items else "")
             parts.append("" if text == texts.EMPTY else text)
         return " ".join(p for p in parts if p)
+
+    def source(self, key):
+        """(the language whose file holds what the game shows at `key`, the ROM's own text there when that language is the ROM's)."""
+        if self.japanese:
+            return JAPANESE, self.own.texts.get(key, "")
+        return self.code, self.items[key].english if self.code == OWN else None
 
     def _bytes(self, key, text):
         if text == texts.EMPTY:
@@ -332,12 +372,12 @@ class Translation:
 
     def _find_dialog(self, cpu):
         self.key = self.dialog = None
-        if not self.done or not self._bank1():
+        if not self._bank1():
             return False
         block = ((cpu.x & 1) << 4) + (cpu.a >> 4) + 1
         key = f"dialog.{block:02}.{cpu.a & 0x0F:02}"
         if key in self.items:
-            self.key, self.dialog, self.position = key, self._dialog(key), 0
+            self.key, self.dialog, self.position = key, self._dialog(key) if self.done else None, 0      # (the key alone without a translation: the edit mode)
         return False
 
     def _dialog(self, key):
@@ -348,7 +388,7 @@ class Translation:
         return self.text_bytes(key) if self.done else self.items[key].raw
 
     def _state(self):
-        return {"key": self.key, "position": self.position} if self.key else None
+        return {"key": self.key, "position": self.position} if self.dialog is not None else None
 
     def _set_state(self, state):
         self.key = state.get("key") if state else None
@@ -383,14 +423,15 @@ class Translation:
         cpu.pc = AFTER_ROM_BYTE
         return True
 
-    def _add_boss_bank(self):
-        """CHR bank 4 (the game has 0-3): a copy of bank 0, where apply() draws the accented letters (the last battle's)."""
+    def _add_banks(self):
+        """CHR banks 4 and 5 (the game has 0-3): two copies of bank 0, where apply() draws the accented letters (the last battle's,
+        the end credits')."""
         ppu, mapper = self.machine.ppu, self.machine.mapper
         if mapper.chr_count != BOSS_CHR:
             return
-        ppu.tiles = np.concatenate([ppu.tiles, ppu.tiles[:256]])
-        ppu.chr_rom = mapper.chr_rom = bytes(ppu.chr_rom) + bytes(ppu.chr_rom[:0x1000])
-        mapper.chr_count += 1
+        ppu.tiles = np.concatenate([ppu.tiles, ppu.tiles[:256], ppu.tiles[:256]])
+        ppu.chr_rom = mapper.chr_rom = bytes(ppu.chr_rom) + 2 * bytes(ppu.chr_rom[:0x1000])
+        mapper.chr_count += 2
 
     def _boss_chr(self, cpu):
         """LoadEndBossGFX, a translation applied: CHR bank 4 at both pattern tables instead of bank 0 (as the game's own
@@ -403,6 +444,16 @@ class Translation:
         mapper.chr0 = mapper.chr1 = BOSS_CHR
         mapper.update()
         cpu.pc = BOSS_CHR_DONE
+        return True
+
+    def _credits_chr(self, cpu):
+        """DoEndCredits, a translation applied: its CHR bank instead of bank 0 (as Bank0ToCHR0 would leave it)."""
+        mapper = self.machine.mapper
+        if not self.done or mapper.chr_count <= screens.CREDITS_CHR:
+            return False
+        self.machine.prg_ram[ACTIVE_NT0] = mapper.chr0 = screens.CREDITS_CHR
+        mapper.update()
+        cpu.pc = screens.CREDITS_CHR_AT + len(screens.CREDITS_CHR_CODE)
         return True
 
     def _join(self, cpu, buffer, second_half):

@@ -25,7 +25,7 @@ import zipfile
 from hub import games as HUB
 from ports.dq456 import games as GM
 from ports.dq456 import language as LG
-from translation import sources
+from translation import pack as PK, sources
 
 ROOT = str(sources.ROOT)
 LOGFILE_NAMES = tuple('data%d.dat' % n for n in (1, 2, 3, 4, 5, 9))     # the game's files: data1 to data3 = adventure logs, data4 = suspend save, data5 = auto-save, data9 = most recent adventure log
@@ -107,11 +107,24 @@ class Folders:
             if self.has_apk(lg): return (self.originals if self.has_originals() else self.apk_for(lg)), lg
         return self.apk_for(language), language
 
+    plain = False                              # the normal game: the published texts as they are (main.py)
+
+    def corrections(self, language):
+        """What the player corrected in the texts of a language of the published game (the hub's translator), as `language_files`; None without any, or in the normal game."""
+        from ports.dq456.core import language_files as LF
+        game = 'mobile/' + self.game; stamp = sources.stamp(PK.pack_path(game, language))
+        if self.plain or not stamp: return None
+        def read():
+            assets = {LF.engine_asset(name): data for name, data in HUB.corrected_files(game, language).items()}
+            return LF.LanguageFiles(language, self.originals, self.originals, assets, [], {}, None) if assets else None
+        return sources.latest(('corrections', game, language), stamp, read)
+
     def language_files(self, language, log=print):
         """What `language` changes in the original files (language_files.LanguageFiles: its messages, its font, its code), read from its patched files (the hub's patch made first,
-        `prepare`), or None: a language of the published game, or no original files (the engine then runs on the language's own files). Read once per set of patched files.
-        Raises RuntimeError (the patch failed), OSError, ValueError, KeyError (unreadable files)."""
-        if self.is_published(language) or not self.has_originals(): return None
+        `prepare`), or None: no original files (the engine then runs on the language's own files), a language of the published game where nothing was corrected (`corrections`). Read once per
+        set of patched files. Raises RuntimeError (the patch failed), OSError, ValueError, KeyError (unreadable files)."""
+        if not self.has_originals(): return None
+        if self.is_published(language): return self.corrections(language)
         folder = self.prepare(language, log)
         if os.path.normcase(_norm(folder)) == os.path.normcase(_norm(self.originals)): return None
         pack = os.path.join(folder, APK_FILES[2]); key = (language, _norm(folder), os.path.getmtime(pack), os.path.getsize(pack))

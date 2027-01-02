@@ -104,6 +104,7 @@ class GameWindow(pyglet.window.Window):
         self.new_quest = False           # the menu shown is a new game's pages (menu.build, menu.wizard)
         self.new_game = None             # a new game's pages open, the game waiting: {"a": its A, "go": None, "on" or "back"}
         self.translation = translation.Translation(machine, rom_crc, us_rom.prg if us_rom else None)    # the game's texts in the language of the settings
+        self.translation.plain = self.normal
         self.japanese_logs = None        # the Japanese version: its adventure logs beside its passwords (japanese.py)
         if self.japanese:
             self.japanese_logs = japanese.Logs(machine, logs)
@@ -478,25 +479,25 @@ class GameWindow(pyglet.window.Window):
             return True
         if not self.nes_point(x, y):
             return False
-        key_, code = self.translation.key, self.translation.code
+        key_ = self.translation.key
         if not key_:
             self.toast(tr("edit.nothing"))
             return True
-        if not editing.editable(code, "game"):
+        code, own = self.translation.source(key_)        # (`own`: the ROM's text, corrected in its own language)
+        if self.normal if own is not None else not editing.editable(code, "game"):
             self.toast(tr("edit.source"))
             return True
 
         def save(value):
-            editing.write(code, "game", key_, value)
+            editing.write(code, "game", key_, None if value == own else value)
             translation._CACHE.pop(code, None)
-            self.translation.apply(code, force=True)
+            self.translation.apply(self.translation.code, force=True)
             self.randomizer.apply()
             editing.follow_pack()
             self.toast(tr("edit.saved"))
-        item = self.translation.items.get(key_)
         self.open_menu()
         self.edit_menu = True
-        self.menu.edit = port_menu.TextEdit("edit.title", editing.text(code, "game", key_) or (item.english if item else ""), save)
+        self.menu.edit = port_menu.TextEdit("edit.title", editing.text(code, "game", key_) or own or self.translation.items[key_].english, save)
         self._refresh_menu()
         return True
 

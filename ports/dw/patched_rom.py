@@ -20,9 +20,9 @@ What the port does at runtime (translation.py), written into the ROM:
   a blank and its name. The game's own $F1 (a / an) stays for a dialog left in English.
 - A name whose first part ends with "-": one word in dialogs (GetDescHalves, GetEnName: no blank, the second part over the "-").
 - Font (CHR bank 1): the accented letters the port draws (translation.LETTERS); the dialog window's scroll limit raised.
-- Title screen (bank 0, IntroGFXTbl) and end credits (bank 1, EndCreditDat): each text row the translation's, centred where
-  the game centred it (else at its own column); two letters they lack (such as É and ’) drawn in two blank tiles of CHR bank 0
-  ($56, $57: no screen shows them).
+- Title screen (bank 0, IntroGFXTbl) and end credits (bank 1, EndCreditDat): each text row the translation's (screens.py, as the
+  port shows them), two letters the title lacks in two blank tiles of CHR bank 0 ($56, $57), the credits' in a CHR bank of their
+  own (5: bank 0 with their letters), which their routine shows instead of bank 0.
 - A title screen of the hub's Studio, when the hub gives it (studio_title.py): its name table, its new tiles in CHR bank 0, its
   colours (IntroPalTbl1 and 2, bank 2), instead of the translated rows.
 - The last battle shows CHR bank 0 at both pattern tables (its letters are bank 0's): the CHR grows to 32 KB, its bank 4 a copy
@@ -40,6 +40,7 @@ from pathlib import Path
 import numpy as np
 
 from . import texts, translation
+from .screens import CREDITS, CREDITS_CHR, CREDITS_CHR_AT, CREDITS_CHR_CODE, CREDITS_PTR, TITLE_END, Screens, run_length
 
 BANK = 0x4000
 BANKS = 8
@@ -61,7 +62,6 @@ ROM_BYTE = 0xB679                     # GetROMByte: LDA #PRG_BANK_2 / LDX #Dialo
 ENEMY_CODE = 0xB6AD                   # GetROMByte's last test: CMP #TXT_ENM2 / BEQ JmpDoENM2 / RTS
 ITEM_BLANK = 0xB768                   # GetDescHalves: LDA #TL_BLANK_TILE1 / STA WorkBuffer,Y
 ENEMY_BLANK = 0xB8B9                  # GetEnName: LDA #TL_BLANK_TILE1 / STA NameBuffer,Y
-CREDITS_PTR, CREDITS = 0x948B, 0x948D  # EndCreditDatPtr, EndCreditDat
 EXPECTED = {
     BUILD_TEMP_BUF: bytes.fromhex("aaa000"),
     FIND_BANK: bytes.fromhex("a9028530"),
@@ -70,6 +70,7 @@ EXPECTED = {
     ENEMY_CODE: bytes.fromhex("c9f1f01060"),
     ITEM_BLANK: bytes.fromhex("a95f992c65"),
     ENEMY_BLANK: bytes.fromhex("a95f995465"),
+    CREDITS_CHR_AT: CREDITS_CHR_CODE,
 }
 # The game's routines and RAM the new code uses
 DO_ENM2, GET_EN_NAME, NAME_TO_WORK, WORK_SHIFT, BUF_FINISHED = 0xB80F, 0xB89F, 0xB81D, 0xB7CB, 0xB7FF
@@ -82,22 +83,20 @@ FREE = (translation.FREE[0], 0xBFD8)                # unused bytes of bank 1 aft
 
 ART_LOWER, ART_CAPITAL = 0xED, 0xEE
 
-# Title screen (bank 0) and credits: CHR bank 0's own letters (no lower case: its other tiles are pictures)
-TITLE_PTR, TITLE_END = 0xBDCA, 0xBFD8               # IntroGFXTblPtr; the unused bytes after the table up to the bank's tail
-TITLE_LETTERS = {**{str(d): d for d in range(10)}, **{chr(65 + i): 0x24 + i for i in range(26)}, " ": 0x5F, ".": 0x61,
-                 "©": 0x62, "-": 0x63}
-TITLE_EXTRA = (0x56, 0x57)                          # blank tiles of CHR bank 0 that no screen shows
-REPEAT, ROW_END, SCREEN_END = 0xF7, 0xFC, 0xFD
 # The last battle (LoadEndBossGFX, bank 0) shows CHR bank 0 at both pattern tables: its windows' letters are bank 0's, where the
 # accented letters' tiles are the title's and credits' pictures. A CHR bank of its own (4: bank 0 with the accented letters)
 # shown instead: JSR Bank0ToCHR0 / JSR Bank0ToCHR1 -> JSR boss_chr (after the title's data).
 BOSS_CHR, BOSS_CHR_AT, BOSS_CHR_CODE = translation.BOSS_CHR, translation.BOSS_CHR_AT, bytes.fromhex("20a3fc20a8fc")
 ACTIVE_NT0, ACTIVE_NT1, LOAD_NT0, LOAD_NT1 = 0x6002, 0x6003, 0xFFAC, 0xFFC2
-CHR_BANKS = 8                         # 32 KB: the game's 4, the last battle's, 3 unused
+CHR_BANKS = 8                         # 32 KB: the game's 4, the last battle's, the end credits' (screens.CREDITS_CHR), 2 unused
 
 
 class RoomError(ValueError):
-    """The translation does not fit where the patched ROM keeps it."""
+    """The translation does not fit where the patched ROM keeps it. `file`: which of its texts (games/catalog.json "files")."""
+
+    def __init__(self, message, file):
+        super().__init__(message)
+        self.file = file
 
 
 # --- a few 6502 instructions ---
@@ -162,6 +161,11 @@ def boss_code():
     """The last battle's CHR bank (after the title's data, bank 0): bank 4 at both pattern tables."""
     return (Code("boss_chr").imm(LDA_IMM, BOSS_CHR).abs(STA_ABS, ACTIVE_NT0).abs(JSR, LOAD_NT0).imm(LDA_IMM, BOSS_CHR)
             .abs(STA_ABS, ACTIVE_NT1).abs(JMP, LOAD_NT1))
+
+
+def credits_code():
+    """The end credits' CHR bank (bank 1, their routine's first choice of one)."""
+    return Code("credits_chr").imm(LDA_IMM, CREDITS_CHR).abs(STA_ABS, ACTIVE_NT0).abs(JMP, LOAD_NT0)
 
 
 def _routines():
@@ -246,6 +250,7 @@ class Patcher:
         if not any(k in self.items for k in self.found):
             raise ValueError("nothing of this game translated in this language")
         self.banks = [bytearray(self.prg[i * BANK:(i + 1) * BANK]) for i in range(4)]
+        self.screens = Screens(self.prg, lambda n: tile_pixels(self.chr, n), self.items, self.found)
         self.studio, self.title_art = studio, None    # (a title screen of the hub's Studio: studio_title.py)
         self.places = {}                              # what went where (the checks): name -> (bank, address, size)
 
@@ -304,7 +309,7 @@ class Patcher:
                 break
             used += sizes[b]
         if sum(sizes[b] for b in range(first_of_5, BLOCKS + 1)) > room:
-            raise RoomError(f"the dialogs take {sum(sizes.values())} bytes: more than two banks")
+            raise RoomError(f"the dialogs take {sum(sizes.values())} bytes: more than two banks", "dw_dialog")
         self.first_of_5 = first_of_5
         for n, bank in enumerate(DIALOG_BANKS):
             at = POINTERS + 2 * (BLOCKS + 1)
@@ -340,7 +345,7 @@ class Patcher:
                 at += len(d) + 1
                 i += 1
         if at > 0x8000 + TAIL:
-            raise RoomError("the names do not fit their bank")
+            raise RoomError("the names do not fit their bank", "item_names")
         self.name_pointers = pointers
 
     # bank 1: windows, credits, the new routines and the articles, in the space of the data they replace
@@ -368,7 +373,7 @@ class Patcher:
                 header, rows, tail = layouts[start]
                 data = original[start - 0x8000:start - 0x8000 + len(header) + translation._original_size(rows) + len(tail)]
             blocks.append((f"window@{start:04X}", data))
-        blocks.append(("credits", self._credits(original)))
+        blocks += [("credits", self.screens.credits()), ("credits_chr", credits_code())]
         fixed_code, bank1_code = _routines()
         self.fixed_code = fixed_code
         for name, code in bank1_code.items():
@@ -386,7 +391,7 @@ class Patcher:
                     region[0] += size(data)
                     break
             else:
-                raise RoomError(f"bank 1 is full ({name}: {size(data)} bytes)")
+                raise RoomError(f"bank 1 is full ({name}: {size(data)} bytes)", "dw_credits" if name == "credits" else "dw_window")
         self.where = where
         symbols = dict(where, **self._fixed_places(), pool_size=pool_size, first_of_5=self.first_of_5)
         self.symbols = symbols
@@ -399,12 +404,13 @@ class Patcher:
             self.places[name] = (1, where[name], len(out))
         moved = {int(name[7:], 16): at for name, at in where.items() if name.startswith("window@")}
         if not translation.window_pointers(b1, moved):
-            raise RoomError("a window without its data")
+            raise RoomError("a window without its data", "dw_window")
         b1[CREDITS_PTR - 0x8000:CREDITS_PTR - 0x8000 + 2] = bytes((where["credits"] & 0xFF, where["credits"] >> 8))
         for n, at in self.name_pointers.items():
             o = DESC_TABLES - 0x8000 + 2 * n
             b1[o], b1[o + 1] = at & 0xFF, at >> 8
         # the game's code: its new routines called
+        self._change(b1, CREDITS_CHR_AT, bytes((JSR,)) + _word(where["credits_chr"]))
         self._change(b1, BUILD_TEMP_BUF, bytes((JMP,)) + _word(symbols["build_names"]))
         self._change(b1, FIND_BANK, bytes((JSR,)) + _word(symbols["select_bank"]) + b"\xea")
         self._change(b1, FIND_READ, bytes((JSR,)) + _word(symbols["dialog_byte"]) + b"\xea\xea")
@@ -434,7 +440,7 @@ class Patcher:
                     region[0] += code.size
                     break
             else:
-                raise RoomError(f"the fixed bank is full ({name})")
+                raise RoomError(f"the fixed bank is full ({name})", "dw_dialog")
         return out
 
     def _fixed(self, bank):
@@ -467,110 +473,13 @@ class Patcher:
             offsets.append(seen[article])
             n += 1
         if 2 * len(lower) > 256:
-            raise RoomError("the enemies' articles are too long")
+            raise RoomError("the enemies' articles are too long", "monster_names")
         return bytes(offsets), bytes(lower + capital), len(lower)
 
-    # credits (bank 1) and title screen (bank 0)
-    def _title_encode(self, text, extra):
-        out = bytearray()
-        for char in text.upper().replace("'", "’"):
-            if char in TITLE_LETTERS:
-                out.append(TITLE_LETTERS[char])
-            elif char in extra:
-                out.append(extra[char])
-            else:
-                base = unicodedata.normalize("NFD", char)[0]
-                if base in TITLE_LETTERS:
-                    out.append(TITLE_LETTERS[base])
-        return bytes(out)
-
-    def _title_texts(self):
-        """{key: text} of the title screen and credits rows the translation changes."""
-        return {k: v for k, v in self.found.items() if k.startswith(("title.", "credits.")) and k in self.items}
-
-    def _extra_letters(self):
-        """The letters the title screen and credits need that CHR bank 0 lacks: the two most used ({char: tile})."""
-        counts = {}
-        for text in self._title_texts().values():
-            for char in text.upper().replace("'", "’"):
-                if char not in TITLE_LETTERS and not char.isspace() and char != "{":
-                    counts[char] = counts.get(char, 0) + 1
-        chosen = sorted(counts, key=lambda c: -counts[c])[:len(TITLE_EXTRA)]
-        return {c: TITLE_EXTRA[i] for i, c in enumerate(chosen)}
-
-    def _column(self, column, key, width):
-        """Where a translated title / credits row begins: centred when the game centred it (a title, a heading), else at its
-        own column (a list of names, the copyright's table)."""
-        english = len(self.items[key].raw)
-        if abs(column - (texts.SCREEN - english) // 2) <= 1:
-            return max(0, (texts.SCREEN - width) // 2)
-        return max(0, min(column, texts.SCREEN - width))
-
-    def _row(self, key, english_data):
-        """The bytes of a title / credits row: its translation (cut to the screen) or as it is."""
-        if key not in self.found or self.found[key] == self.items[key].english:
-            return english_data
-        text = self.found[key]
-        if text == texts.EMPTY:
-            return b""
-        return self._title_encode(text, self.extra)[:texts.SCREEN - 2]
-
-    def _readable_rows(self, where, **options):
-        """{offset in the PRG where a title / credits row begins: its number} of the rows texts.extract gives a key."""
-        spans, out, n = [], {}, 0
-        rows = texts._screen_rows(self.prg, *where, spans=spans, **options)
-        for (_, data), (begin, _) in zip(rows, spans):
-            if texts._readable(data):
-                n += 1
-                out[begin] = n
-        return out
-
-    def _credits(self, original):
-        """EndCreditDat with the translated rows, centred (a row's own trailing $60 kept)."""
-        self.extra = self._extra_letters()
-        numbers = self._readable_rows(texts.CREDITS, end=texts.CREDITS_END)
-        o, end = CREDITS - 0x8000, texts.CREDITS_END - 0x8000
-        out = bytearray()
-        while o < end:
-            begin = BANK + o
-            target = original[o] | (original[o + 1] << 8)
-            start = o = o + 2
-            while original[o] not in (ROW_END, SCREEN_END):
-                o += 3 if original[o] == REPEAT else 1
-            data, stop = original[start:o], original[o]
-            o += 1
-            key = f"credits.{numbers[begin]:02}" if begin in numbers else None
-            text = self._row(key, None) if key else None
-            if text is not None:
-                tail = b"\x60" if data.endswith(b"\x60") else b""
-                lead = len(data) - len(data.lstrip(b"\x5f"))
-                target = (target & ~0x1F) + self._column((target & 0x1F) + lead, key, len(text))
-                data = text + tail
-            out += bytes((target & 0xFF, target >> 8)) + data + bytes((stop,))
-        return bytes(out)
-
+    # title screen (bank 0)
     def _title(self):
         b0 = self.banks[0]
-        numbers = self._readable_rows(texts.TITLE, ppu=False)
-        ptr = b0[TITLE_PTR - 0x8000] | (b0[TITLE_PTR - 0x8000 + 1] << 8)
-        o, table, chunks = ptr - 0x8000, bytearray(), []
-        begin, chunk_start = o, 0
-        while True:
-            b = b0[o]
-            o += 1
-            if b == ROW_END:
-                chunks.append((begin, chunk_start, len(table)))
-                begin, chunk_start = o, len(table)
-                if len(table) >= 0x400:
-                    break
-                continue
-            if b == REPEAT:
-                table += bytes((b0[o + 1],)) * b0[o]
-                o += 2
-            else:
-                table.append(b)
-        if len(table) != 0x400:
-            raise ValueError("the title screen's data is not the game's")
+        ptr, table = self.screens.title()
         boss = boss_code()
         if self.studio:                                 # (the Studio's title screen: its own rows, its tiles and colours)
             from . import studio_title
@@ -579,24 +488,10 @@ class Patcher:
             table[:] = self.title_art["table"]
             for at, data in ((studio_title.PAL1, self.title_art["pal1"]), (studio_title.PAL2, self.title_art["pal2"])):
                 self.banks[studio_title.PAL_BANK][at - 0x8000:at - 0x8000 + 12] = data
-            chunks = []
-        for begin, first, last in chunks:
-            if begin not in numbers:
-                continue
-            text = self._row(f"title.{numbers[begin]:02}", None)
-            if text is None:
-                continue
-            if first % 32 or last - first != 32:
-                raise ValueError("a title row that is not one row of the screen")
-            row = bytes(table[first:last])
-            column = len(row) - len(row.lstrip(b"\x5f"))
-            table[first:last] = b"\x5f" * 32
-            x = first + self._column(column, f"title.{numbers[begin]:02}", len(text))
-            table[x:x + len(text)] = text
-        stream = _run_length(table)
+        stream = run_length(table)
         at = ptr + len(stream)
         if at + boss.size > TITLE_END:
-            raise RoomError("the title screen does not fit")
+            raise RoomError("the title screen does not fit", "dw_title")
         b0[ptr - 0x8000:TITLE_END - 0x8000] = stream + boss.link(at, {}) + b"\xff" * (TITLE_END - at - boss.size)
         self.places["title"] = (0, ptr, len(stream))
         self.places["boss_chr"] = (0, at, boss.size)
@@ -614,66 +509,19 @@ class Patcher:
             pixels = tile_bytes(translation.glyph(tile_pixels(self.chr, 256 + base), char))
             out[(256 + tile) * 16:(256 + tile + 1) * 16] = pixels
             boss[tile * 16:(tile + 1) * 16] = pixels
-        for char, tile in getattr(self, "extra", {}).items():
-            out[tile * 16:(tile + 1) * 16] = tile_bytes(self._title_glyph(char))
+        ends = bytearray(self.chr[:0x1000])                       # (the credits': bank 0 with their letters)
+        for bank, letters in ((out, self.screens.title_letters), (ends, self.screens.credits_letters)):
+            for tile, pixels in self.screens.drawn(letters).items():
+                bank[tile * 16:(tile + 1) * 16] = tile_bytes(pixels)
         for tile, pixels in (self.title_art or {}).get("tiles", {}).items():
             out[tile * 16:(tile + 1) * 16] = tile_bytes(pixels)
         out[BOSS_CHR * 0x1000:(BOSS_CHR + 1) * 0x1000] = boss
+        out[CREDITS_CHR * 0x1000:(CREDITS_CHR + 1) * 0x1000] = ends
         return bytes(out)
-
-    def _title_glyph(self, char):
-        """A letter for CHR bank 0: its base letter of bank 0 with the accent the port draws, or the font's sign (bank 1) in the
-        colour of bank 0's letters."""
-        base = unicodedata.normalize("NFD", char)[0]
-        colour = int(tile_pixels(self.chr, TITLE_LETTERS["A"]).max())
-        if base in TITLE_LETTERS and base != char:
-            return _accented_capital(tile_pixels(self.chr, TITLE_LETTERS[base]), char)
-        sign = texts.encode(char)[0]
-        pixels = tile_pixels(self.chr, 256 + sign)
-        return np.where(pixels > 0, colour, 0).astype(np.uint8)
-
-
-def _accented_capital(tile, char):
-    """A capital of the title screen's font (8 rows, its shadow on the last) with its accent: the letter squeezed to 6 rows (a
-    row that repeats another goes first, then the one closest to its neighbour), the accent the port draws above it."""
-    marks = unicodedata.normalize("NFD", char)[1:]
-    accent = translation.ACCENTS.get(marks[:1])
-    if accent is None:
-        return tile.copy()
-    body = [tile[r] for r in range(8)]
-    while len(body) > 6:
-        inner = range(1, len(body) - 1)
-        same = [i for i in inner if any((body[i] == body[j]).all() for j in range(len(body)) if j != i)]
-        if same:
-            body.pop(same[0])
-        else:
-            body.pop(min(inner, key=lambda i: min(int((body[i] != body[i - 1]).sum()), int((body[i] != body[i + 1]).sum()))))
-    value = int(tile.max()) or 1
-    out = np.zeros((8, 8), dtype=tile.dtype)
-    for r, row in enumerate(accent):
-        out[r] = [value if c == "#" else 0 for c in row]
-    out[2:] = body
-    return out
 
 
 def _word(value):
     return bytes((value & 0xFF, value >> 8))
-
-
-def _run_length(table):
-    """The title's name table as IntroGFXTbl writes it: repeats ($F7 count tile) for 4 identical tiles or more (and for the
-    bytes $F7 and $FC themselves), the end ($FC) after the 1024 bytes."""
-    out, i = bytearray(), 0
-    while i < len(table):
-        j = i
-        while j < len(table) and table[j] == table[i] and j - i < 255:
-            j += 1
-        if j - i >= 4 or table[i] in (REPEAT, ROW_END):
-            out += bytes((REPEAT, j - i, table[i]))
-        else:
-            out += table[i:j]
-        i = j
-    return bytes(out) + bytes((ROW_END,))
 
 
 def build(data, found, studio=None):

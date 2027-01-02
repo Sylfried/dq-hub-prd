@@ -4,7 +4,7 @@ apart, `python -m ports.dq456.core.map_state <the APK files' folder> <a folder o
   {log: an adventure log (data<n>.dat), map: a map or world<n>, at: the exit arrived by (none: its first; go false: the log is there),
    step, time: as at this step of the story and time of day (1 dawn, 2 day, 3 evening, 4 night; none: as the log has them)}
   -> {map, chapter, music, tint, top, bottom (colours of the sky, or none), me: [x, y, z, way], people: [[sheet, x, y, z, way,
-      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow, the sound of its words]], solids: [[a character
+      scale, opacity, lying: [its turn, its quarter, its height] or none, shadow]], solids: [[a character
       that is a 3D model, x, y, z, its turn: 0 south]], objects: {object: {on, anim, pos, rot, alpha}}, event, line: the sheets of its party, party: DQ IV's members, those in
       the wagon too, or none, glints: [the place of what shines on the ground], shows: (shows), links: [[exit or place of a world, kind
       (0, 4: none; 1, 3, 13, 14: a map; 2, DQ VI's 9: a world), where, the map it is on, the one it leads to]], places: [those of a world shown],
@@ -32,8 +32,6 @@ SOLID = 1000                                          # a character that is a 3D
 EIGHT = frozenset((83, 100, 103, 106, 109, 112, 115, 118, 121, 124, 126, 127, 136, 137, 193))      # DQ IV's sheets of 8 rows (DQ V and VI: a character's identifier says how many, bits 16 to 19)
 LOADED, SETTLED = 90, 24                                     # steps waited for at most, then those of the map's first scripts
 PARTY = 8                                                    # the party's characters, in the engine's list
-# The sound of what a townsman says, one of four by his look, or as a script gives him (the DS's voices: the phone's version plays the first alone): in his record, 48 for the first
-WORDS, VOICE, NEXT = (300, 301, 302, 303), 48, {'dq6': 0x120}      # (NEXT: how far the next townsman's record is, DQ IV and V: a list of them)
 WORLD = 14                                                   # the game's part: a world
 GROUND_SHADER = 4                                            # DQ V, VI: a model laid on the map (Custom/DssaNormal)
 HOLES = 0x1dc                                                # status::StageInfo::setFieldChange: how many of the holes of DQ VI's upper world are filled
@@ -198,13 +196,13 @@ class Worker:
 
     def said(self, q):
         """(the module's question: the game's own function writes each text, in the language played)"""
-        from ports.dq456 import games as GM, language as LG
+        from ports.dq456 import games as GM, language as LG, paths
         from ports.dq456.core import battle_view, history, language_files as LF
         from ports.dq456.persistence import savestates
         if self.engine is None: self.start()
         e = self.engine; c, kept, out = e.core, savestates.snapshot(e), []; text = battle_view.TEXTS.get(self.key, '_ZN4ardq7TextAPI')
         try:
-            e.set_language(LF.LanguageFiles.read(q['language'], self.apk, q['folder'], GM.profile().library) if q.get('folder') else None, LG.engine_language(q['language']))
+            e.set_language(LF.LanguageFiles.read(q['language'], self.apk, q['folder'], GM.profile().library) if q.get('folder') else paths.FOLDERS.corrections(q['language']) if paths.FOLDERS.is_published(q['language']) else None, LG.engine_language(q['language']))
             at = c.scratch('said', 8192); get, made = c.export(text + '10getMessageEPcS%d_i' % (self.key != 'dq4')), c.export(text + '9setMACRO0Eiiiii') + battle_view.MACRO
             hero = c.scratch('hero', 64); c.mem_w(hero, q['hero'].encode()[:60] + b'\0'); self.call(text + '11setHeroNameEPc', hero)
             for n in range(1, WAIT_MOST[self.key]) if self.key != 'dq4' else ():             # (DQ V, VI keep everyone's name, in the language the game began in: theirs is the hero's mark and their number)
@@ -237,32 +235,17 @@ class Worker:
             elif kind == 'anim': objects.setdefault(i, {})['anim'] = v[0]
             elif kind in ('pos', 'rot'): objects.setdefault(i, {})[kind] = r(v[0])
             elif kind == 'alpha': objects.setdefault(i, {})['alpha'] = v[0]
-        people, voices = [], self.voices()
+        people = []
         for slot, p in sorted(s.sprites.items()):
             if slot < party or p['pos'] is None or len(p['pos']) < 3 or not p.get('visible', True) or p['col'][3] < 0.02: continue
             people.append([p['id'] & 0xfff, *r(p['pos']), way(p), round(float(p.get('scale', 1.0)), 3), round(float(p['col'][3]), 3), [*p.get('sleeping_rot', (0.0, 0)), round(float(s.sleeping_height), 4)] if p.get('sleeping') else None,
-                           p.get('shadow', True) is not False, self.voice(slot - PARTY, p['id'] & 0xfff, voices)])
+                           p.get('shadow', True) is not False])
         me = s.sprites.get(0); line = [p['id'] & 0xfff for slot, p in sorted(s.sprites.items()) if slot < PARTY and p['pos'] is not None and p.get('visible', True)]
         solids = [[m['id'] - SOLID, *r(m['pos']), round(float(m['rot'][1]) - 180.0, 2)] for _, m in sorted(s.fbx.items()) if m['id'] > SOLID and m['visible'] and s.part != WORLD]
         return {'line': line, 'glints': self.glints(), 'shows': self.shows(), 'map': s.game_map, 'part': s.part, 'chapter': struct.unpack('<I', self.memory('_ZN6status7g_StoryE', 4, 4))[0] - FIRST_CHAPTER.get(self.key, 0), 'music': s.music, 'tint': r(s.tint),
                 'top': r(s.top_background) if s.top_background else None, 'bottom': r(s.bottom_background) if s.bottom_background else None,
                 'me': r(me['pos']) + [way(me)] if me and me['pos'] else None, 'party': self.members(), 'people': people, 'solids': solids, 'objects': objects, 'event': event,
                 'links': self.changed(), 'places': self.places() if s.part == WORLD else [], 'holes': struct.unpack('<i', self.memory('_ZN6status11g_StageInfoE', 4, HOLES))[0] if self.key == 'dq6' else 0}
-
-    def voices(self):
-        """DQ IV's voices by look (param::CharaVoice); DQ V's and VI's records have theirs."""
-        if self.key != 'dq4': return {}
-        n = struct.unpack('<I', self.memory('_ZN5param10CharaVoice5size_E', 4))[0]
-        rows = struct.unpack('<%dH' % (2 * n), self.engine.core.mem(self.call('_ZN5param13getCharaVoiceEv'), 4 * n)); return dict(zip(rows[::2], rows[1::2]))
-
-    def voice(self, i, look, looks):
-        """The sound of what the town's character i says."""
-        if i < 0 or self.engine.state.part == WORLD: return WORDS[0]
-        space = '_ZN' if self.key == 'dq4' else '_ZN3twn'; core = self.engine.core; at = core.export(space + '20TownCharacterManager11m_singletonE') + 8
-        who = at + NEXT[self.key] * i if self.key in NEXT else struct.unpack('<Q', core.mem(at + 8 * i, 8))[0]
-        if self.key == 'dq4' and not self.call(space + '17TownCharacterBase10checkVoiceEv', who) & 1: return looks[look] if looks.get(look) in WORDS else WORDS[0]
-        v = (self.call(space + '17TownCharacterBase8getVoiceEv', who) & 0xff) - VOICE
-        return WORDS[v] if 0 <= v < len(WORDS) else WORDS[0]
 
     def glints(self):
         s = self.engine.state; ours = [k for k, m in s.models.items() if m == GLINTS[self.key]] if s.part != WORLD else []

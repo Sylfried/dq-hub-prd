@@ -1,8 +1,8 @@
 """Texts changed where they show (the Dragon Warrior port's edit mode, the same way): F4 switches the edit mode, without a notice; on, a click on a line of the Esc menu, or on the
 screen while the game shows a message, opens that text in the language shown (Enter keeps it, Shift + Enter makes a new line, Esc leaves it as it was). A line of the menu is written in the language's
 file, in each of the three games' where it read the same (language.set_text). A message is written in the hub's language pack of the game (translation/packs/mobile/<game>/<code>.json: within the hub only);
-the patch is then made again in the background and the game shows it at the next message. The languages of the published game (English, Japanese, Korean, Chinese) are the files' own: their messages
-are not changed here."""
+the patch is then made again in the background and the game shows it at the next message. In a language of the published game (English, Japanese, Korean, Chinese), it is a correction of its texts
+(the pack then holds the texts corrected alone)."""
 import os, subprocess, sys
 
 import pyglet
@@ -49,7 +49,7 @@ class LastMessage:
     def battle(self, report, engine=None): pass
 
 
-def message_file(number): return 'msg/en/b%07d.mpt' % (number // 1000 * 1000)
+def message_file(number, language=1): return 'msg/%s/b%07d.mpt' % (CH.MESSAGE_FOLDERS[language], number // 1000 * 1000)          # (`language`: the engine's)
 
 
 def message_key(number, data):
@@ -94,7 +94,7 @@ class TextEditingMixin:
             self.text_edit = TextEdit(tr(key), lambda text: self._save_label(key, text)); return True
         if not self.engine.msg_visible: return False
         number = self.last_message.number
-        if number is None or CH.FOLDERS.is_published(self.game_language): return False
+        if number is None or CH.FOLDERS.plain and CH.FOLDERS.is_published(self.game_language): return False          # (the normal game: its published texts stay)
         data = self._message_data(number)
         if not data or file_first(data) is None: return False
         key = message_key(number, data)
@@ -112,11 +112,12 @@ class TextEditingMixin:
         """(the hub's language pack of the game, its file)."""
         from translation.pack import Pack
         path = os.path.join(CH.ROOT, 'translation', 'packs', 'mobile', GM.profile().key, self.game_language + '.json')
+        if CH.FOLDERS.is_published(self.game_language) and not os.path.isfile(path): return Pack('mobile/' + GM.profile().key, self.game_language, original=True), path          # (its first correction)
         return Pack.load(path), path
 
     def _message_data(self, number):
         """The message's file, as the language played has it."""
-        name = message_file(number); files = getattr(self.args, 'files', None)
+        name = message_file(number, LG.engine_language(self.game_language)); files = getattr(self.args, 'files', None)
         return (files.assets.get(name) if files is not None else None) or self.engine.core.fs.open(name)
 
     def _message_text(self, key, data):
@@ -125,15 +126,21 @@ class TextEditingMixin:
         except Exception: entry = None
         if isinstance(entry, str): return entry
         if isinstance(entry, dict) and 'text' in entry: return entry['text']
+        return self._as_read(key, data)
+
+    def _as_read(self, key, data):
         text = mpt_entries(data).get(int(key.split('#')[1]), '')
         return text.translate({ord(v): chr(k) for k, v in DQ4_GLYPHS.items()}) if GM.profile().key == 'dq4' else text
 
     def _save_message(self, key, text):
         pack, path = self._pack(); before = pack.texts.get(key)
-        pack.set(key, {**({'note': before['note']} if isinstance(before, dict) and 'note' in before else {}), 'text': text})
+        published = pack.original and self._as_read(key, self.engine.core.fs.open('msg/%s/%s.mpt' % (CH.MESSAGE_FOLDERS[LG.engine_language(self.game_language)], key.split('#')[0])))
+        pack.set(key, None if text == published else {**({'note': before['note']} if isinstance(before, dict) and 'note' in before else {}), 'text': text})          # (as it was published again: no correction)
         problems = pack.validate()
         if problems: return problems[0]
-        pack.save(path); self._language_again = True          # (the patch made again, then given to the engine: switch_language)
+        if pack.original and not any(pack.texts.values()): os.path.isfile(path) and os.remove(path)
+        else: pack.save(path)
+        self._language_again = True          # (the patch made again, then given to the engine: switch_language)
 
     # --- the window ---
     def draw_text_edit(self):

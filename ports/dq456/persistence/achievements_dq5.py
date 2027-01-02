@@ -7,6 +7,7 @@ Its "chapter": the generation (1 the childhood, 2 ten years later, 3 eight years
 
 FINAL = (232, 233, 234)                                       # Grandmaster Nimzo's last forms: the game's end
 BOSSES_OUTSIDE = (225, 226, 227, 61, 64, 67, 76, 141, 165, 17, 228, 82, 87, 88, 230, 235, 231, 232, 229)          # the bosses the bestiary leaves out, in the story's order
+BOSSES = frozenset(BOSSES_OUTSIDE + (35, 44, 47, 50, 66, 90, 233, 234, 245))          # every boss, each of its forms (achievements.py)
 PAGES, LOOT_PAGES = 202, 202                                  # the bestiary's pages, those whose monster has an item to drop
 TREASURES = 532                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles, the T'n'T boards'; not those of the DS game's nine other boards)
 NOWHERE = frozenset({256, *range(264, 275)})                  # (the items the game gives nowhere: one without a name, those the DS game's players exchanged)

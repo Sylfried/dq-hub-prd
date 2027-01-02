@@ -20,10 +20,11 @@ otherwise (text built by the program, pages split differently...) the favorite k
 A dialogue is shown as in the game: a message window, with the speaker's name in a name plate ONLY if the game displayed it at the time the dialogue was spoken; otherwise the text alone, as the game writes
 it (the words of a character without a name start with "*:" in the FR patch: that start is kept). No "who said this" or "where" is deduced.
 """
-import json, os, re, shutil, struct, threading, time, uuid
-from ports.dq456 import language as LG
+import json, os, re, struct, threading, time, uuid
+from ports.dq456 import games, language as LG
 from ports.dq456.language import tr, N_
 from ports.dq456.core.legacy_state import renamed_history
+from ports.dq456.persistence import achievements as A, write_dir as WD
 
 HISTORY_FOLDER = 'history'               # latest dialogues and battles of each adventure, in the folder of the favorites file
 INDEX_FILE = 'index.json'
@@ -32,7 +33,7 @@ RECENT_VERSION = 1
 VERSION = 3                        # favorites file (version 1 was the old per-saved-game message history: abandoned; version 2: French keys, read and rewritten as version 3)
 OLD_VERSION = 2
 MAX_DIALOGUES = 100                # kept from one session to the next: the oldest ones drop out (a favorite never does: it is a copy)
-MAX_BATTLES = 100
+MAX_BATTLES = 100                  # the bosses' apart: none of them is ever forgotten (Element.boss)
 MAX_FAVORITES = 500
 MAX_TEXT = 1500                   # characters kept from a message
 MAX_LOG = 200                      # battle messages kept per battle, for the rewind: a long boss battle is cut at the end
@@ -57,7 +58,8 @@ CATEGORY_TERRAIN, CATEGORY_BATTLE = 't', 'c'                      # out-of-battl
 TYPE_DIALOGUE, BATTLE_TYPE = 'd', 'c'
 MISSING = N_('history.message_not_found_game_files')            # (translated when it replaces the text of a favorite: see History._resolve)
 
-ENTRIES_TYPE = {'dialogues': TYPE_DIALOGUE, 'battles': BATTLE_TYPE}              # history list -> type of its elements (History.entries, "Favorites only" filter)
+BOSSES = A.of(games.profile().key).BOSSES          # the monsters' numbers that make a battle a boss's
+LISTS = {'dialogues': lambda e: e.type == TYPE_DIALOGUE, 'battles': lambda e: e.type == BATTLE_TYPE and not e.boss, 'bosses': lambda e: e.type == BATTLE_TYPE and e.boss}      # history list -> is this element one of it?
 OUTCOMES = ('victory', 'escape', 'defeat')
 OUTCOME_CAPTION = {'victory': N_('history.victory'), 'escape': N_('history.escaped'), 'defeat': N_('history.defeat')}            # (translated by the window when drawing: tr(OUTCOME_CAPTION[...]))
 
@@ -78,6 +80,11 @@ class Element:
         self.replay = None                                       # battle: its replay file (state at the start of the battle + the engine inputs), relative to the history folder; None: no replay
         self.lang = None                                         # the language of a battle's names, of the text a dialogue was stored by key in (History.relanguage); None: not known
         self.log = []                                            # battle: its messages for the rewind, [[game time since the first message (1/60 s), displayed name or None, text], ...]; empty for a battle recorded
+
+    @property
+    def boss(self):
+        """A boss's battle: one of its enemies is a boss, in any of its forms (told by their numbers: a battle recorded before this list existed too)."""
+        return any(e.get('num') in BOSSES for e in self.enemies)
 
     def lookup_key(self):
         """What makes up an element's identity (to recognize a duplicate, or an element already in the favorites): the content, not the number."""
@@ -319,6 +326,14 @@ def battle_element(n, battle):
         return None
 
 
+def del_oldest(elements, most):
+    """Takes the oldest elements out of the list beyond `most`, the bosses' battles neither counted nor taken out; -> those taken out."""
+    counted = [e for e in elements if not e.boss]
+    gone = counted[:max(0, len(counted) - most)]; out = set(map(id, gone))
+    elements[:] = [e for e in elements if id(e) not in out]
+    return gone
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------- data
 class History:
     """Latest dialogues and battles + favorites, in two files next to the viewer (never in the game's saves folder, which is not modified). Latest ones:
@@ -444,7 +459,8 @@ class History:
             p = os.path.join(self.folder, name_str)
             if (m.group(2) is None) != os.path.isdir(p): continue                     # (an adventure: its two files and its replay folder)
             try:
-                if os.path.isdir(p): shutil.rmtree(p)
+                if os.path.isdir(p):
+                    if not WD.clear(p): continue
                 else: os.remove(p)
                 gone.add(m.group(1))
             except OSError as ex: print('History of adventure %s not deleted: %s' % (m.group(1), ex), flush=True)
@@ -471,7 +487,7 @@ class History:
                     if e is None or e.type != kind: continue
                     if e.fav not in favs: e.fav = None
                     out.append(e)
-                del out[:-cap]
+                del_oldest(out, cap)
         except Exception as ex:
             self.error = repr(ex); self.dialogues = []; self.battles = []
             try: os.replace(p, p + '.corrupt')
@@ -506,10 +522,10 @@ class History:
 
     # ---- lists
     def entries(self, tab, favorites_only=False):
-        """Elements of a history tab, from oldest to newest: 'dialogues' or 'combats' (and 'favoris': all the favorites, see below). `favorites_only`: the window's "Favorites only" option -> only the
-        favorites of that kind of element (dialogues or battles): those in the file, therefore also those of previous sessions, in the order in which they were made favorites (the most recent at the bottom)."""
-        if favorites_only and tab in ENTRIES_TYPE: return [f for f in self.favorites if f.type == ENTRIES_TYPE[tab]]
-        return list({'dialogues': self.dialogues, 'battles': self.battles, 'favorites': self.favorites}.get(tab, ()))
+        """Elements of a history tab (LISTS), from oldest to newest: 'dialogues', 'battles' or 'bosses' (and 'favorites': all the favorites, see below). `favorites_only`: the window's "Favorites only" option -> only the
+        favorites of that list: those in the file, therefore also those of previous sessions, in the order in which they were made favorites (the most recent at the bottom)."""
+        if tab not in LISTS: return list(self.favorites) if tab == 'favorites' else []
+        return [e for e in (self.favorites if favorites_only else self.dialogues if tab == 'dialogues' else self.battles) if LISTS[tab](e)]
 
     # ---- favorites
     def is_favorite(self, e):
@@ -605,12 +621,12 @@ class History:
         return True
 
     def clear(self, kind=None):
-        """Empties the adventure's history but its favorites (`kind` = 'dialogues', 'battles' or None for both, chosen in the window): every latest element of that kind without a
-        solid star goes, with its replay file; the favorites stay, in the list and in "Favorites only". -> number of elements deleted."""
-        kinds = [k for k in ('dialogues', 'battles') if kind in (None, k)]
-        gone = [x for k in kinds for x in getattr(self, k) if not self.is_favorite(x)]
+        """Empties the adventure's history but its favorites and its bosses' battles (`kind` = 'dialogues', 'battles' or None for both, chosen in the window): every latest element of that kind
+        without a solid star goes, with its replay file; the favorites stay, in the list and in "Favorites only". -> number of elements deleted."""
+        kinds = [k for k in ('dialogues', 'battles') if kind in (None, k)]; kept = lambda x: self.is_favorite(x) or x.boss
+        gone = [x for k in kinds for x in getattr(self, k) if not kept(x)]
         if not gone: return 0
-        for k in kinds: setattr(self, k, [x for x in getattr(self, k) if self.is_favorite(x)])
+        for k in kinds: setattr(self, k, [x for x in getattr(self, k) if kept(x)])
         if self._last is not None and self._last in gone: self._last = None
         for g in gone: self._drop_replay(g.replay, self.battles)
         self._dirty_recent = True; self.store(True)
@@ -646,9 +662,7 @@ class History:
         if e is None: return None
         e.log = battle_log(records); e.lang = self.language
         self.battles.append(e); self._dirty_recent = True
-        if len(self.battles) > MAX_BATTLES:
-            gone = self.battles[:len(self.battles) - MAX_BATTLES]; del self.battles[:len(self.battles) - MAX_BATTLES]
-            for g in gone: self._drop_replay(g.replay, self.battles)
+        for g in del_oldest(self.battles, MAX_BATTLES): self._drop_replay(g.replay, self.battles)
         return e
 
     # ---- link with the engine

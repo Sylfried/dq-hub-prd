@@ -159,6 +159,22 @@ def languages():
         return json.load(f)["languages"]
 
 
+# Dragon Warrior's and Dragon Quest's codes, then those of DQ IV-VI (workshop.py: the values, a name's forms, what a variant goes by).
+CODES_DW = ("name", "hero", "enemy", "a_enemy", "item", "a_item", "spell", "amount", "points", "amount_points", "wait", "pause", "blank", "indent")
+WORDS = (*CODES_DW, "number", "leader", "group", "names", "the_name", "the_names", "a_name", "some_names",
+         "masculine", "feminine", "neuter", "plural", "bare", "vowel", "ends_s", "alone", "self", "sisters")
+
+
+def words(code):
+    """What the codes a game's text holds are called in a language, {code: word}: {hero}, {name}, {number}, Dragon Warrior's {enemy}, {wait}...; the hub's own texts
+    when it speaks it (chip.*), else those of languages.json, else the codes as they are (English)."""
+    packs = ROOT / "translation" / "packs" / HUB
+    path = next((p for p in [packs / f"{code}.json", *sorted(packs.glob(f"{code[:2]}-*.json"))] if p.is_file()), None)
+    own = latest(("words", path.name), stamp(path), lambda: json.loads(path.read_text("utf-8"))["texts"]) if path else {}
+    given = next((x.get("words", {}) for x in languages() if x["code"] == code), {})
+    return {**{w: own.get("chip." + w) or given.get(w) or w for w in WORDS}, "colon": " : " if code.startswith("fr") else ": "}
+
+
 _patches = {}
 
 
@@ -270,13 +286,16 @@ def _ds_code(path):
         return None
 
 
-def read_mobile(n, apk):
-    """{"bXXXXXXX#N": text} of the English message files of the mobile game."""
+MSG_FOLDERS = {"en-us": "en", "ja-jp": "ja", "ko-kr": "ko", "zh-cn": "sl", "zh-tw": "tl"}     # where the texts of each language of the mobile games are (assets/msg/)
+
+
+def read_mobile(n, apk, code="en-us"):
+    """{"bXXXXXXX#N": text} of the message files of the mobile game, in one of its languages."""
     mpt_parse = patch(n)["mpt_parse"]
     out = {}
     with zipfile.ZipFile(apk) as z:
         for name in sorted(z.namelist()):
-            m = re.fullmatch(r"assets/msg/en/(b\d+)\.mpt", name)
+            m = re.fullmatch(rf"assets/msg/{MSG_FOLDERS[code]}/(b\d+)\.mpt", name)
             if m:
                 for mid, data, _ in mpt_parse(z.read(name))["msgs"]:
                     out[f"{m.group(1)}#{mid}"] = data.decode("utf-8", "replace")
@@ -318,16 +337,42 @@ def read_nes_dq1(rom):
     return source, info
 
 
+def read_famicom_dq1(rom, english):
+    """Dragon Quest's own texts, numbered as Dragon Warrior's (ports/dw/japanese.py); `english`: those, whose placeholders it takes."""
+    from ports.dw import japanese as JP, rom as ROM
+    r = ROM.load(rom)
+    source, rooms = JP.texts(r.prg, r.chr, english, exact=True), JP.rooms(r.prg)
+    info = {k: {"kind": "dialog", "per_line": JP.LINE} if k.startswith("dialog.") else {"kind": k.split(".")[0], "limit": rooms[k]} for k in source}
+    return source, info
+
+
 def contexts(game):
-    """{key: "place | place..."}: where each text of a game shows, when the project knows it (Dragon Warrior: the port's
+    """{key: "place | place..."}: where each text of a game shows, when the project knows it (Dragon Warrior, Dragon Quest: the port's
     text_contexts.json)."""
-    if game != "nes/dq1":
+    if game not in ("nes/dq1", "famicom/dq1"):
         return {}
     try:
         with open(PORTS / "dw" / "text_contexts.json", encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
+
+
+# --- a game's own languages: its texts as they were published, which the translator can correct ---
+def original_languages(game):
+    """The languages a game was published in (the catalogue's versions)."""
+    return [c for v in versions(*game.split("/")) for c in v["languages"]] if game != HUB else []
+
+
+def original_texts(game, code):
+    """{key: text} of a game in one of its own languages (original_languages), as its files have it: none of its port's own. Shared: never changed by who asks."""
+    def english():
+        return {k: v for k, v in load(game)["source"].items() if not k.startswith(PORT)}
+    if not game.startswith("mobile/") or code == "en-us":
+        return latest(("original", game, code), texts_stamp(game), english)
+    n = int(game.rsplit("dq", 1)[1])
+    apk = mobile_files(n)["apk"]
+    return kept(f"translation/{game}/original-{code}", [code_mark(*JUDGES), stamp(apk)], lambda: read_mobile(n, apk, code))
 
 
 # --- the port's own texts (the texts a port adds to its game, its menus, in the translator too) ---
@@ -379,6 +424,14 @@ def build(game):
             raise FileNotFoundError(f"{game}: no ROM")
         doc["files"] = {"rom": _short(rom)}
         doc["source"], doc["info"] = read_nes_dq1(rom)
+    elif game == "famicom/dq1":
+        rom, us = famicom_rom(), nes_rom()
+        if not rom:
+            raise FileNotFoundError(f"{game}: no ROM")
+        doc["files"] = {"rom": _short(rom), **({"reference": _short(us)} if us else {})}
+        english = read_nes_dq1(us)[0] if us else {}
+        doc["source"], doc["info"] = read_famicom_dq1(rom, english)
+        doc["reference"] = {k: english[k] for k in doc["source"] if english.get(k)}          # (Dragon Warrior's English, beside it)
     else:
         raise ValueError(f"{game}: no reader yet")
     path = cache_path(game)

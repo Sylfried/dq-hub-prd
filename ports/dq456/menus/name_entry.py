@@ -132,7 +132,7 @@ class GameKeyboard:
         for no, i in self.buttons.items():
             st = 0
             if (no == 1 and e.mode == 0) or (no == 2 and e.mode == 1): st = 2          # (the page's tab is the frame's: its button is not drawn, its name is)
-            elif no == 3 and e.do_update: st = 1                                  # (Maj. held: pressed)
+            elif no == 3 and e.upper(): st = 1                                    # (Maj. held: pressed)
             elif i == self.ok and not e.text: st = UI.STATE_GRAYED
             N[i]['state'] = st
             t = self.label.get(i)
@@ -201,7 +201,12 @@ class NameEntry:
 
     def shutdown(self): self.active = False
 
-    def page(self): return PAGES[self.mode][self.do_update]
+    def upper(self):
+        """The uppercase page: Maj. pressed on the screen, or the computer's Shift key for as long as it is held."""
+        K = pyglet.window.key; held = getattr(self.J, 'key_list', None)
+        return int(bool(self.do_update or held and (held[K.LSHIFT] or held[K.RSHIFT])))
+
+    def page(self): return PAGES[self.mode][self.upper()]
 
     def _add(self, c):
         if c == EMPTY_CELL or len(self.text.encode('utf-8')) + len(c.encode('utf-8')) > 30 or len(self.text) >= self.max: return False
@@ -404,7 +409,7 @@ class NameEntry:
             button(i, (c - 2) * GRID_STEP_X, GRID_Y0 - r * GRID_STEP_Y, CELL_L, CELL_H, ch if ch != ' ' else '␣', 22, False, len(self.text) >= self.max)
         nf = len(FUNCTIONS) if place is None else PANEL_FUNCTIONS
         for f, lib in enumerate(FUNCTIONS[:nf]):
-            i = I_ALPHA + f; active = (f == 0 and self.mode == 0) or (f == 1 and self.mode == 1) or (f == 2 and self.do_update == 1)
+            i = I_ALPHA + f; active = (f == 0 and self.mode == 0) or (f == 1 and self.mode == 1) or (f == 2 and self.upper())
             button(i, (f - (nf - 1) / 2) * FUNC_STEP, FUNC_Y, FUNC_L, FUNC_H, lib, 16, active, f == 4 and not self.text)
         if place is None:
             a, b = U(BORDER[2] + BACK_GAP, BORDER[1]); w, h = BACK_WIDTH * ui_scale, BACK_HEIGHT * ui_scale

@@ -223,7 +223,7 @@ select :is(option, optgroup) { background: var(--surface); color: var(--text); }
 .gpage > .ghead { padding: 14px 28px 0; border-bottom: 0; }
 :is(#gl-title, .id-gl-title) { flex: 0 1 auto; min-width: 0; margin: 0; font-size: calc(26px * var(--k, 1)); font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghver { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
-:is(#gl-version, .id-gl-version) { font-weight: 600; white-space: nowrap; }
+:is(#gl-version, .id-gl-version) { font-weight: 600; white-space: nowrap; min-width: 220px; } :is(#gl-version, .id-gl-version) .caret { margin-left: auto; }      /* (the same from one game to the next) */
 .jkinds { padding: 2px 28px 0; }
 .jkinds > .stabs-in { padding: 4px; margin: 0 -4px; gap: 0 26px; overflow: visible; flex-wrap: wrap; }
 .jkinds .stab { min-height: 42px; margin-bottom: -5px; font-size: calc(15px * var(--k, 1)); }
@@ -707,7 +707,8 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .vmenu { width: 440px; max-height: 60vh; }
 .vmenu .vsearch { min-height: 36px; margin: 2px 2px 6px; padding: 6px 10px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(14px * var(--k, 1)) var(--font); }
 .vmenu .vgroup { padding: 8px 12px 4px; font-size: calc(11px * var(--k, 1)); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.vmenu .vrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 12px; }
+.vmenu .vrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 6px 12px; width: 100%; }
+.vmenu .vforms { display: grid; grid-template-columns: 1fr 1fr; }
 .vals select, .vals input { min-height: 34px; max-width: 260px; box-sizing: border-box; padding: 4px 8px; border-radius: var(--radius); border: var(--bw) solid var(--line); background: var(--bg); color: var(--text); font: calc(14px * var(--k, 1)) var(--font); }
 .vals input[type=number] { width: 90px; }
 /* its windows: DQ IV-VI two by two (DS and mobile side by side, English above), Dragon Warrior side by side */
@@ -718,6 +719,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .cell { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; min-width: 0; }
 .cell .cap { font-size: calc(12px * var(--k, 1)); font-weight: 600; color: var(--muted); }
 .cell.mine .cap { color: #2FBF7A; }
+.cell .cap .alike { margin-left: 8px; font-weight: 500; color: var(--muted); }
 .cell.ring { box-shadow: 0 0 0 2px var(--accent); }
 /* typed, not saved yet: against the text saved */
 .cell.unsaved { box-shadow: 0 0 0 2px #F2B33D; }
@@ -775,6 +777,8 @@ del { color: var(--dim); }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 2px 0 rgba(0, 0, 0, .45), 0 3px 6px rgba(0, 0, 0, .25); }      /* (keys of the section) */
 .keyboard .kkey:hover, .keyboard .kkey:focus-visible { outline: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 2px 0 rgba(0, 0, 0, .45), 0 0 0 2px var(--accent); }
 .keyboard .kkey:active { transform: translateY(2px); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35); }
+.keyboard .kkey:disabled { opacity: .38; cursor: default; transform: none; }
+.keyboard .kpair { display: inline-flex; } .keyboard .kpair .kkey:first-child { border-radius: 8px 0 0 8px; } .keyboard .kpair .kmore { min-width: 24px; padding: 0 5px; border-radius: 0 8px 8px 0; margin-left: 1px; color: var(--muted); }
 .chk { font-size: calc(14px * var(--k, 1)); padding: 6px 10px; border-radius: var(--radius); border: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; }
 .chk.problem { border-color: var(--accent); }
 .pp { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -814,6 +818,7 @@ del { color: var(--dim); }
 .stab[aria-selected=true] .jcount { color: var(--muted); }
 .jlist { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 14px 16px 18px 28px; }
 .jsec { flex: none; padding: 14px 12px 12px; } .jsec h3 { margin: 0 10px 8px; font-size: calc(17px * var(--k, 1)); }
+.jnone { min-height: 38px; margin: 0 10px; display: flex; align-items: center; }
 .jcols { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr)); gap: 2px 16px; }
 /* the jukebox's viewer: a record turning while the sound plays, the game's logo on its label */
 .jbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 560px); grid-template-rows: minmax(0, 1fr); }
@@ -969,7 +974,7 @@ del { color: var(--dim); }
 .glchest:hover, .glchest:focus-visible { outline: 2px solid var(--accent); box-shadow: 0 0 0 3px rgba(0, 0, 0, .6); }
 .glnpc.inert, .glchest.inert { pointer-events: none; cursor: default; }      /* (a journal: nothing answers but what can be revealed, Reveal on) */
 /* (what answers: framed with Reveal alone, or the keyboard on it) */
-.mpstage:not(.glrevealing) .glchest:not(:focus-visible) { outline: none; box-shadow: none; } .mpstage:not(.glrevealing) :is(.glrv, .mpkey:not(:has(.veil))) { display: none; } .m4exit.edge { pointer-events: none; }
+.mpstage:not(.glrevealing) .glchest:not(:focus-visible) { outline: none; box-shadow: none; } .mpstage:not(.glrevealing) .mpkey:not(:has(.veil)) { display: none; } .m4exit.edge { pointer-events: none; }
 /* a journal's containers: what is left to take, what is taken (.mpdot's colours) */
 .glrevealing .glchest { outline: 2px solid rgba(255, 255, 255, .85); box-shadow: 0 0 0 3px rgba(0, 0, 0, .5); } .glrevealing.gljournal .glchest { outline-color: #D9822B; } .glrevealing.gljournal .glchest[data-rv=taken] { outline-color: #8A95A3; } .glrevealing.gljournal .glchest:is(:hover, :focus-visible) { outline-color: var(--accent); }
 .glrv { display: none; }
@@ -1047,6 +1052,7 @@ del { color: var(--dim); }
 .win.w-dq { --fpx: max(1px / var(--dpr, 1), round(1.33 * var(--u), 1px / var(--dpr, 1))); font: var(--fs)/var(--lh) var(--gf-message, "gf-message"), var(--font); padding: var(--pad); border: 0 solid transparent; border-radius: calc(5 * var(--fpx));
   border-image: var(--gwin) 8 fill / calc(8 * var(--fpx)) stretch; image-rendering: pixelated; }      /* (its frame: the game's picture, workshop.js gameFonts, a pixel of it a whole number of the screen's) */
 .win.w-dq.w-menu { font-family: var(--gf-menu, "gf-menu"), var(--font); line-height: calc(19 * var(--u)); padding-right: 0; }      /* (SE-GARRIR's line step in the menus: 23.5 x 0.8; the room ends at the frame) */
+.win.w-dq.w-own { font-family: var(--gf-own), var(--font); }      /* (Japanese, Korean, Chinese: the font of the messages, for the menus too) */
 .win.w-port { white-space: pre-wrap; } .win.w-dq.w-port { padding: calc(1.2 * var(--pad)) calc(1.5 * var(--pad)); line-height: calc(24 * var(--u)); }      /* (a port's own text, its spaces kept, its lines further apart) */
 /* The menus as the game draws them (its sheets, ui_Button / ui_MenuTexture): a button on its plate (a grey gradient in a light edge), the others in a window (the frame above). Where the room counts (a menu, a description's two lines), only what the game shows: the words removed left out. */
 .win:is(.fixed, .full) del { display: none; }
@@ -1057,6 +1063,7 @@ del { color: var(--dim); }
 .win.w-dq.w-in { display: flex; flex-direction: column; justify-content: center; }
 .win.w-nes { --px: calc(var(--fs) / 8); font: var(--fs)/var(--lh) "gf-nes", 'IBM Plex Mono', monospace; padding: var(--pad); border-radius: calc(3 * var(--px));
   box-shadow: inset 0 0 0 var(--px) #000, inset 0 0 0 calc(3 * var(--px)) #FCFCFC; }     /* (the game's frame: a line of 2 pixels a pixel inside, at the letters' scale) */
+.win.w-nes.w-kana { font-family: var(--gf-famicom), "gf-nes", monospace; line-height: calc(2 * var(--fs)); }      /* (Dragon Quest: ゛ ゜ on the row above their letter) */
 .win.fixed { white-space: pre; overflow-wrap: normal; } .win.fixed.soft { white-space: pre-wrap; }        /* (a name, a label: one line as the game, its overflow seen) */
 .win.over { outline: 2px solid #E5484D; outline-offset: 1px; }
 .win .dkey { background: #4A4A4A; border-radius: 3px; box-shadow: 0 0 0 1px #4A4A4A; }      /* a key the game fills (a name, an item, a number) */
@@ -1081,7 +1088,9 @@ del { color: var(--dim); }
 .lbl.yours { display: flex; justify-content: space-between; align-items: baseline; }
 .count { font: 600 calc(12px * var(--k, 1)) 'IBM Plex Mono', monospace; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .count.over { color: var(--accent); }
-.menu.multi .mitem { flex-direction: row; align-items: center; gap: 10px; }
+.menu.multi { display: block; columns: 2 250px; column-gap: 12px; max-height: calc(100vh - 150px); }      /* (the filters: all of them in sight) */
+.menu.multi .mhead { break-after: avoid; }
+.menu.multi .mitem { flex-direction: row; align-items: center; gap: 10px; width: 100%; padding-block: 7px; break-inside: avoid; }
 .menu.multi .mitem .box { width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 3px; flex: none; }
 .menu.multi .mitem[aria-selected=true] .box { background: var(--accent); border-color: var(--accent); }
 .menu.multi .mitem[aria-selected=true] { box-shadow: none; }
@@ -1130,6 +1139,7 @@ button.glirow:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .slmore { position: absolute; top: 0; bottom: 0; left: 0; width: 28px; border: 0; background: none; color: var(--text); font-size: 24px; line-height: 1; cursor: pointer; } .slmore + .slmore { left: auto; right: 0; } .slmore[hidden] { display: none; }
 .slide { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 var(--l, 0px), #000 calc(100% - var(--r, 0px)), transparent); }   /* (one line, scrolled sideways: app.js slideRow) */
 .gibgrow { flex: 0 1 auto; min-height: 0; overflow: auto; display: grid; grid: auto-flow max-content / repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; padding: 4px 14px 14px; }      /* (the sceneries: small pictures of the game's own shape) */
+.gibw { position: relative; display: grid; } .gibw > .glpress { inset: 3px 3px auto auto; } .gibw .glshow { min-height: 0; padding: 1px 4px; } .gibw.unmet .gibg { display: grid; place-items: center; background: var(--surface2); color: var(--dim); } .gibw.unmet svg { width: 26px; height: 26px; }
 .gibg { aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--surface); cursor: pointer; opacity: .72; transition: opacity .15s; }
 .gibg img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gibg:hover, .gibg[aria-checked=true] { opacity: 1; }
@@ -1371,7 +1381,7 @@ button.glpoints:hover { border-color: var(--dim); color: var(--text); }
 .alplate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 14px; padding: 12px 20px 12px 12px; border: 3px solid #fff; border-radius: 10px; background: #0a0a12; color: #fff; font-size: calc(16px * var(--k, 1)); box-shadow: 0 0 0 2px #0a0a12; }
 .alwho { flex: 1 1 150px; min-width: 0; } .alwho h3 { margin: 0; font-size: calc(24px * var(--k, 1)); overflow-wrap: anywhere; color: inherit; } .alwho span { color: #b9bccb; font-size: calc(14px * var(--k, 1)); }
 .alplate.alplate dl { display: grid; grid-template-columns: auto; gap: 4px; margin: 0; } .alplate.alplate dl div { display: flex; justify-content: space-between; gap: 22px; padding: 0; border: 0; } .alplate dt { color: #b9bccb; } .alplate dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.allevel { display: flex; align-items: center; gap: 14px; margin-top: 12px; } .allevel input { flex: 1; min-width: 0; } .allevel b { min-width: 2ch; font-size: calc(22px * var(--k, 1)); text-align: right; font-variant-numeric: tabular-nums; }
+.albars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 8px 14px; margin-top: 12px; } .albars label { display: contents; } .albars input { min-width: 0; width: 100%; } .albars b { min-width: 5ch; font-size: calc(18px * var(--k, 1)); text-align: right; font-variant-numeric: tabular-nums; }
 /* (a statistic's curve, a card each; the one pressed: larger, over the others, its levels and its values told) */
 .alcurves { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; margin-top: 12px; }
 .alcurve { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 8px; padding: 8px 12px; border: 0; border-radius: var(--radius); background: var(--surface2); color: var(--text); font: inherit; text-align: left; cursor: pointer; } .alcurve:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface2)); }

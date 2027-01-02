@@ -20,6 +20,7 @@ class NES:
             raise ValueError(f"mapper {rom.mapper} not supported (this port plays MMC1 and CNROM)")
         self.ram = bytearray(0x800)
         self.prg_ram = bytearray(0x2000)
+        self.given = bytearray(0x1000)   # $5000-$5FFF, where these cartridges have nothing: what the port gives the game to read there
         self.apu = APU()
         self.audio = None                # samples of the last frame (float), when `sound` is on
         self.sound = True
@@ -47,7 +48,7 @@ class NES:
         self.cpu.stop()
 
     def _make_bus(self):
-        ram, prg_ram, slots, mapper, ppu = self.ram, self.prg_ram, self.mapper.prg_slots, self.mapper, self.ppu
+        ram, prg_ram, given, slots, mapper, ppu = self.ram, self.prg_ram, self.given, self.mapper.prg_slots, self.mapper, self.ppu
         ppu_read, ppu_write, apu = ppu.read_reg, ppu.write_reg, self.apu
 
         def read(addr):
@@ -63,7 +64,7 @@ class NES:
                 return self._read_pad()
             if addr == 0x4015:
                 return apu.read_status(self.cpu.cycles)
-            return 0
+            return given[addr - 0x5000] if addr >= 0x5000 else 0
 
         def write(addr, value):
             if addr < 0x2000:

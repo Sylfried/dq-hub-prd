@@ -599,6 +599,62 @@ def _cuts(pos, uv):
     return cuts
 
 
+# what an object of a way out is, by its name: a door, stairs, a well (not its shadow), a travel door, a ladder or a bridge, a lid, bars or a gate, a lift, what one leaves on, the pillars beside it
+WAYS = re.compile(r"door|kd|ido(?!ka|kg)|_tb(tb|daiza)|hasi|futa|tetugo|gt\d|elv|ikada|toroco|fune|hsr", re.I)
+WAY_NEAR, WAY_SMALL, WAY_MORE = 0.4, 5, 1.7                  # (units of the map: how far from it its middle is; an object that is one thing; how much wider than the way out its piece of a big one is)
+
+
+def _ways(key, name, every, groups, names):
+    """What each way out of a map is in its picture, for the page to light it whole (as many as stage's exits, in their order; those of one place side by side: one): [[its objects], [[a group, an object,
+    first vertex, count] the pieces of its big objects, without one of its own: steps in the floor, a frame]]; neither: an opening."""
+    import numpy as np
+    to, d = links(key).get(name, {}), _asset(key, f"map/{name}.stg")
+    exits = [(to.get(s), np.array(p), abs(n[1]) > 0.3) for p, n, _, s, _ in polygons(key, d) if (s >> 12 if s != 0xFFFF else 0) in EXITS] if d else []
+    sides, small, big = [], {}, []
+    for n, (where, p, flat) in enumerate(exits):
+        by = [s for s in sides if where and s[0] == where and min(np.linalg.norm(a - b) for a in s[1] for b in p) < 1]
+        sides = [s for s in sides if all(s is not x for x in by)] + [(where, np.concatenate([p, *(s[1] for s in by)]), flat, [n, *(m for s in by for m in s[3])])]
+    spans = {}
+    for g, group in enumerate(groups):
+        for i, first, count, m in group["parts"]:
+            if m < 0 and count:
+                spans.setdefault(i, []).append((g, first, count))
+    for i, of in spans.items():
+        p = np.concatenate([every["pos"][f:f + n] for _, f, n in of])
+        if i >= 0 and np.ptp(p, 0).max() < WAY_SMALL:
+            if WAYS.search(names.get(i, "")):
+                small[i] = (p.min(0), p.max(0))
+            continue
+        for g, first, count in of:                            # (its pieces: the triangles that share a point)
+            at = every["pos"][first:first + count // 3 * 3]
+            _, ids = np.unique(np.round(at, 2), axis=0, return_inverse=True)
+            ids, piece = ids.reshape(-1, 3), np.arange(len(at))
+            while True:
+                least = piece.copy()
+                np.minimum.at(least, ids.ravel(), np.repeat(piece[ids].min(1), 3))
+                if (least == piece).all():
+                    break
+                piece = least[least]
+            of_, at = piece[ids[:, 0]], at.reshape(-1, 3, 3)
+            for n in np.unique(of_):
+                mine = np.flatnonzero(of_ == n)
+                runs = np.split(mine, np.flatnonzero(np.diff(mine) > 1) + 1)
+                big.append((at[mine].min((0, 1)), at[mine].max((0, 1)), [[g, i, first + 3 * int(r[0]), 3 * len(r)] for r in runs]))
+    out = [[[], []] for _ in exits]
+    for where, p, flat, mine in sides:
+        lo, hi = p.min(0), p.max(0)
+        there = lambda a, b: all(lo[k] - WAY_NEAR <= (a[k] + b[k]) / 2 <= hi[k] + WAY_NEAR for k in (0, 2)) and b[1] > lo[1] - 0.6 and a[1] < hi[1] + 0.6        # noqa: E731, B023
+        own = [i for i, (a, b) in small.items() if there(a, b)]
+        found = [] if own else [(a, b) for a, b, _ in big if there(a, b) and (flat or b[1] - a[1] > 0.1) and all(b[k] - a[k] < hi[k] - lo[k] + WAY_MORE for k in (0, 2))]
+        bits = []
+        if found:                                             # (with what else stands in the same place: the steps, the rail and the posts of a stairwell)
+            a0, b0 = np.min([a for a, _ in found], 0) - 0.2, np.max([b for _, b in found], 0) + 0.2
+            bits = [r for a, b, runs in big if all(a[k] >= a0[k] and b[k] <= b0[k] for k in (0, 2)) and b[1] > lo[1] - 0.6 and a[1] < hi[1] + 0.6 for r in runs]
+        for n in mine:
+            out[n] = [own, bits]
+    return out
+
+
 def geometry(key, name):
     """A 3D map: 4 bytes (the header's length), the header, the vertices, the textures and meshes' images. The header:
     groups: [{t: its texture, or pam: [an animated palette's number, its event, its textures], blend, late (drawn after the
@@ -606,12 +662,12 @@ def geometry(key, name):
     object's own]]}], textures: [[w, h, where]], vertices, box, objects: [{p, r, s: its place, turn, size; flag, model, tab,
     seq, pmv, uid}], base: how many of them are there at first, tabs, motions, sequences, entries, events, palettes: the port's
     world/map_objects.py, whose rules the page follows, images: [[an object, its model or -1, first vertex, count, frames, where its
-    places are, its uv or -1, its colours or -1]], cuts: a battle's scenery's, where its vertices' are (_cuts), colours: [{event, delay, loop_delay, repeat, end, keys, parts: [[first vertex, count, its alpha]]}]."""
+    places are, its uv or -1, its colours or -1]], ways: _ways, cuts: a battle's scenery's, where its vertices' are (_cuts), colours: [{event, delay, loop_delay, repeat, end, keys, parts: [[first vertex, count, its alpha]]}]."""
     import numpy as np
     c = gallery4._dq4_map_cache(key, name, day_first=False)
     if c is None:
         raise LookupError(name)
-    objects, untinted = c["objects"], _untinted(key)
+    objects, untinted, game = c["objects"], _untinted(key), key
     of = {}                                                  # (a group's vertices: those of its objects, then of their other models)
     for i, spans in c["spans"].items():
         for k, (key, first, count) in enumerate(spans):
@@ -693,7 +749,7 @@ def geometry(key, name):
                for s, spans in zip(c["sra"], c["sra_plages"])]
     stops = here()
     blob.extend(x.tobytes() for x in cuts)
-    head = {"groups": groups, "cuts": stops if cuts else -1, "textures": textures, "vertices": len(every), "box": [np.min([p.min(0) for p in shown], 0).tolist(), np.max([p.max(0) for p in shown], 0).tolist()],
+    head = {"groups": groups, "ways": _ways(game, name, every, groups, c["names"]), "cuts": stops if cuts else -1, "textures": textures, "vertices": len(every), "box": [np.min([p.min(0) for p in shown], 0).tolist(), np.max([p.max(0) for p in shown], 0).tolist()],
             "background": c.get("background"), "base": c["nobj"], "tabs": c["tabs"], "motions": c["motions"], "sequences": c["sequences"], "entries": c["sequence_entries"],
             "events": c["ean"], "palettes": [p["durations"] for p in c["pam"]], "images": images, "colours": colours,
             "objects": [{"p": o["pos"], "r": o["rot"], "s": o["scl"], "flag": o["flag"], "model": o["model"], "tab": o["canim"], "seq": o["sequence_object"], "pmv": o["pmv"], "uid": o["uid"],
@@ -989,7 +1045,7 @@ def engine(key):
 
 def state(key, map, adventure=None, at=None, step=None, time=None):
     """A map as a log's adventure has it, or (Libre) as the game has it at a step of its story and a time of day: {music, tint, top,
-    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow, words: their sound}], objects, event (the port's core/map_state.py),
+    bottom, me, people: [{h, x, y, z, a, s: its size, o: its opacity, lying, shadow}], objects, event (the port's core/map_state.py),
     exits: {an exit, or a place of a world: where it leads, none: nowhere}, places: [those of a world shown], line: the sheets of its party, party: who travels then: DQ IV's members' numbers, DQ V's and VI's [[a member, its sheet]], glints: where something shines on the ground, shows: the battles' models it shows}; none without
     the engine."""
     logs = [(progress._dq456_id(mode, n), f, log(key, str(f), f.stat().st_mtime)) for mode, n, f in progress._dq456_logs(key[7:])]
@@ -1018,7 +1074,7 @@ def state(key, map, adventure=None, at=None, step=None, time=None):
 
 def moment(a):
     """What a map holds (core/map_state.py state), for the page."""
-    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow", "words"), p), h=p[0] & 0xFFF) for p in a["people"]]
+    people = [dict(zip(("h", "x", "y", "z", "a", "s", "o", "lying", "shadow"), p), h=p[0] & 0xFFF) for p in a["people"]]
     return {**{k: a[k] for k in ("music", "tint", "top", "bottom", "me", "objects", "event", "places", "chapter", "line", "party", "shows", "glints", "solids", "holes")}, "people": people}
 
 

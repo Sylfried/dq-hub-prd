@@ -14,6 +14,7 @@ import pyglet
 from pyglet import gl
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.core import endroll as ER
+from ports.dq456.menus import ui_menu as UM
 from ports.dq456.window.constants import ORTHO_HALF_WIDTH
 from ports.dq456.window.helpers import portrait_base_height
 
@@ -110,5 +111,5 @@ class StaffrollMixin:
             t = self._endroll_texture(ln['atlas'])
             if t is None: continue
             reg = t.get_region(ln['u'], t.height - ln['v'] - ln['h'], ln['w'], ln['h'])
-            spr = pyglet.sprite.Sprite(reg, self.width / 2.0 + x * k, self.height / 2.0 + (top - s * ln['h']) * k)
+            spr = pyglet.sprite.Sprite(reg, self.width / 2.0 + x * k, self.height / 2.0 + (top - s * ln['h']) * k, program=UM.letters_program())
             spr.scale = s * k; spr.color = ln['color'][:3]; spr.draw(); spr.delete()

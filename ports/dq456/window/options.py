@@ -45,7 +45,7 @@ class OptionsMixin:
         self.engine.exp_rate = float(self.reg['exp_rate']); self.engine.gold_rate = float(self.reg['gold_rate']); self.engine.casino_rate = float(self.reg['casino_rate'])
         self.engine.party_damage_rate = float(self.reg['party_damage_rate']); self.engine.enemy_damage_rate = float(self.reg['enemy_damage_rate'])
         self.engine.encounter_rate = float(self.reg['encounter_rate']) if self.reg['random_encounters'] else 0.0
-        self.engine.hero_tactics = self.engine.targets.on = not RG.normal(self.reg)
+        self.engine.hero_tactics = not RG.normal(self.reg); self.engine.targets.on = 2 * self.engine.hero_tactics
         self.engine.targets.manual = not self.reg['auto_target']
         gr = getattr(self, 'game_rules', None)
         self.engine.cheats.set_lasting(self.reg['lasting_cheats'] if gr is not None and gr.cheats_on() else {})          # (the Cheats page's that last: only once the cheats are on for the adventure)

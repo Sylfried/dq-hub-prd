@@ -5,8 +5,9 @@ whole number of the screen's.
   down. The commands taken back lose theirs, all go as the turn starts.
 - With "Automatic target" off, an action on one enemy is aimed with that arrow, in the list of the groups: left / right (up / down) go from one enemy to the next, the group's button follows, the
   mouse points at him; a click on an enemy chooses him (with the option on: his group).
-- The Difficulty page's options: how well the action looked at works on each group ("show_effect"; "show_state": for what puts an enemy in a state), each enemy's states ("show_state"), what is left
-  of his HP ("show_hp": the game's gauge, from orange to red under half of them), which follow what the battle shows: a blow as its number hops."""
+- The Difficulty page's options: how well the action looked at works on each group ("show_effect"; "show_state": for what puts an enemy in a state), under the arrows; each enemy's states
+  ("show_state"), which follow what the battle shows: a blow as its number hops; what is left of his HP ("show_hp"): the colour of his name alone, as in the latest games of the series, from yellow to red
+  once half of them are gone."""
 import math
 
 import numpy as np
@@ -25,18 +26,17 @@ ICONS, MARKS = 224, 288                                # MenuTexture: its row of
 SWORD, SHIELD, PUFF, DROP, SWAP = 10, 8, 14, 21, 22    # (its icons, by their place in that row)
 BUBBLES = {'dq4': (160, 30, 31), 'dq5': (320, 30, 31), 'dq6': (320, 29, 30)}          # its bubbles: their row, "!" and "?"
 UP, DOWN, CROSS, SKULL, EYE = (32, 0), (16, 0), (48, 0), (32, 16), (48, 16)          # (its marks, from the first one)
-GAUGE, GAUGE_ROWS, GAUGE_FILL, GAUGE_CELL = (352, 105, 400, 119), (0, 1, 2, 3, 4, 5, 6, 11, 12, 13), (4, 3, 40, 4), (420, 107)          # Button: the HP gauge (its frame, the rows kept: thinner; where it is filled; its colour's cell)
-GAUGE_ROW = 0.3245                                     # (of the picture's height: just under the game's marks of the groups)
-ORANGE, RED, HALF = (255, 150, 20), (225, 25, 25), 0.5
+PLATES = 31                                            # the window of the enemies' names, over them
+YELLOW, RED, HALF = (255, 228, 64), (255, 56, 40), 0.5          # an enemy's name at half of his HP, at none
 RAISED, LOWERED = (110, 240, 90, 255), (255, 80, 60, 255)          # (the arrow of a raise, of a fall)
 WORDS = {'very': (N_('window.works_very_well'), (255, 220, 80, 255)), 'well': (N_('window.works_well'), (255, 255, 255, 255)), 'little': (N_('window.works_little'), (160, 190, 225, 255)),
          'not': (N_('window.works_not'), (255, 120, 100, 255))}
-LATE = 45                                              # engine steps before what no number told shows (a state, HP given back)
+LATE = 45                                              # engine steps before what no number told shows (a state)
 OPAQUE = 40                                            # (the least alpha of a drawn pixel)
 
 
 class BattleMarksMixin:
-    _marked = None                                     # the enemies shown: {record: {"foe", "hp" (shown), "goal", "full", "seen" (what the engine last said), "since", "states", "gone"}}; None: no battle's commands yet
+    _marked = None                                     # the enemies shown: {record: {"foe", "full" (the most HP it had), "seen" (what the engine last said), "since", "states"}}; None: no battle's commands yet
     _looked_at = 0                                     # the action the player looks at (0: none)
     _aim_list = None                                   # the list of the groups open: (port, its order, the button lit)
     _crowns = {}; _mark_pictures = None
@@ -50,13 +50,12 @@ class BattleMarksMixin:
         shown = {f.get('type'): p for p, f in eng.ui.f.items() if p > 1 and f.get('visible')}; port = next((shown[k] for k in GROUPS if k in shown), None)
         lit = self._lit(port); t.step(lit, any(k in shown for k in (COMMANDS, INFO, *GROUPS, *LISTS)))
         if t.member >= 0 and self._marked is None: self._marked = {}
-        self._follow_foes(eng, t)
+        self._follow_foes(eng, t); self._name_foes(eng, t)
         if port is None or t.member < 0: self._aim_list = None
         elif self.aiming() is not None: self._first_aim(eng, t, port, lit)
         if t.member < 0: self._looked_at = 0
         elif port is not None: self._looked_at = t.action(t.actor)
         elif any(k in shown for k in LISTS): self._looked_at = t.shown(self._lit(next(shown[k] for k in LISTS if k in shown)))
-        elif COMMANDS in shown: self._looked_at = t.L['attack'] if self._lit(shown[COMMANDS]) == 0 else 0
         elif INFO not in shown: self._looked_at = 0
 
     def _lit(self, port):
@@ -127,17 +126,30 @@ class BattleMarksMixin:
         for f in t.foes:
             k = self._marked.get(f.at)
             if k is None or k['foe'].number != f.number or k['foe'].slot != f.slot:          # (he comes, or changes form)
-                k = self._marked[f.at] = dict(hp=float(f.hp), goal=f.hp, full=f.hp if k is None else f.hp_max, seen=None, since=0, states=[])
+                k = self._marked[f.at] = dict(full=f.hp if k is None else f.hp_max, seen=None, since=0, states=[])
             if (f.hp, f.statuses) != k['seen']: k['seen'] = (f.hp, f.statuses); k['since'] = eng.frames
-            k['foe'], k['gone'] = f, False
+            k['foe'], k['full'] = f, max(k['full'], f.hp)
         there = {f.at for f in t.foes}
         for at, k in list(self._marked.items()):
-            if at not in there and not k['gone']: k['gone'] = True; k['seen'] = (0, ()); k['since'] = eng.frames
+            if at not in there and k['seen'] is not None: k['seen'] = None; k['since'] = eng.frames          # (fallen)
             if quiet or k['foe'].slot in hit or eng.frames - k['since'] > LATE:
-                if k['gone'] and not k['hp']: del self._marked[at]; continue          # (fallen: his gauge empties first)
-                if k['goal'] != k['seen'][0]: k['goal'] = k['seen'][0]; k['full'] = max(k['full'], k['goal'])
+                if k['seen'] is None: del self._marked[at]; continue
                 k['states'] = t.states(k['foe']) if self.reg['show_state'] and k['seen'][1] else []
-            k['hp'] = k['goal'] if abs(k['goal'] - k['hp']) < 1 else k['hp'] + (k['goal'] - k['hp']) * 0.2
+
+    def _name_foes(self, eng, t):
+        """The names of the enemies, over them and in the lists of the groups, in the colour of their HP ("show_hp"): one alone under his name, the name itself; several, the letter each has in the
+        battle's messages, in place of how many they are."""
+        if self._marked is None: return
+        for f in self.ui_g.f.values():
+            if f.typ == PLATES: names = [(f.N[d['text']], [x for x in t.foes if d['mask'] >> x.slot & 1]) for d in getattr(f, 'pl', {}).values()]
+            elif f.typ in GROUPS:
+                buttons = dict(zip(t.groups(), (b['id'] for b in sorted((b for b in f.N.values() if b['pad'] and b['buttonId'] is not None and b['buttonId'] >= 0), key=lambda b: b['buttonId']))))
+                names = [(n, [x for x in t.foes if buttons.get(x.group) == n['par']]) for n in f.N.values() if n['text'] is not None and n['par'] in buttons.values()]
+            else: continue
+            for n, foes in names:
+                given, shown = n.get('named') or (None, None); text = n['text']['text']; given = given if text == shown else text          # (as the engine wrote it)
+                n['text']['text'] = colored(given, [(x.letter, x.hp / self._marked[x.at]['full']) for x in foes if x.at in self._marked]) if self.reg['show_hp'] else given
+                n['named'] = given, n['text']['text']
 
     # --- where an enemy is
     def _foot(self, slot):
@@ -206,16 +218,6 @@ class BattleMarksMixin:
         a[on] = RAISED if way == '+' else LOWERED; a[near & ~on] = (0, 0, 0, 255); a = a[max(0, ys.min() - 1):ys.max() + 2, max(0, xs.min() - 1):xs.max() + 2]
         return over(icon({'attack': SWORD, 'defence': SHIELD, 'agility': PUFF}[kind]), a, 32 - a.shape[1], 32 - a.shape[0])
 
-    def _gauge_picture(self, n):
-        """The game's HP gauge with `n` of its columns filled: its own colour, from orange to red under half."""
-        b = SH.rgba(self.args.cache, 'ui_Button.png'); x0, y0, x1, y1 = GAUGE; a = np.array(b[y0:y1, x0:x1])[list(GAUGE_ROWS)]; x, y, w, h = GAUGE_FILL
-        a[y:y + h, x:x + w] = (0, 0, 0, 200); part = n / w
-        for j in range(h):
-            light = b[GAUGE_CELL[1] + 1 + 2 * j, GAUGE_CELL[0]].astype(float)
-            if part <= HALF: tone = np.array(RED) + (np.array(ORANGE) - RED) * part / HALF; light[:3] = tone + (255 - tone) * (0.4, 0.12, 0.0, 0.0)[j]
-            a[y + j, x:x + n] = light
-        return a
-
     # --- drawn over the battle, under the game's windows
     def _draw_marks(self, e):
         t = self.engine.targets
@@ -224,40 +226,53 @@ class BattleMarksMixin:
         if not there: return
         if self._mark_pictures is None: self._mark_pictures = {}
         x0, y0, w, h = self.battle_frame((self.width, self.height)); s = max(1, round(h / 720)); limit = y0 + round(h * 0.8)
-        spots = {k['foe'].at: self._spot(e, k['foe'].slot) for k in there}; line = sorted(p[0] for p in spots.values()); room = min([b - a for a, b in zip(line, line[1:]) if b - a > 8] or [160 * s])
+        spots = {k['foe'].at: self._spot(e, k['foe'].slot) for k in there}; line = sorted(p[0] for p in spots.values()); room = min([b - a for a, b in zip(line, line[1:]) if b - a > 8] or [160 * s]); word_high = 24 * h / 720
         gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         def put(tex, x, y): tex.blit(round(x), round(y), width=tex.width * s, height=tex.height * s)
-        tops, bob = {}, round(3 + 3 * math.sin((self.engine.frames + self.alpha) / 4.0)) * s
-        for k in there:
-            x, _foot, top, _half = spots[k['foe'].at]; foe = k['foe']
-            if self.reg['show_hp'] and k['full']:
-                n = max(1 if k['hp'] > 0 else 0, round(GAUGE_FILL[2] * min(1.0, k['hp'] / k['full']))); g = self._mark_tex(('hp', n), lambda: self._gauge_picture(n)); put(g, x - g.width * s / 2, y0 + GAUGE_ROW * h - g.height * s / 2)
-            aims = [now for _m, _a, _r, foes, now in (t.aims or ()) if any(f.at == foe.at for f in foes)]; icons = k['states'] if self.reg['show_state'] else []
-            y = min(top + 2 * s, limit - (34 * s if icons else 0) - (52 * s if aims else 0))
+        tops, bob, words = {}, round(3 + 3 * math.sin((self.engine.frames + self.alpha) / 4.0)) * s, self._effect_words(t, spots)
+        aims = {at: [now for _m, _a, _r, foes, now in (t.aims or ()) if any(f.at == at for f in foes)] for at in spots}
+        for k in there:                                # (from his head up: his states, how well the action works on his group, the arrows)
+            foe = k['foe']; x, _foot, top, _half = spots[foe.at]; icons = k['states'] if self.reg['show_state'] else []
+            y = min(top + 2 * s, limit - (34 * s if icons else 0) - (word_high if self.reg['show_effect'] or self.reg['show_state'] else 0) - 52 * s)          # (their room kept, shown or not: nothing moves)
             if icons:
                 step = min(34 * s, max(room - 32 * s, 8 * s) / max(1, len(icons) - 1)) if len(icons) > 1 else 0
                 for i, name in enumerate(icons): put(self._mark_tex(name, lambda: self._state_picture(name)), x + (i - (len(icons) - 1) / 2) * step - 16 * s, y)
                 y += 34 * s
-            if aims:
-                a = self._mark_tex('arrow', self._arrow_picture); step = min((a.width + 1) * s, max(room - a.width * s, 6 * s) / max(1, len(aims) - 1)) if len(aims) > 1 else 0
-                for i, now in enumerate(aims): put(a, x + (i - (len(aims) - 1) / 2) * step - a.width * s / 2, y + (bob if now else 0))
-                y += (a.height + 8) * s
             tops[foe.at] = y
-        self._draw_effect_words(t, spots, tops, h / 720.0, limit)
+        for group, (word, color) in words.items():
+            foes = [f.at for f in t.foes if f.group == group and f.at in spots]; y = max(tops[at] for at in foes); tops.update(dict.fromkeys(foes, y + word_high))
+            self._draw_word(word, color, [spots[at][0] for at in foes], y, h / 720)
+        gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        for at, those in aims.items():
+            if not those: continue
+            a = self._mark_tex('arrow', self._arrow_picture); step = min((a.width + 1) * s, max(room - a.width * s, 6 * s) / max(1, len(those) - 1)) if len(those) > 1 else 0
+            for i, now in enumerate(those): put(a, spots[at][0] + (i - (len(those) - 1) / 2) * step - a.width * s / 2, tops[at] + (bob if now else 0))
 
-    def _draw_effect_words(self, t, spots, tops, scale, limit):
-        """How well the action looked at works on each group, over it."""
+    def _effect_words(self, t, spots):
+        """{a group: how well the action looked at works on it}: WORDS' (the text, its color)."""
         action = self._looked_at
-        if not action or not t.aimed(action) or not (self.reg['show_effect'] or (self.reg['show_state'] and 'often' in odds.works('mobile/' + t.key, t.rows[action])[1])): return
-        plain = action == t.L['attack'] and not (t.aims and t.aims[-1][4])          # (an attack only looked at: what is out of the ordinary alone)
-        for g in t.groups():
-            foes = [f for f in t.foes if f.group == g and f.at in spots]; how = t.works(action, foes[0]) if foes else None
-            if how is None or (plain and how == 'well'): continue
-            word, color = WORDS[how]; l = self._lbl(tr(word), 10.5 * scale, color); xs = [spots[f.at][0] for f in foes]; x = (min(xs) + max(xs)) / 2; pad = 7 * scale
-            wide, high = l.content_width + 2 * pad, 22 * scale; y = min(max(tops[f.at] for f in foes) + 2 * scale, limit + 26 * scale)
-            if getattr(self, 'ui_render', None) is not None: self.ui_render.plate(round(x - wide / 2), round(y), round(wide), round(high), (self.width, self.height), corner=8 * scale)
-            gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-            l.x = round(x - l.content_width / 2); l.y = round(y + high / 2 - l.content_height * 0.32); l.draw()
+        if not action or not t.aimed(action) or not (self.reg['show_effect'] or (self.reg['show_state'] and 'often' in odds.works('mobile/' + t.key, t.rows[action])[1])): return {}
+        how = {f.group: t.works(action, f) for f in t.foes if f.at in spots}; return {g: WORDS[w] for g, w in how.items() if w is not None}
+
+    def _draw_word(self, word, color, xs, y, scale):
+        """A word in the middle of a group."""
+        l = self._lbl(tr(word), 10.5 * scale, color); x = (min(xs) + max(xs)) / 2; wide, high = l.content_width + 14 * scale, 22 * scale
+        if getattr(self, 'ui_render', None) is not None: self.ui_render.plate(round(x - wide / 2), round(y), round(wide), round(high), (self.width, self.height), corner=8 * scale)
+        gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+        l.x = round(x - l.content_width / 2); l.y = round(y + high / 2 - l.content_height * 0.32); l.draw()
+
+
+def health(share):
+    """The color of an enemy's name by what is left of his HP (1: all), as Unity writes it in a text; None: its own."""
+    return None if share > HALF else '<color=#%02x%02x%02xff>' % tuple(round(r + (y - r) * share / HALF) for y, r in zip(YELLOW, RED))
+
+
+def colored(text, foes):
+    """The name of a group as it is shown: `foes`: (the letter, what is left of the HP) of each enemy of it."""
+    paint = lambda part, share: part if health(share) is None else health(share) + part + '</color>'
+    if len(foes) < 2: return paint(text, foes[0][1]) if foes else text
+    name, end, _count = text.rpartition('\n')          # (its last line: how many they are)
+    return (name + end or text + ' ') + ' '.join(paint(chr(65 + max(0, n)), share) for n, share in sorted(foes))
 
 
 def _sleep():

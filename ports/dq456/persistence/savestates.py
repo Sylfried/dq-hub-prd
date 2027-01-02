@@ -194,10 +194,9 @@ def game_folders(folder):
 
 def drop_game(folder, uid, log=print):
     """Deletes the savestates of the game `uid` (its folder, game_folder): no adventure log holds that game any more. -> True if there were some."""
-    import shutil
     d = game_folder(folder, uid)
     if uid is None or d == folder or not os.path.isdir(d): return False
-    try: shutil.rmtree(d); return True
+    try: return WD.clear(d)
     except OSError as ex: log('savestates of game %08x not deleted: %s' % (uid, ex)); return False
 
 

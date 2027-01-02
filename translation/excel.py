@@ -117,8 +117,7 @@ def export(project, path, labels, progress=None):
     """The workbook of a project at path. labels: {key: text} of the hub's language (the column titles); progress(f):
     how far it is (0 to 1)."""
     L = lambda k, **v: _fill(labels.get(k, k), v)
-    project.words = {**project.words, **{w: labels[k] for w, k in (("name", "chip.name"), ("hero", "chip.hero"), ("number", "chip.number")) if labels.get(k)}}
-    aligned = project.method == "official-alignment"
+    aligned = project.method == "official-alignment" and not project.original
     lang = project.summary()["language_name"]
     wb = Workbook()
     summary = wb.active
@@ -181,7 +180,7 @@ def export(project, path, labels, progress=None):
 def read(project, path):
     """[{key, file, context, current, excel}] of the texts whose translation in the workbook is new or differs, and
     [{key, error}] for the cells that cannot be read back."""
-    aligned = project.method == "official-alignment"
+    aligned = project.method == "official-alignment" and not project.original
     col = 7 if aligned else 4
     wb = load_workbook(path, read_only=True, rich_text=False)
     changes, errors = [], []

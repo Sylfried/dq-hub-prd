@@ -78,7 +78,7 @@ workshop_module.ON_CHANGE.append(_hub_text_changed)
 
 class Api:
     """The methods the page may call."""
-    WORKSHOP = ("projects", "set_words", "summary", "check_counts", "values", "rows", "facets", "find", "detail", "charset", "change", "read_files", "add_language", "measure", "marks", "set_mark")
+    WORKSHOP = ("projects", "summary", "check_counts", "values", "rows", "facets", "find", "detail", "charset", "change", "read_files", "add_language", "measure", "marks", "set_mark")
     LIBRARY = ("library", "saves", "packs", "settings", "set_settings", "set_screen_look", "system", "open_folder", "delete_artwork", "windows_assist")
     MEDIA = {"media": media.media, "media_delete": media.delete, "media_account": media.set_account, "media_forget": media.forget_account,
              "media_test": media.test_account, "media_site": media.open_site}
@@ -155,7 +155,7 @@ class Api:
         for key in gallery4.DQ456_GALLERY:
             quietly(prepare.rooms, key)
         with self.work:
-            todo = [p["game"] for p in quietly(self.workshop.projects) or [] if p["ready"] and mine in [x["code"] for x in p["languages"]] and not self.workshop.checked(p["game"], mine)]
+            todo = [p["game"] for p in quietly(self.workshop.projects) or [] if p["ready"] and mine in [x["code"] for x in p["languages"] if not x.get("original")] and not self.workshop.checked(p["game"], mine)]
         for game in todo:
             with self.work:
                 keys = list(getattr(quietly(self.workshop.project, game, mine), "keys", []))

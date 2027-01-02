@@ -166,7 +166,7 @@ def main(argv=None):
     if a.music_volume is None: a.music_volume = reg['music_volume']
     if a.sfx_volume is None: a.sfx_volume = reg['sfx_volume']
     a.apk_forced = a.apk is not None; a.cache_forced = a.cache is not None          # (--apk / --cache: tests, special installations; the game then keeps them when it starts again)
-    a.normal = reg.normal()                                  # (the normal game, the hub's Play tab: settings.NORMAL)
+    a.normal = d.plain = reg.normal()                                  # (the normal game, the hub's Play tab: settings.NORMAL)
     choose_game_files(a, d)
     if not os.path.isfile(os.path.join(a.apk, 'base.apk')):
         folder = d.originals

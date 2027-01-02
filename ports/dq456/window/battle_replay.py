@@ -111,6 +111,7 @@ class ReplayMixin:
             try: self._apply_savestate(back)
             finally: h.replaying = False; self.engine.core.read_only = False; self.engine.scroll_mode = scroll; self.apply_game(); self.pause.restore_view(menu)
             print('Battle replay impossible: %r' % (ex,), flush=True); return False
+        self._keep_place()                                               # (around it and behind it, the place it was fought in, blurred, as when it was fought)
         if here and self.engine.state.effect is not None: self.ref_effect = self.engine.state.effect; self.effect_tex_ready = True          # (the cascade starts at once on that picture)
         self.apply_scroll()                                              # the message speed is the player's ("Battle speed"), not the one of the recording
         return True
@@ -120,6 +121,15 @@ class ReplayMixin:
         fought (the player saw himself teleported there). -> True if copied."""
         try: self._draw_scene(); self._clone_screen(); return True
         except Exception as ex: print('Battle replay: screen not copied: %r' % (ex,), flush=True); return False
+
+    def _keep_place(self):
+        """The place the recording begins in drawn once, its effect left out: the copy the blurred backdrop is made from. One that begins in the battle itself: the place the player is in."""
+        e = self.engine.state
+        if e.part not in (ENGINE.PART_TOWN, ENGINE.PART_FIELD): return
+        effect, wait, e.effect, e.load_wait = e.effect, e.load_wait, None, None
+        try: self._draw_scene()
+        except Exception as ex: print('Battle replay: its place not drawn: %r' % (ex,), flush=True)
+        finally: e.effect, e.load_wait = effect, wait
 
     # ---- the recorded choices
     def replay_feed(self):

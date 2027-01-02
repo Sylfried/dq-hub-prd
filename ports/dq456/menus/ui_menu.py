@@ -19,14 +19,30 @@ in vec2 position; in vec2 tex_coords; in vec4 colors;
 uniform vec2 vp;
 out vec2 v_uv; out vec4 v_col;
 void main() { gl_Position = vec4(position.x / vp.x * 2.0 - 1.0, position.y / vp.y * 2.0 - 1.0, 0.0, 1.0); v_uv = tex_coords; v_col = colors; }'''
+# A text of the game's fonts enlarged: their own smoothing read through a cubic filter, its edge then a screen's pixel wide, as sharp as the screen allows (a hairline, never more than a faint gray
+# in them, against half of the most there is a font's pixel around: kept whole); at its own size, or smaller, as the phone draws it.
+LETTERS = '''
+vec4 cubic(float t) { return vec4(t * (-0.5 + t * (1.0 - 0.5 * t)), 1.0 + t * t * (-2.5 + 1.5 * t), t * (0.5 + t * (2.0 - 1.5 * t)), t * t * (-0.5 + 0.5 * t)); }
+float letters(sampler2D tex, vec2 uv, bool around) {                                                  // (around: the picture goes on from its other side, as the scrolling canvas)
+    ivec2 size = textureSize(tex, 0); vec2 p = uv * vec2(size) - 0.5, f = fract(p), px = fwidth(p); vec4 x = cubic(f.x), y = cubic(f.y); float a = 0.0, most = 0.0;
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+        ivec2 at = ivec2(floor(p)) + ivec2(i - 1, j - 1); at = around ? (at + size * 64) % size : clamp(at, ivec2(0), size - 1);
+        float v = texelFetch(tex, at, 0).a; a += v * x[i] * y[j]; most = max(most, v * clamp(1.75 - length(vec2(i - 1, j - 1) - f), 0.0, 1.0)); }
+    float one = max(length(px) * 0.7071, 1e-4);                                                       // (the font's pixels in one of the screen's)
+    float more = clamp((1.0 / one - 1.0) * 1.5, 0.0, 1.0), full = mix(1.0, clamp(most * 1.15, 0.3, 1.0), more);
+    return clamp((a / full - 0.5) * max(0.75 / one, 1.0) + 0.5, 0.0, 1.0); }
+'''
+LETTERS_SPRITE = '#version 330 core\nin vec4 vertex_colors; in vec3 texture_coords; out vec4 final_colors; uniform sampler2D sprite_texture;' + LETTERS + '''
+void main() { final_colors = vec4(1.0, 1.0, 1.0, letters(sprite_texture, texture_coords.xy, false)) * vertex_colors; }'''
 FRAG = '''#version 330 core
 in vec2 v_uv; in vec4 v_col; out vec4 fragColor;
-uniform sampler2D tex; uniform int mode;
+uniform sampler2D tex; uniform int mode;''' + LETTERS + '''
 void main() {
     vec4 c;
     if (mode == 3) {                                                                               // map plane: sharp texels, only the border between two texels is smoothed ("sharp bilinear")
         vec2 ts = vec2(textureSize(tex, 0)); vec2 p = v_uv * ts; vec2 seam = floor(p + 0.5);
         vec2 aa = max(fwidth(p), vec2(1e-4)); c = texture(tex, (seam + clamp((p - seam) / aa, -0.5, 0.5)) / ts); }
+    else if (mode >= 4) c = vec4(1.0, 1.0, 1.0, letters(tex, v_uv, mode == 5));                     // a text, the message canvas
     else c = texture(tex, v_uv);
     if (mode == 1) { float g = dot(c.rgb, vec3(0.299, 0.587, 0.114)); c.rgb = vec3(g); }          // grayed button
     else if (mode == 2) { c.rgb = vec3(1.0) - c.rgb; }                                            // inverted button
@@ -40,6 +56,11 @@ TEXT_MARKS = {0: (1.0, None), 1: (1.0, 8.0), 2: (1.0, 'base'), 3: (1.0, 9.0), 4:
 
 
 PHONE = False           # the normal game: every window exactly as on the phone, none of the port's changes (set by the game's window before the layout is read)
+
+
+def letters_program():
+    """The program of a pyglet sprite that shows a text of the game's fonts (LETTERS); None in the normal game (the phone's bilinear filter)."""
+    return None if PHONE else pyglet.gl.current_context.create_program((pyglet.sprite.vertex_source, 'vertex'), (LETTERS_SPRITE, 'fragment'))
 
 
 def first_line_baseline(zp, row, n, step, asc):
@@ -1239,7 +1260,7 @@ class FontLabel:
             if text is None: drawn.x = self.x + at; drawn.y = self.y; drawn.draw(); continue
             tex, w, h, base = self.font.line(text)
             if drawn is None or drawn.image is not tex:          # (the font's textures are dropped now and then: BitmapFont.line)
-                drawn = part[2] = pyglet.sprite.Sprite(tex); drawn.color = self.color[:3]; drawn.opacity = self.color[3] if len(self.color) > 3 else 255
+                drawn = part[2] = pyglet.sprite.Sprite(tex, program=letters_program()); drawn.color = self.color[:3]; drawn.opacity = self.color[3] if len(self.color) > 3 else 255
             drawn.update(x=self.x + at - self.font.PAD * self.scale, y=self.y - (h - base) * self.scale, scale=self.scale); drawn.draw()
 
 
@@ -1294,7 +1315,7 @@ class Render:
         self.ml = ml; self.neighbors = []                      # neighbors: visible windows of the frame (their frames are used to compress the texts of a frameless window, with the fallback font only)
         self.prog = ShaderProgram(Shader(VERTEX, 'vertex'), Shader(FRAG, 'fragment'))
         self._white = None                                  # 1-pixel white texture (solid color squares: world map locations)
-        self.tex = {}
+        self.tex = {}; self.canvases = set()                      # (the names of those that hold text: update_canvas)
         for k, arr in sheets.items():
             SHEET_ALPHA[k] = np.ascontiguousarray(arr[..., 3])             # (opacity: visible edges of the frames)
             h, w = arr.shape[:2]
@@ -1336,7 +1357,7 @@ class Render:
         t = img.get_texture(); gl.glBindTexture(t.target, t.id)
         gl.glTexParameteri(t.target, gl.GL_TEXTURE_WRAP_S, gl.GL_REPEAT); gl.glTexParameteri(t.target, gl.GL_TEXTURE_WRAP_T, gl.GL_REPEAT)
         gl.glTexParameteri(t.target, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR); gl.glTexParameteri(t.target, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR)
-        self.tex[name_str] = t
+        self.tex[name_str] = t; self.canvases.add(name_str)
 
     # ---- building the elements to draw
     def _items(self, win):
@@ -1380,7 +1401,7 @@ class Render:
                     if not idx: continue
                     sh = mat.get('sheet')
                     if sh not in self.tex and not self._load_face(sh): continue
-                    col = list(mat.get('color') or (1, 1, 1, 1)); mode = 0; off = (0.0, 0.0)
+                    col = list(mat.get('color') or (1, 1, 1, 1)); mode = 5 if sh in self.canvases and not PHONE else 0; off = (0.0, 0.0)
                     if k == 0 and node['buttonId'] is not None and 'part' in mat and mat['part'] == 10 and (win.selected_node == node['id'] or node['id'] in getattr(win, 'cursor_nodes', ())):
                         if getattr(win, 'press_node', None) == node['id']: col = [c * 0.75 for c in col]        # PRESSED page arrow: like the mobile game (IButton(Material), DisplayClass6_0.b__0: Material.color = 0.75 on the four channels)
                         else: col[:3] = [1.4, 1.4, 1.4]                                 # hovered page arrow (PC, the mobile game has no hover): lightened
@@ -1577,7 +1598,7 @@ class Render:
         zp = node['pos'][2] - lang['dy']                                  # the game adds dy to the text position (compensation for the font's line spacing)
         ts = node['tscale']
         if '$' in t['text']:                                               # the patch's break points: removed, or a cut with a hyphen when the line does not fit
-            px_ = max(6, int(round(emy * s))); plain = lambda x: re.sub(r'@c\d', '', x)
+            px_ = max(6, int(round(emy * s))); plain = lambda x: re.sub(r'@c\d|</?color[^>]*>', '', x)
             wd = (lambda x: bm.width_px(plain(x)) * u * ts) if bm else (lambda x: (self.texts.line(plain(x), px_)[1] - 4) / s * ts)
             lines = soft_hyphens(lines, wd, self._room(win, node, zp))
         if node.get('wrap_x') is not None:                                # description wider or taller than its frame: re-wrapped, then compressed if 2 lines are not enough
@@ -1640,7 +1661,7 @@ class Render:
             xs = x0 - bx + al
             y_base = base0 - i * step
             for text, ci in segs:
-                if bm:                                                   # texture at the font's native size (1 px = 1 font px), enlarged by the bilinear filter as in Unity
+                if bm:                                                   # texture at the font's native size (1 px = 1 font px), enlarged as it is drawn (LETTERS)
                     tex, w, h, b = bm.line(text); k = u * s
                     x = cx + xs * s - bm.PAD * k * ts; y = cy + y_base * s - (h - b) * k
                     wd = w * k * ts; ht = h * k; advance = bm.width_px(text) * u * ts
@@ -1650,7 +1671,7 @@ class Render:
                     wd = w * ts; ht = h; advance = (w - 4) / s * ts
                 a = np.array([[x, y, 0, 0], [x + wd, y, 1, 0], [x + wd, y + ht, 1, 1], [x, y, 0, 0], [x + wd, y + ht, 1, 1], [x, y + ht, 0, 1]], np.float32)
                 vl = self.prog.vertex_list(6, gl.GL_TRIANGLES, position=('f', a[:, 0:2].ravel()), tex_coords=('f', a[:, 2:4].ravel()), colors=('f', np.tile(np.array(tint(ci), np.float32), 6)))
-                gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(tex.target, tex.id); self.prog['mode'] = 0
+                gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(tex.target, tex.id); self.prog['mode'] = 4 if bm and not PHONE else 0
                 vl.draw(gl.GL_TRIANGLES); vl.delete()
                 xs += advance
 

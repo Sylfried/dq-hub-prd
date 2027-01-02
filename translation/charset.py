@@ -101,11 +101,11 @@ def _dq_frame(w, h):
 
 
 def _dq_message(project):
-    """English.font: every glyph the game draws, the patch's letters too."""
+    """English.font: every glyph the game draws, the patch's letters too; the font of another of the game's languages: those its texts use (thousands of others)."""
     from PIL import Image
     font = project.font
     P = project.P
-    G = struct.unpack_from("<I", font, 12)[0]
+    G, high = struct.unpack_from("<I", font, 12)[0], struct.unpack_from("<H", font, 24)[0] or 24
 
     def glyphs(data, chars):
         tab = struct.unpack_from("<65536I", data, 28)
@@ -116,14 +116,15 @@ def _dq_message(project):
             if not adv:
                 continue
             px, _ = P["_rle_dec"](data, G + (v & 0xFFFFFF))
-            if len(px) != adv * 24 or not any(px):
+            if len(px) != adv * high or not any(px):
                 continue
-            img = Image.frombytes("L", (adv, 24), bytes(min(255, p) for p in px))
+            img = Image.frombytes("L", (adv, high), bytes(min(255, p) for p in px))
             flag = (v >> 24) & 0x80                         # (TextCanvas::PutChar: a glyph marked 0x80 is 2 narrower)
             out[c] = (img, -1 if flag else 0, 0, adv - 2 if flag else adv)
         return out
     tab = struct.unpack_from("<65536I", font, 28)
-    chars = [chr(c) for c in range(0x21, 65536) if tab[c] and chr(c) not in HIDDEN and unicodedata.category(chr(c))[0] != "C"]
+    own = project.original and project.language != "en-us" and set("".join(project.source.values()))
+    chars = [chr(c) for c in range(0x21, 65536) if tab[c] and chr(c) not in HIDDEN and unicodedata.category(chr(c))[0] != "C" and (not own or chr(c) in own or c < 0x7F)]
     out = glyphs(font, chars)
     try:
         patched, added = P["add_russian_letters"](font, b"")

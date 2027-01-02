@@ -21,7 +21,7 @@ import zlib
 from pathlib import Path
 
 
-from . import japanese, paths, script, texts, translation, versions
+from . import japanese, paths, rules, script, texts, translation, versions
 
 DO_DIALOG, TEXT_TO_PPU, TEXT_CONTROL, DIALOG_BANK = 0xB51D, 0xB5F9, 0xB603, 1
 JP_TEXT_START, JP_TEXT_END, JP_PUTC_CHAR, JP_PUTC_LETTER, JP_LOOP_CALL = 0xC45F, 0xC475, 0xBD27, 0xBEF0, 0xC4E4
@@ -30,8 +30,13 @@ JP_NEWLINES = (japanese.NEWLINE, japanese.SCROLL, japanese.WAIT)
 INIT_FIGHT, EXIT_FIGHT, ENEMY_DEFEATED, DEATH = 0xE4DF, 0xEE54, 0xE96B, 0xEDCB
 TXT_WAIT, TXT_END, TXT_NEWLINE = 0xFB, 0xFC, 0xFD
 EN_NUMBER, DRAGONLORD1 = 0xE0, 0x26
-MAX_DIALOGS, MAX_BATTLES = 200, 30
+MAX_DIALOGS, MAX_BATTLES = 200, 30     # (the bosses' battles apart: none of them is ever forgotten)
+BOSSES = (0x18, DRAGONLORD1, rules.DRAGONLORD2)      # the golem and the Dragonlord, never met at random (the green dragon and the axe knight are: told by where their battle begins)
 LETTERS = {**texts.CHARS, **{tile: char for char, tile in translation.LETTERS.items()}, 0x60: " ", 0x57: " "}
+
+
+def is_boss(battle):
+    return bool(battle.get("boss")) or battle.get("enemy") in BOSSES
 
 
 class History:
@@ -42,6 +47,7 @@ class History:
         self.text = None                  # the message being written (letters)
         self.battle = None                # the battle being played: its record, its buttons (run lengths)
         self.start = False                # a battle began in this frame: its state taken after it
+        self.told = False                 # the story begins the battle that comes
         self.paused = lambda: False       # (a replay: nothing noted)
         self.settings = lambda: {}        # the rules of the moment (kept with a battle: its replay plays them again)
         self.changed = False
@@ -55,6 +61,8 @@ class History:
             script.chain(machine, DO_DIALOG, self._message, bank=DIALOG_BANK)
             script.chain(machine, TEXT_TO_PPU, self._letter, bank=DIALOG_BANK)
             script.chain(machine, TEXT_CONTROL, self._control, bank=DIALOG_BANK)
+        for address in rules.BOSS_FIGHTS:
+            script.chain(machine, address, self._boss_fight)
         script.chain(machine, INIT_FIGHT, self._fight)
         script.chain(machine, ENEMY_DEFEATED, self._won, first=True)
         script.chain(machine, DEATH, lambda cpu: self._end("defeat"))
@@ -78,7 +86,7 @@ class History:
         except (OSError, ValueError):
             return
         self.dialogs = [d for d in data.get("dialogs", ()) if isinstance(d, dict) and isinstance(d.get("text"), str)][-MAX_DIALOGS:]
-        self.battles = [b for b in data.get("battles", ()) if isinstance(b, dict) and isinstance(b.get("id"), int)][-MAX_BATTLES:]
+        self.battles = [b for b in data.get("battles", ()) if isinstance(b, dict) and isinstance(b.get("id"), int)]
 
     def save(self):
         if not self.changed or not self.folder:
@@ -139,9 +147,7 @@ class History:
 
     # the Japanese version's
     def _peek(self, address):
-        if address >= 0x8000:
-            return self.machine.mapper.prg_slots[(address >> 14) & 1][address & 0x3FFF]
-        return self.machine.ram[address & 0x7FF] if address < 0x2000 else 0
+        return self.machine.cpu.read(address) if address < 0x2000 or address >= 0x5000 else 0
 
     def _jp_char(self, cpu):
         """The character window_putc is at, when the text's loop called it (else None: the window's other letters)."""
@@ -167,11 +173,16 @@ class History:
         return False
 
     # --- the battles ---
+    def _boss_fight(self, cpu):
+        self.told = True
+        return False
+
     def _fight(self, cpu):
         if self.battle is None and not self.paused():
             self.battle = {"record": {"id": int(time.time() * 1000), "t": round(time.time()), "enemy": cpu.a, "result": None,
-                                      "messages": [], "frames": 0, "settings": self.settings()}, "buttons": []}
+                                      "messages": [], "frames": 0, "settings": self.settings(), **({"boss": True} if self.told else {})}, "buttons": []}
             self.start = True
+        self.told = False
         return False
 
     def _won(self, cpu):
@@ -190,7 +201,9 @@ class History:
             self.folder.mkdir(parents=True, exist_ok=True)
             (self.folder / f"battle-{record['id']}.dwstate").write_bytes(zlib.compress(json.dumps(self.battle["state"]).encode()))
             self.battles.append(record)
-            del self.battles[:-MAX_BATTLES]
+            others = [b for b in self.battles if not is_boss(b)]
+            if len(others) > MAX_BATTLES:
+                self.battles.remove(others[0])
             self.changed = True
         self.battle = None
         return False

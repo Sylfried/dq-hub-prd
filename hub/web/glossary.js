@@ -314,11 +314,14 @@ const glThumb = (x, time) => glSceneUrl((glTimesOf(x.id).find(([n]) => n === tim
 // a battle's scenery (map) among those of its bar (own) at a time of the day, those who stand on it, their actions (moves): read first
 const glSceneReady = ({ men = [], map, own, time }, moves) => Promise.all([ftReady(men, map, moves), ...(own.length > 1 ? own.map((x) => picture(glThumb(x, time))) : [])]);
 function glSceneBar(gibs, at, now, time, pick) {
-  const grid = gibs.querySelector(".gibgrow"), times = gibs.querySelector(".gibgtime"), has = new Set(now ? glTimesOf(now.id).map(([n]) => n) : []), of = JSON.stringify(at.map((x) => [x.key, x.names]));
+  const grid = gibs.querySelector(".gibgrow"), times = gibs.querySelector(".gibgtime"), has = new Set(now ? glTimesOf(now.id).map(([n]) => n) : []), of = JSON.stringify(at.map((x) => [x.key, x.names, x.shut, x.hand]));
   times.hidden = !now; grid.hidden = at.length < 2;
   if (now) for (const b of times.children) { const n = +b.dataset.time; b.setAttribute("aria-checked", n === time); b.disabled = !has.has(n); b.title = has.has(n) ? "" : t("gl.view.time.none"); b.onclick = () => pick(now, n); }
-  if (grid.of !== of) { grid.of = of; grid.innerHTML = at.length < 2 ? "" : at.map((x) => `<button type="button" role="radio" class="gibg" title="${esc(x.names)}" aria-label="${esc(x.names)}"><img alt="" decoding="sync" draggable="false"></button>`).join(""); }
-  [...grid.children].forEach((b, i) => {
+  // (v: what shows one that was not come across yet, shut, or hides it again, shown by hand: the Skills tab's)
+  if (grid.of !== of) { grid.of = of; grid.innerHTML = at.length < 2 ? "" : at.map(({ names, v, shut, hand }) => `<span class="gibw${shut ? " unmet" : hand ? " glmanual" : ""}${v && glCame(v, hand) ? " glreveal" : ""}"${v ? ` data-v="${v}"` : ""}><button type="button" role="radio" class="gibg" title="${esc(shut ? t("bonus.unveil") : names)}" aria-label="${esc(shut ? `${GL_UNKNOWN} : ${t("bonus.unveil")}` : names)}">${shut ? glItemQ() : '<img alt="" decoding="sync" draggable="false">'}</button>${hand ? glPress(false, t("bonus.hide"), names, true) : ""}</span>`).join(""); }
+  grid.querySelectorAll(".gibg").forEach((b, i) => {
+    if (at[i].shut) { b.setAttribute("aria-checked", false); b.onclick = () => glUnveil(at[i].v); return; }
+    if (at[i].hand) b.nextElementSibling.onclick = () => glHide(at[i].v);
     const src = glThumb(at[i], time);
     if (b.firstChild.getAttribute("src") !== src) b.firstChild.src = src;
     b.setAttribute("aria-checked", at[i] === now); b.onclick = () => pick(at[i], time);

@@ -10,6 +10,7 @@ version's (the DS):
     moved       the same English at another key: its official text is there
     changed     another English at the same key: a decision is needed
     added       no such English in the official version (texts the port added, interface the port rewrote)
+    removed     a text of the official version the port no longer has, at that key nor elsewhere
     no text     the English says nothing (only codes)
 from-scratch (Dragon Warrior): the translation state, by kind of text.
 """
@@ -18,9 +19,9 @@ from collections import Counter
 from pathlib import Path
 
 from . import sources
-from .pack import PACKS, Pack, content, fields, pack_path, translates
+from .pack import PACKS, Pack, content, fields, pack_path, percent, translates
 
-ENGLISH = ("unchanged", "moved", "changed", "added", "no text")
+ENGLISH = ("unchanged", "moved", "changed", "added", "removed", "no text")
 TRANSLATION = ("done", "to do", "nothing")
 # glyphs of the DS fonts that stand for punctuation (tools/text_context.py of the DQ IV-VI patch)
 DS_GLYPHS = {"ⓚⓛ": "—", "ⓗ": "‘", "ⓘ": "’", "ⓚ": "–", "ⓛ": "", "ⓠ": "!", "ⓡ": "?", "ⓢ": ":", "ⓣ": ";", "ⓐ": "!", "ⓑ": "?",
@@ -31,7 +32,8 @@ QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "\xa0": 
 def english(source, official_en, canon=lambda t: t, moved=None):
     """{key: how its English stands against the official version's (ENGLISH)}. source: {key: English of the port};
     official_en: {key: English of the official version}; canon: the comparison form of an English text; moved: a
-    dict to fill with {key: the other keys of the official version with the same English} for the texts moved."""
+    dict to fill with {key: the other keys of the official version with the same English} for the texts moved. The texts
+    removed come last, with the official version's keys (the port has no such key, or nothing there)."""
     where = {}
     for key, text in official_en.items():
         where.setdefault(canon(text), set()).add(key)
@@ -48,7 +50,8 @@ def english(source, official_en, canon=lambda t: t, moved=None):
                 moved[key] = where[c] - {key}
         else:
             out[key] = "changed" if key in official_en else "added"
-    return out
+    here = {canon(text) for text in source.values()}
+    return {**out, **{k: "removed" for k, text in official_en.items() if content(text) and not content(source.get(k, "")) and canon(text) not in here}}
 
 
 def translation(entry, key, empty=(), silent=()):
@@ -77,16 +80,20 @@ def dq456_canon(n):
     return canon
 
 
+NEVER_SHOWN = ("b0999000", "b1090000")                   # (files of the DS alone: its tests of the codes, its actions' names in Japanese)
+
+
 def dq456_english(game, doc):
-    """(english() of a DQ IV-VI game, its texts moved: {key: the other keys}), whatever the language: compared once until its texts change (seconds: kept on the disk).
-    The port's own texts: not the game's, never moved to one of its keys."""
+    """(english() of a DQ IV-VI game, its texts moved: {key: the other keys}, {key: how much alike its English and the DS's are, in percent}), whatever the language: compared once until its
+    texts change (seconds: kept on the disk). The port's own texts: not the game's, never moved to one of its keys."""
     def make():
-        moved = {}
-        out = english(doc["source"], doc["official"]["texts"]["en-us"], dq456_canon(int(game.rsplit("dq", 1)[1])), moved)
+        moved, canon = {}, dq456_canon(int(game.rsplit("dq", 1)[1]))
+        source, ds = doc["source"], {k: v for k, v in doc["official"]["texts"]["en-us"].items() if not k.startswith(NEVER_SHOWN)}
+        out = english(source, ds, canon, moved)
         for k in [k for k in moved if k.startswith(sources.PORT)]:
             moved.pop(k)
             out[k] = "added"
-        return out, moved
+        return out, moved, {k: percent(canon(ds[k]), canon(source[k])) if how == "changed" else 100 for k, how in out.items() if how in ("unchanged", "moved", "changed")}
     return sources.kept(f"translation/{game}/english", sources.texts_stamp(game), make)
 
 

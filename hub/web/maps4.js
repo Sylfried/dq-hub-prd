@@ -13,8 +13,7 @@ const M4_PIXEL = 0.036, M4_BODY = [0.65, 1];                  // a pixel of a ch
 const M4_KEEP = 120, M4_FILES = 500;                          // the maps kept ready, those whose files are (a megabyte each at most)
 const M4_TWO = 2 * Math.PI;
 const M4_WORLD_MUSIC = { 1: 5, 2: 7, 3: 9, 4: 12 }, M4_WAGON_MUSIC = 20;
-const M4_SOUND = { exit: "SE0305", door: "SE0309", found: "SE0326" };      // (a container's: its kind's own, S.stage.sounds)
-const m4Words = (p) => "SE0" + (p.words || 300);             // (someone's voice: the port's core/map_state.py)
+const M4_SOUND = { exit: "SE0305", door: "SE0309", found: "SE0326", words: "SE0300" };      // (a container's: its kind's own, S.stage.sounds; someone's words: the phone's one beep)
 const M4_WELL = 5;                                            // (a way out's number, its high four bits: a well, or its rope below)
 const M4_ROSE = 135, M4_MOST = 4;                             // (DQ IV's; the most who walk together)
 // what is a game's own: its horse and its wagon, how far one behind another on a world, the chapter its other worlds are open from (one each), the icon of some gold, its medal, how fast what is found
@@ -110,7 +109,7 @@ function m4SeenTiles(n) {
 // --- the graphics card: one canvas for every map ---
 const M4_VERT = `#version 300 es
 layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec4 col; layout(location=3) in vec4 pivot; layout(location=4) in vec4 cuts;
-uniform mat4 vp, obj; uniform vec3 right, up, ahead, up1, ahead1; uniform int real; out vec2 t; out vec4 c; flat out vec4 b;
+uniform mat4 vp, obj; uniform vec3 right, up, ahead, up1, ahead1; uniform int real; out vec2 t; out vec4 c; flat out vec4 b; out vec3 at;
 void main() {
   if (pivot.w > 2.5) { vec4 q = vp * vec4(pos - ahead * pivot.x, 1.); gl_Position = vp * vec4(pos, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }
   else if (pivot.w > .5) {
@@ -118,13 +117,14 @@ void main() {
     vec4 f = vp * vec4(pivot.xyz + obj[3].xyz, 1.), v = vp * vec4(right * d.x + (full ? up : up1) * d.y + (full ? ahead : ahead1) * d.z, 0.);
     gl_Position = real == 1 ? f + v : vec4(f.xy + v.xy, (f.z + v.z) / (f.w + v.w) * f.w, f.w);      // (a flat picture never leans, as wide as the sight is)
   } else gl_Position = vp * (obj * vec4(pos, 1.));
-  t = uv; c = col; b = cuts;
+  t = uv; c = col; b = cuts; at = (obj * vec4(pos, 1.)).xyz;
 }`;
 const M4_FRAG = `#version 300 es
-precision highp float; in vec2 t; in vec4 c; flat in vec4 b; uniform sampler2D tex; uniform float cut; uniform vec3 tint; out vec4 o;
+precision highp float; in vec2 t; in vec4 c; flat in vec4 b; in vec3 at; uniform sampler2D tex; uniform float cut, glow, edge; uniform vec3 tint, lo, hi; out vec4 o;      // (glow: a light over it, dark or not; edge: inside a box alone, going out over so much around it)
 void main() {
   vec2 size = vec2(textureSize(tex, 0)), w = fwidth(t * size), m = (b.xy + b.zw) / 2., h = .5 * exp2(ceil(max(0., log2(max(w.x, w.y))))) / size;      // (nothing taken beyond where its piece of the texture stops: hub/maps4.py _cuts)
-  o = textureGrad(tex, clamp(t, min(b.xy + h, m), max(b.zw - h, m)), dFdx(t), dFdy(t)) * c; o.rgb *= tint; if (o.a < cut) discard;
+  o = textureGrad(tex, clamp(t, min(b.xy + h, m), max(b.zw - h, m)), dFdx(t), dFdy(t)) * c; o.rgb = o.rgb * tint + glow; if (o.a < cut) discard;
+  if (edge > 0.) { vec3 d = max(lo - at, at - hi); o.a *= 1. - smoothstep(0., edge, max(d.x, max(d.y, d.z))); }
 }`;
 // the sky behind a map: from one colour, at the top, to another
 const M4_SFRAG = `#version 300 es
@@ -501,13 +501,14 @@ function m4Reset(S, moment) {
   m4Ways(S);
 }
 const m4Alive = (S, i) => i < 0 || (S.obj[i].on && S.obj[i].alpha > 0 && !S.hidden.has(i));
+const m4AsNow = (S, i, m) => m4Alive(S, i) && (i < 0 || (m < 0 ? S.head.objects[i].model : m) === S.obj[i].model);      // (its model of the moment)
 // what is drawn of each group: the vertices of what has not moved together, the others one by one
 function m4Runs(S) {
   S.dirty = false;
   for (const g of S.head.groups) {
     g.runs = [];
     for (const [i, first, n, m, live] of g.parts) {
-      if (!m4Alive(S, i) || (i >= 0 && (m < 0 ? S.head.objects[i].model : m) !== S.obj[i].model)) continue;
+      if (!m4AsNow(S, i, m)) continue;
       const st = S.obj[i], own = i >= 0 && (st.pos || st.rot || st.motion || (S.wide && S.wide[i])) ? i : -1, last = g.runs[g.runs.length - 1];
       if (own < 0 && last && last[0] < 0 && last[3] === live && last[1] + last[2] === first) last[2] += n; else g.runs.push([own, first, n, live]);
     }
@@ -608,6 +609,15 @@ function m4Corners(S, i) {
   }
   return all.get(k);
 }
+// the points of a way out's pieces (m4Ways)
+function m4Bits(S, w) {
+  if (!w.at) {
+    const F = new Float32Array(S.src.buffer, S.src.byteOffset, S.src.byteLength / 4), all = new Map();
+    for (const [, , first, count] of w.bits) for (let v = first * 10; v < (first + count) * 10; v += 10) all.set(F[v] + "," + F[v + 1] + "," + F[v + 2], [F[v], F[v + 1], F[v + 2]]);
+    w.at = [...all.values()];
+  }
+  return w.at;
+}
 // a door's leaf: its middle, from its hinge
 function m4Leaf(S, i) {
   const F = new Float32Array(S.src.buffer, S.src.byteOffset), o = S.head.objects[i];
@@ -660,13 +670,21 @@ function m4Ground(S) {
 // the ways out, as the story has them: those of one target near one another together (a town's edges: one)
 function m4Ways(S) {
   S.ways = [];
-  for (const e of S.stage.exits) {
+  for (const [n, e] of S.stage.exits.entries()) {
     const now = S.moment && S.moment.exits[e.id];
     e.go = now === undefined ? e.to : now;
     if (!e.go) continue;
     const k = e.go.join("|"), by = S.ways.find((w) => w.k === k && w.p.some((a) => e.p.some((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1)));      // (the pieces of a way out: together)
-    if (by) by.p.push(...e.p); else S.ways.push({ k, to: e.go, p: [...e.p], flat: e.flat });
+    const w = by || { k, to: e.go, p: [], flat: e.flat, i: [], bits: [] }, [own, bits] = S.head.ways[n];
+    w.p.push(...e.p); w.i.push(...own.filter((i) => !w.i.includes(i))); w.bits.push(...bits.filter((b) => !w.bits.some((x) => x[2] === b[2])));
+    if (!by) S.ways.push(w);
   }
+}
+// where the light goes for what has no shape of its own (m4Painter glow): a way out, as high as a door, or down to the floor under a hole; a square or a place on the ground -> [its lowest corner, its highest]
+const M4_LIGHT = 0.5;
+function m4LitRoom(x) {
+  const all = x.k ? x.p : [-1, 1].map((d) => { const r = x.kind === "ground" ? 0.25 : 0.875; return [x.x + d * r, x.y, x.z + d * r]; }), at = [0, 1, 2].map((k) => all.map((p) => p[k]));
+  return [at.map((v, k) => Math.min(...v) - (k === 1 ? (x.flat ? 2.2 : 0.1) : 0)), at.map((v, k) => Math.max(...v) + (k === 1 ? (x.k && !x.flat ? 0.6 : 0.1) : 0))];
 }
 // where one stands before a way out, turned away from it
 function m4Before(S, e) {
@@ -1291,22 +1309,24 @@ function m4Painter(S, V, ease, size, o) {
   };
   // what is under the pointer, lit in its own shape: a thing or someone drawn once more over itself, a way out where it is, "out": all around the map (where nothing was drawn: the farthest depth)
   const glow = (x, step) => {
-    const u = M4.prog.u, bright = () => { gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.uniform3f(u.tint, 0.6, 0.6, 0.6); }, own = x.i || [];
+    const u = M4.prog.u, bright = () => { gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.uniform3f(u.tint, 0.3, 0.3, 0.3); gl.uniform1f(u.glow, 0.18); };
     gl.enable(gl.BLEND); gl.depthMask(false);
     if (x === "out") {
       const k = M4.sprog.u;
       gl.useProgram(M4.sprog.p); gl.bindVertexArray(M4.empty); gl.uniform3f(k.top, 1, 1, 1); gl.uniform3f(k.bottom, 1, 1, 1);
       gl.depthRange(1, 1); gl.blendColor(0, 0, 0, 0.22); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthRange(0, 1); gl.useProgram(M4.prog.p);
-    } else if (x.k) {                                         // (a way out: its pieces)
-      gl.uniform1f(u.cut, 0);
-      for (let n = 0; n + 3 < x.p.length; n += 4) quad(M4.white, x.p.slice(n, n + 4).map(([a, b, c]) => [a, b + 0.03, c]), [0, 0, 1, 1], 0, 0.35);
-      flush();
-    } else if (x.p) { bright(); gl.uniform1f(u.cut, 0.05); sprite(x.p.h, x.p, step); flush(); } else if (own.length) {
-      bright(); gl.uniform1f(u.cut, 0.5); gl.enable(gl.CULL_FACE); gl.enable(gl.POLYGON_OFFSET_FILL);
-      S.head.groups.forEach((g, n) => { const all = g.runs.filter(([i]) => own.includes(i)); if (!all.length) return; gl.polygonOffset(0, -4 * n); gl.bindTexture(gl.TEXTURE_2D, skin(g)); runs(g, all); });
-      gl.uniformMatrix4fv(u.obj, false, M4_ID); gl.disable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
+    } else if (x.p && !x.k) { bright(); gl.uniform1f(u.cut, 0.05); sprite(x.p.h, x.p, step); flush(); } else {
+      // (what it is in the picture, whole: its objects, or its pieces of the big ones; an opening, a place on the ground: what is drawn there, its light going out around)
+      const own = x.i || [], bits = x.bits || [], room = !own.length && !bits.length && m4LitRoom(x);
+      bright(); gl.uniform1f(u.cut, room ? 0.004 : 0.5); gl.enable(gl.CULL_FACE); gl.enable(gl.POLYGON_OFFSET_FILL);
+      if (room) { gl.uniform1f(u.edge, M4_LIGHT); gl.uniform3fv(u.lo, room[0]); gl.uniform3fv(u.hi, room[1]); }
+      S.head.groups.forEach((g, n) => {
+        const all = room ? g.runs : [...g.parts.filter(([i, , , m]) => own.includes(i) && m4AsNow(S, i, m)).map(([i, first, count, , live]) => [i, first, count, live]), ...bits.filter(([k, i]) => k === n && m4AsNow(S, i, -1)).map(([, i, first, count]) => [i, first, count])];
+        if (all.length) { gl.polygonOffset(0, -4 * n); gl.bindTexture(gl.TEXTURE_2D, skin(g)); runs(g, all); }
+      });
+      gl.uniform1f(u.edge, 0); gl.uniformMatrix4fv(u.obj, false, M4_ID); gl.disable(gl.CULL_FACE); gl.disable(gl.POLYGON_OFFSET_FILL);
     }
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform3f(u.tint, 1, 1, 1); gl.depthMask(true);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform3f(u.tint, 1, 1, 1); gl.uniform1f(u.glow, 0); gl.depthMask(true);
   };
   // its characters that are 3D models, with the scenery that hides what is behind it
   const solids = (now) => {
@@ -1602,7 +1622,7 @@ function m4Draw(S, fresh, at) {
   glGameFont();
   m4Side(S.id);
   m4Music(S);
-  [...Object.values(M4_SOUND), ...people.map(m4Words), ...(world ? [] : Object.values(S.stage.sounds).map(m4Noise))].forEach(glFetchSound);
+  [...Object.values(M4_SOUND), ...(world ? [] : Object.values(S.stage.sounds).map(m4Noise))].forEach(glFetchSound);
   m4Icons();
   if (!world) m4Ahead(hots.map(m4To)); else if (at != null || here) m4Ahead(hots.map((p) => [Math.hypot(p.x - start.x, p.y - start.y), p.map]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => x[1]));
   const spots = [...box.querySelectorAll(world ? ".m4place" : ".m4exit")], chestEls = [...box.querySelectorAll(".m4thing")], actEls = [...box.querySelectorAll(".m4act")], pop = box.querySelector(".glpop");
@@ -1722,17 +1742,14 @@ function m4Draw(S, fresh, at) {
   };
   const actOf = (x) => acts.find((a) => a.kind === "open" && x.i && a.i.some((i) => x.i.includes(i)));
   const change = (a) => { m4Act(S, a, here ? me : null); marks(); };
-  const use = (x, held) => { if (open === x) return close(); close(); const a = !f && !x.p && actOf(x); if (a && !m4Opened(S, a)) change(a); else if (!f && !x.p && !x.i.length) { S.used.add(-x.n); marks(); } if (x.p) { if (!held) glSound(m4Words(x.p)); } else if (glRevealOn()) rise(x); tell(x); };
+  const use = (x) => { if (open === x) return close(); close(); const a = !f && !x.p && actOf(x); if (a && !m4Opened(S, a)) change(a); else if (!f && !x.p && !x.i.length) { S.used.add(-x.n); marks(); } if (x.p) glSound(M4_SOUND.words); else if (glRevealOn()) rise(x); tell(x); };
   actEls.forEach((b, i) => (b.onclick = () => { b.blur(); change(acts[i]); }));
-  chestEls.forEach((b, i) => {
-    b.onclick = (ev) => use(things[i], ev.detail);
-    if (things[i].p) glTalks(b, m4Words(things[i].p));
-  });
+  chestEls.forEach((b, i) => (b.onclick = () => use(things[i])));
   const marks = () => {
     const on = glRevealOn();
     box.classList.toggle("gljournal", !!f); box.classList.toggle("glrevealing", on);
     chestEls.forEach((b, i) => {
-      const x = things[i], now = !x.p && m4Taken(S, x) ? "taken" : on ? "unknown" : "left";
+      const x = things[i], now = !x.p && m4Taken(S, x) ? "taken" : "left";
       b.hidden = !on && (f ? !!x.p : x.kind !== "chest");     // (a journal: whether it took each container, always)
       b.title = f && !x.p ? t("gl.rv." + (now === "taken" && !x.flag ? "searched" : now)) : "";
       if (b.dataset.rv !== now) { b.dataset.rv = now; b.firstChild.innerHTML = GL_RV[now]; }
@@ -1837,11 +1854,12 @@ function m4Draw(S, fresh, at) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const put = (X, Y, Z, v) => { const [sx, sy] = screen(X, Y, Z, v); x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy); };
     const R = cam.right, U = cam.up;
-    if (x.p) {
+    if (x.k) x.p.concat(m4Bits(S, x)).forEach((p) => put(...p));
+    if (x.p && !x.k) {
       const z = x.p.s || 1, w = M4_BODY[0] / 2 * z, h = M4_BODY[1] * z;
       for (const [i, j] of [[-w, 0], [w, h]]) put(x.p.x + R[0] * i + U[0] * j, x.p.y + U[1] * j, x.p.z + R[2] * i + U[2] * j);
     } else if (x.kind === "chest" && !x.i.length) for (const [i, j] of [[-1, -1], [1, 1]]) put(x.x + 0.875 * i, x.y, x.z + 0.875 * j);      // (a square of a T'n'T board)
-    else if (!x.i.length) for (const [i, j] of [[-0.3, -0.15], [0.3, 0.45]]) put(x.x + R[0] * i + U[0] * j, x.y + U[1] * j, x.z + R[2] * i + U[2] * j);
+    else if (!x.i.length && !x.k) for (const [i, j] of [[-0.3, -0.15], [0.3, 0.45]]) put(x.x + R[0] * i + U[0] * j, x.y + U[1] * j, x.z + R[2] * i + U[2] * j);
     else for (const i of x.i) {
       if (!m4Alive(S, i)) continue;
       const m = S.obj[i].m;
@@ -1879,10 +1897,7 @@ function m4Draw(S, fresh, at) {
       return;
     }
     const round = (b, x, y, z, side) => { const [sx, sy, front] = screen(x, y, z); if (front) place(b, sx - side / 2, sy - side / 2, side, side); else place(b, 0, 0, -1, -1); };
-    spots.forEach((b, i) => {
-      const at = hots[i].p.map((p) => screen(...p));
-      around(b, at.every((p) => p[2]) ? [0, 1].map((k) => Math.min(...at.map((p) => p[k]))).concat([0, 1].map((k) => Math.max(...at.map((p) => p[k])))) : null, 20);
-    });
+    spots.forEach((b, i) => around(b, hots[i].p.every((p) => screen(...p)[2]) ? frame(hots[i]) : null, 20));
     actEls.forEach((b, i) => { if (!b.hidden) round(b, acts[i].x, acts[i].y + (acts[i].name.includes("door") ? 0.9 : 0.4), acts[i].z, 22); });
     chestEls.forEach((b, i) => { if (!b.hidden) around(b, frame(things[i]), 16); });
     if (open) {                                               // (over it, and over what rises out of it)

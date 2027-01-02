@@ -25,7 +25,7 @@ import re, struct, zipfile
 
 from ports.dq456.randomizer.items import script_commands
 from translation import sources
-from translation.pack import Pack, apply_edits, fields, official_key, pack_path
+from translation.pack import Pack, apply_edits, corrected, fields, official_key, pack_path
 
 GAMES = {"mobile/dq4": 4, "mobile/dq5": 5, "mobile/dq6": 6}
 SE_COMMAND = {4: (98,), 5: (208, 411), 6: (68, 78)}      # cmd_set_se in each game's CommandFunction, cmdSetSe2 (a second sound, beside it)
@@ -44,7 +44,7 @@ DQ5_WEAPONS = {368: 258, 369: 259, 370: 264, 371: 265, 372: 266}     # DQ V's we
 DQ4_TABLES = {"anim": (0xff55c, 1123, 0x18, 0x100a4), "effect": (0x244e4c, 201, 0x14, 78204), "action": (0xd2868, 602, 0x48, 12362976),
               "item": (0xd0f3c, 174, 0x20, 1187934), "opinion": (0xef2f1, 174, 0x1c, 4284), "shop": (0xfa361, 19, 208, 26), "shop5": (0xfb2d5, 36, 208, 26)}
 ITEM_KIND = {4: 26, 5: 32, 6: 33}                       # where an item's kind is in its row (1: a weapon); its name: b1000000, the item less one
-MSG_FOLDERS = {"en-us": "en", "ja-jp": "ja", "ko-kr": "ko", "zh-cn": "sl", "zh-tw": "tl"}
+MSG_FOLDERS = sources.MSG_FOLDERS
 MONSTERS, SPELLS, ITEMS, MAPS = "b1002000", "b1003000", "b1000000", "b1007000"
 # The kind of a monster's action without a name, from the game's English message for it (the first that matches).
 KINDS = (("backup", r"calls for backup|shouts for|calls for \w+ servants"),
@@ -96,11 +96,36 @@ def _script_commands(data, length=8):
     return [(op, raw[:length]) for _, op, raw in script_commands(data) if len(raw) >= length]
 
 
-# the musics the scripts ask for (cmd_set_music, cmd_play_music); the sound effects the engines play themselves out of the tables below, by the function that does
-# (SoundManager::playSe; {what: numbers}, the hub's texts jb.sfx.<what>), the same numbers in the three games but those of DQ4, DQ5, DQ6
+# the musics the scripts ask for (cmd_set_music, cmd_play_music)
 SONG_COMMANDS = {4: (134,), 5: (210, 214), 6: (70, 74)}
-ENGINE = {"menu": (300, 304), "high": (301,), "voice": (302,), "deep": (303,), "rise": (326, 629), "hit": tuple(range(400, 407)), "heal": (1129,), "screen": (1105,)}
-ENGINES = {4: {"field": (572, 573, 1124), "fight": (457, 459, 461, 646)}, 5: {"dragon": (363,), "puzzle": (1110, 1137), "truck": (1146, 1147, 1148, 1149, 1177, 1178), "way": (1136,), "use": (1115,)}, 6: {"ice": (1192,)}}
+# the jingles by what makes the engines play them (MenuSoundManager, cmn::CommonSoundManager setPlaySound), the hub's texts music.j.*; one with a name of its own that nothing plays
+JINGLES = {4: {39: "save", 40: "church", 41: "inn", 43: "cursed", 44: "win1", 45: "win2", 46: "win3"}, 5: {36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed"},
+           6: {36: "save", 37: "church", 38: "inn", 39: "win1", 40: "win2", 41: "win3", 45: "cursed"}}
+UNUSED = {4: ("BGM49",), 5: (), 6: ()}
+# the sound effects the engines play themselves, by the function that does (SoundManager::playSe) and the furniture's table: {what: numbers}, the hub's
+# texts jb.sfx.<what>; the same numbers in the three games (0), then each game's own; those an action has out of a battle are named as it
+ENGINE = {0: {"menu": (300, 304), "high": (301,), "voice": (302,), "deep": (303,), "jar": (319,), "barrel": (320,), "wardrobe": (322,), "drawer": (323,), "rise": (326,),
+              "ally.attack": (400,), "foe.attack": (401,), "foe.hurt": (402,), "ally.hurt": (403,), "foe.miss": (404,), "ally.miss": (405,), "foe.desperate": (406,)},
+          4: {"flail": (457,), "stagger": (459,), "scream": (461,), "k.backup": (646,), "form": (*range(1028, 1037),), "traveldoor": (1124,), "heal": (1129,), "settle": (1133,)},
+          5: {"dragon": (363,), "traveldoor": (1105,), "settle": (1110,), "slide": (1137,), "use": (1115,), "way": (1136,), "truck": (1146, 1147, 1148, 1149, 1177, 1178)},
+          6: {"ice": (1192,)}}
+ENGINE_ACTIONS = {4: {572: 216, 573: 208}, 5: {}, 6: {}}
+# those the stories' scripts play, by what they show as they do (someone who jumps, a wall that slides...), or heard the same in another of the three games (docs/research.md)
+SCENES = {0: {"npcdoor": (308,), "rumble": (311,), "leap": (318,)},
+          4: {"morph": (616,), "wallbreak": (1100,), "cheers": (1101,), "sparkle": (1103, 1128, 1148, 1168), "torrent": (1106, 1130), "lever": (1107,), "giant": (1109, 1110, 1112, 1113),
+              "birds": (1114, 1115), "lift.start": (1117,), "lift": (1118,), "lift.stop": (1119,), "rockfall": (1120,), "slide": (1121, 1131, 1138), "hatch": (1122,), "lava": (1123,),
+              "vanish": (1126, 1140), "appear": (1127,), "stonedoor": (1134, 1146), "elsewhere": (1135,), "smoke": (1136,), "splash": (1137,), "waves": (1142,), "blaze": (1143,),
+              "doorbreak": (1144, 1145), "hop": (1147,), "takeoff": (1149,), "platform": (1152, 1153), "barrier": (1155,), "wings": (1158,), "dragoncry": (1159,), "land": (1166,)},
+          5: {"baby": (101,), "clock": (102,), "bell": (103,), "horn": (105,), "birds": (107, 108), "lift": (109,), "scream": (111, 646), "sparkle": (113, 119), "whet": (115,), "torrent": (1100,),
+              "lever": (1101,), "stonedoor": (1103,), "hop": (1104,), "vanish": (1106,), "appear": (1107, 1167), "slide": (1109, 1113), "wings": (1114, 1173), "hatch": (1116,), "thud": (1117,),
+              "lift.stop": (1118,), "rumble": (118,), "unstone": (116,), "soul": (1119,), "wallbreak": (1121,), "shake": (1122,), "burst": (1123,), "clang": (1124,), "darkgate": (1126, 1140), "cheers": (1131, 1132), "barrier": (1138,),
+              "platform": (1152,), "elsewhere": (1153,), "smoke": (1163,), "bright": (1165,), "dragoncry": (1166,)},
+          6: {"thunder": (102, 103, 104), "bell": (105,), "firework": (106, 1121, 1122), "birds": (107,), "wood": (108,), "stew": (109,), "pegasus": (114,), "blizzard": (115,), "dragoncry": (116,),
+              "dog": (117,), "blaze": (119,), "sparkle": (120, 1124, 1147, 1150, 1195), "lever": (1101,), "hop": (1104,), "vanish": (1106,), "appear": (1107,), "burst": (1110,), "smoke": (1111,),
+              "morph": (1112,), "thud": (1114,), "wings": (1117,), "demonhere": (1119,), "pay": (1123,), "fairy": (1129, 1136), "press": (1140,), "stonedoor": (1141,), "bright": (1146,),
+              "gonelight": (1151,), "demonform": (1154, 1166), "elsewhere": (1158, 1196), "splash": (1160, 1162), "secret": (1161,), "grind": (1164,), "hatch": (1165,), "blows": (1168,),
+              "platform": (1169,), "bed": (1170, 1171), "darkmagic": (1172,), "torrent": (1178,), "summon": (1181, 1182), "bones": (1183,), "mirror": (1184, 1187), "lift.start": (1207,),
+              "lift": (1208,), "lift.stop": (1209,)}}
 
 
 def action_sounds(n, action, row):
@@ -187,6 +212,12 @@ def _apk_texts(game, folder, files):
     return out
 
 
+def _corrected(game, code):
+    """{key: text} of what the player corrected in one of the game's own languages (the translator), read once until it changes."""
+    path = pack_path(game, code)
+    return sources.latest(("corrected", game, code), sources.stamp(path), lambda: corrected(game, code)) if code in MSG_FOLDERS else {}
+
+
 def _ds_key(game, key):
     """The DS ROM's key of a name: the same number, but DQ VI's items and maps, one further."""
     file, n = key.split("#")
@@ -234,6 +265,7 @@ def names(game, code):
         mine.update(_apk_texts(game, MSG_FOLDERS[code], (MONSTERS, SPELLS, ITEMS)))
     elif code not in MSG_FOLDERS:
         mine.update(_official_texts(game, code, [k for k in en if k.startswith((MONSTERS, SPELLS, ITEMS))]))
+    mine.update({k: t for k, t in _corrected(game, code).items() if k in mine})
     return mine, en
 
 
@@ -261,6 +293,7 @@ def game_texts(game, code, keys):
             mine.update(_apk_texts(game, MSG_FOLDERS[code], files))
         elif code not in MSG_FOLDERS:
             mine.update(_official_texts(game, code, keys))       # (not read yet, or no DS ROM to read them in: the English)
+        mine.update(_corrected(game, code))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return {}
     return {k: mine[k] for k in keys if mine.get(k)}
@@ -304,13 +337,13 @@ def _places(game, code, words):
 
 
 def _most(maps, places):
-    """The place that has the most of these maps, or none."""
-    named = [p for p in (places.get(m) for m in maps) if p]
-    return max(named, key=named.count) if named else None
+    """The places of these maps, that which has the most of them first (a map of the story alone, "sfoutev": its map's, "sfout")."""
+    named = [p for p in (places.get(m) or places.get(re.sub(r"ev\d*$", "", m)) for m in maps) if p]
+    return sorted(dict.fromkeys(named), key=lambda p: -named.count(p))
 
 
 def songs(game, code, words):
-    """{a music's number: the place that plays it the most} (the hub's texts name the others: music.*): the maps' own, else the scripts'."""
+    """{a music's number: the place that plays it the most, "" a scene without a place} (the hub's texts name the others: music.*): the maps' own, else the scripts'."""
     from . import maps4
     n, (apk, _), at = GAMES[game], _files(game), {}
     for name, f in maps4.floors(game).items():
@@ -329,13 +362,13 @@ def songs(game, code, words):
     for song, names_ in sources.latest(("songs", game), _stamp(apk), told).items():
         at.setdefault(song, names_)
     places = _places(game, code, words)
-    return {song: place for song, maps in at.items() for place in [_most(maps, places)] if place}
+    return {song: next(iter(_most(maps, places)), "") for song, maps in at.items()}
 
 
 def titles(game, code, words):
     """{sound effect number: title} of the sounds whose title comes from the game's data, in a language (words: the
-    hub's texts, jb.sfx.*). An action's name first, else its kind; a weapon; else the monsters that play it, for the
-    action most of them play it for; else the place whose story plays it, what opens or breaks, the engine's own."""
+    hub's texts, jb.sfx.*). What the engine itself plays it for first; an action's name, else its kind; a weapon; the monsters
+    that play it, for the action most of them play it for; what the scene that plays it shows, else the places of its scenes."""
     out_ctx, messages = contexts(game)
     mine, en = names(game, code)
     n = GAMES[game]
@@ -346,6 +379,13 @@ def titles(game, code, words):
         called, kind = _action(game, mine, en, messages, a)
         return called or words.get("jb.sfx.k." + kind, "")
 
+    def several(xs):                                        # (two of them, then how many more)
+        return ", ".join(xs[:2]) + (" +%d" % (len(xs) - 2) if len(xs) > 2 else "")
+
+    capital = lambda t: t[:1].upper() + t[1:]
+    own = {se: capital(words.get("jb.sfx." + what, "")) for table in (ENGINE[0], ENGINE[n]) for what, numbers in table.items() for se in numbers}
+    own.update({se: action(a) for se, a in ENGINE_ACTIONS[n].items()})
+    told = {se: words.get("jb.sfx." + what, "") for table in (SCENES[0], SCENES[n]) for what, numbers in table.items() for se in numbers}
     out, places = {}, _places(game, code, words)
     for se, cs in out_ctx.items():
         acts = first(named(SPELLS, c[1] - 1) for c in cs if c[0] == "action")
@@ -357,8 +397,7 @@ def titles(game, code, words):
         if acts:
             title = " / ".join(acts)
         elif kinds:                                         # (an action without a name of its own: its kind)
-            title = words.get("jb.sfx.k." + kinds[0], "")
-            title = title[:1].upper() + title[1:]
+            title = capital(words.get("jb.sfx.k." + kinds[0], ""))
         elif weapons:
             title = words.get("jb.sfx.weapon", "{weapon}").replace("{weapon}", " / ".join(weapons))
         elif any(c[0] == "bare" for c in cs):
@@ -368,24 +407,14 @@ def titles(game, code, words):
             for c in mons:
                 counts[c[2]] = counts.get(c[2], 0) + 1
             a = max(counts, key=lambda x: (counts[x], x == ATTACK[n]))     # (the action most of them play it for)
-            who = first((monster(c[1]) for c in mons if c[2] == a), 99)
-            who = ", ".join(who[:2]) + (" +%d" % (len(who) - 2) if len(who) > 2 else "")
+            who = several(first((monster(c[1]) for c in mons if c[2] == a), 99))
             what = action(a)
             title = words.get("jb.sfx.monster", "{monster}: {action}").replace("{monster}", who).replace("{action}", what) if what else who
         elif any(c[0] == "event" for c in cs):
-            place = _most([c[1] for c in cs if c[0] == "event"], places)
-            title = words.get("jb.sfx.scene", "").replace("{place}", place) if place else words.get("jb.sfx.story", "")
-        elif any(c[0] == "effect" for c in cs):
+            at = _most([c[1] for c in cs if c[0] == "event"], places)
+            title = told.get(se) or (words.get("jb.sfx.scene", "").replace("{place}", several(at)) if at else words.get("jb.sfx.story", ""))
+        elif any(c[0] in ("effect", "action") for c in cs):
             title = words.get("jb.sfx.fight", "")
         if title:
             out[se] = title
-    from . import maps4
-    kinds = {322: "jar", 319: "drawer", 320: "drawer"}
-    try:
-        opened = {se: (se,) for se in maps4.furniture_sounds(game).values()}
-    except KeyError:                                         # (the game's files without that table)
-        opened = {}
-    for what, numbers in (*((kinds.get(se, "container"), v) for se, v in opened.items()), *ENGINE.items(), *ENGINES[n].items()):
-        for se in numbers:
-            out.setdefault(se, words.get("jb.sfx." + what, ""))
-    return out
+    return {**out, **own}

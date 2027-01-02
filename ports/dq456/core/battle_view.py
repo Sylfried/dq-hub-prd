@@ -34,9 +34,10 @@ import struct
 
 import numpy as np
 import unicorn
-from unicorn.arm64_const import UC_ARM64_REG_PC as PC
+from unicorn.arm64_const import UC_ARM64_REG_PC as PC, UC_ARM64_REG_SP as SP
 
 from ports.dq456 import paths as PATHS
+from ports.dq456.battle.targets import LAYOUTS as TARGETS
 from ports.dq456.core import engine as ENGINE
 from ports.dq456.persistence import savestates
 from ports.dq456.window.constants import CB_FAR, CB_FOV_NOMINAL, CB_NEAR, CB_SCENERY_SCALE, LOOK_DOWN_DEFAULT, TOWN_FAR, TOWN_FOV_DEFAULT, TOWN_NEAR
@@ -135,7 +136,7 @@ class View:
         self.cells = {}; self.feet, self.scale, self.rest = np.zeros(2), 1.0, None      # (the screen's place of its feet, a pixel of its texture there, its scenery's camera: at rest)
         self.said, self.macros, self.n = [], [], 0           # (the messages of what is recorded; what the next one is made of; the frame recorded)
         self.loops, self.who, self.over, self.kept = {}, {}, False, None                         # (what each monster shows at rest: {its number: {a mesh: its opacity}}; the monsters by the mesh each has; whether the turn played is over; the battle each is played from)
-        self.now = None                                      # (its monsters on the frame recorded: monster(), asked once)
+        self.now = self.target = None                        # (its monsters on the frame recorded: monster(), asked once; the one an action on one of them is for, its status)
         self.quick, self.end = False, None                   # (what is played is not looked at; what decides its numbers, out of how many: None, as it comes)
 
     def call(self, name, *args):
@@ -286,6 +287,18 @@ class View:
         def can(v):                                          # (the place lends itself to it)
             if v.luck is not None: leave(1)
 
+        (f, at, _, stack, reg), blow = TARGETS[self.key]['draw'], TARGETS[self.key]['blow']; kept = export(blow['kept'])
+
+        def given(v):                                        # (a blow goes to the one it is asked on too)
+            if v.target is not None: c.mem_w(kept, struct.pack('<Q', v.target))
+
+        def aimed(v):                                        # (the one of its group it is asked on, where the engine draws it: battle/targets.py)
+            if v.target is None: return
+            if stack is None: put(X[0], v.target); return
+            possible = struct.unpack('<18Q', c.mem(get(SP) + stack, 144))
+            if v.target in possible: put(X[reg], possible.index(v.target))
+        for fn, where in ((aimed, export(f) + at), (given, export(blow['at'][0]) + blow['at'][1])): c.uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, a, size, user, fn=fn: fn(e.viewer), None, where, where)
+
         number = lambda i: struct.unpack('<i', struct.pack('<I', get(X[i]) & 0xffffffff))[0]      # noqa: E731
         def says(v): v.said.append([v.n, number(0), [list(m) for m in v.macros]])
         def closes(v):
@@ -387,7 +400,7 @@ class View:
 
     def answer_party(self, kind, n, sizes, aim=0, ally=False, hard=False, adds=0, pick=None, needs=None):
         """(the module's question on the party)"""
-        self.cells, self.solids, self.sizes = {}, {}, {int(k): size for k, size in sizes.items()}; who, best = self.members[0], None
+        self.cells, self.solids, self.sizes = {}, {}, {int(k): size for k, size in sizes.items()}; who, best = self.members[0], None; self.target = None if ally else self.monster(aim)[1]
         for need in self.ILLS if needs == ILL else (needs,):
             def begin(need=need):
                 self.before(need); self.holds(who, 0 if kind == SPELL else n)
@@ -396,6 +409,7 @@ class View:
             got = self.play(who, begin, self.drawn_for(aim % 2, hard, adds, pick)); drawn = lambda what: [k for rule, _, k in self.drawn if rule == what]      # noqa: E731
             if best is None or len(got['sounds']) > len(best[0]['sounds']): best = got, drawn('adds'), next(iter(drawn('picks')), 0), begin
         got = {**best[0], 'numbers': self.numbers(who, best[3], self.drawn_for(aim % 2, hard, adds, pick)) if best[0]['said'] else []}
+        self.target = None
         return {**self.told(), 'acts': [got], 'troop': self.troop, 'adds': best[1], 'picks': best[2]}
 
     def before(self, needs):

@@ -425,17 +425,19 @@ const SHEET = {
     box.hidden = !have.length;
     setHtml(box, html);
   },
+  // (a phone game's files that the hub can make in a language: patched, or with what was corrected in one of its own)
+  patches: (info, L) => info.provided && (L.kind === "patch" ? info.rom : L.corrections > 0),
   // What leaves the hub: the patched game (a phone game's APK files, in a window; Dragon Warrior's ROM with a pack's texts, where the player
   // chooses, in the ROM's own format) -> {label, why, run} or none for a game in its own language only
   exported(info, code) {
     const L = info.languages.find((l) => l.code === code) || {}, lang = inSentence(langName(code));
     if (ONE_LANGUAGE.has(info.platform) || !info.port) return null;
     if (info.platform === "mobile") {
-      const can = (L.kind === "patch" && info.provided && info.rom) || (info.port && info.translation);
-      return { label: t("export.apks"), why: t(L.kind === "patch" ? "export.apk" : "export.apk.original", { lang }), run: can ? () => this.apks(info, code) : null };
+      const can = this.patches(info, L) || (info.port && info.translation);
+      return { label: t("export.apks"), why: t(L.kind === "patch" || L.corrections ? "export.apk" : "export.apk.original", { lang }), run: can ? () => this.apks(info, code) : null };
     }
     const name = (info.rom_patch || {})[code];
-    return { label: t("rom.patch"), why: !info.rom_patch ? t("export.rom") : t(L.kind === "port" ? "export.rom.lang" : "export.apk.original", { lang }), run: name ? async () => {
+    return { label: t("rom.patch"), why: !info.rom_patch ? t("export.rom") : t(name ? "export.rom.lang" : "export.apk.original", { lang }), run: name ? async () => {
       const dest = await api("choose_save", { title: t("rom.patch"), name });
       if (!dest) return;
       try { const r = await runJob("rom_patch", { game: info.key, code, dest }, t("rom.patch")); toast(t("exported", { where: r.file })); } catch (e) { /* in the task window */ }
@@ -820,7 +822,7 @@ const SHEET = {
   // for now): the patched APK files written into a folder; the phone's state, the game installed on it; the adventure logs
   // between the phone and the PC.
   apks(info, code) {
-    const L = info.languages.find((l) => l.code === code) || {}, can = L.kind === "patch" && info.provided && info.rom;
+    const L = info.languages.find((l) => l.code === code) || {}, can = this.patches(info, L);
     const box = modal(`<h2 class="t h2">${esc(t("export.apks"))}</h2>
       <section class="sblock"><div class="srow"><span class="srowl"><span class="strong">${esc(can ? t("export.apk", { lang: inSentence(langName(code)) }) : t("export.apk.original"))}</span></span>
         <button type="button" class="btn" id="apk-export"${can ? "" : " disabled"}>${esc(t("export.apks"))}</button></div></section>
@@ -908,7 +910,7 @@ const SHEET = {
     h += `</div><div class="acts">`;
     if (missing.length) h += `<button type="button" class="btn btn-a" data-job="programs">${esc(t("phone.download"))}</button>`;
     if (st.game && st.game.installed && !st.game.patched) h += `<button type="button" class="btn" data-job="get_apks">${esc(t("phone.get.apks"))}</button>`;
-    if (st.phone && lang !== "en-us") h += `<button type="button" class="btn btn-a" data-job="install">${esc(t("phone.install", { lang: inSentence(langName(lang)) }))}</button>`;
+    if (st.phone && this.patches(g, g.languages.find((l) => l.code === lang) || {})) h += `<button type="button" class="btn btn-a" data-job="install">${esc(t("phone.install", { lang: inSentence(langName(lang)) }))}</button>`;
     h += `<button type="button" class="btn ghost" id="phone-refresh">${esc(t("refresh"))}</button></div>`;
     box.className = "stack"; box.innerHTML = h;
     $("phone-refresh").onclick = () => { box.innerHTML = esc(t("phone.reading")); this.phone(g); };

@@ -367,7 +367,7 @@ function nsScene(place, foe) {
   };
   S.play = async (s) => {
     const run = (S.run = {}), ok = () => S.run === run && cv.isConnected, wait = (n) => (noMotion() ? null : new Promise((r) => setTimeout(r, n * 1000 / 60))), [does, then] = nsDoes(s.n, S.fight, S.where), said = B.texts.said;
-    const amount = nsRoll(s.hits), values = { blank: "", hero: L.font && alCalled(alOf(1)) === alKind(alOf(1)) ? "ゆうしゃ" : alCalled(alOf(1)), spell: s.name, enemy: foe.name, amount, points: amount === 1 ? " Point" : " Points" };
+    const amount = nsRoll(s.hits), values = { blank: "", hero: L.font && alCalled(alOf(1)) === alKind(alOf(1)) ? "ゆうしゃ" : alCalled(alOf(1)), spell: s.name, enemy: B.dummy, amount, points: amount === 1 ? " Point" : " Points" };
     const say = async (key) => {
       const more = glMsgPages(said[key].replace(/\{(\w+)\}/g, (all, x) => values[x] ?? "")).flat(), count = (lines) => lines.reduce((n, l) => n + l.length, 0);
       S.lines = [...S.lines, ...more].slice(S.fight ? -NS.rows / (L.line || 1) : -L.rows);

@@ -8,6 +8,7 @@ Its counts (core/progress_v2.py): "arena" the slime arena's wins (each rank twic
 
 FINAL = (242, 243)                                            # Mortamor's head, his third battle: the game's end
 BOSSES_OUTSIDE = tuple(range(200, 235)) + (236, 237, 238, 246)          # the bosses the bestiary leaves out
+BOSSES = frozenset(BOSSES_OUTSIDE + tuple(range(239, 246)))          # every boss, each of its forms (achievements.py)
 PAGES, LOOT_PAGES = 197, 197                                  # the bestiary's pages, those whose monster has an item to drop
 TREASURES = 396                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles; not those of the game's own test map)
 NOWHERE = frozenset({50, 243, 270, 271, *range(257, 269)})     # (the items the game gives nowhere: most of them, the DS game's players exchanged them)

@@ -16,6 +16,7 @@ game itself. A pack is the file that is shared; the hub reads it to show the tex
     }
 
 - `game`: `<platform>/<game>`, the ids of the data folder (data/games/<platform>/<game>/).
+- `original` (optional, true): the language is one of the game's own: the texts are corrections of it, those corrected alone.
 - `official` (optional): another version of the game the player owns, whose texts in the pack's language are official
   translations (the European DS ROM of DQ IV-VI); its texts are read from the player's file, never written in the pack.
 - `texts`: every text of the game, in the game's order, one per line. A text is
@@ -178,9 +179,15 @@ def similar(base, text):
     return difflib.SequenceMatcher(None, words(base), words(text), autojunk=False).ratio()
 
 
+def percent(base, text):
+    """How much alike two texts are, by their words (similar): 100 when they say the same, never otherwise (a capital: 99)."""
+    a, b = content(base), content(text)
+    return 100 if a == b else min(99, round(100 * similar(a.lower(), b.lower())))
+
+
 class Pack:
-    def __init__(self, game, language, texts=None, official=None):
-        self.game, self.language, self.official = game, language, official
+    def __init__(self, game, language, texts=None, official=None, original=False):
+        self.game, self.language, self.official, self.original = game, language, official, original
         self.texts = {}                                     # key -> entry, in the game's order
         for key, entry in (texts or {}).items():
             self.texts[key] = normalize(entry)
@@ -227,8 +234,10 @@ class Pack:
         head = {"format": FORMAT, "game": self.game, "language": self.language}
         if self.official:
             head["official"] = self.official
+        if self.original:
+            head["original"] = True
         lines = ["{"] + [" %s: %s," % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in head.items()] + [' "texts": {']
-        keys = list(self.texts)
+        keys = [k for k, e in self.texts.items() if e is not None or not self.original]
         for i, k in enumerate(keys):
             lines.append("  %s: %s%s" % (json.dumps(k), json.dumps(self.texts[k], ensure_ascii=False), "," if i < len(keys) - 1 else ""))
         return "\n".join(lines + [" }", "}"]) + "\n"
@@ -245,7 +254,7 @@ class Pack:
         d = json.loads(s)
         if d.get("format") != FORMAT:
             raise ValueError("not a language pack (%s expected): %r" % (FORMAT, d.get("format")))
-        return cls(d["game"], d["language"], d.get("texts", {}), d.get("official"))
+        return cls(d["game"], d["language"], d.get("texts", {}), d.get("official"), bool(d.get("original")))
 
     @classmethod
     def load(cls, path):
@@ -255,3 +264,10 @@ class Pack:
 
 def pack_path(game, code):
     return PACKS / game / f"{code}.json"
+
+
+def corrected(game, code):
+    """{key: text}: what the player corrected in a game's own texts, in one of its languages (a pack that says "original"); {} without any."""
+    path = pack_path(game, code)
+    p = Pack.load(path) if path.is_file() else None
+    return {k: own_text(e) for k, e in p.texts.items() if own_text(e)} if p and p.original else {}

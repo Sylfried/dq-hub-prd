@@ -20,6 +20,10 @@ _DW_CODES = {"{indent}", "{blank}", "{s}", "{points}", "{a_enemy}", "{a_item}", 
 _DW_FREE = {"{wait}", "{hero}", "{indent}", "{blank}"}
 _DW_GROUPS = ({"{amount}", "{amount_points}", "{points}", "{s}"}, {"{enemy}", "{a_enemy}"}, {"{item}", "{a_item}"}, {"{spell}"})
 # (a code of a group the source has works too: "{amount} {points}" for "{amount_points}", "{a_enemy}" for "{enemy}"...)
+# Dragon Quest (Famicom), the same (ports.dw.japanese.CODES; a name, whatever it is: one code of the game).
+_FC_CODES = {"{hero}", "{wait}", "{pause}", "{amount}", "{enemy}", "{item}", "{spell}", "{name}", "{empty}"}
+_FC_FREE = {"{wait}", "{hero}", "{pause}"}
+_FC_GROUPS = ({"{amount}"}, {"{enemy}", "{item}", "{spell}", "{name}"})
 
 MESSAGES = {
     "speaker": "the speaker fields (@a…@b) of the dialog are missing",
@@ -74,18 +78,26 @@ def _dq456(source, text, measure):
     return out
 
 
-def _nes(source, text, info):
-    out = []
+def filled(source, kind, famicom=False):
+    """The codes the game of ports/dw fills in a text of this kind: those its source has, with those of their groups, and in a dialog those any takes."""
+    groups, free = (_FC_GROUPS, _FC_FREE) if famicom else (_DW_GROUPS, _DW_FREE)
+    return set(_BRACES.findall(source)) | {c for g in groups if any(x in source for x in g) for c in g} | (free if kind == "dialog" else set()) | {"{empty}"}
+
+
+def _nes(source, text, info, famicom=False):
+    out, codes = [], _FC_CODES if famicom else _DW_CODES
     limit = info.get("limit")
-    if limit and len(text) > limit:
-        out.append(("problem", "too_long", {"length": len(text), "limit": limit}))
+    length = len(text)
+    if famicom and info.get("per_line"):                    # (a dialog: the game breaks no line by itself)
+        limit, length = info["per_line"], max(len(_BRACES.sub("", x)) for x in text.split("\n"))
+    if limit and length > limit:
+        out.append(("problem", "too_long", {"length": length, "limit": limit}))
     used = list(dict.fromkeys(_ANY_BRACES.findall(text)))
-    unknown = [c for c in used if c not in _DW_CODES and not re.fullmatch(r"\{[0-9a-f]{2}\}", c)]
+    unknown = [c for c in used if c not in codes and (famicom or not re.fullmatch(r"\{[0-9a-f]{2}\}", c))]
     if unknown:
         out.append(("problem", "unknown_codes", {"codes": " ".join(unknown)}))
-    free = _DW_FREE if info.get("kind") == "dialog" else set()     # (any dialog takes them: the keyboard offers them)
-    filled = set(free) | {c for g in _DW_GROUPS if any(x in source for x in g) for c in g} | {"{empty}"}
-    unfilled = [c for c in used if c in _DW_CODES and c not in source and c not in filled]
+    takes = filled(source, info.get("kind"), famicom)
+    unfilled = [c for c in used if c in codes and c not in takes]
     if unfilled and info.get("kind") != "article":
         out.append(("potential", "unfilled", {"codes": " ".join(unfilled)}))
     if re.search(r"(?<=\S)  +(?=\S)", text):
@@ -110,7 +122,7 @@ def check(method, source, text, info=None, measure=None):
         return []
     if method == "port":
         return _port(source or "", text)
-    out = _dq456(source or "", text, measure) if method == "official-alignment" else _nes(source or "", text, info or {})
+    out = _dq456(source or "", text, measure) if method == "official-alignment" else _nes(source or "", text, info or {}, method == "famicom")
     if method == "from-scratch" and text == source and re.search(r"[A-Za-z]{3}", text):
         out.append(("potential", "same_as_source", {}))
     return out

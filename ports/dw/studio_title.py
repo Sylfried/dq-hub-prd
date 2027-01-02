@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import patched_rom, texts, translation
+from . import patched_rom, screens, translation
 
 W, H = 256, 240
 PAL1, PAL2 = 0xBDF1, 0xBDFF           # IntroPalTbl1, IntroPalTbl2 (bank 2): 4 palettes of 3 colours each
@@ -79,18 +79,18 @@ def game_parts(prg, tiles):
     12 bytes, attrs: {(block row, block column): palette} of the original title, reserved: the tiles to keep, behind: (where the
     dragon is, the original title there), table: its name table, ptr: IntroGFXTbl's address}."""
     bank0, bank2 = prg[:0x4000], prg[PAL_BANK * 0x4000:(PAL_BANK + 1) * 0x4000]
-    ptr = bank0[patched_rom.TITLE_PTR - 0x8000] | (bank0[patched_rom.TITLE_PTR - 0x8000 + 1] << 8)
+    ptr = bank0[screens.TITLE_PTR - 0x8000] | (bank0[screens.TITLE_PTR - 0x8000 + 1] << 8)
     table, o = bytearray(), ptr - 0x8000
     while len(table) < 0x400:                     # (the original name table: its areas' palettes)
         b = bank0[o]
         o += 1
-        if b == patched_rom.REPEAT:
+        if b == screens.REPEAT:
             table += bytes((bank0[o + 1],)) * bank0[o]
             o += 2
-        elif b != patched_rom.ROW_END:
+        elif b != screens.ROW_END:
             table.append(b)
     attrs = {(r, c): _attr(table, r, c) for r in range(H // 16) for c in range(W // 16)}
-    reserved = set(patched_rom.TITLE_LETTERS.values()) | set(patched_rom.TITLE_EXTRA) | _credit_tiles(prg)
+    reserved = set(screens.TITLE_LETTERS.values()) | set(screens.TITLE_EXTRA) | screens.credit_tiles(prg)
     pal2 = bytes(bank2[PAL2 - 0x8000:PAL2 - 0x8000 + 12])
     dragon = np.zeros((H, W), bool)
     for i in range(DRAGON_SPRITES):
@@ -105,23 +105,6 @@ def game_parts(prg, tiles):
 def _attr(table, block_row, block_col):
     byte = table[960 + block_row // 2 * 8 + block_col // 2]
     return (byte >> ((block_row % 2) * 4 + (block_col % 2) * 2)) & 3
-
-
-def _credit_tiles(prg):
-    """The tiles the end credits show (EndCreditDat, bank 1): bank 0's, kept."""
-    bank1, out = prg[0x4000:0x8000], set()
-    o, end = patched_rom.CREDITS - 0x8000, texts.CREDITS_END - 0x8000
-    while o < end:
-        o += 2
-        while bank1[o] not in (patched_rom.ROW_END, patched_rom.SCREEN_END):
-            if bank1[o] == patched_rom.REPEAT:
-                out.add(bank1[o + 2])
-                o += 3
-            else:
-                out.add(bank1[o])
-                o += 1
-        o += 1
-    return out
 
 
 # --- the conversion ---
@@ -209,10 +192,10 @@ def convert(rgba, parts):
         colours += [colours[0]] * (3 - len(colours))
         pal2_new[3 * p:3 * p + 3] = pal1_new[3 * p:3 * p + 3] = bytes(colours)
     # the tiles: the original title's tile there when it draws the cell's colours with its area's palette, else the game's
-    # that does (the letters' first; not the blank tiles the patched ROM's letters take, patched_rom.TITLE_EXTRA), else a new
+    # that does (the letters' first; not the blank tiles the patched ROM's letters take, screens.TITLE_EXTRA), else a new
     # one, its colours numbered as that palette has them
     tiles, before = parts["tiles"], parts.get("table")
-    order = sorted((i for i in range(256) if i not in patched_rom.TITLE_EXTRA), key=lambda i: (i not in parts["reserved"], i))
+    order = sorted((i for i in range(256) if i not in screens.TITLE_EXTRA), key=lambda i: (i not in parts["reserved"], i))
     known = {}
     for p in set(assign.values()):
         colour = np.array([BACKDROP] + list(pal2_new[3 * p:3 * p + 3]), dtype=np.uint8)
@@ -223,7 +206,7 @@ def convert(rgba, parts):
         for c in range(W // 8):
             p = assign[(r // 2, c // 2)]
             cell = codes[r * 8:r * 8 + 8, c * 8:c * 8 + 8]
-            if before and before[r * 32 + c] not in patched_rom.TITLE_EXTRA and _attr(before, r // 2, c // 2) == p and \
+            if before and before[r * 32 + c] not in screens.TITLE_EXTRA and _attr(before, r // 2, c // 2) == p and \
                     (np.array([BACKDROP] + list(pal2_new[3 * p:3 * p + 3]), dtype=np.uint8)[tiles[before[r * 32 + c]]] == cell).all():
                 table[r * 32 + c] = before[r * 32 + c]
                 continue
@@ -276,9 +259,9 @@ def build(path, prg, tiles, patched=False):
     the room it may take: IntroGFXTbl's own (the patched ROM's: before its code for the last battle, patched_rom.boss_code)."""
     parts = game_parts(prg, tiles)
     out = convert(picture(path), parts)
-    out["stream"] = patched_rom._run_length(out["table"])
+    out["stream"] = screens.run_length(out["table"])
     out["ptr"] = parts["ptr"]
-    room = patched_rom.TITLE_END - parts["ptr"] - (patched_rom.boss_code().size if patched else 0)
+    room = screens.TITLE_END - parts["ptr"] - (patched_rom.boss_code().size if patched else 0)
     if len(out["stream"]) > room:
         raise TitleError("room", f"too detailed for the cartridge: its name table takes {len(out['stream'])} bytes, the game keeps {room}",
                          size=len(out["stream"]), room=room)

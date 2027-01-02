@@ -75,12 +75,12 @@ def games():
 
 
 def tracks(platform, game, lang="en-us"):
-    """The sounds of a game: {tracks: [{id, kind, n, seconds, loop: [start, end] in seconds or None, gain, title}]};
-    kind: music, jingles, ambience, effects; title: DQ IV-VI's sound effects named from where the game plays them, in
-    the hub's language (hub/sound_contexts.py), else none (the hub's own texts name the others)."""
+    """The sounds of a game: {tracks: [{id, kind, n, rank, seconds, loop: [start, end] in seconds or None, gain, title, unused}]};
+    kind: music, jingles, ambience, effects; title: DQ IV-VI's sounds named from where the game plays them, in the hub's
+    language (hub/sound_contexts.py), else none (the hub's own texts name the others); unused: one the game never plays."""
     apk = _apk(f"{platform}/{game}")
     if f"{platform}/{game}" in NES_GAMES:
-        return {"tracks": _dw_tracks(apk, f"{platform}/{game}")}
+        return {"tracks": _ranked(_dw_tracks(apk, f"{platform}/{game}"))}
     st = apk.stat()
     stamp = (str(apk), st.st_size, st.st_mtime)
     if stamp not in _INDEX:
@@ -114,26 +114,42 @@ def tracks(platform, game, lang="en-us"):
         for old in [s for s in _INDEX if s[0] == stamp[0]]:       # (each game's kept: Bonus goes from one to another)
             del _INDEX[old]
         _INDEX[stamp] = out
-    key, words, named, songs = f"{platform}/{game}", ui_texts(lang), {}, {}
+    key, words, named, songs, jingles, unused = f"{platform}/{game}", ui_texts(lang), {}, {}, {}, ()
     if key in sound_contexts.GAMES:
         try:
+            jingles, unused = sound_contexts.JINGLES[sound_contexts.GAMES[key]], sound_contexts.UNUSED[sound_contexts.GAMES[key]]
             named, songs = sound_contexts.titles(key, lang, words), sound_contexts.songs(key, lang, words)
         except (OSError, KeyError, ValueError, struct.error, zipfile.BadZipFile):
             pass                                            # (the sounds still play, by their number)
     out, same = [], {}
     for t in _INDEX[stamp]:                                  # (a sound the hub has no text of its own for: from where the game plays it; several alike: numbered)
-        effect = t["id"].startswith("SE")
-        title = named.get(t["n"]) if effect else words.get("jb.at." + t["kind"], "").replace("{place}", songs[t["n"]]) if t["n"] in songs else ""
-        if f"{'sfx' if effect else 'music'}.{key.replace('/', '.')}.{t['n']}" not in words:
-            title = title or (words.get("jb.sfx.spare", "") if named else "")
-            if title != words.get("jb.sfx.spare"):
-                same.setdefault(title, []).append(t["n"])
-        out.append(dict(t, title=title or ""))
+        n, effect, never = t["n"], t["id"].startswith("SE"), t["id"] in unused
+        if effect:
+            title = named.get(n)
+        elif n in jingles:
+            title = words.get("music.j." + jingles[n])
+        else:
+            title = words.get("jb.at." + t["kind"], "").replace("{place}", songs[n]) if songs.get(n) else words.get("jb.sfx.story") if n in songs else ""
+        if f"{'sfx' if effect else 'music'}.{key.replace('/', '.')}.{n}" not in words:
+            if title:
+                same.setdefault(title, []).append(n)
+            elif named:
+                title, never = words.get("jb.sfx.spare", ""), True
+        out.append(dict(t, title=title or "", **({"unused": True} if never else {})))
     for t in out:
         at = same.get(t["title"], [])
         if t["title"] and len(at) > 1 and t["n"] in at:
             t["title"] += f" ({at.index(t['n']) + 1})"
-    return {"tracks": out}
+    return {"tracks": _ranked(out)}
+
+
+def _ranked(tracks):
+    """Each with its rank among those of its kind (the game's own numbers skip many), those the game never plays after the others: the last rank to hear is how many there are."""
+    tracks.sort(key=lambda t: bool(t.get("unused")))
+    at = {}
+    for t in tracks:
+        at[t["kind"]] = t["rank"] = at.get(t["kind"], 0) + 1
+    return tracks
 
 
 def sound(platform, game, name):

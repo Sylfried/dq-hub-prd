@@ -55,7 +55,7 @@ from ports.dq456.window.field import FieldMixin
 from ports.dq456.window.field_followers import FieldFollowers
 from ports.dq456.window.keyboard_mouse import KeyboardMouseMixin
 from ports.dq456.window.capture_effects import CaptureEffectsMixin
-from ports.dq456.window.backdrop import BackdropMixin
+from ports.dq456.window.backdrop import BackdropMixin, fade_black
 from ports.dq456.window.battle_marks import BattleMarksMixin
 from ports.dq456.window.motion_blur import MotionBlurMixin
 from ports.dq456.window.snapshots import SnapshotsMixin
@@ -1030,7 +1030,6 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         elif self.arena_back_shown(): self.draw_arena_back()          # monster arena: the back button replaces the "Quit" window
         if self.pause.opened:
             if self.pause.wants_thumbnail: self.pause.mini_tex = self._clone_thumbnail(); self.pause.wants_thumbnail = False       # the game without the menu, for the savestate thumbnail (copy on the graphics card: no blocking readback)
-            if self.pause.blurs_game(): self._blur_window()                 # the game blurred behind the menu (not the Interface and Affichage pages, where it must be seen)
             self.pause.draw_all()
         if self.toasts and time.time() < self.toasts[0][1]:                # brief message at the top of the screen (saves only)
             k = max(0.75, self.height / 900.0); gl.glDisable(gl.GL_DEPTH_TEST); gl.glEnable(gl.GL_BLEND); gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
@@ -1076,6 +1075,7 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         field = e.part == ENGINE.PART_FIELD and e.field is not None        # world map (tiles) or town (3D scenery)
         cam3d = None                                                        # town: (right, up, forward) of the camera, for the character panels
         retained = getattr(e, 'loading', None) is not None                 # map loading under a covered screen, scene not yet in place: only the black and the fades are drawn (State.update_loading)
+        hidden = e.part != ENGINE.PART_BATTLE and self.overlay_tr is None and ef_c is None and e.effect is None and fade_black(e.fade) and e.fade['a'] >= 0.999          # under an opaque black, the place left is not drawn at all: nothing of it can come back between two fades
         if not field and e.game_map and e.game_map != self.map_name:
             self._load_map(e.game_map); self.t_loop = None              # synchronous loading (several tenths of a second): the time spent is not caught up by the engine (the entry fade keeps its duration, instead of skipping 3 steps in one frame)
         background = self._clear_color(e)
@@ -1089,11 +1089,11 @@ class Game(AchievementsMixin, TextEditingMixin, FullScreenMixin, CameraMixin, Fi
         if self._slime_touch_up():                                              # DQ V's Slime Touch: the scene camera is off, the orthographic layer on black (slime_touch.py)
             self._drawing_kind = 'slime touch'; self._draw_slime_touch(e)
             self._update_message(); self._draw_message(); self._draw_menus(); self._draw_fade(); return
-        if retained or (e.black_screen is not None and ef_c is None) or (e.part == ENGINE.PART_FIELD and e.field is None) or (not field and not is_battle and e.part != ENGINE.PART_BATTLE and (e.game_map or '').startswith('btl_')):
+        if retained or hidden or (e.black_screen is not None and ef_c is None) or (e.part == ENGINE.PART_FIELD and e.field is None) or (not field and not is_battle and e.part != ENGINE.PART_BATTLE and (e.game_map or '').startswith('btl_')):
             # world map not yet sent, or battle over and next scene not yet arrived: the previous scene is not shown with another one's camera (battle backdrop image on return
             # from a flee); or map loading not yet complete (held): the engine has sent only the scenery, the camera and the characters arrive on the next frame
             if not (self.overlay_tr or {}).get('black') and ((self.overlay_tr or {}).get('phase') == 'close' or (e.game_map or '').startswith('btl_') and not retained): self._drawing_kind = 'place (coming back)'; self._battle_place(); return          # (a battle, a screen laid over the game that closes: backdrop.py)
-            self._drawing_kind = 'black (loading held)' if retained else 'black (scene not there yet)'; gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear()
+            self._drawing_kind = 'black (loading held)' if retained else 'black (under the fade)' if hidden else 'black (scene not there yet)'; gl.glClearColor(0.0, 0.0, 0.0, 1.0); self.clear()
             if retained: self.post.begin((0.0, 0.0, 0.0)); self.post.end()                   # (prepares the off-screen rendering under the black: creating it does not delay the 1st visible frame)
             gl.glViewport(0, 0, *self.get_framebuffer_size()); self._draw_fade(True)
             self._update_message(); self._draw_message(); self._draw_menus(); self._draw_fade(); return

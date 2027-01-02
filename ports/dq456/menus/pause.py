@@ -52,7 +52,7 @@ ROW, CARD_ROW, GAP = 40.0, 62.0, 14.0                 # height of a line, the sa
 INDENT = 28.0                                        # shift to the right of a line under another one (`indent`: the notched lines under "Difficulty"), at 900 px high (multiplied by k)
 HELP_H = 96.0                                        # two windows: height of the help zone at the bottom of the right frame (3 lines), at 900 px high (multiplied by k)
 HERO_SHEETS = (100, 103)                             # the hero's sprite sheets (h100 male, h103 female): the pictures of the gender page of a new game
-FRONT_ROW = 4; WALK = (2, 1, 0, 1); WALK_STEP = 0.1    # facing the camera (row 4 of 8), walking: the poses the engine sends in a town, 3 frames of 1/30 s each (on the world map: 6)
+FRONT_ROW = 4; WALK = (2, 1, 0, 1); WALK_STEP = 0.2    # facing the camera (row 4 of 8), standing: the poses the engine sends in a town, 6 frames of 1/30 s each (3 when walking)
 SPRITE_SIZE = 0.75                                    # gender page: the heroes at 3/4 of the largest whole multiple that fits
 GENDER_HINT = 'new_game.gender_hero_new_game   new_game.left_right_choose'          # (help of the gender page)
 DEVICE_ROW = 48.0                                    # "Controls": height of the Clavier / Manette row, centered just under the page's title (fixed: the lines scroll under it)
@@ -227,12 +227,6 @@ class Pause:
     # ---- opening / closing
     HELP_H = HELP_H
     FROZEN_PAGES = ()                                 # pages that stop the game behind them: NONE (no menu pauses the game; the history and the "Quit" question used to stop it). The game runs behind all pages, with no key or click (see Window.tick)
-
-    SHARP_PAGES = ('interface', 'display')          # pages where the game stays sharp behind the menu: the interface editor places elements on it, Affichage shows its settings on it
-
-    def blurs_game(self):
-        """Is the game blurred behind the menu? Yes on every page (root, Sound, Controls, Save states, Quit, history...), except SHARP_PAGES."""
-        return self.screen_page not in self.SHARP_PAGES
 
     def freezes_game(self):
         """Is the game stopped behind the menu? No, on no page (root "Settings", settings, history, "Quit" question): the game runs, it receives no input. It stays true only for a page added to FROZEN_PAGES (empty: see the rule above)."""
@@ -699,18 +693,18 @@ class Pause:
         return bool(gr is not None and gr.cheats_on())
 
     def _cheats_line(self):
-        """"Cheats" (the Dragon Warrior port's): turned on, the adventure's achievements give no points and the Cheats page comes in the menu; never off
-        again (a Yes / No window says so first)."""
+        """"Cheats" (the Dragon Warrior port's): turned on, the adventure's achievements give no points and the Cheats page comes in the menu. In a new game's panel, on or off as one likes;
+        once the adventure has started, never off again (a Yes / No window says so first)."""
         def turn_on():
-            if self.new_game: self.draft_cheats = True; return
             gr = getattr(self.J, 'game_rules', None)
             if gr is not None: gr.enable_cheats()
             self.J.apply_game()
         def set_(v):
+            if self.new_game: self.draft_cheats = bool(v); return
             if not v or self._cheats_on(): return
             text = tr('difficulty.cheats_warning')
             self.popup = dict(title=tr('difficulty.cheats'), detail='\n'.join(l for part in text.split('\n') for l in textwrap.wrap(part, 60)), yes=turn_on, choice=1)
-        line = self._choice('difficulty.cheats', [True, False], self._cheats_on, set_, off=lambda: self._cheats_on() or self._locked() or (not self.new_game and getattr(self.J, 'game_rules', None) is None))
+        line = self._choice('difficulty.cheats', [True, False], self._cheats_on, set_, off=lambda: not self.new_game and (self._cheats_on() or self._locked() or getattr(self.J, 'game_rules', None) is None), default=False if self.new_game else NO_DEFAULT)
         line['hint'] = 'difficulty.cheats_for_good'
         return line
 
@@ -1820,8 +1814,7 @@ class Pause:
         self.left_zones = []; self.page_rect = None
         if two is None: self._draw_page(self.screen_page); return
         xl, xr, top, wl, wr, kk, hb = two
-        if self.screen_page in self.SHARP_PAGES:                                   # (the game is sharp behind: the windows darker, for their texts to be read over it)
-            for x, w in ((xl, wl), (xr, wr)): dark = pyglet.shapes.Rectangle(x, top - hb, w, hb, color=(0, 0, 0)); dark.opacity = 140; dark.draw()
+        for x, w in ((xl, wl), (xr, wr)): dark = pyglet.shapes.Rectangle(x, top - hb, w, hb, color=(0, 0, 0)); dark.opacity = 140; dark.draw()          # (the windows darker, for their texts to be read over the game)
         if self.screen_page == 'root':
             self._draw_page('root', 'left', (xl, top, wl, hb), kk); self._border(xr, top - hb, wr, hb, kk)
             self._help_zone(xr, top - hb, wr, kk, self._described(self._entries_root(), self.selected.get('root', 0)))          # (the help of the root's line, in the empty frame)          # the root is chosen: its window alone, on the left (a page shows on its right only once opened: click, Enter, right)
@@ -1855,8 +1848,8 @@ class Pause:
         return self._img[lookup_key]
 
     def _draw_gender(self, xr, top, wr, hb, kk):
-        """The gender page of a new game, in the right frame: Masculin and Féminin side by side, the hero under each; the chosen one walks toward the camera (his walking poses, at the
-        speed of a walk in a town), the other stands still, grayed (the sprite only: its label stays white). Nothing chosen yet: both stand still, grayed, the keyboard cursor on Masculin."""
+        """The gender page of a new game, in the right frame: Masculin and Féminin side by side, the hero under each; the chosen one moves as he does standing in a town, the other
+        stands still, grayed (the sprite only: its label stays white). Nothing chosen yet: both stand still, grayed, the keyboard cursor on Masculin."""
         self._border(xr, top - hb, wr, hb, kk); self.page_rect = (xr, top - hb, xr + wr, top)
         tl = self._label(N_('new_game.hero_gender'), 24 * kk); tl.x = xr + (wr - tl.content_width) / 2; tl.y = top - 52 * kk; tl.draw()
         low = top - hb + HELP_H * kk; high = top - 78 * kk                    # (between the title and the help zone)

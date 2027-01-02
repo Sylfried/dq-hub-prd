@@ -4,8 +4,7 @@ The game windows are laid out in the portrait column (450 x 800 interface units)
 apart) make a group, stuck to the bottom, the top or the middle of the screen: the edge a window that the player made larger or smaller grows from (menu_display._ui_custom).
 
 Computed afresh at every frame, that edge depended on what the windows showed at that moment: a button hidden by the game, a window that closed, the message lowered or not. `Memory` keeps
-the edge a window got when it appeared, and whether the windows are the game's menu (`root`: they are then at the side of the screen, menu_display._menu_side). Everything is computed afresh
-once the screen has been without game windows for HOLD_FRAMES engine frames.
+the edge a window got when it appeared. Everything is computed afresh once the screen has been without game windows for HOLD_FRAMES engine frames.
 """
 
 GROUP_GAP = 60.0          # interface units: closer windows form one group (same screen edge)
@@ -40,16 +39,16 @@ class Memory:
         self.context = None; self._clear()
 
     def _clear(self):
-        self.modes = {}; self.root = False; self.idle_since = None; self.message_raised = False
+        self.modes = {}; self.idle_since = None; self.message_raised = False
 
-    def update(self, context, windows, frame, root=False):
-        """windows: {key: (lo, hi)} of the windows shown (interface units); frame: engine frame number; root: the game's menu is among them (kept with what opens from it). -> {key: screen edge}."""
+    def update(self, context, windows, frame):
+        """windows: {key: (lo, hi)} of the windows shown (interface units); frame: engine frame number. -> {key: screen edge}."""
         if context != self.context: self.context = context; self._clear()
         if not windows:
             if self.idle_since is None: self.idle_since = frame
             elif frame - self.idle_since >= HOLD_FRAMES or frame < self.idle_since: self._clear(); self.idle_since = frame
             return {}
-        self.idle_since = None; self.root = self.root or root
+        self.idle_since = None
         gr, modes = groups(list(windows.values()))
         for key, (lo, hi) in windows.items():
             if key not in self.modes: self.modes[key] = mode_in(gr, modes, lo, hi)

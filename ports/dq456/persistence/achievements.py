@@ -28,6 +28,7 @@ FINAL = (174, 205, 206, 207, 208, 209, 210)                  # Psaro the Manslay
 AAMON = (304, 305, 306, 307, 308, 309)                        # the last chapter's last fight
 FOO_CHOW = (300, 301, 302, 303)                               # Foo Yung and Chow Mein (the bestiary's, and the second fight's)
 BOSSES_OUTSIDE = (175, 176, 177, 178, 194, 205, 304)          # the bosses the bestiary leaves out (the tourney's four, Kirk Buzzer, Psaro, Aamon)
+BOSSES = frozenset(BOSSES_OUTSIDE + FINAL + AAMON + FOO_CHOW + (35, 143, 144, 146, 147, 171, 179, 180, 181, 188, 190, 191, 192, 193))       # every boss, each of its forms: its battles are never forgotten (core/history.py)
 PAGES, LOOT_PAGES = 210, 202                                  # the bestiary's pages, those whose monster has an item to drop
 TREASURES = 413                                               # the containers (chests, jars, barrels, drawers, wardrobes, the floor's sparkles)
 NOWHERE = frozenset(range(163, 174))                          # (the items the game gives nowhere: the DS game's players exchanged them)

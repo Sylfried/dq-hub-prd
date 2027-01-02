@@ -392,13 +392,16 @@ def game_info(platform, game):
         rom = sources.nes_rom()
         info["rom_patch"] = {}                              # (Patch the ROM: the name the save dialog proposes, per language)
         for pk in packs:
-            if pk["language"] not in have:
+            own = pk["language"] in have
+            if not own:
                 langs.append({"code": pk["language"], "name": native.get(pk["language"], pk["language"]), "kind": "port", "version": main})
-                if rom and not pk.get("received"):
-                    info["rom_patch"][pk["language"]] = f"{rom.stem} ({file_code(pk['language'])}){rom.suffix}"
+            if rom and not pk.get("received") and (not own or pk["count"]["own"]):      # (the game's own English: once a text was corrected)
+                info["rom_patch"][pk["language"]] = f"{rom.stem} ({file_code(pk['language'])}){rom.suffix}"
     done = {pk["language"]: pk["percent"] for pk in packs if not pk.get("received")}
+    fixed = {pk["language"]: pk["count"]["own"] for pk in packs if not pk.get("received")}
     for lang in langs:
         lang["percent"] = None if lang["kind"] == "version" else done.get(lang["code"])
+        lang["corrections"] = fixed.get(lang["code"], 0) if lang["kind"] == "version" else 0      # (one of the game's own: how many texts were corrected, the game can be patched with them)
     info["languages"] = langs
     info["main_version"] = main
     info["saves"] = saves(platform, game) if port else None

@@ -205,7 +205,6 @@ class TitleMixin:
 
     def _draw_saves(self):
         if self.port_screen is None: return
-        self._blur_window()                                                   # (the title blurred behind the Sauvegardes and language screens)
         cx, cy, ui_scale = self._ui_reference(); self.port_screen.draw_all(self, cx, cy, ui_scale)
 
     def _draw_license(self):

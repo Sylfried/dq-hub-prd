@@ -1,8 +1,8 @@
 """Texts changed where they show (as the hub's edit mode): F4 switches the edit mode, without a notice; on, a click on a
 line of the port's menu, or on the game's dialog window in a game (the message being written), opens its text in the language
 shown (menu.TextEdit); its change is written at once in `languages/<code>.json` (its "menus", or its "game": the game's texts)
-and shows at once. The game's texts in English are the ROM's own: not changed here. The hub's
-language pack of the game follows (`python -m translation.legacy import`, the way back from the port's files).
+and shows at once. In English, the ROM's own language: a correction of its text (the "game" of en-us.json holds them alone; the
+normal game keeps the ROM's). The hub's language pack of the game follows (`python -m translation.legacy import`, the way back from the port's files).
 """
 
 import json
@@ -40,7 +40,7 @@ def text(code, section, key):
 
 
 def editable(code, section):
-    """The language's file has that part (English has no "game": the ROM's own texts)."""
+    """The language's file has that part."""
     try:
         return section in json.loads((FOLDER / f"{code}.json").read_text("utf-8"))
     except (OSError, ValueError):
@@ -48,12 +48,17 @@ def editable(code, section):
 
 
 def write(code, section, key, value):
-    """`key` of the language's "menus" or "game" becomes `value` (a game's text not there yet: added)."""
+    """`key` of the language's "menus" or "game" becomes `value` (a game's text not there yet: added; None: taken out, the
+    ROM's own again)."""
     path = FOLDER / f"{code}.json"
     document = json.loads(path.read_text("utf-8"))
     entries = document.setdefault(section, [])
     entry = next((e for e in entries if e.get("key") == key), None)
-    if entry is None:
+    if value is None:
+        entries[:] = [e for e in entries if e is not entry]
+        if not entries:
+            del document[section]
+    elif entry is None:
         if section != "game":
             raise KeyError(key)
         entries.append({"key": key, "text": value})

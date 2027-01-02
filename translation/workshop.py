@@ -5,16 +5,17 @@ The pack is the only file the workshop writes (and, for Dragon Warrior, the port
 For DQ IV-VI in French, the texts shown as the game will show them come from the patch itself (build_patch.py, read
 with the player's ROM and APK): the same code builds the patch, so the screen and the game cannot disagree.
 """
-import json, re, struct, zipfile
+import json, re, struct, unicodedata, zipfile
 from collections import Counter
 
 from . import checks, legacy, sources
 from .analysis import ENGLISH, TRANSLATION, dq456_canon, dq456_english, pack_stats, translation
-from .pack import TAGS, Pack, apply_edits, content, fields, make_edits, official_key, own_text, pack_path, similar
+from .pack import TAGS, Pack, apply_edits, content, fields, make_edits, official_key, own_text, pack_path, percent, similar
 
-_LEGACY = {"nes/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"}   # (the games whose ports' files a change writes: translation/legacy.py)
+_LEGACY = {"nes/dq1", "famicom/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"}   # (the games whose ports' files a change writes: translation/legacy.py)
 ON_CHANGE = []                     # f(game, language, key, entry before, entry after) after each change saved (the hub notes its own texts')
 NEAR, MAX_EDITS = 0.7, 4             # a text this close to the official one (by words), in at most 4 pieces: official + corrections
+BANDS = (100, 90, 75, 50, 25, 0)     # how much alike two texts are, in percent: the filters' values (each from its number to the one before)
 
 
 def _plain(text):
@@ -49,6 +50,7 @@ DS_SIGNS = {"ⓚⓛ": "—", "ⓗ": "‘", "ⓘ": "’", "ⓙ": "'", "ⓕ": "“
 _DS_SIGN = re.compile("|".join(DS_SIGNS))
 _BATTLE = {4: ("b0801000",), 5: ("b0801000",), 6: ("b0801000", "b0802000")}
 _MENU_FONT = {}
+FONTS = {"en-us": "English.font", "ja-jp": "Large.font", "ko-kr": "Korea.font", "zh-cn": "ChinaSL.font", "zh-tw": "ChinaTL.font"}      # (the font of the messages in each language of the mobile games)
 # The window a menu text shows in, in the hub's words: win.<its name>, but those the hub names already, or that go by one name.
 _WINDOWS = {"SlimeRace": "mg.race", "SlimeTouch": "mg.touch", "Sugoroku": "mg.tnt", "BattleSlime": "mg.slimopolis", "Contest": "mg.contest", "Curling": "mg.curling", "FightStadium": "mg.arena", "Dama": "tip.job",
             "MonG": "gl.svc.keeper", "MonsG": "gl.svc.keeper", "Museum": "music.mobile.dq5.30", "BlackSmith": "sfx.mobile.dq6.111", "ChangeName": "win.ChangeName", "TargetCharaList": "win.TargetCharaList",
@@ -107,23 +109,34 @@ def split_form(text, like=""):
 
 
 # The codes of a DQ IV-VI text the translator never types (what the game's code does with them,
-# libdqNcore.so: ardq::MessageMacro::processMessage, ardq::TextAPI::getMessage, CTextAutoReturn::AutoReturn):
-# - variants %A0120%X…%Y…%Z (the game keeps one: for one hero, one count...): ⟨…|…⟩, their conditions (A0120) kept
-#   aside in the form ("conds", in order; "conds_en": the English's);
-# - names %a000090 (what the game puts there: a name, a number): {hero}, {name}, {name 2}, {number} in the words of
-#   the hub's language; %0 before one (the game puts its first letter in capital): {Hero}, {Name}; the form keeps
-#   "names": {token: code}, those of the English too;
+# libdqNcore.so: ardq::MessageMacro::processMessage, ardq::macro_getMacroStat, ardq::TextHook, ardq::TextAPI::getMessage, CTextAutoReturn::AutoReturn):
+# - names %a000090 (what the game puts there: %a, its form, its place): {hero}, {leader} (who leads the party), {group} (how many they are), {number}, else {name};
+#   {name 2}, {name 3}... the others (Values); a form of a name: {names}, {the name}, {a name}... (FORMS); all in the words of the text's own language (sources.words);
+#   %0 before one (the game puts its first letter in capital): {Hero}, {Name}; the form keeps "names": {token: code}, and "names_en", the same in English words (typed,
+#   or pasted from the English);
+# - variants %A0120%X…%Y…%Z (the game shows the first side when the condition is true: a letter, then the place of the value it goes by): ⟨{leader} masculine: …|…⟩
+#   (CONDITIONS; one without a word of its own, as the game has it: ⟨S1500: …|…⟩; "goes_by": {what it goes by: its code}); typed without it, ⟨…|…⟩: that of the text's own
+#   variants, in order ("conds"), else of the English's ("conds_en");
 # - %3 at the start and %4 at the end of a narration (a wider window; each bubble between them: "wrap"), %0 at the
 #   start with no name after it: kept aside ("lead", "tail"); another %0 not before a name: ^;
 # - " ;", the line break of a label: a new line ("break": how the English writes it); "$", where a long name may be cut: ‧.
 _VAR = re.compile(r"%([A-Z]\d*)%X|%Y|%Z")
 _NAMES = re.compile(r"(%0)?(%a\d{5,6})")
+_ASKED = re.compile(r"%a\d\d(\d{3,4})|%([A-Z])(\d{3,4})%X")
 _TOKEN = re.compile(r"\{([^{}\n]+)\}")
 _LEAD = re.compile(r"^(?:\s*(?:%3|%0(?!%a)))+")
 _TAIL = re.compile(r"%4\s*$")
+FORMS = {"00": "name", "01": "names", "02": "the_name", "03": "the_names", "04": "a_name", "05": "some_names"}
+# What a variant goes by: its letter -> the word said after the value at its place ("= 1", "≤ 1": a number, the same in every language). F and G, J and K: one and the same for the engine.
+CONDITIONS = {"A": "masculine", "B": "feminine", "C": "neuter", "M": "plural", "E": "bare", "F": "vowel", "G": "vowel", "J": "ends_s", "K": "ends_s", "D": "alone", "N": "self",
+              "H": "= 1", "I": "≤ 1"}
+PARTY = {("R", "0000"): "feminine", ("L", "0000"): "sisters"}      # (the whole party, no value of its own: women alone; DQ IV's two sisters both there)
+LEADS = "096"                                                      # (O, these three digits, then who leads it: 0 the hero; DQ IV's others: Project.spoken)
+# The values by their place (the others: a number when a variant counts them, else a name); what the editor's keyboard lets a variant go by, for each.
+KINDS = {"0090": "hero", "0110": "leader", "0120": "leader", "0860": "group"}
+GOES_BY = {"hero": "ABGK", "leader": "ABGK", "group": "HI", "number": "HI", "name": "ABCMEGKDN"}
 CUT = "‧"
 _LABEL_BREAK = r"[ \t]*\r?\n?[ \t]*;|\r?\n"
-WORDS = {"name": "name", "hero": "hero", "number": "number"}
 NUMBERS = {"0430", "0770", "0810", "0820", "0821", "0822", "0823", "0824", "0825", "0826", "0827", "0828", "0829",
            "0840", "0850", "0860"}                       # (the patch's NUMERIC_VARS: names that are numbers)
 
@@ -169,23 +182,60 @@ def french_spaces(text):
     return re.sub(r"(?<=«) ", "\u00a0", text)
 
 
-def name_tokens(texts, words=None):
-    """{token: code} of the names of texts (the English first), in the order they come: {hero}, {number}, {name}, and
-    {name 2}... when there are several of a kind."""
-    words = {**WORDS, **(words or {})}
-    codes = []
-    for text in texts:
-        for m in _NAMES.finditer(text or ""):
-            if m.group(2) not in codes:
-                codes.append(m.group(2))
-    kind = lambda c: "hero" if c[-4:] == "0090" else "number" if c[-4:] in NUMBERS else "name"
-    count = Counter(kind(c) for c in codes)
-    seen, names = Counter(), {}
-    for c in codes:
-        k = kind(c)
-        seen[k] += 1
-        names["{%s}" % (words[k] + (" %d" % seen[k] if count[k] > 1 else ""))] = c
-    return names
+class Values:
+    """What the game fills in a text of DQ IV-VI: `at`, {place: (its kind, its number among those of its kind ("" the first, unless the English has several), the codes that ask
+    for it)}, the English's (texts[0]) first, in the order they come, then those of the other texts; a place as the game writes it: three digits in DQ IV, four in V and VI."""
+    def __init__(self, *texts):
+        self.conds, found, numbers, english = {}, {}, set(), ()
+        for i, text in enumerate(texts):
+            for m in _ASKED.finditer(text or ""):
+                place, letter = m[1] or m[3], m[2]
+                if letter:
+                    self.conds[letter + place] = None
+                    if (letter, place.zfill(4)) in PARTY or letter == "O":
+                        continue
+                    if letter in "HI":
+                        numbers.add(place)
+                found.setdefault(place, []).append("%a00" + place if letter else m[0])
+            if i == 0:
+                english = tuple(found)
+        kind = lambda p: KINDS.get(p.zfill(4)) or ("number" if p in numbers or p.zfill(4) in NUMBERS else "name")       # noqa: E731
+        several, seen, self.at = Counter(map(kind, english)), Counter(), {}
+        for place, codes in found.items():
+            k = kind(place)
+            seen[k] += 1
+            self.at[place] = k, " %d" % seen[k] if max(seen[k], several[k]) > 1 else "", codes
+
+    def token(self, place, words, form="00"):
+        kind, n, _ = self.at[place]
+        word = words[FORMS[form]] if kind == "name" and form in FORMS else words[kind] + ("" if form == "00" else "·" + form)
+        return "{%s}" % (word + n)
+
+    def tokens(self, words=None, forms=False):
+        """{token: code} of every value, in the words given (sources.words), else as the page knows them ("{the_name 2}"). `forms`: a name in every form it has, asked for or not."""
+        words = words or PLAIN
+        return {self.token(p, words, c[2:4]): c for p, (kind, _, codes) in self.at.items()
+                for c in dict.fromkeys(["%a00" + p, *codes, *("%%a%s%s" % (f, p) for f in FORMS if forms and kind == "name")])}
+
+    def said(self, cond, words=None):
+        """What a variant goes by, as the translator reads it before its sides: "{hero} masculine"; the game's own code when it has no word."""
+        words, letter, place = words or PLAIN, cond[:1], cond[1:]
+        full, word = place.zfill(4), CONDITIONS.get(letter)
+        if (letter, full) in PARTY:
+            return "{%s} %s" % (words["group"], words[PARTY[letter, full]])
+        if letter == "O" and full[:3] == LEADS:
+            who = "{%s}" % words["hero"] if full[3] == "0" else words.get("O" + full[3])
+            return "{%s} %s" % (words["leader"], who) if who else cond
+        return f"{self.token(place, words)} {words.get(word, word)}" if word and place in self.at else cond
+
+    def goes_by(self, words=None):
+        """{what a variant can go by: its code}: what each value can answer, the party, then the texts' own."""
+        digits = len(next(iter(self.at), "0000"))
+        party = [x + p[-digits:] for x, p in PARTY] + ["O" + (LEADS + str(i))[-digits:] for i in range(10)]
+        return {self.said(c, words): c for c in (*(x + p for p, (kind, _, _) in self.at.items() for x in GOES_BY[kind]), *party, *self.conds)}
+
+
+PLAIN = {**{w: w for w in sources.WORDS}, "colon": ": "}
 
 
 def capital(token):
@@ -194,11 +244,10 @@ def capital(token):
     return up if up != token else "{^" + token[1:]
 
 
-def hide_codes(form, english="", words=None):
+def hide_codes(form, english="", words=None, given=""):
     """The form with what the translator types instead of the codes (see above); the English gives the names and
-    the conditions a text without them can take."""
-    words = {**WORDS, **(words or {})}
-    pieces = _pieces(form)
+    the conditions a text without them can take, `given` those the game fills there too (Project.given_values)."""
+    words = words or PLAIN
     out = dict(form)
     # %3 … %4 (narration; each bubble of one between them), %0 at the start with no name after it
     body = "body" if "body" in out else ("text" if "text" in out else None)
@@ -215,28 +264,22 @@ def hide_codes(form, english="", words=None):
             out["lead"], out["tail"], out["wrap"] = lead, tail, wrap
             out[body] = text.replace("%4\n㈡\n%3", "\n㈡\n")
     pieces = _pieces(out)
-    # names
-    names = name_tokens([english] + [t for _, t in pieces], words)
-    token = {c: t for t, c in names.items()}
+    values = Values(english, given, *(t for _, t in pieces))
+    if values.at or values.conds:
+        names, plain = values.tokens(words, forms=True), sources.words("en-us")
+        token = {c: t for t, c in names.items()}
 
-    def hide(text):
-        text = _NAMES.sub(lambda m: capital(token[m.group(2)]) if m.group(1) else token[m.group(2)], text)
-        text = text.replace("%0", "^")                    # (another %0: ^, the capital of what follows)
-        def rep(m):
-            if m.group(1):
-                conds.append(m.group(1))
-                return "⟨"
-            return "|" if m.group(0) == "%Y" else "⟩"
-        return _VAR.sub(rep, text)
-    conds = []
-    out = _put(out, [(where, hide(text)) for where, text in pieces])
-    if names:
-        out["names"] = names
-    if any("^" in t for _, t in _pieces(out)):
+        def hide(text):
+            text = _NAMES.sub(lambda m: capital(token[m.group(2)]) if m.group(1) else token[m.group(2)], text)
+            return _VAR.sub(lambda m: "⟨" + values.said(m.group(1), words) + words["colon"] if m.group(1) else "|" if m.group(0) == "%Y" else "⟩", text)
+        out = _put(out, [(where, hide(text)) for where, text in pieces])
+        out["names"], out["names_en"] = names, values.tokens(plain, forms=True)
+        out["goes_by"] = {**values.goes_by(plain), **values.goes_by(words)}
+        en, own = ([m.group(1) for m in _VAR.finditer(t) if m.group(1)] for t in (english, "".join(t for _, t in pieces)))
+        out["conds"], out["conds_en"] = own or en, en
+    if any("%0" in t for _, t in _pieces(out)):           # (another %0: ^, the capital of what follows)
+        out = _put(out, [(where, text.replace("%0", "^")) for where, text in _pieces(out)])
         out["caret"] = True
-    en_conds = [m.group(1) for m in _VAR.finditer(english) if m.group(1)]
-    if conds or en_conds:
-        out["conds"], out["conds_en"] = conds or en_conds, en_conds
     if out["kind"] == "fields":                         # (a label's line break, " ;" or a new line as its English has it: typed as a new line)
         own = next((m for m in re.finditer(r"([^\s;])?(" + _LABEL_BREAK + ")", english) if m.group(1) != "-"), None)
         out["break"] = " ;" if not own or own.group(2) == ";" and (own.group(1) or "").isalnum() else own.group(2)
@@ -260,19 +303,29 @@ def _show_names(text, names):
     return _TOKEN.sub(rep, text)
 
 
+_SAID = re.compile(r"\s*((?:\{[^{}]+\})?[^{}⟨⟩|:：]*(?:\{[^{}]+\})?) ?[:：] ?")         # (what a variant goes by, at its start: Values.said)
+
+
 def _show_variants(texts, form):
     """The texts of a form with their variants as the game writes them (the inverse of hide_codes)."""
-    marks = sum(t.count("⟨") for t in texts)
-    conds = form["conds"] if marks <= len(form["conds"]) else form.get("conds_en", [])
-    if marks > len(conds):
-        raise ValueError("%d variants ⟨…⟩, the English has %d" % (marks, len(form.get("conds_en", []))))
-    out, k = [], 0
+    goes_by, own = {k.lower(): c for k, c in form.get("goes_by", {}).items()}, form.get("conds", [])
+    bare = iter(own if sum(t.count("⟨") for t in texts) <= len(own) else form.get("conds_en", []))
+    out = []
     for text in texts:
-        res, depth = [], 0
-        for ch in text:
+        res, depth, i = [], 0, 0
+        while i < len(text):
+            ch = text[i]
+            i += 1
             if ch == "⟨":
-                res.append("%" + conds[k] + "%X")
-                k += 1
+                m, given = _SAID.match(text, i), next(bare, None)          # (one typed without what it goes by: that of the variant at the same place)
+                said = re.sub(r"\s+", " ", m.group(1).strip()) if m else ""
+                cond = goes_by.get(said.lower()) or (said if re.fullmatch(r"[A-Z]\d{3,4}", said) else None)
+                if cond:
+                    i = m.end()
+                elif not given:
+                    from hub.library import said as error
+                    raise ValueError(error("said.variant"))
+                res.append("%" + (cond or given) + "%X")
                 depth += 1
             elif ch == "⟩" and depth:
                 res.append("%Z")
@@ -289,21 +342,26 @@ def show_codes(form):
     """The form with the codes of its text again (the inverse of hide_codes)."""
     if "break" in form:
         form = {k: v for k, v in form.items() if k != "break"} | {"fields": [[n, re.sub(r"(-?)[ \t]*\r?\n[ \t]*", lambda m: "-;" if m[1] else form["break"], v.strip("\r\n")).replace(CUT, "$")] for n, v in form["fields"]]}      # (after a hyphen: no space)
-    if not any(k in form for k in ("conds", "names", "lead", "tail", "wrap", "caret")):
+    if "codes" in form:                                     # (Dragon Warrior's {hero}, {wait}...: typed in the language of the text)
+        codes = {t.lower(): c for t, c in form["codes"].items()}
+        form = {k: v for k, v in form.items() if k != "codes"} | {"text": _TOKEN.sub(lambda m: codes.get(m.group().lower(), m.group()), form["text"])}
+    extra = ("conds", "conds_en", "goes_by", "names", "names_en", "lead", "tail", "wrap", "caret")
+    if not any(k in form for k in extra):
         return form
     pieces = _pieces(form)
     texts = [t for _, t in pieces]
+    if "goes_by" in form or any("⟨" in t for t in texts):
+        texts = _show_variants(texts, form)                 # (before the names: what a variant goes by names one)
     if "names" in form:
-        texts = [_show_names(t, form["names"]) for t in texts]
-    texts = [t.replace("^", "%0") for t in texts]
-    if "conds" in form:
-        texts = _show_variants(texts, form)
+        texts = [_show_names(t, {**form.get("names_en", {}), **form["names"]}) for t in texts]
+    if "caret" in form or "goes_by" in form:
+        texts = [t.replace("^", "%0") for t in texts]
     out = _put(form, list(zip([w for w, _ in pieces], texts)))
     body = "body" if "body" in out else ("text" if "text" in out else None)
     if body and out[body].strip():
         said = re.sub(r"[ \t]*\n?㈡\n?[ \t]*", "%4\n㈡\n%3", out[body]) if form.get("wrap") else out[body]   # (a bubble typed " ㈡ " too)
         out[body] = form.get("lead", "") + said + form.get("tail", "")
-    return {k: v for k, v in out.items() if k not in ("conds", "conds_en", "names", "lead", "tail", "wrap", "caret")}
+    return {k: v for k, v in out.items() if k not in extra}
 
 
 def join_parts(parts):
@@ -384,15 +442,18 @@ _DW_PLACES = {"Tantegel Castle": "gl.map.tantegel", "Tantegel throne room": "gl.
 
 
 class Project:
+    STATES, original = TRANSLATION, False
+
     def __init__(self, game, language):
         self.game, self.language = game, language
         entry = sources.translatable()[game]
         t = entry["translation"]
         self.title, self.method = entry["title"], t["method"]
+        self.nes, self.kana = self.method == "from-scratch" and game != sources.HUB, game == "famicom/dq1"      # (ports/dw's two games; the Famicom's)
         self.file_names = t.get("files", {})
         self.path = pack_path(game, language)
         self.cache = sources.latest(("texts", game), sources.texts_stamp(game), lambda: sources.load(game))      # (one for all its languages: never changed)
-        self.source = self.cache["source"]
+        self.source = self._texts()
         self.info = self.cache.get("info", {})
         self.keys = list(self.source)                       # the game's order
         self._load_pack(t.get("official"))
@@ -402,7 +463,7 @@ class Project:
             self.n = int(game.rsplit("dq", 1)[1])
             self.P = sources.patch(self.n)
             texts = self.cache["official"]["texts"]
-            self.official_en, self.official = texts["en-us"], texts.get(language, {})
+            self.official_en, self.official = texts["en-us"], {} if self.original else texts.get(language, {})
             self.canon = dq456_canon(self.n)
             self.font = self._font()
             self.adv = self.P["make_adv"](self.font) if self.font else None
@@ -410,13 +471,23 @@ class Project:
                 self.engine = self._engine()
         self.empty = sources.empty_keys(game)               # English that says nothing: nothing to do
         self.silent = sources.silent_official(game, language)   # official texts that say nothing: no translation
-        self.english, others = dq456_english(game, self.cache) if self.method == "official-alignment" else ({}, {})
+        self.english, others, self.alike_en = self._against_ds()
+        self.removed = [k for k, how in self.english.items() if how == "removed" and k not in self.source]       # (texts of the DS the mobile no longer has: shown when asked for, nothing to translate)
+        self.source = {**self.source, **dict.fromkeys(self.removed, "")} if self.removed else self.source
         self.moved = {k: self._nearest(k, keys) for k, keys in others.items()}
         self.moved = {k: v for k, v in self.moved.items() if v}
         self._classify()
         self.contexts = sources.contexts(game)
-        self._final, self._rooms, self._fonts, self._levels, self._was = {}, {}, None, {}, None
-        self.words = dict(WORDS)                            # the words of the hub's language for the names (hide_codes)
+        self._final, self._rooms, self._fonts, self._levels, self._alike, self._was = {}, {}, None, {}, {}, None
+        self.words = sources.words(language)                # what its codes are called in the language (hide_codes)
+
+    def _texts(self):
+        """The game's texts, to translate (shared: never changed)."""
+        return self.cache["source"]
+
+    def _against_ds(self):
+        """analysis.dq456_english; nothing for a game without an official version."""
+        return dq456_english(self.game, self.cache) if self.method == "official-alignment" else ({}, {}, {})
 
     def file_label(self, f):
         """What a file of texts holds: a text of the hub (hub_words), by the first letters of its name (games/catalog.json "files", the longest)."""
@@ -429,7 +500,7 @@ class Project:
         (text_contexts.json of the port, "what: place, who at x,y; ..." | ...; the English of the dw.at.… texts): what, then one line per
         character (place · who (x, y)); else its window."""
         if self.method == "official-alignment":
-            m = re.match(r"@a([^@]*)@b(.*)", self.source[key], re.S)
+            m = re.match(r"@a([^@]*)@b(.*)", self.source[key] or self.official_en.get(key, ""), re.S)
             who = (m.group(1) or ("{@who.npc}" if m.group(2).lstrip().startswith("*:") else "{@who.narration}")) if m else ""
             rooms = self._menu_rooms() if self.adv and key.startswith("b1") else {}
             shown = dict.fromkeys(window_word(p["window"]) for p in rooms.get(key) or rooms.get(key.split("#")[0]) or ())
@@ -480,28 +551,65 @@ class Project:
                 except Exception:
                     pass
                 self._fonts["message"] = msg
-            self._fonts["menu"] = _menu_font(sources.mobile_files(self.n)["base"])
+            self._fonts["menu"] = None if self.original and self.language != "en-us" else _menu_font(sources.mobile_files(self.n)["base"])      # (the menus' fonts of the other languages: not read here)
         return self._fonts
 
     def marks(self, key):
-        """The marks the game takes in a text besides those its source holds (the editor's keyboard offers both). DQ IV-VI,
-        a message: a new bubble and a pause (not in the bar of a description), a line break where the patch keeps it
-        (wrap_like: a message of a dialog window whose English breaks its lines; elsewhere the game breaks them itself);
-        a label: a line break where the English has one; a name: where it may be cut. Dragon Warrior, a dialog: a line break, the ▼ waiting for a
-        button, the hero's name, the other blank, the indent."""
-        if self.method != "official-alignment":
-            return ["newline", "wait", "hero", "indent", "blank"] if self.info.get(key, {}).get("kind") == "dialog" else []
-        file, src = key.split("#")[0], self.source[key]
+        """The marks the game takes in a text, whatever its source has: a message of DQ IV-VI a new bubble, a pause (not in the bar of a description), a capital (^), a line break where
+        the patch keeps it (wrap_like: a message of a dialog window whose English breaks its lines; elsewhere the game breaks them itself); a label a line break where the English has
+        one; a name where it may be cut. Dragon Warrior, Dragon Quest, a dialog: a line break, the ▼ waiting for a button; the one's other blank and indent, the other's pause."""
+        src = self.source[key]
+        if self.nes:
+            dialog = self.info.get(key, {}).get("kind") == "dialog"
+            return ["newline", "wait", *(("pause",) if self.kana else ("blank", "indent"))] if dialog else [] if key.startswith(sources.PORT) or "\n" not in src else ["newline"]
+        if self.method != "official-alignment" or "#" not in key:
+            return []
+        file = key.split("#")[0]
         if not file.startswith("b0"):
             return (["newline"] if re.search(r"[\n;]", src) else []) + (["cut"] if file in self.NAMES else [])
-        if self._described(key):
-            return []
-        out = ["bubble", "pause"]
+        out = ["capital"] if self._described(key) else ["bubble", "pause", "capital"]
         m = _DIALOG.fullmatch(src)
         lines = re.split(r"\r?\n", m.group(2)) if m else []
-        if len(lines) > 1 and (not self.adv or max(self.P["text_width"](x, self.adv) for x in lines) > 215):   # (not a narrow box)
+        if len(lines) > 1 and not self._described(key) and (not self.adv or max(self.P["text_width"](x, self.adv) for x in lines) > 215):   # (not a narrow box)
             out.insert(0, "newline")
         return out
+
+    # The editor's keyboard: what each mark writes; the codes of Dragon Warrior and those of Dragon Quest; what a variant's letter is told as in the guide (the hub's texts "cond.*").
+    MARKS = {"newline": "\n", "cut": CUT, "bubble": " ㈡ ", "pause": "㈢ ", "capital": "^"}
+    NES_CODES = ("hero", "enemy", "a_enemy", "item", "a_item", "spell", "amount", "points", "amount_points", "s"), ("hero", "enemy", "item", "spell", "amount")
+    COND_TEXTS = {"=": "one", "≤": "one_none"}
+
+    def codes(self, key):
+        """The editor's keyboard for a text: [["values" or "layout", [key...]]...], each key of the game always there, at its place. A key: "put", what it writes (‸: where the cursor goes),
+        "mark", its name when that says nothing, "tip", what it does (two texts of the hub), "on", whether the game takes it in this text, "more", what else its value can be written as."""
+        marks = self.marks(key)
+        if self.nes:
+            takes = checks.filled(self.source[key], self.info.get(key, {}).get("kind"), self.kana)
+            code = lambda w: "{%s}" % self.words.get(w, w)                          # noqa: E731
+            values = [{"put": code(w), "tip": "guide.dw." + w, "on": "{%s}" % w in takes} for w in self.NES_CODES[self.kana]]
+            layout = [{"put": "\n" if w == "newline" else code(w), "mark": "chip.break" if w == "newline" else "", "tip": ("guide.fc." if self.kana and w == "newline" else "guide.dw.") + w, "on": w in marks}
+                      for w in ("newline", "wait", *(("pause",) if self.kana else ("blank", "indent")))]
+            return [["values", values], ["layout", layout]] if "." in key and not key.startswith(sources.PORT) else []
+        if self.method != "official-alignment" or "#" not in key:
+            return []
+        words, of = self.spoken(), Values(self.source[key], self.given_values(key))
+        sides, values = {}, []
+        for said, c in of.goes_by(words).items():
+            place, letter = c[1:].zfill(4), c[0]
+            party = PARTY.get((letter, place))
+            if said == c or party == "sisters" and self.n != 4:               # (no word for it; the sisters, in DQ IV alone)
+                continue
+            tip = "leads" if letter == "O" else "women" if party == "feminine" else party or CONDITIONS[letter]
+            at = "leader" if letter == "O" else "group" if party else c[1:]
+            sides.setdefault(at, []).append({"put": "⟨%s%s‸|⟩" % (said, words["colon"]), "say": said, "tip": "cond." + self.COND_TEXTS.get(tip[:1], tip)})
+        order = ("hero", "leader", "group", "name", "number")
+        spelled = self.language[:2] not in ("ja", "ko", "zh")            # (no article, no plural, no capital in the others)
+        for place, (kind, _, _) in sorted(of.at.items(), key=lambda x: order.index(x[1][0])):
+            names = [of.token(place, words, f) for f in (FORMS if spelled and kind == "name" else ("00",))]
+            forms = [{"put": x} for n in names for x in (n, capital(n))] if spelled and kind not in ("group", "number") else []
+            values.append({"put": names[0], "tip": "guide.dq456." + kind, "on": True, "more": forms + sides.pop(place, []) + sides.pop(kind, [])})
+        layout = [{"put": self.MARKS[m], "mark": "chip." + ("break" if m == "newline" else m), "tip": "guide.dq456." + m, "on": m in marks} for m in self.MARKS]
+        return ([["values", values]] if values else []) + [["layout", layout]]
 
     def place(self, key):
         """The narrowest place where the game shows this menu text (its own, or one of its list's its English fits in), or None when it is not known."""
@@ -558,7 +666,7 @@ class Project:
         if self.method != "official-alignment":
             info = self.info.get(key, {})
             if info.get("kind") == "dialog":
-                return {"kind": "dialog", "width": 22, "lines": None, "exact": True}
+                return {"kind": "dialog", "width": info["per_line"] if self.kana else 22, "lines": None, "exact": True}
             per, limit = info.get("per_line"), info.get("limit")
             return {"kind": info.get("kind") or "window", "width": per or limit, "exact": bool(per or limit),
                     "lines": (limit + per - 1) // per if per and limit else (1 if limit else None)}
@@ -591,13 +699,30 @@ class Project:
             form = split_form(text)                          # (a name's fields 0 and 8: codes, never shown)
             said = " ".join(v for n, v in form["fields"] if n in "1234567") if form["kind"] == "fields" else content(text)
             said = re.sub(r"%[A-Za-z]\d*", "", said)
-        elif self.game == "nes/dq1":
-            ok = _dw_letters()
-            said = re.sub(r"\{[^}]*\}", "", text)
+        elif self.nes:
+            said, source = re.sub(r"\{[^}]*\}", "", text), self.source[key]
+            if self.kana:
+                lost = lambda c: not self._kana_shown(c, key)                          # noqa: E731
+            elif key.startswith(("title.", "credits.")):        # (letters of their own; two alone added to the title's)
+                from ports.dw import screens
+                most = screens.added({k: text if k == key else own_text(self.pack.texts.get(k)) or "" for k in self.keys if k.startswith("title.")}, "title.")[:len(screens.TITLE_EXTRA)]
+                lost = lambda c: screens.unshown(c) or key.startswith("title.") and screens.added({key: c}, "title.")[:1] not in [[], *([x] for x in most)]
+            else:
+                ok = _dw_letters()
+                lost = lambda c: c not in ok                                          # noqa: E731
+            return sorted({c for c in said if c not in source and not c.isspace() and lost(c)})
         else:
             return []
         skip = set(self.source[key]) | set("\r\n\t㈡㈢\ufffd")
         return sorted({c for c in said if c not in ok and c not in skip})
+
+    @staticmethod
+    def _kana_shown(c, key):
+        """Whether Dragon Quest draws a letter there: one of its tiles, with its ゛ ゜ on the row above, which the top of a window leaves on the map (ド has a tile of its own)."""
+        from ports.dw import japanese as J
+        base, *marks = unicodedata.normalize("NFD", c)
+        on_top = key.endswith(".title") or key in ("window.command.01", "window.command_battle.01", "window.spell.01")
+        return c in J.TILES or base in J.TILES and not on_top and all(m in "\u3099\u309A" for m in marks)
 
     def charset(self):
         """The characters the game shows, as pictures in its fonts and windows (translation/charset.py)."""
@@ -615,7 +740,9 @@ class Project:
             menu = set(f["menu"]) if f["menu"] is not None else {c for c in msg if ord(c) <= 0xFF}   # (the menus' widths: Latin-1)
             file = key.split("#")[0]
             ok = msg if file.startswith("b0") else (msg & menu if file in self.NAMES else menu)
-        elif self.game == "nes/dq1":
+        elif self.kana:
+            return [list("ー、。「"), list("!?…*:"), []]
+        elif self.nes:
             ok = _dw_letters()
         else:
             return []
@@ -668,8 +795,8 @@ class Project:
             room = round(place["width"])
             over = "room" if w > room else "room_lines" if lines > place.get("lines", lines) else None
             return {"width": w, "max": room, "over": over, "lines": lines, "max_lines": place.get("lines"), "exact": True}
-        most = self._rooms["near"][key]
-        return {"width": w, "max": most, "over": "wider" if w > most else None, "exact": False}
+        most = self._rooms["near"].get(key)
+        return most and {"width": w, "max": most, "over": "wider" if w > most else None, "exact": False}
 
     def given(self, key, text):
         """A text as the patch gives it to the game (DQ IV-VI's messages: its own line breaks; the game then breaks what is too wide)."""
@@ -772,13 +899,39 @@ class Project:
             self._classify()
             self._final.clear()
             self._levels.clear()
+            self._alike.clear()
             self._values = None
         return self
 
-    def form(self, key, text):
-        """The form the translator fills for a text (_form), without the codes he never types (DQ IV-VI: hide_codes)."""
+    def given_values(self, key):
+        """The codes of what the game fills in a text of DQ IV-VI beside what its English says: the values of its DS versions (one the English leaves out is there all the same) and,
+        in a message, those it always knows: the hero, who leads the party, how many they are."""
+        if "#" not in key:                                      # (a port's own text: its own places)
+            return ""
+        has = {kind for kind, _, _ in Values(self.source[key]).at.values()}
+        ref, digits = self._ref(key) or key, 3 if self.n == 4 else 4
+        known = ["%a00" + p[-digits:] for p in ("0090", "0120", "0860") if KINDS[p] not in has] if key.startswith("b0") else []
+        found = [m for T in self.cache["official"]["texts"].values() for m in _ASKED.finditer(T.get(ref) or "")]
+        return "".join(known + [m[0] for m in found if (m[1] or m[3]).zfill(4) not in KINDS])
+
+    LEADERS = (2, 3, 4, 5, 6, 8, 7, 24, 18)                 # DQ IV: who can lead the party beside the hero, by the number of his name (b1001000), as its variants count them
+
+    def spoken(self, english=False):
+        """What the codes are called in the text's language, or in English (sources.words); DQ IV: who can lead its party too ("O1" to "O9": ⟨{leader} Ragnar: …⟩)."""
+        words = sources.words("en-us") if english else self.words
+        if self.game != "mobile/dq4":
+            return words
+        names = [split_form(self.cache["source"].get(k, "") if english else self.result(k)[1]).get("fields", []) for k in ("b1001000#%d" % n for n in self.LEADERS) if k in self.source]
+        return {**words, **{"O%d" % i: dict(f).get("1", "") for i, f in enumerate(names, 1)}}
+
+    def form(self, key, text, english=False):
+        """The form the translator fills for a text (_form), without the codes he never types (DQ IV-VI: hide_codes), those he does in the words of its language (or in English)."""
         f = self._form(key, text)
-        return hide_codes(f, self.source[key], self.words) if self.method == "official-alignment" else f
+        if self.method == "official-alignment":
+            return hide_codes(f, self.source[key], self.spoken(english), self.given_values(key))
+        codes = {"{%s}" % self.words[c]: "{%s}" % c for c in sources.CODES_DW if self.words[c] != c} if self.nes else {}
+        back = {c: t for t, c in codes.items()}
+        return {**f, "text": _TOKEN.sub(lambda m: back.get(m.group(), m.group()), f["text"]), "codes": codes} if codes else f
 
     def _form(self, key, text):
         """The form the translator fills for a text: its own codes when it says something in the shape of the English
@@ -828,6 +981,24 @@ class Project:
         self._final[key] = out
         return out
 
+    def alike(self, key, text=None):
+        """How much alike the translation (or `text`, as it is typed) and the official text (the DS's) are, in percent (pack.percent); None without one of them."""
+        if text is None and key in self._alike:
+            return self._alike[key]
+        entry = self.pack.texts.get(key)
+        e, ref = fields(entry), self._ref(key)
+        was = self._checked().get(key) if text is None else None
+        if was and was[0] == json.dumps(entry):
+            out = was[2]
+        elif text is None and "official" in e and not e.get("edits"):
+            out = 100 if ref not in self.silent else None
+        else:
+            base, said = self.official_text(ref, key) if ref else "", self.editable(key) if text is None else text
+            out = percent(base, said) if content(base) and content(said) else None
+        if text is None:
+            self._alike[key] = out
+        return out
+
     def _ref(self, key):
         """The official key the text takes or would take: the pack's; else, its English moved, the key of the official
         version with the same English; else the same key."""
@@ -843,7 +1014,8 @@ class Project:
     def found(self, key, text, origin="own", measure=None):
         """The checks of a text at its place, saved or being typed: [(level, code, values)]."""
         mine = text if origin == "own" else None
-        found = checks.check("port" if key.startswith(sources.PORT) else self.method, self.source[key], mine, self.info.get(key), measure if mine else None)
+        method = "port" if key.startswith(sources.PORT) else "famicom" if self.kana else self.method
+        found = checks.check(method, self.source[key], mine, self.info.get(key), measure if mine else None)
         if key not in self.empty and origin == "official" and not content(text):   # the official says nothing, the English does
             found.append(("potential", "official_empty", {}))
         bad = self.unshown(key, text) if origin != "source" else []
@@ -860,7 +1032,7 @@ class Project:
         who = re.match(r"@a([^@]*)@b", text) or re.match(r"@a([^@]*)@b", self.source[key])
         self._levels[key] = {lv for lv, _, _ in found} | ({"note"} if e.get("note") else set())     # (the checks filter)
         return {"key": key, "file": key.split("#")[0] if "#" in key else key.split(".")[0],
-                "english": self.english.get(key, ""), "translation": self.state[key], "source": self.source[key], "origin": origin, "text": text, "given": self.given(key, text),
+                "english": self.english.get(key, ""), "translation": self.state.get(key, ""), "alike_en": self.alike_en.get(key), "alike": self.alike(key), "source": self.source[key], "origin": origin, "text": text, "given": self.given(key, text),
                 "official_key": ref, "official_en": ds_shown(self.official_en.get(ref, "")) if ref else "",
                 "official": ds_shown(self.official_text(ref, key)) if ref else "", "who": who.group(1) if who else "",
                 "plain_en": _plain(self.canon(self.official_en.get(ref, ""))) if ref else "", "plain_source": _plain(self.canon(self.source[key])),
@@ -868,12 +1040,16 @@ class Project:
                 "checks": found_json(found),
                 "measure": measure, "zone": self.zone(key), "length": len(text) if self.method == "from-scratch" else None, "info": self.info.get(key, {}),
                 "context": self.context(key), "where": self.where(key),
-                "names": {c: t for t, c in name_tokens([self.source[key], text, self.official_text(ref, key) if ref else ""], self.words).items()}
+                "names": {c: t for t, c in Values(self.source[key], self.given_values(key), text, self.official_text(ref, key) if ref else "", *([] if key in self.state else [self.official_en[key]])).tokens().items()}      # (in English: the page says each in the language of its text)
                 if self.method == "official-alignment" else {}}
 
     # --- the screen's questions ---
     def files(self):
+        """The files of texts, how many each holds (none: one the DS alone has, its texts removed)."""
         count = Counter(self._file(k) for k in self.keys)
+        if self.removed:
+            count.update(dict.fromkeys(map(self._file, self.removed), 0))
+            count = dict(sorted(count.items(), key=lambda f: (f[0] == "port", f[0])))
         return [{"id": f, "label": self.file_label(f), "count": n} for f, n in count.items()]
 
     # the name files a key of a text can draw from, by kind (the previews show a name the translator picks)
@@ -888,7 +1064,7 @@ class Project:
         Dragon Warrior: the texts of its item, enemy and spell windows (a name's parts joined as in dialogs: join_parts),
         an enemy with its article ("art": [English, this language], {a_enemy})."""
         files = self.VALUE_FILES.get(self.method, {})
-        if self.method == "from-scratch" and self.game != "nes/dq1":
+        if self.method == "from-scratch" and not self.nes:
             return {}
         if getattr(self, "_values", None) is not None:
             return self._values
@@ -898,14 +1074,14 @@ class Project:
             if f["kind"] != "fields":
                 return {"4": content(text or "")}
             return {n: re.sub(r"\s+", " ", re.sub(r" ?;", " ", v.replace("$", ""))).strip() if n in "1467" else v for n, v in f["fields"]}
-        out = {}
+        out, source = {}, self.cache["source"]               # (the English, whatever the language read here)
         for kind, file in files.items():
             seen, names = set(), []
             if self.method == "official-alignment":
                 for k in self.keys:
                     if prefix(k) != file:
                         continue
-                    en = name_fields(self.source[k])
+                    en = name_fields(source.get(k))
                     if not (en.get("4") or en.get("1")):
                         continue
                     fr = name_fields(self.result(k)[1])
@@ -922,10 +1098,10 @@ class Project:
                         continue
                     one = whole.setdefault(k.rsplit(".", 1)[0] if k.count(".") == 2 else k, {"en": [], "fr": [], "art": ["", ""]})
                     if k.endswith(".article"):
-                        one["art"] = [self.source[k], self.result(k)[1] or self.source[k]]
+                        one["art"] = [source[k], self.result(k)[1] or source[k]]
                     else:
                         bare = lambda t: re.sub(r"\s+", " ", re.sub(r"\{[^}]*\}", " ", content(t or ""))).strip()     # (its codes: {empty}...)
-                        one["en"].append(bare(self.source[k])); one["fr"].append(bare(self.result(k)[1]))
+                        one["en"].append(bare(source[k])); one["fr"].append(bare(self.result(k)[1]))
                 for one in whole.values():
                     en, fr = join_parts(one["en"]), join_parts(one["fr"]) or join_parts(one["en"])
                     if en and (en, fr) not in seen:
@@ -946,7 +1122,7 @@ class Project:
         return self._levels[key]
 
     def _checked(self):
-        """{key: (its entry in the pack, its levels)} as last checked (seconds for a whole game: kept on the disk, a text checked again only once it, or what the checks go by, changed)."""
+        """{key: (its entry in the pack, its levels, alike())} as last checked (seconds for a whole game: kept on the disk, a text checked again only once it, or what the checks go by, changed)."""
         if self._was is None:
             self._was = sources.unpickled(_checks_file(self.game, self.language), _checks_by(self.game)) or {}
         return self._was
@@ -958,7 +1134,7 @@ class Project:
         if not complete and not was and sum(1 for k in self.keys if k not in self._levels) > 200:
             return None
         c = Counter(lv for k in self.keys for lv in self.levels(k))
-        now = {k: (json.dumps(self.pack.texts.get(k)), self._levels[k]) for k in self.keys}
+        now = {k: (json.dumps(self.pack.texts.get(k)), self._levels[k], self.alike(k)) for k in self.keys}
         if now != was:
             self._was = now
             sources.pickled(_checks_file(self.game, self.language), _checks_by(self.game), now)
@@ -968,8 +1144,8 @@ class Project:
         table = Counter((self.english.get(k, ""), s) for k, s in self.state.items())
         return {"game": self.game, "language": self.language, "title": self.title, "method": self.method,
                 "language_name": language_name(self.language), "total": len(self.keys), "measured": bool(self.adv),
-                "english": list(ENGLISH) if self.english else [], "translation": list(TRANSLATION), "files": self.files(),
-                "percent": self.percent(), "engine": bool(self.engine), "checks": self.check_counts(complete=False),
+                "english": list(ENGLISH) if self.english else [], "translation": list(self.STATES), "original": self.original, "official": bool(self.official), "files": self.files(),
+                "percent": self.percent(), "engine": bool(self.engine), "checks": self.check_counts(complete=False), "words": {"en": sources.words("en-us"), "own": self.words},
                 "table": [{"english": e, "translation": t, "count": n} for (e, t), n in sorted(table.items())]}
 
     def _file(self, key):
@@ -986,49 +1162,60 @@ class Project:
                  self.official.get(ref, "") if ref else "", self.result(key)[1], e.get("note", "")]
         return " ".join(parts).replace("\u00a0", " ").lower()
 
-    def _view(self, file="", all_files=False, search="", english=(), translation=(), checks=(), problems=""):
+    def _values_of(self, key):
+        """What each filter knows of a text, {filter: its values} (its checks: levels). A text the DS alone has: only what its English is."""
+        band = lambda p: {str(next(b for b in BANDS if p >= b))} if p is not None else set()
+        if key not in self.state:
+            return {"english": {"removed"}, "alike_en": set(), "alike": set(), "translation": set()}
+        return {"english": {self.english.get(key, "")}, "alike_en": band(self.alike_en.get(key)), "alike": band(self.alike(key)) if self.official else set(), "translation": {self.state[key]}}
+
+    def _chosen(self, checks=(), problems="", **filters):
+        """{filter: the values chosen}, each given as a list or as one value."""
+        many = lambda v: ({v} if v else set()) if isinstance(v, str) else set(map(str, v or ()))
+        return {**{kind: many(filters.get(kind)) for kind in ("english", "alike_en", "alike", "translation")}, "checks": many(checks) | many(problems)}
+
+    def _view(self, file="", all_files=False, search="", **filters):
         """The keys the filters keep, in the game's order: each filter a list of values (or one), any of them kept; the
-        filters together. english (DQ IV-VI), translation: those of the summary; checks: "problem" (the game shows it
-        wrong), "potential" (worth a look), "note" (a note of the translator). With all_files, a search covers every
-        file."""
-        many = lambda v: ({v} if v else set()) if isinstance(v, str) else set(v or ())
-        english, translation, checks = many(english), many(translation), many(checks) | many(problems)
+        filters together. english, alike_en, alike (DQ IV-VI: how its English stands against the DS's, how much alike they are, and the two texts of the language: BANDS), translation: those of the
+        summary; checks: "problem" (the game shows it wrong), "potential" (worth a look), "note" (a note of the translator). With all_files, a search covers every
+        file. The texts the DS alone has: only when they are asked for ("removed")."""
+        chosen = self._chosen(**filters)
         search = search.replace("\u00a0", " ").lower()
         keys = []
-        for k in self.keys:
-            if english and self.english.get(k) not in english or translation and self.state[k] not in translation:
-                continue
+        for k in self.keys + (self.removed if "removed" in chosen["english"] else []):
             if file and not (all_files and search) and self._file(k) != file:
+                continue
+            values = self._values_of(k) if any(v for kind, v in chosen.items() if kind != "checks") else {}
+            if any(chosen[kind] and not chosen[kind] & v for kind, v in values.items()):
                 continue
             if search and search not in self._hay(k):
                 continue
             keys.append(k)
-        if checks:
-            keys = [k for k in keys if self.levels(k) & checks]
+        if chosen["checks"]:
+            keys = [k for k in keys if k in self.state and self.levels(k) & chosen["checks"]]
         return keys
 
-    def facets(self, english=(), translation=(), checks=(), problems="", **_):
+    def facets(self, **filters):
         """What the filters keep, every file together: {files: [{id, label, count}] the files holding
-        texts they keep (every file when none is chosen), with how many; english, translation, checks: {value: the texts
+        texts they keep (every file when none is chosen), with how many; each filter: {value: the texts
         that value would keep with the other filters as they are}; checks: None while the checks of every text are not
         known (the first time: counted aside)."""
-        many = lambda v: ({v} if v else set()) if isinstance(v, str) else set(v or ())
-        chosen = {"english": many(english), "translation": many(translation), "checks": many(checks) | many(problems)}
+        chosen = self._chosen(**{k: v for k, v in filters.items() if k not in ("file", "all_files", "search")})
         known = bool(chosen["checks"]) or not any(k not in self._levels for k in self.keys)
         counts = {kind: Counter() for kind in chosen}
         files = Counter()
-        for k in self.keys:
-            values = {"english": {self.english.get(k, "")}, "translation": {self.state[k]},
-                      "checks": self.levels(k) if known else set()}
+        for k in self.keys + self.removed:
+            values = {**self._values_of(k), "checks": self.levels(k) if known and k in self.state else set()}
             ok = {kind: not chosen[kind] or bool(values[kind] & chosen[kind]) for kind in chosen}
+            ok["english"] = ok["english"] and (k in self.state or "removed" in chosen["english"])
             if all(ok.values()):
                 files[self._file(k)] += 1
             for kind in chosen:
                 if all(v for other, v in ok.items() if other != kind):
                     counts[kind].update(values[kind])
         any_chosen = any(chosen.values())
-        return {"files": [dict(f, count=files[f["id"]]) for f in self.files() if files[f["id"]] or not any_chosen],
-                "english": dict(counts["english"]) if self.english else {}, "translation": dict(counts["translation"]),
+        return {"files": [dict(f, count=files[f["id"]]) for f in self.files() if files[f["id"]] or f["count"] and not any_chosen],
+                **{kind: dict(counts[kind]) if self.english or kind == "translation" else {} for kind in ("english", "alike_en", "alike", "translation")},
                 "checks": {c: counts["checks"][c] for c in ("problem", "potential", "note")} if known else None}
 
     def rows(self, offset=0, limit=3000, **filters):
@@ -1057,8 +1244,8 @@ class Project:
         d["official_mobile"] = self.official_mobile(d["official_key"], key) if d["official"] else ""
         d["form"] = self.form(key, d["editable"])
         d["specials"] = self.specials(key)
-        d["source_view"] = self.form(key, self.source[key]) if self.method == "official-alignment" else {"kind": "raw", "text": self.source[key]}
-        d["marks"] = self.marks(key)
+        d["source_view"] = self.form(key, self.source[key], english=not self.original) if self.method == "official-alignment" or self.original else {"kind": "raw", "text": self.source[key]}
+        d["codes"], d["lines"] = self.codes(key), "newline" in self.marks(key)
         d["source_form"] = split_form(self.source[key]) if self.method == "official-alignment" else {"kind": "raw", "text": self.source[key]}
         return d
 
@@ -1080,7 +1267,7 @@ class Project:
         text can come as {"form": {...}} (split_form), put back together here. restore: the entry as it was (the hub's
         undo and redo). The row of the text, with its entry before and after ("before", "entry")."""
         self._values = None                                 # (a name may change: the previews' names read again)
-        if key not in self.source:
+        if key not in self.state:
             raise KeyError(key)
         if isinstance(change.get("text"), dict):
             change = {**change, "text": join_form(change["text"])}
@@ -1099,8 +1286,10 @@ class Project:
             e = {**keep, "official": True if change["official"] in (True, key) else change["official"]}
         if "text" in change:                                # (saved empty: left empty on purpose, done)
             text = change["text"] or ""
-            if not content(text):
-                e = {**keep, "text": "{empty}" if self.game.startswith("nes/") else text}      # (Dragon Warrior's port: its mark)
+            if self.original and text == self.source[key]:          # (as it was published: no correction)
+                e = dict(keep)
+            elif not content(text):
+                e = {**keep, "text": "{empty}" if self.nes else text}      # (ports/dw: its mark)
             else:
                 e = {**keep, **self._from_text(key, text)}
         if "note" in change:
@@ -1113,11 +1302,15 @@ class Project:
         if problems:
             raise ValueError("; ".join(problems[:3]))
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.pack.save(self.path)
+        if self.original and not any(self.pack.texts.values()):      # (its last correction taken back)
+            self.path.unlink(missing_ok=True)
+        else:
+            self.pack.save(self.path)
         self._stamp = self._mtime()
-        if self.game in _LEGACY and (self.game == "nes/dq1" or key.startswith(sources.PORT)):   # (DQ IV-VI: the port's texts alone)
+        if self.game in _LEGACY and (self.nes or key.startswith(sources.PORT)):   # (DQ IV-VI: the port's texts alone)
             legacy.export(self.game, self.language)
         self._final.pop(key, None)
+        self._alike.pop(key, None)
         self.state[key] = self._state(key)
         for f in ON_CHANGE:
             f(self.game, self.language, key, before, fields(self.pack.texts.get(key)))
@@ -1126,6 +1319,73 @@ class Project:
     def percent(self):
         """How far the translation is: the texts done, or with nothing to do."""
         return int(100 * sum(1 for s in self.state.values() if s != "to do") / max(1, len(self.keys)))
+
+
+class Original(Project):
+    """A game's own texts in one of the languages it was published in, to correct: the pack of that language ("original") holds the texts corrected alone, the game keeps the others. Beside them, for
+    DQ IV-VI: the DS's English for the mobile's, the mobile's English for the other languages; for Dragon Quest: Dragon Warrior's."""
+    STATES, original = ("corrected", "as published"), True
+
+    def __init__(self, game, language):
+        super().__init__(game, language)
+        if language != "en-us":
+            self.adv, self.official_en = None, {}            # (the widths, the places: known for the English alone)
+
+    def _texts(self):
+        return sources.original_texts(self.game, self.language)
+
+    def _against_ds(self):
+        self.empty, self.silent = {k for k, t in self.source.items() if not content(t)}, set()
+        return super()._against_ds() if self.language == "en-us" else ({}, {}, {})
+
+    def _load_pack(self, official=None):
+        super()._load_pack()
+        self.pack.original = True
+
+    def _font(self):
+        """The message font of the language (the engine's: English.font, Large.font the Japanese one...)."""
+        apk, name = sources.mobile_files(self.n)["apk"], FONTS[self.language]
+        with zipfile.ZipFile(apk) as z:
+            return z.read(self.P["FONT_PATH"].replace("English.font", name)) if apk else None
+
+    def _state(self, key):
+        return self.STATES[own_text(self.pack.texts.get(key)) is None]
+
+    def given(self, key, text):
+        return text
+
+    def where(self, key):
+        """(In the languages that do not show who speaks, the makers' note of it: "0160 name", without its number.)"""
+        return [{**g, "lines": [re.sub(r"^\d{4}\s*", "", x) for x in g["lines"]]} for g in super().where(key)]
+
+    def editable(self, key, prefill=False):
+        own = own_text(self.pack.texts.get(key))
+        return own if own is not None else self.source[key] if prefill else ""
+
+    def found(self, key, text, origin="own", measure=None):
+        """Its checks: none about what the published text has too, nor about a typography that is a translation's."""
+        was = {c for _, c, _ in super().found(key, self.source[key], "own", self.measure(key, self.source[key]))} if text != self.source[key] else set()
+        return [x for x in super().found(key, text, origin, measure) if x[1] not in was | {"typography", "same_as_source"}]
+
+    def row(self, key):
+        r = super().row(key)
+        if self.method == "official-alignment" and self.language != "en-us":
+            r["reference"] = self.cache["source"].get(key, "")
+        elif self.kana:
+            r["reference"] = self.cache["reference"].get(key, "")
+        return r
+
+    def _ref(self, key):
+        return self.moved.get(key) or (key if key in self.official_en else None)
+
+    def _from_text(self, key, text):
+        return {"text": text}
+
+    def levels(self, key):
+        return super().levels(key) if self.pack.texts.get(key) else self._levels.setdefault(key, set())      # (only what was corrected is checked)
+
+    def percent(self):
+        return None
 
 
 def found_json(found):
@@ -1146,14 +1406,6 @@ class Workshop:
     """What the screen calls: projects(), then one project at a time."""
     def __init__(self):
         self._open = {}
-        self.words = dict(WORDS)
-
-    def set_words(self, words):
-        """What the names are called in the hub's language ({hero}, {name}, {number}: hide_codes)."""
-        self.words = {**WORDS, **(words or {})}
-        for p in self._open.values():
-            p.words = self.words
-        return self.words
 
     def projects(self):
         """The games that can be translated, by platform (the catalogue's order, the hub last) then by release."""
@@ -1161,19 +1413,23 @@ class Workshop:
         names = {p["id"]: p["name"] for p in sources.catalog()["platforms"]}
         out = []
         for game, entry in sources.translatable().items():
-            folder = pack_path(game, "x").parent
-            codes = sorted(p.stem for p in folder.glob("*.json")) if folder.exists() else []
+            folder, own = pack_path(game, "x").parent, sources.original_languages(game)
+            codes = sorted(p.stem for p in folder.glob("*.json") if p.stem not in own) if folder.exists() else []
+            fixes = {c: pack_stats(pack_path(game, c))["count"]["own"] if pack_path(game, c).is_file() else 0 for c in own}
             platform = game.split("/")[0]
             out.append({"game": game, "title": entry["title"], "platform": platform, "platform_name": names.get(platform, "DQ HUB"),
                         "released": entry.get("released", ""), "method": entry["translation"]["method"],
                         "scripts": entry["translation"].get("scripts", ["Latn"]),
-                        "languages": [{"code": c, "name": language_name(c), "percent": pack_stats(pack_path(game, c))["percent"]} for c in codes if not (game == sources.HUB and c == "en-us")],
+                        "languages": [{"code": c, "name": language_name(c), "percent": pack_stats(pack_path(game, c))["percent"]} for c in codes if not (game == sources.HUB and c == "en-us")]
+                        + [{"code": c, "name": language_name(c), "original": True, "corrections": n} for c, n in fixes.items()],      # (the game's own languages: to correct)
                         "ready": sources.ready(game)})
         out.sort(key=lambda x: (order.index(x["platform"]), x["released"]))
         return out
 
     def add_language(self, game, code):
         """A new language pack for the game: every key, nothing translated yet."""
+        if code in sources.original_languages(game):
+            raise FileExistsError(f"{game} was published in {code}")
         if code not in {x["code"] for x in sources.languages()}:
             raise ValueError(f"{code}: not in translation/languages.json")
         path = pack_path(game, code)
@@ -1188,8 +1444,7 @@ class Workshop:
         return {"game": game, "code": code}
 
     def project(self, game, language):
-        p = self._open.pop((game, language), None) or Project(game, language)
-        p.words = self.words
+        p = self._open.pop((game, language), None) or (Original if language in sources.original_languages(game) else Project)(game, language)
         self._open[(game, language)] = p                        # (the last ones alone kept: a hundred megabytes each)
         for k in list(self._open)[:-3]:
             del self._open[k]
@@ -1223,6 +1478,8 @@ class Workshop:
         if (game, kind) in (("nes/dq1", "nes"), ("famicom/dq1", "famicom")):     # (made from the ROM alone: no project to read,
             from types import SimpleNamespace                                     # the hub's start not slowed)
             return gamefont.font_file(SimpleNamespace(game=game), kind)
+        if kind in gamefont.OWN:
+            return gamefont.font_file(self.project(game, kind), kind)
         entry = next((x for x in self.projects() if x["game"] == game), None)
         if not entry or not entry["languages"] or game == sources.HUB:
             return None
@@ -1276,7 +1533,7 @@ class Workshop:
         except ValueError:                                                # (variants not closed yet)
             return {"text": None}
         m = p.measure(key, text)
-        return {**(m or {}), "text": text, "given": p.given(key, text), "checks": found_json(p.found(key, text, measure=m))}            # (the text as the game takes it: the viewer's window shows it as typed)
+        return {**(m or {}), "text": text, "given": p.given(key, text), "alike": p.alike(key, text), "checks": found_json(p.found(key, text, measure=m))}            # (the text as the game takes it: the viewer's window shows it as typed)
 
     def excel_export(self, game, language, path, labels, progress=None):
         from . import excel

@@ -144,8 +144,8 @@ function glOverall(counts, have) {
   const all = have.filter((k) => counts[k] && counts[k][1]).map((k) => counts[k][0] / counts[k][1]);
   return all.length ? Math.floor(100 * all.reduce((a, b) => a + b, 0) / all.length + 1e-9) : null;
 }
-// the game's musics and sounds, once read; one of them heard in the game, or open in the jukebox
-const glTracks = () => (JB.key === GL.key && JB.tracks.length ? JB.tracks : GL.tracks && GL.tracks.key === GL.key ? GL.tracks.list : []);
+// the game's musics and sounds, once read, but those it never plays; one of them heard in the game, or open in the jukebox
+const glTracks = () => (JB.key === GL.key && JB.tracks.length ? JB.tracks : GL.tracks && GL.tracks.key === GL.key ? GL.tracks.list : []).filter((x) => !x.unused || glPlayed(x));
 const glPlayed = (x) => !!GL.seen && (x.id.startsWith("BGM") ? GL.seen.musics.includes(x.n) : GL.seen.sounds.includes(x.n + seenSoundBase(GL.seen)));
 const glHeard = (x) => !GL.seen || glPlayed(x) || glOwned(jbBonus(x));
 function glTabs() {

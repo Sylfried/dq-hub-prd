@@ -25,10 +25,12 @@ function ftView(n, to) {
 }
 // what the game's window says meanwhile (a view's `said`: [[a frame, ...]], [a frame] alone: it closes): its texts, in the language the game shows, read once a game, again for a view recorded since; the
 // party's first who has what is shown is who does it, the party's by their names in the adventure followed as it is said (ftSay; FT_HERO, their number after it; "$": where a name may be cut: hub/gallery4.py NOBODY)
+// (the monster the party's are tried on is a dummy: the game's own words, as it names it)
+const ftDummy = (text) => text && text.replace(new RegExp(GL.data.dummy_as.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*")).join("|"), "gi"), (x) => (x[0] === x[0].toUpperCase() ? t("gl.sk.dummy") : t("gl.sk.dummy").toLowerCase()));
 const FT_HERO = /\u00a4(\d*)/g, ftTexts = (again) => { const k = GL.key + LANG; if (again || FT.said !== k) { FT.said = k; FT.texts = fetch(`/gallery/${GL.key}/said.${LANG}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})); } return FT.texts; };
 async function ftWords(view) {
   if (!(view.acts || []).some((a) => (a.said || []).length)) return;
-  const all = (await ftTexts())[view.name] || (await ftTexts(true))[view.name] || [];
+  const told = (await ftTexts())[view.name] || (await ftTexts(true))[view.name] || [], all = /^[swcu]/.test(view.name) ? told.map((a) => a.map(ftDummy)) : told;
   view.acts.forEach((a, i) => { let n = 0; a.words = (a.said || []).map(([at, ...what]) => { if (!what.length) return [at, null]; const [m, ...ends] = ((a.numbers || [])[n] || [])[0] || []; return [at, ((all[i] || [])[n++] || "").replaceAll("$", ""), ends.length ? [what[1][m][3], ...ends] : null]; }); });
 }
 // what is said this time: a number drawn among those the game may say there (the one recorded, the least, the most: a view's `numbers`)
@@ -41,7 +43,7 @@ function ftHeld({ frames: F, sounds, words, ...run }, one = null) {
   F.forEach((f, j) => f[0].forEach((p) => { if (p[0] < 0) last.set(p[0], j); }));
   const all = (j, have, blinks) => [...[...at_rest].filter(([m]) => !have.some((p) => p[0] === m) && (m === one || (!blinks && last.get(m) >= j))).map(([, p]) => p), ...have];      // (blinks: one that is hit does; have none: all of them at rest)
   const bare = (j, blinks) => [all(j, F[j][0].filter((p) => p[0] < 0).map((p) => (F[j][1] && at_rest.has(p[0]) ? [...at_rest.get(p[0]).slice(0, 4), p[4]] : p)), blinks), null, null];      // (without the effect: seen from where the camera rests)
-  const alone = (j) => { const have = F[j][0].map((p) => (p[0] < 0 && at_rest.has(p[0]) ? [...p.slice(0, 4), at_rest.get(p[0])[4]] : p)), more = all(j, have); return [more, F[j][1], F[j][2], ...(F[j][3] ? [F[j][3], F[j][4] + more.length - have.length] : [])]; };
+  const alone = (j, end) => { const have = F[j][0].map((p) => (p[0] < 0 && at_rest.has(p[0]) ? [...p.slice(0, 4), at_rest.get(p[0])[4]] : p)), more = all(end, have); return [more, F[j][1], F[j][2], ...(F[j][3] ? [F[j][3], F[j][4] + more.length - have.length] : [])]; };
   let open = false;
   for (const [n, text] of words) { if (open) ends.push(n); open = !!text; }
   const told = ([n, what]) => (what >= 400 && what < 407) || (ends.includes(n) && !sounds.some(([k, x]) => x === what && k < n));      // (the sound of a blow, or what is heard as it is said)
@@ -59,9 +61,9 @@ function ftHeld({ frames: F, sounds, words, ...run }, one = null) {
     if (end > cut && busy(F[end - 1])) {
       for (let j = end; j < F.length && busy(F[j]); j++) {
         for (const s of sounds) if (s[0] === j && !told(s)) out.sounds.push([out.frames.length, s[1]]);
-        out.frames.push(alone(j)); cut = j + 1;
+        out.frames.push(alone(j, end)); cut = j + 1;
       }
-      out.frames.push([all(Math.max(cut, end) - 1, []), null, null]);
+      out.frames.push([all(end, []), null, null]);      // (one that goes away as it is said is still there: it goes after the click)
     }
   }
   go(Infinity);

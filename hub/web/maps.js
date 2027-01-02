@@ -280,7 +280,7 @@ document.addEventListener("pointerover", (ev) => {
 });
 // a map's things revealed: the button on, a click on a chest shows what is in it, on a character what it offers (a shop, an inn...); off, nothing told
 const GL_EYE_ICON = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z";
-const GL_RV = { taken: glIcon("M5 12.5l4.5 4.5L19 7.5", 10), unknown: "?", left: "" };      // (a container's mark in a journal)
+const GL_RV = { taken: glIcon("M5 12.5l4.5 4.5L19 7.5", 10), left: "?" };      // (a container's mark in a journal: always there, Reveal or not; 2027-01-02, his request)
 const glRevealOn = () => store("hub.gallery.reveal") === "1";
 // The magnifier: on, a round glass over the pointer shows a journal's lands not explored yet, their places as the game draws them (no
 // frame, no name: those already discovered alone); move(x, y): where it is in the box's pixels, or null (gone: the pointer out, the glass off)
@@ -367,16 +367,6 @@ async function glSound(id, heard) {
   src.buffer = buf; src.connect(JB.master);
   if (heard) heard.add(src);
   await new Promise((ok) => { src.onended = ok; src.start(); });
-}
-// someone's words: their sound (id()) again and again while he is held down, as the letters come in a window of words
-const GL_TALK = 80;
-function glTalks(el, id) {
-  el.onpointerdown = (ev) => {
-    if (ev.button) return;
-    glSound(id);
-    const beep = setInterval(() => (el.isConnected ? glSound(id) : clearInterval(beep)), GL_TALK);
-    for (const k of ["pointerup", "pointercancel", "blur"]) addEventListener(k, () => clearInterval(beep), { once: true });
-  };
 }
 // a jingle of the game: the map's music paused meanwhile, then on again (as the game does); done once it has ended
 async function glJingle(id) {
@@ -694,12 +684,11 @@ function glMaps(fresh, at, from) {
   const tell = (o, html) => { if (glRevealOn()) show_(html, o); };
   npcs.forEach((n) => {
     if (!n.service) {                                         // (the others: the beep of their message; a journal: nothing)
-      if (file) n.el.classList.add("inert"); else { glTalks(n.el, M.talk); n.el.onclick = (ev) => { close(); if (!ev.detail) glSound(M.talk); }; }
+      if (file) n.el.classList.add("inert"); else n.el.onclick = () => { close(); glSound(M.talk); };
       return;
     }
-    glTalks(n.el, M.talk);                                    // (what it offers: revealed, else its beep only)
-    n.el.onclick = (ev) => {
-      if (!ev.detail) glSound(M.talk);                        // (by the keyboard)
+    n.el.onclick = () => {                                    // (what it offers: revealed, else its beep only)
+      glSound(M.talk);
       if (open && open.npc === n) return close();
       close();
       if (!glRevealOn()) return;
@@ -715,14 +704,14 @@ function glMaps(fresh, at, from) {
     else if (c.sound) { glSound(c.sound); open_(c); }
     tell({ chest: c, at: () => [c.x * 16 + 8, c.y * 16] }, `<p>${esc(glChestText(c, M.gold))}</p>`);
   }));
-  // on each chest of a journal, whether the game opened it; with Reveal, those that would tell: "?"; without it, nothing in a journal answers but what changes the map
+  // on each chest of a journal, whether the game opened it; without Reveal, nothing in a journal answers but what changes the map
   const marks = () => {
     const on = glRevealOn();
     box.classList.toggle("gljournal", !!file); box.classList.toggle("glrevealing", on);
     chestEls.forEach((el) => el.classList.toggle("inert", !!file && !on));
     npcs.forEach((n) => n.service && n.el.classList.toggle("inert", !!file && !on));
     chestEls.forEach((el, i) => {
-      const st = taken(chests[i]) ? "taken" : on ? "unknown" : "left";
+      const st = taken(chests[i]) ? "taken" : "left";
       el.title = file ? t("gl.rv." + st) : "";
       if (el.dataset.rv === st) return;
       el.dataset.rv = st;

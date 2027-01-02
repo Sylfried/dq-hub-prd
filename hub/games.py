@@ -18,7 +18,7 @@ import hashlib, importlib.util, json, os, re, runpy, shutil, subprocess, sys, ti
 from pathlib import Path
 
 from translation import sources
-from translation.pack import Pack, own_text, pack_path
+from translation.pack import Pack, corrected, own_text, pack_path
 from . import install
 from .library import said
 
@@ -125,7 +125,8 @@ def _stamp(game, code):
         st = (sources.mobile_dir(n) / f).stat()
         h.update(f"{f}:{st.st_size}:{st.st_mtime_ns}".encode())
     rom = sources.ds_rom(n)
-    h.update(f"{rom.name}:{rom.stat().st_size}:{rom.stat().st_mtime_ns}".encode())
+    if rom:
+        h.update(f"{rom.name}:{rom.stat().st_size}:{rom.stat().st_mtime_ns}".encode())
     return h.hexdigest()
 
 
@@ -135,27 +136,50 @@ def patched_dir(game, code):
 
 
 def official_languages(game):
-    """The languages of the published game (the catalogue's versions): played from the original files as they are."""
-    platform, name = game.split("/")
-    return [c for v in sources.versions(platform, name) for c in v["languages"]]
+    """The languages of the published game: played from the original files as they are."""
+    return sources.original_languages(game)
 
 
-def build(game, code, out, log=None, title=None, count=None):
-    """The patched APK files of game in language code, in the folder out (made again only when needed). title: the title screen of a phone's files (hub/titles.py
-    shown), put in them; the port draws it itself, so its files go without. count(done, of): how many of their files are made, as it goes. -> out"""
-    log = log or (lambda *a: None)
-    st = status(game)
-    if code not in st["patch_languages"]:
-        raise ValueError(f"{game}: no patch in {code} (" + ("files missing: " + ", ".join(st["missing"]) if st["missing"]
-                                                          else "no DS ROM" if not st["rom"] else "not this language yet") + ")")
-    out = Path(out)
-    stamp_file = out / "made_from.json"
-    stamp = _stamp(game, code) + (hashlib.sha256(repr(title).encode()).hexdigest() if title else "")
-    if stamp_file.is_file() and json.loads(stamp_file.read_text("utf-8")).get("stamp") == stamp and all((out / f).is_file() for f in APK_FILES):
-        return out
+def corrected_files(game, code):
+    """{a member of a mobile game's data pack: its bytes} of one of its own languages, with what the player corrected (translation/pack.py corrected) in place of its texts; {} without any."""
+    n, files = _n(game), {}
+    for key, text in corrected(game, code).items():
+        file, i = key.split("#")
+        files.setdefault(f"assets/msg/{sources.MSG_FOLDERS[code]}/{file}.mpt", {})[int(i)] = text.replace("\ufffd", "").encode("utf-8")
+    if not files:
+        return {}
+    P, out = sources.patch(n), {}
+    with sources.Zip(sources.mobile_files(n)["apk"]) as z:
+        for name, new in files.items():
+            m = P["mpt_parse"](z.read(name)) if name in z.NameToInfo else {"msgs": []}
+            if new.keys() & {i for i, _, _ in m["msgs"]}:                     # (the byte 0xFE that begins some labels: kept)
+                out[name] = P["mpt_build"](m, [(i, was[:was[:1] == b"\xfe"] + new[i], b"") if i in new else (i, was, tail) for i, was, tail in m["msgs"]])
+    return out
+
+
+def _correct(game, code, out, count):
+    """The APK files of a game in one of its own languages, its texts as the player corrected them, in the folder out."""
+    n, done = _n(game), 0
+    P, new = sources.patch(n), corrected_files(game, code)
+    out.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(sources.mobile_dir(n) / APK_FILES[2]) as z:
+        most = len(z.namelist())
+
+    def one():
+        nonlocal done
+        done += 1
+        if count and (done % 25 == 0 or done == most):
+            count(done, most)
+    for name in APK_FILES[:2]:
+        shutil.copyfile(sources.mobile_dir(n) / name, out / name)
+    P["rewrite_zip"](sources.mobile_dir(n) / APK_FILES[2], out / APK_FILES[2], new, one)
+    with zipfile.ZipFile(out / APK_FILES[2], "a") as z:                      # (what tells the phone's game from the one of the store: hub/phone.py)
+        z.writestr(P["PATCH_MARKER"], f"Texts corrected ({code})\n")
+
+
+def _patch(game, code, tmp, log, count):
+    """The patch of a mobile game in a language, by its build_patch.py (a process of its own), in the folder tmp."""
     n = _n(game)
-    tmp = out.with_name(out.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
     with subprocess.Popen([sys.executable, str(PATCHES / f"dq{n}" / "build_patch.py"), "--rom", str(sources.ds_rom(n)),
                            "--apk-dir", str(sources.mobile_dir(n)), "--out", str(tmp), "--pack", str(pack_path(game, code))],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"),
@@ -171,6 +195,30 @@ def build(game, code, out, log=None, title=None, count=None):
     if r.returncode:
         shutil.rmtree(tmp, ignore_errors=True)
         raise RuntimeError(said("said.patch", why=last.strip()))
+
+
+def build(game, code, out, log=None, title=None, count=None):
+    """The patched APK files of game in language code (one of its own: its texts as corrected), in the folder out (made again only when needed). title: the title screen of a phone's files (hub/titles.py
+    shown), put in them; the port draws it itself, so its files go without. count(done, of): how many of their files are made, as it goes. -> out"""
+    log = log or (lambda *a: None)
+    st, own = status(game), code in official_languages(game)
+    if own and not corrected(game, code):
+        raise ValueError(f"{game}: nothing corrected in {code}")
+    if not own and code not in st["patch_languages"]:
+        raise ValueError(f"{game}: no patch in {code} (" + ("files missing: " + ", ".join(st["missing"]) if st["missing"]
+                                                          else "no DS ROM" if not st["rom"] else "not this language yet") + ")")
+    out = Path(out)
+    stamp_file = out / "made_from.json"
+    stamp = _stamp(game, code) + (hashlib.sha256(repr(title).encode()).hexdigest() if title else "")
+    if stamp_file.is_file() and json.loads(stamp_file.read_text("utf-8")).get("stamp") == stamp and all((out / f).is_file() for f in APK_FILES):
+        return out
+    n = _n(game)
+    tmp = out.with_name(out.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    if own:
+        _correct(game, code, tmp, count)
+    else:
+        _patch(game, code, tmp, log, count)
     if title and title_ready():
         from . import titles
         P, config, pack = runpy.run_path(str(PATCHES / f"dq{n}" / "build_patch.py"), run_name="dq_title_screen"), tmp / APK_FILES[1], tmp / APK_FILES[2]
@@ -233,7 +281,10 @@ def rom_patch(job, game, code, dest):
     from ports.dw import patched_rom
     if job:
         job.log(f"{rom.name} + {pack_path(game, code).name}{' + ' + title.name if title else ''} -> {dest}", "debug")
-    return {"file": str(patched_rom.write(rom, dest, found, title))}
+    try:
+        return {"file": str(patched_rom.write(rom, dest, found, title))}
+    except patched_rom.RoomError as error:
+        raise ValueError(said("said.rom_full", what=said("file." + error.file))) from error
 
 
 # The lines the games write as they start, and the step each one begins (a text of the page), in their order; those a start always has (an adventure log's: its map).

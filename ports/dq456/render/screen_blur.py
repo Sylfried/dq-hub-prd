@@ -1,9 +1,7 @@
-"""Live blur of the window behind the port's own screens: the "Settings" menu and its pages, the history, the saves and language screens of the title; and blur of the edges of
-the game picture ("Edge blur" setting: the same shape as the vignette, the blurred copy laid over the scene with an opacity growing toward the edges).
+"""Live blur of what has just been drawn in the window: the edges of the game picture ("Edge blur" setting: the same shape as the vignette, the blurred copy laid over the scene with an opacity
+growing toward the edges), the sides of a scene made for the phone's column, the transitions of the screens laid over the game. Never behind a menu: the game stays sharp there.
 
-The blur is drawn behind the port's menus and the history, never behind the game's own in-game menu (spells, formation, tactics...).
-
-What has just been drawn in the window (the game, which keeps running behind these screens) is reduced to an eighth of the window by successive halvings (each one averages 2 x 2 pixels), blurred by two
+The picture is reduced to an eighth of the window by successive halvings (each one averages 2 x 2 pixels), blurred by two
 Gaussian passes (horizontal then vertical) and drawn back over the whole window. Everything stays on the graphics card (no readback): a few tenths of a millisecond per frame."""
 import ctypes
 from pyglet import gl
@@ -20,11 +18,11 @@ void main() { gl_Position = vec4(position, 0.0, 1.0); v_uv = position * 0.5 + 0.
 
 FRAG = '''#version 330 core
 in vec2 v_uv; out vec4 fragColor;
-uniform sampler2D tex; uniform vec2 step; uniform float lum; uniform float weights[%d];
+uniform sampler2D tex; uniform vec2 step; uniform float weights[%d];
 void main() {
     vec3 c = texture(tex, v_uv).rgb * weights[0];
     for (int i = 1; i < %d; i++) c += (texture(tex, v_uv + step * float(i)).rgb + texture(tex, v_uv - step * float(i)).rgb) * weights[i];
-    fragColor = vec4(c * lum, 1.0); }''' % (RADIUS + 1, RADIUS + 1)
+    fragColor = vec4(c, 1.0); }''' % (RADIUS + 1, RADIUS + 1)
 
 
 FRAG_EDGES = '''#version 330 core
@@ -91,15 +89,13 @@ class ScreenBlur:
             self.vl = self.prog.vertex_list(6, gl.GL_TRIANGLES, position=('f', [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]))
             self.prog.use(); self.prog['weights'] = gaussian_weights(); self.prog.stop()
 
-    def _pass(self, src, dst, step, lum=1.0):
-        t, _, w, h = src
-        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, dst[1] if dst is not None else 0)
-        gl.glViewport(0, 0, *(dst[2:] if dst is not None else self.size))
-        self.prog['step'] = step; self.prog['lum'] = lum
-        gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(gl.GL_TEXTURE_2D, t); self.vl.draw(gl.GL_TRIANGLES)
+    def _pass(self, src, dst, step):
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, dst[1]); gl.glViewport(0, 0, *dst[2:])
+        self.prog['step'] = step
+        gl.glActiveTexture(gl.GL_TEXTURE0); gl.glBindTexture(gl.GL_TEXTURE_2D, src[0]); self.vl.draw(gl.GL_TRIANGLES)
 
     def apply(self, W, H, lum=1.0, edges=None, sides=None, stretch=True, mix=None):
-        """Replaces the content of the window (W x H pixels, framebuffer 0) with its blurred copy; with `edges` (0..1), only the edges of the picture, by that much (the middle stays sharp);
+        """The blurred copy of the window (W x H pixels, framebuffer 0) laid over it: with `edges` (0..1), on the edges of the picture, by that much (the middle stays sharp);
         with `sides` = (inner, feather), only the sides of a sharp middle column (see FRAG_SIDES), darkened by `lum`; `stretch`: the sides show the column stretched (otherwise their own scenery);
         with `mix` (0..1), the blurred copy darkened by `lum` laid over the whole picture, that much of it (the transitions of the screens laid over the game, backdrop.py).
         False if it could not be done (the screen stays as it is)."""
@@ -117,7 +113,6 @@ class ScreenBlur:
             self.prog.use()
             self._pass(low, self.spare, (1.0 / w, 0.0))                        # horizontal
             self._pass(self.spare, low, (0.0, 1.0 / h))                        # vertical
-            if edges is None and sides is None and mix is None: self._pass(low, None, (0.0, 0.0), lum)           # back into the window, stretched (bilinear)
             self.prog.stop()
             if edges is not None:                                              # edges: the blurred copy over the scene, its opacity growing toward the edges
                 if self.prog_edges is None:

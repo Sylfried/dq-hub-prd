@@ -2,7 +2,7 @@
 "use strict";
 
 // the part of the game a thing is in, by its key's first word ("enemy.12")
-const GL_TAB_OF = { maps: "maps", map: "maps", journal: "journal", ach: "achievements", item: "items", shop: "shops", enemy: "monsters", drop: "monsters", zone: "monsters", music: "jukebox", sound: "jukebox", ally: "allies", skill: "skills" };
+const GL_TAB_OF = { maps: "maps", map: "maps", journal: "journal", ach: "achievements", item: "items", shop: "shops", enemy: "monsters", drop: "monsters", zone: "monsters", music: "jukebox", sound: "jukebox", ally: "allies", skill: "skills", scene: "skills" };
 // What is still hidden in a game: as it is played, or all of it shown (its settings, for the whole game; each part's own buttons, glEvery). Back to
 // the first one, what was revealed by hand is hidden again, and the maps show a save again, not the free one. A part unlocked for good by
 // its button (hub/bonus.py unlock) is as if the game had given it: nothing by hand in it, nothing to hide.
@@ -27,7 +27,7 @@ const GL_THINGS = {
   maps: () => [["maps", glEndedIn()]],
   jukebox: () => glTracks().map((x) => [jbBonus(x), glPlayed(x)]),
   allies: () => (GL.data.allies || []).map((a) => ["ally." + a.n, alLevel(a.n) != null]).concat(alJobs().map((j) => ["ally.j" + j.n, alJobMine(j)])),
-  skills: () => skAll().map((s) => [s.key, skMine(s)]),
+  skills: () => [...skAll().map((s) => [s.key, skMine(s)]), ...skScenes().map((x) => ["scene." + x.id, skSeen(x)])],
   items: () => GL.data.items.map((i) => ["item." + i.n, glItemMine(i)]),
   shops: () => glShops().map((s) => ["shop." + s.id, s.seen]),
   monsters: () => GL.data.models.filter((m) => m.kind === "monsters").flatMap((m) => [["enemy." + m.n, glSeenAs(m, "seen")], ...(m.drop && GL.seen.drops ? [["drop." + m.n, GL.seen.drops.includes(m.n)]] : [])])

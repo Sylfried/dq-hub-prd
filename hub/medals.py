@@ -25,7 +25,7 @@ from translation.workshop import Workshop
 from . import allies, blazon, gallery, gallery4, gallery56, maps4
 
 SIZE, STEP, COLUMNS, INSIDE = 96, 100, 16, 80                  # (a picture, from one to the next on the sheet: nothing of its neighbours beside it, the pictures a row, the room on a medal)
-KEPT = 5                                                       # (raised when the pictures change)
+KEPT = 6                                                       # (raised when the pictures change)
 SHAPE, GROUND, FIELD = "#1c0c34", 8, 76                         # a shape alone, the ground shown under a monster's feet (the picture's pixels), where Dragon Warrior's stand in their window
 FOOT = 31                                                      # (how far under the middle of its medal a monster stands)
 PLACES = {"tl": (-1, -1), "tr": (1, -1), "bl": (-1, 1), "br": (1, 1), "l": (-1, 0), "r": (1, 0), "t": (0, -1), "b": (0, 1), "c": (0, 0)}

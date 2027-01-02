@@ -1,5 +1,5 @@
-""""History" window ('history' page of the settings menu, see pause.py): two tabs, "Dialogue" (outside battle) and "Battles"; the most recent at the bottom. A "Favorites only" checkbox (to the right of the tabs) keeps in
-the open tab's list only its favorites; it is shared by both tabs (it stays checked when the tab changes and when the window is reopened) and its state is saved in the settings (key `history_favorites_only`, written on every change):
+""""History" window ('history' page of the settings menu, see pause.py): three tabs, "Dialogue" (outside battle), "Battles" and "Bosses"; the most recent at the bottom. A "Favorites only" checkbox (to the right of the tabs) keeps in
+the open tab's list only its favorites; it is shared by the tabs (it stays checked when the tab changes and when the window is reopened) and its state is saved in the settings (key `history_favorites_only`, written on every change):
 it is restored as is from one session to the next, like the favorites themselves (file history_favorites.json, see history.py).
 
 THE LIST IS A SINGLE CONTINUOUS COLUMN: the oldest entries at the top, the most recent at the bottom, and the view opens at the very bottom (last entry visible). Scrolling is continuous, per pixel: no page, no notch, no
@@ -12,7 +12,7 @@ in the tab ONLY if the game displayed it when it was said; a battle with its out
 A dialogue fits in a 3-line box (the rest is in a following box, "2/2": a simple label, scrolling does not stop there). A BATTLE GROWS IN HEIGHT to hold everything: the box has as many
 lines as the battle requires, at least 3; the game's frame is stretched (it is a nine-slice frame: only the middle grows, the corners keep their size); beyond MAX_BATTLE_LINES lines, the rest
 continues in a following box. A star at the top right of each element makes it a favorite (it is then kept
-in a file until the star is removed; the latest 100 dialogues and 100 battles are also kept from one session to the next). The window background is as transparent as the other game windows (hud_mobile.GAME_OPACITY).
+in a file until the star is removed; the latest 100 dialogues and 100 battles are also kept from one session to the next, and every boss's battle). The window background is as transparent as the other game windows (hud_mobile.GAME_OPACITY).
 The game DOES NOT STOP while the window is open (no pause in any menu): no key or click reaches the game, but it keeps running and writing to the history; the list follows (`follow_game`: new
 messages are added at the bottom when the view is at the bottom; when reading further up, the list does not move, it updates on returning to the bottom).
 Keyboard: up / down (previous / next message, repeated while the key is held), previous / next page (one window page minus two lines), Home / End, camera keys (tab, looping), Enter, Menu or Action
@@ -34,8 +34,8 @@ from ports.dq456.language import tr, N_
 from ports.dq456.window import inputs as EN
 
 GOLD = (255, 235, 4); WHITE = (255, 255, 255); GRAY = (150, 150, 150); HELPTEXT = (175, 175, 175); STAR = (255, 210, 40); EMPTY_STAR = (20, 20, 20)
-TABS = ((N_('interface.dialogue'), 'dialogues'), (N_('history.battles'), 'battles'))            # (names translated when drawn)
-O_DIALOGUES, O_BATTLES = 0, 1
+TABS = ((N_('interface.dialogue'), 'dialogues'), (N_('history.battles'), 'battles'), (N_('history.bosses'), 'bosses'))            # (names translated when drawn)
+O_DIALOGUES, O_BATTLES, O_BOSSES = 0, 1, 2
 FILTER_CAPTION = N_('history.favorites_only')
 CLEAR_CAPTION = N_('history.clear_all')                                    # plate of the tab row: empties the adventure's history but its favorites; three choices, no Yes / No (choosing is the confirmation)
 CLEAR_QUESTION = N_('history.clear_what')
@@ -44,9 +44,9 @@ CLEAR_CHOICES = ((N_('history.clear_dialogues'), 'dialogues'), (N_('history.clea
 TRASH = (200, 70, 60)                                               # trash of an element when hovered
 TRASH_OFF = (70, 70, 70)                                            # grayed trash of a favorite (a favorite cannot be deleted: unstar it first)
 TEXT_SCALE = 1.09                     # one pixel of the original font (SE-GARRIR) = 1.09 interface units in the game's message canvas (measured: a line of 371 font pixels = 407 screen pixels at scale 1.008; the layout header states 1.105, the engine rounds the advances)
-EMPTY_MESSAGES = {'dialogues': N_('history.no_dialogue_yet'), 'battles': N_('history.no_battle_yet')}
+EMPTY_MESSAGES = {'dialogues': N_('history.no_dialogue_yet'), 'battles': N_('history.no_battle_yet'), 'bosses': N_('history.no_boss_yet')}
 EMPTY_FAVORITES = {'dialogues': N_('history.no_favorite_dialogue_uncheck_favorites'),
-                 'battles': N_('history.no_favorite_battle_uncheck_favorites')}            # (translated when drawn, as a whole before being wrapped at words)
+                 **dict.fromkeys(('battles', 'bosses'), N_('history.no_favorite_battle_uncheck_favorites'))}            # (translated when drawn, as a whole before being wrapped at words)
 
 
 def wrap_words(text, width_px, max_width):
@@ -318,7 +318,7 @@ class HistoryView:
         """"Clear all": three choices, the dialogues, the battles or both (the favorites stay), with no Yes / No (choosing is the confirmation; Esc / right click: nothing).
         The open tab's choice is preselected."""
         buttons = [(caption, (lambda kind=kind: self.clear_all(kind))) for caption, kind in CLEAR_CHOICES]
-        self.P.popup = dict(title=tr(CLEAR_QUESTION), model=CLEAR_QUESTION, values=(), detail=tr(CLEAR_DETAIL), buttons=buttons, choice=self.tab)
+        self.P.popup = dict(title=tr(CLEAR_QUESTION), model=CLEAR_QUESTION, values=(), detail=tr(CLEAR_DETAIL), buttons=buttons, choice=min(self.tab, O_BATTLES))
 
     def clear_all(self, kind=None):
         h = getattr(self.J, 'history', None)
@@ -433,7 +433,7 @@ class HistoryView:
         elif action == 'cam_right': self.change_tab(self.tab + 1)
         elif symbol == K.DELETE: self.delete()                                                # (the selected element goes, like its trash)
         elif symbol == K.F or action == 'map': self.toggle_filter()                          # (F, or the Map key: "Favorites only")
-        elif action == 'A' and TABS[self.tab][1] == 'battles': self.open_rewind()                   # (Space / A: the play button of the selected battle, for the keyboard and the gamepad; Enter keeps the star)
+        elif action == 'A' and self.tab != O_DIALOGUES: self.open_rewind()                   # (Space / A: the play button of the selected battle, for the keyboard and the gamepad; Enter keeps the star)
         elif symbol in (K.RETURN, K.ENTER) or action in ('menu', 'A'): self.star()
         return True
 
@@ -527,7 +527,7 @@ class HistoryView:
             lookup_key = (text, clr); sp = self._spr.get(lookup_key)
             if sp is None or sp.image is not tex:
                 if len(self._spr) > 600: self._spr.clear()
-                sp = self._spr[lookup_key] = pyglet.sprite.Sprite(tex); sp.color = clr[:3]
+                sp = self._spr[lookup_key] = pyglet.sprite.Sprite(tex, program=UM.letters_program()); sp.color = clr[:3]
             sp.update(x=x - bm.PAD * sc, y=ybase - (h - base) * sc, scale=sc); sp.draw()
         else:
             label = self.P._label(text, size_value, tuple(clr) + (255,)); label.x = x; label.y = ybase; label.draw()
@@ -726,7 +726,7 @@ class HistoryView:
         self._filter(bm, su, size_value, asc, k, tx + tabs_width + 14 * k, ty, th)                  # "Favorites only" checkbox (to the right of the tabs)
         self._clear(bm, su, size_value, asc, k, tx + tabs_width + 14 * k + fw + 14 * k, ty, th)
         # help (one or two lines, depending on the window width)
-        helptext = [tr('history.up_down_previous_next_message'), tr('history.mouse_wheel_scroll'), tr('history.camera_keys_tab'), tr('history.enter_favorite'), tr('history.delete_delete')] + ([tr('history.space_play_button_replay_battle')] if TABS[self.tab][1] == 'battles' else []) + [tr('history.f_favorites_only')] + [tr('history.esc_close')]
+        helptext = [tr('history.up_down_previous_next_message'), tr('history.mouse_wheel_scroll'), tr('history.camera_keys_tab'), tr('history.enter_favorite'), tr('history.delete_delete')] + ([tr('history.space_play_button_replay_battle')] if self.tab != O_DIALOGUES else []) + [tr('history.f_favorites_only')] + [tr('history.esc_close')]
         max_line_width = pw - 24 * k; measure_help = lambda t: self._text_width(bm, t, su * 0.72, size_value * 0.72)
         help_lines = []; cur = ''
         for a in helptext:

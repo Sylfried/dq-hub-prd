@@ -7,7 +7,7 @@ savestates_title() (the savestates page's title: whose adventure), in_adventure(
 
 import time
 
-from . import achievements, cheats as cheat_actions, game_rules, language, settings as settings_file
+from . import achievements, cheats as cheat_actions, game_rules, history, language, settings as settings_file
 from .language import text as _text, tr, words
 from .savestates import SLOTS
 
@@ -388,24 +388,24 @@ def build(host, new_quest=False):
             if playing else Item("difficulty.lock_next", "toggle", get=lambda: s["next"]["lock"], set=set_lock))
 
     # the cheats: turned on, the adventure's achievements give no points (unlocked dashed), its cheats'
-    # page in the menu; never off again, before or during the adventure; the lock keeps the choice made before it
+    # page in the menu; on or off as one likes before the adventure, never off again once it has started; the lock keeps the choice made before it
     def cheats_on(value):
+        if not playing:
+            s["next"]["cheats"] = bool(value)
+            return host.apply_settings()
         if not value:
-            return
+            return None
         lines = wrap(tr("difficulty.cheats_warning"))
 
         def go():
-            if playing:
-                rules.enable_cheats()
-            else:
-                s["next"]["cheats"] = True
+            rules.enable_cheats()
             host.apply_settings()
-            if playing and cheats_item not in main.items:  # (its page in the menu at once)
+            if cheats_item not in main.items:              # (its page in the menu at once)
                 main.items.insert([i.label for i in main.items].index("menu.display"), cheats_item)
         menu.popup = Popup("difficulty.cheats", [((lambda x=x: x), lambda: None) for x in lines] + [("common.yes", go), ("common.no", lambda: None)],
                            len(lines) + 1)
     enabled = (lambda: rules.cheats_on()) if playing else (lambda: bool(s["next"].get("cheats")))   # noqa: E731
-    cheats_line = Item("difficulty.cheats", "toggle", get=enabled, set=cheats_on, off=lambda: enabled() or locked(),
+    cheats_line = Item("difficulty.cheats", "toggle", get=enabled, set=cheats_on, off=lambda: playing and (enabled() or locked()),
                        hint="difficulty.cheats_for_good")
     difficulty = Page("menu.difficulty", [
         difficulty_line(Item("difficulty.difficulty_level", "choice", values=settings_file.DIFFICULTIES, get=lambda: s["game"]["difficulty"],
@@ -543,13 +543,17 @@ def build(host, new_quest=False):
         title = lambda: host.translation.name(f"enemy.{b['enemy']:02}")            # noqa: E731
         menu.popup = Popup(title, [("history.battle_replay", lambda: host.start_replay(b)),
                                    ("history.messages", lambda: read(title, "\n".join(b.get("messages", ()))))])
-    battle_lines = [Item((lambda b=b: host.translation.name(f"enemy.{b['enemy']:02}")), action=lambda b=b: battle_actions(b),
-                         value_text=lambda _, b=b: tr(result_name.get(b.get("result"), "history.escaped")))
-                    for b in reversed(past.battles)] or [Item("history.no_battle_yet", "header")]
-    battles = Page("history.battles", battle_lines, note="history.replay_note")
+
+    def battle_page(title, none, boss):
+        fought = [b for b in reversed(past.battles) if history.is_boss(b) == boss]
+        page = Page(title, [Item((lambda b=b: host.translation.name(f"enemy.{b['enemy']:02}")), action=lambda b=b: battle_actions(b),
+                                 value_text=lambda _, b=b: tr(result_name.get(b.get("result"), "history.escaped")))
+                            for b in fought] or [Item(none, "header")], note="history.replay_note")
+        return Item(title, action=lambda: menu.open(page), value_text=lambda _: str(len(fought)))
+
     history_page = Page("menu.history", [
         Item("history.dialogues", action=lambda: menu.open(dialogs), value_text=lambda _: str(len(past.dialogs))),
-        Item("history.battles", action=lambda: menu.open(battles), value_text=lambda _: str(len(past.battles)))])
+        battle_page("history.battles", "history.no_battle_yet", False), battle_page("history.bosses", "history.no_boss_yet", True)])
 
     # --- achievements: for every adventure; what is done and what is left ---
     progress = host.progress

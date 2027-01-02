@@ -1,5 +1,6 @@
-"""File writing that never leaves a half-written file (game saves, save imports)."""
+"""File writing that never leaves a half-written file (game saves, save imports); a folder emptied."""
 import os
+import shutil
 import time
 
 
@@ -19,3 +20,12 @@ def atomic_write(path, raw, attempts=2, pause=0.25):
             except OSError: pass
             if i + 1 < attempts: time.sleep(pause)
     return last
+
+
+def clear(folder):
+    """A folder's files deleted, the folder too where it can be: a cloud drive keeps the ones it watches, left empty then (not tried again at every save). -> True if there were some."""
+    files = lambda: any(f for _d, _s, f in os.walk(folder))
+    if not files(): return False
+    shutil.rmtree(folder, ignore_errors=True)
+    if files(): raise OSError('files in use in ' + folder)
+    return True
