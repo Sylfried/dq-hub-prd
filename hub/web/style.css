@@ -650,7 +650,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .strip .card { position: absolute; max-height: calc(100% - 30px - 18px); box-sizing: border-box; overflow: hidden; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
   user-select: text; border-radius: 16px; box-shadow: 0 10px 24px rgba(0, 0, 0, .28); opacity: .5; cursor: pointer; transition: opacity .25s, box-shadow .25s; }
 .strip .card .ctop { flex: none; display: flex; flex-direction: column; gap: 10px; }      /* (its top stays: ID, where it shows, the values of its keys) */
-.strip .card .cbody { flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: 14px; margin: 0 -8px -2px 0; padding: 0 8px 2px 0;
+.strip .card .cbody { flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: 14px; margin: -2px -8px -2px 0; padding: 2px 8px 2px 0;
   will-change: scroll-position; overscroll-behavior-y: contain; }      /* (its own layer: its scroll smooth) */      /* (the rest scrolls, upward only: the strip takes the sideways one) */
 .strip .card:not(.sel) .cbody { overflow: hidden; }      /* (only the card in the middle scrolls) */
 .strip .card:hover { opacity: .75; }
@@ -735,6 +735,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .edsplit .mineform { display: flex; flex-direction: column; gap: 12px; }
 .editor :is(#revert, .id-revert) { min-width: 36px; padding: 0; justify-content: center; }      /* (back to the version saved: an arrow) */
 .editor :is(#revert, .id-revert):disabled { opacity: .35; cursor: default; }
+.editor #unchanged { flex: 1 1 0; min-width: 0; line-height: 1.3; }      /* (beside the buttons, which keep their place) */
 .k { font: 500 calc(12px * var(--k, 1)) 'IBM Plex Mono', monospace; color: var(--dim); display: inline-flex; align-items: center; gap: 6px; }
 .tag { font-size: calc(11px * var(--k, 1)); font-weight: 600; letter-spacing: .04em; padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .tag.e-changed { border-color: var(--accent); color: var(--text); }
@@ -1050,13 +1051,13 @@ del { color: var(--dim); }
    frame (a red frame: wider than its room). DQ IV-VI: 24-pixel fonts at .545 (the old column, the widest window: a
    battle's 470), a line 34 high, the black window of five strokes; Dragon Warrior: the ROM's letters at their size,
    one line in two, the black window with its white frame. The list scrolls sideways when the hub is narrower. */
-.win { box-sizing: border-box; width: 100%; max-width: 100%; position: relative; color: #FFF; background: #000; overflow-wrap: anywhere;
+.win { box-sizing: border-box; width: 100%; max-width: 100%; position: relative; color: #FFF; background: #000; overflow-wrap: anywhere; white-space: pre-wrap;
   letter-spacing: normal; text-transform: none; text-shadow: none; text-align: left; text-wrap: wrap; text-rendering: geometricPrecision; --mark: #F0C64A; }      /* (the game's own look: nothing of the hub's theme) */
 .win.w-dq { --fpx: max(1px / var(--dpr, 1), round(1.33 * var(--u), 1px / var(--dpr, 1))); font: var(--fs)/var(--lh) var(--gf-message, "gf-message"), var(--font); padding: var(--pad); border: 0 solid transparent; border-radius: calc(5 * var(--fpx));
   border-image: var(--gwin) 8 fill / calc(8 * var(--fpx)) stretch; image-rendering: pixelated; }      /* (its frame: the game's picture, workshop.js gameFonts, a pixel of it a whole number of the screen's) */
 .win.w-dq.w-menu { font-family: var(--gf-menu, "gf-menu"), var(--font); line-height: calc(19 * var(--u)); padding-right: 0; }      /* (SE-GARRIR's line step in the menus: 23.5 x 0.8; the room ends at the frame) */
 .win.w-dq.w-own { font-family: var(--gf-own), var(--font); }      /* (Japanese, Korean, Chinese: the font of the messages, for the menus too) */
-.win.w-port { white-space: pre-wrap; } .win.w-dq.w-port { padding: calc(1.2 * var(--pad)) calc(1.5 * var(--pad)); line-height: calc(24 * var(--u)); }      /* (a port's own text, its spaces kept, its lines further apart) */
+.win.w-dq.w-port { padding: calc(1.2 * var(--pad)) calc(1.5 * var(--pad)); line-height: calc(24 * var(--u)); }      /* (a port's own text, its spaces kept, its lines further apart) */
 /* The menus as the game draws them (its sheets, ui_Button / ui_MenuTexture): a button on its plate (a grey gradient in a light edge), the others in a window (the frame above). Where the room counts (a menu, a description's two lines), only what the game shows: the words removed left out. */
 .win:is(.fixed, .full) del { display: none; }
 .win ins { border-bottom-color: var(--mark); }
@@ -1067,7 +1068,7 @@ del { color: var(--dim); }
 .win.w-nes { --px: calc(var(--fs) / 8); font: var(--fs)/var(--lh) "gf-nes", 'IBM Plex Mono', monospace; padding: var(--pad); border-radius: calc(3 * var(--px));
   box-shadow: inset 0 0 0 var(--px) #000, inset 0 0 0 calc(3 * var(--px)) #FCFCFC; }     /* (the game's frame: a line of 2 pixels a pixel inside, at the letters' scale) */
 .win.w-nes.w-kana { font-family: var(--gf-famicom), "gf-nes", monospace; line-height: calc(2 * var(--fs)); }      /* (Dragon Quest: ゛ ゜ on the row above their letter) */
-.win.fixed { white-space: pre; overflow-wrap: normal; } .win.fixed.soft { white-space: pre-wrap; }        /* (a name, a label: one line as the game, its overflow seen) */
+.win.fixed:not(.soft) { white-space: pre; } .win.fixed { overflow-wrap: normal; }        /* (a name, a label: one line as the game, its overflow seen) */
 .win.over { outline: 2px solid #E5484D; outline-offset: 1px; }
 .win .dkey { background: #4A4A4A; border-radius: 3px; box-shadow: 0 0 0 1px #4A4A4A; }      /* a key the game fills (a name, an item, a number) */
 /* Who speaks: the tab of the game's message window (230 x 31 of its units, over the window's top edge), the name in the menus' font over a line. */

@@ -58,37 +58,37 @@ const plain = (s, names) => (s || "").replace(/^@a[^@]*@b/, "").replace(/^(?:\s*
 const same = (a, b) => plain(a).replace(/\s+/g, " ") === plain(b).replace(/\s+/g, " ");      // line breaks do not count
 
 // Words of b that a lacks (<ins>) and of a that b lacks (<del>): what changed between two texts.
-function diff(a, b) {          // word by word: the words added underlined, those removed struck, a space between them all (Japanese, Chinese: letter by letter)
+function diff(a, b) {          // word by word: the words added underlined, those removed struck, each after the spaces it has in its text; \f, where a window ends, as it is in b (Japanese, Chinese: letter by letter)
   const letters = /[\u3040-\u30ff\u4e00-\u9fff]/.test(a + b), sep = letters ? "" : " ";
-  const tok = (v) => (letters ? [...(v || "")] : (v || "").split(/(\n)|[ \t\u00a0]+/).filter((w) => w));
+  const tok = (v) => (letters ? [...(v || "")].map((c) => ["", c]) : [...(v || "").matchAll(/([ \t\u00a0]*)([\n\f]|[^ \t\u00a0\n\f]+)/g)].map(([, gap, w]) => [gap, w]));
   const x = tok(a), y = tok(b);
   if (x.length * y.length > 250000) return esc(b);
   const L = Array.from({ length: x.length + 1 }, () => new Int16Array(y.length + 1));
   for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
-    L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    L[i][j] = x[i][1] === y[j][1] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
   const parts = [];
   let i = 0, j = 0;
   while (i < x.length || j < y.length) {
-    if (i < x.length && j < y.length && x[i] === y[j]) { parts.push(["=", y[j]]); i++; j++; }
-    else if (j < y.length && (i >= x.length || L[i][j + 1] >= L[i + 1][j])) { parts.push(["+", y[j]]); j++; }
-    else { if (x[i] !== "\n") parts.push(["-", x[i]]); i++; }
+    if (i < x.length && j < y.length && x[i][1] === y[j][1]) { parts.push(["=", ...y[j]]); i++; j++; }
+    else if (j < y.length && (i >= x.length || L[i][j + 1] >= L[i + 1][j])) { parts.push(["+", ...y[j]]); j++; }
+    else { if (!/[\n\f]/.test(x[i][1])) parts.push(["-", ...x[i]]); i++; }
   }
   let out = "", start = true, run = null, words = [];          // the words of a kind that follow each other: one mark
   const flush = () => {
     if (!run) return;
-    const text = esc(words.join(sep));
-    if (run === "-") out += start ? `<del>${text}${sep}</del>` : `<del>${sep}${text}</del>`;        // (with its space: where the words removed are left out, nothing stays of them)
-    else { out += (start ? "" : sep) + (run === "=" ? text : `<ins>${text}</ins>`); start = false; }
+    const gap = words[0][0], text = esc(words.map(([g, w], n) => (n ? g : "") + w).join(""));
+    if (run === "-") out += start ? `<del>${text}${sep}</del>` : `<del>${gap || sep}${text}</del>`;        // (with its space: where the words removed are left out, nothing stays of them)
+    else { out += gap + (run === "=" ? text : `<ins>${text}</ins>`); start = false; }
     run = null; words = [];
   };
-  for (const [k, w] of parts) {
-    if (w === "\n") { flush(); out += "<br>"; start = true; continue; }
+  for (const [k, gap, w] of parts) {
+    if (w === "\n" || w === "\f") { flush(); out += w === "\n" ? "<br>" : w; start = true; continue; }
     if (w === "\u0001") {                                        // (between two pieces: the dot, never marked)
-      if (k !== "-") { flush(); out += (start ? "" : sep) + '<span class="fsep">·</span>'; start = false; }
+      if (k !== "-") { flush(); out += (start ? "" : gap) + '<span class="fsep">·</span>'; start = false; }
       continue;
     }
     if (k !== run) flush();
-    run = k; words.push(w);
+    run = k; words.push([gap, w]);
   }
   flush();
   return out;
@@ -322,7 +322,7 @@ const keysHtml = (h) => h.replace(KEY_RE, (c) => `<span class="dkey">${esc(KEY_W
 // A space before a French sign, or after «: never the end of a line (Dragon Warrior: ports/dw translation.py GLUED; the ports' own texts).
 const glued = (s, space = "\u00a0") => s.replace(/ (?=[!?:;»])|(?<=«) /g, space);
 // The DS cuts its lines for its own screen: put together again where a sentence goes on, as the phone (and the patch) cut them.
-const dsFlow = (s) => s.replace(/([^\n.!?:;…"”’»)\]*♪♫㈡-])[ \t]*\r?\n(?=[^\s㈡])/g, "$1 ");
+const dsFlow = (s) => s.replace(/[ \t]*\n(?:[ \t]*\n)+/g, "\n").replace(/([^\n.!?:;…"”’»)\]*♪♫㈡-])[ \t]*\n(?=[^\s㈡])/g, "$1 ");
 function gameText(raw, r, lang, ds) {        // lang: the language of its window ("en", or the translation's): the values chosen for its keys; ds: a text of the DS
   let s = (raw || "").replace(/\r/g, ""), who = "";
   if (S.summary.method !== "official-alignment") {
@@ -338,14 +338,14 @@ function gameText(raw, r, lang, ds) {        // lang: the language of its window
     for (const m of s.matchAll(/@(\d)([^@]*)/g)) f[m[1]] = m[2];
     s = f["4"] ?? f["1"] ?? Object.values(f).find((v) => v.trim()) ?? "";
   }
-  if (r.file.startsWith("b1")) s = s.replace(/[ \t]*\n?[ \t]*;/g, "\n").replace(/\$/g, "\u00ad");      // (a menu's line break; $: where a word may be cut, seen only there)
+  if (r.file.startsWith("b1")) s = (!ds && (r.zone || {}).whole ? s.replace(/[;\n]/g, "") : s.replace(/[ \t]*\n?[ \t]*;/g, "\n")).replace(/\$/g, "\u00ad");      // (a menu's line break, left out where the game writes the name on one line; $: where a word may be cut, seen only there)
   const word = (c, big) => {
     const v = varOf(r, c), x = v ? valueOf(v, lang, codeOf(c).form) : null, w = x != null ? x : nameWord(c, false, r.names, lang);
     return keyMark(big && w ? w[0].toUpperCase() + w.slice(1) : w);
   };
   s = s.replace(/^(?:\s*(?:%3|%0(?!%a)))+/, "").replace(/%4\s*$/, "").replace(/%4(\s*㈡\s*)%3/g, "$1")
     .replace(/[\s\S]*/, (x) => pickVariants(x, r, lang))                // (the side of each variant that its value shows)
-    .replace(/(%0)?(%a\d+)/g, (m, big, c) => word(c, big)).replace(/%0/g, "").replace(/㈢ ?/g, "").replace(TAGS, "");
+    .replace(/(%0)?(%a\d+)/g, (m, big, c) => word(c, big)).replace(/%0/g, "").replace(/㈢/g, "").replace(TAGS, "");
   if (ds && r.file.startsWith("b0")) s = dsFlow(s);
   if (foreign(lang)) s = s.replace(/\t/g, "\u2003");            // (a tab of the game: 15 units, translation/gamefont.py)
   return { who: nameText(who, r.names, lang).replace(/%0/g, ""), pages: s.split(/[ \t]*\n?㈡\n?[ \t]*/) };
@@ -365,14 +365,14 @@ function winHtml(r, raw, base, mine, lang, ds) {      // base: the text it is co
   const m = r.measure || {};
   const over = mine && (m.over || r.checks.some((c) => c.code === "too_long"));
   const wide = z.width ? `calc(${menu || cls !== "w-dq" ? z.width : z.width - .5} * var(--u) + ${side === 1 ? 0 : menu && !["port", "label"].includes(z.kind) ? 1 : 2} * var(--pad))` : "";
-  const size = (z.kind === "label" ? `width:max-content;padding-right:var(--pad);${wide && `min-width:${wide};`}` : !wide ? "" : z.kind === "port" ? `width:fit-content;max-width:${wide};` : `width:${wide};${free ? "min-width:min-content;" : ""}`)
+  const size = (z.kind === "narration" ? "text-align:center;" : "") + (z.kind === "label" ? `width:max-content;padding-right:var(--pad);${wide && `min-width:${wide};`}` : !wide ? "" : z.kind === "port" ? `width:fit-content;max-width:${wide};` : `width:${wide};${free ? "min-width:min-content;" : ""}`)
     + (z.lines ? `${ds || z.kind === "desc" ? "min-" : ""}height:calc(${z.lines} * var(--lh) + 2 * var(--pad));` : "") + (side != null ? `align-items:${["flex-start", "center", "flex-end"][side]};padding-${["right", "inline", "left"][side]}:0;` : "");
   if (!g.pages.some((p) => p.trim())) return "";                     // (an empty text: no window)
-  const box = (html, plate) => `<div class="win ${cls}${foreign(lang) ? " w-own" : ""}${kana ? " w-kana" : ""}${menu}${look}${plate && g.who ? " w-named" : ""}${fixed ? (soft ? " fixed soft" : " fixed") : ""}${z.lines && !ds ? " full" : ""}${z.kind === "port" ? " w-port" : ""}${over ? " over" : ""}" style="${size}">${plate && g.who ? `<div class="plate">${esc(g.who)}</div>` : ""}${side != null ? `<span>${html}</span>` : html}</div>`;
+  const box = (html, plate) => `<div class="win ${cls}${foreign(lang) ? " w-own" : ""}${kana ? " w-kana" : ""}${menu}${look}${plate && g.who ? " w-named" : ""}${fixed ? (soft ? " fixed soft" : " fixed") : ""}${z.lines && !ds ? " full" : ""}${z.kind === "port" ? " w-port" : ""}${over ? " over" : ""}" style="${size}">${plate && g.who ? `<div class="plate">${esc(g.who)}</div>` : ""}${menu ? `<span>${html}</span>` : html}</div>`;      // (a menu's window lines up what it holds: its text is one thing)
   const soft = g.pages.some((p) => p.includes("\u00ad"));
-  const text = (x) => keysHtml(esc(x).replace(/\r?\n/g, "<br>"));
-  if (base != null) return box((r.file === "port" ? String : glued)(keysHtml(diff(gameText(base, r, lang, base === r.official || base === r.official_en).pages.join("\n"), g.pages.join("\n")))), true);
-  return `<div class="pages">${g.pages.map((p, i) => box(text(p), i === 0)).join("")}</div>`;
+  const pages = base == null ? g.pages.map((p) => keysHtml(esc(p).replace(/\n/g, "<br>")))
+    : (r.file === "port" ? String : glued)(keysHtml(diff(gameText(base, r, lang, base === r.official || base === r.official_en).pages.join("\f"), g.pages.join("\f")))).split("\f");
+  return `<div class="pages">${pages.map((p, i) => box(p, i === 0)).join("")}</div>`;
 }
 
 // --- the viewer: the texts side by side, a card each (deckStrip below) ---
@@ -547,7 +547,7 @@ const isOriginal = () => !!(S.summary && S.summary.original), foreign = (lang = 
 const yourText = () => t(isOriginal() ? "your.fix" : "your.text");
 function cardCells(r, live) {
   const aligned = S.summary.method === "official-alignment", L = S.summary.language_name;
-  const mine = live ?? r.given ?? r.text, typed = live != null && !same(live, r.text || "");
+  const mine = live ?? r.given ?? r.text, typed = live != null && live !== (r.given ?? r.text ?? "");
   const cell = (cap, html, cls, alike) => `<div class="cell${cls || ""}"><div class="cap">${esc(cap)}${alike != null && alike < 100 ? `<span class="alike" title="${esc(t("col.alike", { n: alike }))}">${alike} %</span>` : ""}${/unsaved/.test(cls || "") ? `<span class="unsaved-tag">${esc(t("unsaved"))}</span>` : ""}</div>${html}</div>`;
   const yours = (base, ring) => typed ? cell(yourText(), winHtml(r, mine, r.text || "", true, "fr"), " mine unsaved", (S.detail.measure || {}).alike)
     : cell(yourText(), winHtml(r, mine, base, true, "fr"), " mine" + (ring ? " ring" : ""), r.alike);
@@ -559,7 +559,7 @@ function cardCells(r, live) {
   }
   if (aligned) {
     const changed = r.plain_en && !same(r.plain_en, r.plain_source);
-    const marked = r.official && (live != null ? !same(r.official, mine) : r.origin === "own" && !same(r.official, r.text));
+    const marked = r.official && (live != null ? !same(r.official, mine) : (r.origin === "own" || r.taken) && !same(r.official, r.text));
     const ds = [winHtml(r, r.official_en, null, false, "en", true), winHtml(r, r.official, null, false, "fr", true)], none = !ds[0] && !ds[1];      // (a text the DS does not have: the phone's two alone)
     if (gone(r)) return `<div class="cells aligned alone" style="--u:${cellUnit(r)}px">${cell(t("col.en_official"), ds[0], " muted")}${cell(t("col.official", { lang: L }), ds[1], " muted")}</div>`;
     return `<div class="cells aligned${none ? " alone" : ""}" style="--u:${cellUnit(r)}px">` + (none ? "" : cell(t("col.en_official"), ds[0], " muted")) +
@@ -1235,13 +1235,14 @@ function renderDetail() {
   const table = d.form.kind === "fields" && d.form.fields.length > 1;            // (a name's fields: the English beside each)
   const english = table ? "" : d.source_view ? `<div class="blk"><span class="lbl">${esc(t(isOriginal() ? "col.original" : aligned && r.file !== "port" ? "col.en_source" : "col.source"))}</span><div class="ro${said ? "" : " empty"}">${said ? `<button type="button" class="copy" id="copy-en" title="${esc(t("copy"))}" aria-label="${esc(t("copy"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.5"/><path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg></button>` : ""}${formView(d.source_view)}</div></div>` : "<div></div>";
   let h = `<div class="editor"><div class="edsplit">${english}<div class="mineform">${formHtml(d.form.kind === "raw" ? { ...d.form, text: unEmpty(d.form.text) } : d.form, d.source_form, d.source_view)}</div></div>
-    <div class="acts end"><button type="button" class="btn small icon" id="revert" disabled title="${esc(t("revert"))}" aria-label="${esc(t("revert"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 8.5A5.2 5.2 0 1 0 4.4 4.3"/><path d="M2.6 2.2v3.3h3.3"/></svg></button>
+    <div class="acts end">${S.unchanged === d.key ? `<span class="muted small" id="unchanged" role="status">${esc(t("save.same"))}</span>` : ""}<button type="button" class="btn small icon" id="revert" disabled title="${esc(t("revert"))}" aria-label="${esc(t("revert"))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.8 8.5A5.2 5.2 0 1 0 4.4 4.3"/><path d="M2.6 2.2v3.3h3.3"/></svg></button>
     <button type="button" class="btn btn-a small" id="savetext" data-pad="X">${key("X")}${esc(t("save.text"))}</button>
     ${Object.keys(e).length ? `<button type="button" class="btn small ghost" id="clear">${esc(t("clear"))}</button>` : ""}</div>
     ${keyboardHtml(d)}</div>`;
   h += `<div class="blk chkblk"><div class="lbl">${esc(t("checks"))}</div><div id="chklist" aria-live="polite">${checksHtml(d.checks)}</div></div>`;
   h += `<label class="blk notes"><span class="lbl">${esc(t("note"))}</span><input type="text" id="note" value="${esc(e.note || "")}"></label>`;      // (under the checks)
   morph($("editside"), () => ($("editside").innerHTML = h), ".editor, .ro, .mineform, textarea, .keyboard, .acts, .notes, .chkblk, .skel");      // (from one text's editor to the next: it glides)
+  S.unchanged = null;
   $("note").onchange = () => change({ note: $("note").value });
   const on = (id, f) => { const x = $(id); if (x) x.onclick = f; };
   on("savetext", () => change({ text: readForm() }));
@@ -1268,9 +1269,15 @@ function renderDetail() {
     x.onkeydown = (ev) => {
       if (ev.key !== "Enter" || ev.isComposing) return;
       if (ev.ctrlKey) { ev.preventDefault(); change({ text: readForm() }, 1); }                                     // saved, then the next text
-      else if (x.dataset.field != null && !d.lines) ev.preventDefault();                // (a label the game shows on one line)
+      else if (!d.lines) ev.preventDefault();                                            // (the game breaks the lines itself there, or has room for one)
+    };
+    x.onpaste = (ev) => {
+      if (d.lines) return;
+      ev.preventDefault();                                                                  // (one pasted there: a space; a new bubble keeps its own)
+      document.execCommand("insertText", false, ev.clipboardData.getData("text").replace(/\s*㈡\s*|\s*\n\s*/g, (m) => (m.includes("㈡") ? "\n㈡\n" : " ")));
     };
     x.addEventListener("input", () => {             // the counter, the checks and the translation's window as it is typed
+      if ($("unchanged")) $("unchanged").remove();
       dirty();
       clearTimeout(timer);
       timer = setTimeout(async () => {
@@ -1289,9 +1296,8 @@ function renderDetail() {
   if (draft) { fillForm(draft); if (inputs[0]) inputs[0].dispatchEvent(new Event("input")); }     // (back to what was typed here)
   const insert = (code) => {
     const x = S.lastInput; if (!x) return;
-    const a = x.selectionStart ?? x.value.length, z = x.selectionEnd ?? a;
-    if (/^ /.test(code) && (a === 0 || /\s/.test(x.value[a - 1]))) code = code.slice(1);           // (no double space around a mark)
-    if (/ $/.test(code) && /\s/.test(x.value[z] || "")) code = code.slice(0, -1);
+    let a = x.selectionStart ?? x.value.length, z = x.selectionEnd ?? a;
+    if (code.includes("㈡")) { while (/\s/.test(x.value[a - 1] || "")) a--; while (/\s/.test(x.value[z] || "")) z++; }      // (a new bubble, on a line of its own: no space around it)
     const at = code.indexOf("‸"), said = at < 0 ? "" : x.value.slice(a, z);                        // (a variant: what is selected is its first side, else the cursor goes there)
     if (at >= 0) code = code.slice(0, at) + said + code.slice(at + 1);
     x.value = x.value.slice(0, a) + code + x.value.slice(z); x.focus(); x.selectionStart = x.selectionEnd = a + (at < 0 ? code.length : at + said.length);
@@ -1334,6 +1340,7 @@ function counter() {
 // or the next one (step).
 async function change(c, step, key) {
   const row = await api("change", { game: S.game, language: S.language, key: key || S.selected, change: c });
+  S.unchanged = "text" in c && !step && sameEntry(row.before, row.entry) ? row.key : null;      // (nothing new in what was saved: renderDetail says it)
   if (!c.restore && !sameEntry(row.before, row.entry)) { const h = undoHistory(); h.past.push({ key: row.key, file: row.file, before: row.before, after: row.entry }); h.next = []; }
   if ("text" in c || c.clear) delete S.drafts[draftKey(row.key)];
   const i = S.rows.findIndex((r) => r.key === row.key);

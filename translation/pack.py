@@ -94,7 +94,7 @@ def official_key(entry, key):
 
 
 # --- corrections of an official text ---
-_TOKEN = re.compile(r"\w+|\s+|.", re.S)
+TOKEN = re.compile(r"\w+|\s+|.", re.S)
 
 
 def apply_edits(text, edits):
@@ -120,7 +120,7 @@ def make_edits(base, text):
     of base around a change (whole words) that is found only once in it. [] when they are equal."""
     if base == text:
         return []
-    a, b = _TOKEN.findall(base), _TOKEN.findall(text)
+    a, b = TOKEN.findall(base), TOKEN.findall(text)
     ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
     off = [0]
     for t in a:

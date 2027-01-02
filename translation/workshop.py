@@ -5,12 +5,12 @@ The pack is the only file the workshop writes (and, for Dragon Warrior, the port
 For DQ IV-VI in French, the texts shown as the game will show them come from the patch itself (build_patch.py, read
 with the player's ROM and APK): the same code builds the patch, so the screen and the game cannot disagree.
 """
-import json, re, struct, textwrap, unicodedata, zipfile
+import difflib, json, re, struct, textwrap, unicodedata, zipfile
 from collections import Counter, defaultdict
 
 from . import checks, legacy, sources
 from .analysis import ENGLISH, TRANSLATION, dq456_canon, dq456_english, pack_stats, translation
-from .pack import TAGS, Pack, apply_edits, content, fields, make_edits, official_key, own_text, pack_path, percent, similar
+from .pack import TAGS, TOKEN, Pack, apply_edits, content, fields, make_edits, official_key, own_text, pack_path, percent, similar
 
 _LEGACY = {"nes/dq1", "famicom/dq1", "mobile/dq4", "mobile/dq5", "mobile/dq6"}   # (the games whose ports' files a change writes: translation/legacy.py)
 ON_CHANGE = []                     # f(game, language, key, entry before, entry after) after each change saved (the hub notes its own texts')
@@ -121,7 +121,7 @@ def split_form(text, like=""):
 #   variants, in order ("conds"), else of the English's ("conds_en");
 # - %3 at the start and %4 at the end of a narration (a wider window; each bubble between them: "wrap"), %0 at the
 #   start with no name after it: kept aside ("lead", "tail"); another %0 not before a name: ^;
-# - " ;", the line break of a label: a new line ("break": how the English writes it); "$", where a long name may be cut: ‧.
+# - " ;", the line break of a label: a new line ("break": how it is written back, " ;" or the "\n" of the few labels that have it); "$", where a long name may be cut: ‧.
 _VAR = re.compile(r"%([A-Z]\d*)%X|%Y|%Z")
 _NAMES = re.compile(r"(%0)?(%a\d{5,6})")
 _ASKED = re.compile(r"%a\d\d(\d{3,4})|%([A-Z])(\d{3,4})%X")
@@ -176,6 +176,17 @@ def _put(form, pieces):
         else:
             form["parts"] = [text if j == i else v for j, v in enumerate(form["parts"])]
     return form
+
+
+def _spaced_as(base, shown, text):
+    """A text typed over `shown`, which is `base` as the editor shows it, with the spaces and line breaks of base where what is around them stays: what is left apart is what was typed."""
+    a, b, c = (TOKEN.findall(x) for x in (base, shown, text))
+    if len(a) != len(b):
+        return text
+    for tag, i1, i2, j1, _ in difflib.SequenceMatcher(None, b, c, autojunk=False).get_opcodes():
+        if tag == "equal":
+            c[j1:j1 + i2 - i1] = [x if x.isspace() else y for x, y in zip(a[i1:i2], b[i1:i2])]
+    return "".join(c)
 
 
 def french_spaces(text):
@@ -293,10 +304,9 @@ def hide_codes(form, english="", words=None, given=""):
     if any("%0" in t for _, t in _pieces(out)):           # (another %0: ^, the capital of what follows)
         out = _put(out, [(where, text.replace("%0", "^")) for where, text in _pieces(out)])
         out["caret"] = True
-    if out["kind"] == "fields":                         # (a label's line break, " ;" or a new line as its English has it: typed as a new line)
-        own = next((m for m in re.finditer(r"([^\s;])?(" + _LABEL_BREAK + ")", english) if m.group(1) != "-"), None)
-        out["break"] = " ;" if not own or own.group(2) == ";" and (own.group(1) or "").isalnum() else own.group(2)
-        out["fields"] = [[n, re.sub(_LABEL_BREAK, "\n", v).replace("$", CUT)] for n, v in out["fields"]]
+    if out["kind"] in ("fields", "parts"):               # (a label's line break: typed as a new line; a lone \r, which the game draws as nothing, left out)
+        out["break"] = "\n" if "\n" in english and ";" not in english else " ;"
+        out = _put(out, [(where, re.sub(_LABEL_BREAK, "\n", v).replace("\r", "").replace("$", CUT)) for where, v in _pieces(out)])
     return out
 
 
@@ -354,7 +364,8 @@ def _show_variants(texts, form):
 def show_codes(form):
     """The form with the codes of its text again (the inverse of hide_codes)."""
     if "break" in form:
-        form = {k: v for k, v in form.items() if k != "break"} | {"fields": [[n, re.sub(r"(-?)[ \t]*\r?\n[ \t]*", lambda m: "-;" if m[1] else form["break"], v.strip("\r\n")).replace(CUT, "$")] for n, v in form["fields"]]}      # (after a hyphen: no space)
+        cut = lambda m: "-;" if m[1] else form["break"]                                          # noqa: E731 (after a hyphen: no space)
+        form = _put({k: v for k, v in form.items() if k != "break"}, [(where, re.sub(r"(-?)[ \t]*\r?\n[ \t]*", cut, v.strip("\r\n")).replace(CUT, "$")) for where, v in _pieces(form)])
     if "codes" in form:                                     # (Dragon Warrior's {hero}, {wait}...: typed in the language of the text)
         codes = {t.lower(): c for t, c in form["codes"].items()}
         form = {k: v for k, v in form.items() if k != "codes"} | {"text": _TOKEN.sub(lambda m: codes.get(m.group().lower(), m.group()), form["text"])}
@@ -642,6 +653,8 @@ class Project:
             add("when", word("ctx.party" if kind == "party" else "ctx.talk" if any(h is not None for _, _, h in at) else "ctx.scene"))
         elif not (talk or acts or never or spoken or label and kind.startswith("menus")):
             add("when", word(f"file.{kind}.tip"))
+        if self._taken(key):
+            add("also", word("ctx.taken", key=self._taken(key)), self._told(key, text=self.official_text(self._taken(key), key)))
         if U["told"].get(key) in self.source:
             add("also", word("ctx.told"), self._told(U["told"][key]))
         return out + self._same(key)
@@ -656,11 +669,12 @@ class Project:
         same = [k for k in self._twins.get(re.sub(r"\s+", " ", self.source[key]), ()) if k != key] if not key.startswith("b1") else []
         return [{"row": "also", "title": "{@ctx.same}", "lines": [", ".join(same[:6]) + (f" +{len(same) - 6}" if len(same) > 6 else "")]}] if same else []
 
-    def _told(self, key, most=140):
-        """What a message says, cut short, after who says it."""
+    def _told(self, key, most=140, text=None):
+        """What a message says (`text`: another text at its place), cut short, after who says it."""
         src = self.source[key]
-        f = hide_codes(split_form(widest_sides(self.result(key)[1] or src, len), src), src, self.words) if not self.nes else {"text": re.sub(r"\{\w+\}", " ", self.result(key)[1] or src)}
-        said = re.sub(r"\s+", " ", re.sub(r"[㈡㈢^]", " ", f.get("body") or f.get("text") or "")).strip()
+        text = text or self.result(key)[1] or src
+        f = hide_codes(split_form(widest_sides(text, len), src), src, self.words) if not self.nes else {"text": re.sub(r"\{\w+\}", " ", text)}
+        said = re.sub(r"\s+", " ", re.sub(r"[㈡㈢^]", " ", f.get("body") or f.get("text") or _plain_name(text))).strip()
         said = said if len(said) <= most else said[:said.rfind(" ", 0, most)] + "..."
         return (f"{f['who']}{self.words['colon']}" if f.get("who") else "") + said
 
@@ -699,7 +713,8 @@ class Project:
     def marks(self, key):
         """The marks the game takes in a text, whatever its source has: a message of DQ IV-VI a new bubble, a pause (not in the bar of a description), a capital (^), a line break where
         the patch keeps it (wrap_like: a message of a dialog window whose English breaks its lines; elsewhere the game breaks them itself); a label a line break where the English has
-        one; a name where it may be cut. Dragon Warrior, Dragon Quest, a dialog: a line break, the ▼ waiting for a button; the one's other blank and indent, the other's pause."""
+        one, or where one of its places has room for two lines; a name where it may be cut. Dragon Warrior, Dragon Quest, a dialog: a line break, the ▼ waiting for a button; the one's
+        other blank and indent, the other's pause."""
         src = self.source[key]
         if self.nes:
             dialog = self.info.get(key, {}).get("kind") == "dialog"
@@ -708,7 +723,8 @@ class Project:
             return []
         file = key.split("#")[0]
         if not file.startswith("b0"):
-            return (["newline"] if re.search(r"[\n;]", src) else []) + (["cut"] if file in self.NAMES else [])
+            lines = re.search(r"[\n;]", src) or any(p["lines"] > 1 and not p["whole"] for p in self.places(key))
+            return (["newline"] if lines else []) + (["cut"] if file in self.NAMES else [])
         out = ["capital"] if self._described(key) else ["bubble", "pause", "capital"]
         m = _DIALOG.fullmatch(src)
         if m and "\n" in m.group(2) and not self._described(key):
@@ -716,7 +732,7 @@ class Project:
         return out
 
     # The editor's keyboard: what each mark writes; the codes of Dragon Warrior and those of Dragon Quest; what a variant's letter is told as in the guide (the hub's texts "cond.*").
-    MARKS = {"newline": "\n", "cut": CUT, "bubble": " ㈡ ", "pause": "㈢ ", "capital": "^"}
+    MARKS = {"newline": "\n", "cut": CUT, "bubble": "\n㈡\n", "pause": "㈢", "capital": "^"}
     NES_CODES = ("hero", "enemy", "a_enemy", "item", "a_item", "spell", "amount", "points", "amount_points", "s"), ("hero", "enemy", "item", "spell", "amount")
     COND_TEXTS = {"=": "one", "≤": "one_none"}
 
@@ -785,8 +801,8 @@ class Project:
         {"kind", "width", "lines", "exact"} (width None: unknown; lines None: the game turns the pages). DQ IV-VI: a
         message (its window 410 wide; in battle 470, 418 as it begins; a narration 430: CTextAutoReturn), in the
         menus' font a description, a button or a cell of a window ("align": where its text begins), the place measure()
-        told ("label", not exact: a place not known, the widest English beside it). Dragon Warrior: a dialog 22 letters a
-        line, a window's text its letters."""
+        told ("label", not exact: a place not known, the widest English beside it); "whole": a name on one line there, its line break left out (a message that says it too). Dragon Warrior: a dialog
+        22 letters a line, a window's text its letters."""
         if key.startswith(sources.PORT):                    # (a port's own text: in its menus, as wide as they let it)
             return {"kind": "port", "width": 22 if self.method == "from-scratch" else 410, "lines": None, "exact": False}
         if self.method != "official-alignment":
@@ -804,8 +820,8 @@ class Project:
         m = measure or self.measure(key, self.source[key]) or {}
         p = m.get("at")
         if p:
-            return {"kind": "desc" if desc else p["kind"], "width": round(p["width"]), "lines": p["lines"] if desc or p["kind"] == "button" else None, "exact": True, "align": p["align"]}
-        return {"kind": "label", "width": m.get("max"), "lines": None, "exact": False}
+            return {"kind": "desc" if desc else p["kind"], "width": round(p["width"]), "lines": p["lines"] if desc or p["kind"] == "button" else None, "exact": True, "align": p["align"], "whole": bool(p["whole"])}
+        return {"kind": "label", "width": m.get("max"), "lines": None, "exact": False, "whole": key.split("#")[0] in _text_places(self.n)["spoken"]}
 
     def unshown(self, key, text):
         """The characters of a text the game cannot show where it shows (DQ IV-VI: not in the font of its place, a name
@@ -953,6 +969,30 @@ class Project:
         cell = self._described(key)
         return self.P["wrap_cell"](text, self.source[key], self.menu_adv, *cell) if cell else self.P["wrap_like"](text, self.source[key], self.adv, own=True, wide_cap=self.P["DIALOG_CAP"])
 
+    def _flow(self, key, text):
+        """A message as the editor shows it and writes it: its line breaks where the game has them (given), all in one line where it breaks them itself; a new bubble on a line of its own."""
+        if self.method != "official-alignment" or not key.startswith("b0") or not text:
+            return text
+        text = text.replace("\r", "")
+        if self.original:                                       # (given as it is)
+            return text
+        cell, source = self._described(key), self.source[key].replace("\r", "")
+        head, body, foot = self.P["split_msg"](self.P["wrap_like"](text, source.replace("\n", "") if cell else source, lambda c: 0, own=True))
+        return head + (body.replace("\n", " ") if cell else body).rstrip() + foot
+
+    def typed(self, key, text):
+        """A text as it is kept once typed: the line breaks the game would not show left out (_flow), the spaces of its place (French: french_spaces; a label: its line break and no
+        non-breaking space, as the patch gives it)."""
+        if self.method != "official-alignment" or "#" not in key:
+            return text
+        if key.startswith("b0"):
+            return french_spaces(self._flow(key, text)) if self.language.startswith("fr") else self._flow(key, text)
+        return text if self.original else self.P["label_breaks"](text.replace("\u00a0", " "))
+
+    def again(self, key, text):
+        """What the editor gives back for a text nothing was typed in: the text saved again as it is."""
+        return self.typed(key, join_form(self.form(key, text)))
+
     def menu_adv(self, c):
         """The width of a character in the menus' font, as the patch counts it: its non-breaking space is written as a space."""
         menu = self.fonts()["menu"]
@@ -985,7 +1025,7 @@ class Project:
         shown = [v for n, v in f["fields"] if n in "14"] if f["kind"] == "fields" else [content(text)]
         if whole:
             return [re.sub(r"\s+", " ", re.sub(r";|\r?\n", "", v)).strip() for v in shown] or [""]
-        return [x for v in (shown or [""]) for x in re.split(r";|\r?\n", v) if x.strip()] or [""]
+        return [x.rstrip() for v in (shown or [""]) for x in re.split(r";|\r?\n", v) if x.strip()] or [""]      # (the space before a line break: past its line, never seen)
 
     # --- what a text becomes ---
     def official_text(self, ref, key):
@@ -1014,7 +1054,7 @@ class Project:
         e = fields(self.pack.texts.get(key))
         if "text" in e:
             return e["text"]
-        ref = self._ref(key) if "official" in e else None
+        ref = official_key(e, key)
         if ref and e.get("edits"):
             fixed = apply_edits(self.official_text(ref, key), e["edits"])
             if fixed is not None:
@@ -1086,7 +1126,7 @@ class Project:
 
     def form(self, key, text, english=False):
         """The form the translator fills for a text (_form), without the codes he never types (DQ IV-VI: hide_codes), those he does in the words of its language (or in English)."""
-        f = self._form(key, text)
+        f = self._form(key, self._flow(key, text))
         if self.method == "official-alignment":
             return hide_codes(f, self.source[key], self.spoken(english), self.given_values(key))
         codes = {"{%s}" % self.words[c]: "{%s}" % c for c in sources.CODES_DW if self.words[c] != c} if self.nes else {}
@@ -1150,7 +1190,7 @@ class Project:
         was = self._checked().get(key) if text is None else None
         if was and was[0] == json.dumps(entry):
             out = was[2]
-        elif text is None and "official" in e and not e.get("edits"):
+        elif text is None and official_key(e, key) == ref and ref and not e.get("edits"):
             out = 100 if ref not in self.silent else None
         else:
             base, said = self.official_text(ref, key) if ref else "", self.editable(key) if text is None else text
@@ -1160,9 +1200,13 @@ class Project:
         return out
 
     def _ref(self, key):
-        """The official key the text takes or would take: the pack's; else, its English moved, the key of the official
-        version with the same English; else the same key."""
-        return official_key(self.pack.texts.get(key), key) or self.moved.get(key) or (key if key in self.official else None)
+        """The official text that stands beside this one, whatever the translation takes (_taken): its English moved, the key of the official version with the same English; else the same key."""
+        return self.moved.get(key) or (key if key in self.official else None)
+
+    def _taken(self, key):
+        """The official key the translation takes when it is not the one that stands beside it, or None."""
+        ref = official_key(self.pack.texts.get(key), key)
+        return ref if ref != self._ref(key) else None
 
     def _nearest(self, key, keys):
         """Of the official version's keys with the same English as a moved text, the one whose official text says
@@ -1179,6 +1223,8 @@ class Project:
         if origin == "official":
             if key not in self.empty and not content(text):   # the official says nothing, the English does
                 found.append(("potential", "official_empty", {}))
+            if self.method == "official-alignment" and checks.extra_space(self.source[key], text):
+                found.append(("potential", "spaces", {}))
             found += checks.fit(measure)
         bad = self.unshown(key, text) if origin != "source" else []
         if bad:
@@ -1197,7 +1243,7 @@ class Project:
         fills = Values(self.source[key], self.given_values(key), text, self.official_text(ref, key) if ref else "", *([] if key in self.state else [self.official_en[key]])) if self.method == "official-alignment" else None
         return {"key": key, "file": key.split("#")[0] if "#" in key else key.split(".")[0],
                 "english": self.english.get(key, ""), "translation": self.state.get(key, ""), "alike_en": self.alike_en.get(key), "alike": self.alike(key), "source": self.source[key], "origin": origin, "text": text, "given": self.given(key, text),
-                "official_key": ref, "official_en": ds_shown(self.official_en.get(ref, "")) if ref else "",
+                "official_key": ref, "taken": self._taken(key), "official_en": ds_shown(self.official_en.get(ref, "")) if ref else "",
                 "official": ds_shown(self.official_text(ref, key)) if ref else "", "who": who.group(1) if who else "",
                 "plain_en": _plain(self.canon(self.official_en.get(ref, ""))) if ref else "", "plain_source": _plain(self.canon(self.source[key])),
                 "note": e.get("note", ""), "edits": e.get("edits", []),
@@ -1409,21 +1455,26 @@ class Project:
         d["form"] = self.form(key, d["editable"])
         d["specials"] = self.specials(key)
         d["source_view"] = self.form(key, self.source[key], english=not self.original) if self.method == "official-alignment" or self.original else {"kind": "raw", "text": self.source[key]}
-        d["codes"], d["lines"] = self.codes(key), "newline" in self.marks(key)
+        d["codes"], d["lines"] = self.codes(key), self.method != "official-alignment" or "#" not in key or "newline" in self.marks(key)      # (whether a line break can be typed)
         d["source_form"] = split_form(self.source[key]) if self.method == "official-alignment" else {"kind": "raw", "text": self.source[key]}
         return d
 
     # --- changes ---
     def _from_text(self, key, text):
-        """The entry for a text typed by the translator: the official text when it is the same, the official text with
-        corrections when it is close to it, else the translation itself."""
-        ref = self._ref(key)
-        base = self.official_text(ref, key) if ref else ""
-        if base:                                            # compared by what they say, not by their codes
-            if text in (base, self.official_mobile(ref, key)) or content(text) == content(base):
-                return {"official": True if ref == key else ref}
+        """The entry for a text typed by the translator: an official text, the one it takes or the one beside it, when it is that text as the editor gives it; with corrections when it is
+        close to it, be they of a space alone; else the translation itself."""
+        bases = {ref: self.official_text(ref, key) for ref in (official_key(self.pack.texts.get(key), key), self._ref(key)) if ref}
+        official = {ref: {"official": True if ref == key else ref} for ref, base in bases.items() if base}
+        shown = {ref: self.again(key, self.official_mobile(ref, key)) for ref in official}
+        for ref in official:
+            if text == shown[ref]:
+                return official[ref]
+        for ref in official:
+            base = bases[ref]
             if similar(base, text) >= NEAR and len(make_edits(content(base), content(text))) <= MAX_EDITS:
-                return {"official": True if ref == key else ref, "edits": make_edits(base, text)}
+                edits = make_edits(base, _spaced_as(base, shown[ref], text))
+                if self.again(key, apply_edits(base, edits)) == text:
+                    return {**official[ref], "edits": edits}
         return {"text": text}
 
     def change(self, key, change):
@@ -1435,8 +1486,6 @@ class Project:
             raise KeyError(key)
         if isinstance(change.get("text"), dict):
             change = {**change, "text": join_form(change["text"])}
-        if change.get("text") and self.method == "official-alignment" and self.language.startswith("fr") and key.startswith("b0"):
-            change = {**change, "text": french_spaces(change["text"])}
         e = fields(self.pack.texts.get(key))
         before = dict(e)
         keep = {"note": e["note"]} if "note" in e else {}
@@ -1449,11 +1498,13 @@ class Project:
                 raise ValueError("this pack names no official version")
             e = {**keep, "official": True if change["official"] in (True, key) else change["official"]}
         if "text" in change:                                # (saved empty: left empty on purpose, done)
-            text = change["text"] or ""
-            if self.original and text == self.source[key]:          # (as it was published: no correction)
+            text = self.typed(key, change["text"] or "")
+            if self.original and text == self.again(key, self.source[key]):          # (as it was published: no correction)
                 e = dict(keep)
             elif not content(text):
                 e = {**keep, "text": "{empty}" if self.nes else text}      # (ports/dw: its mark)
+            elif ("text" in before or "official" in before) and text == self.again(key, self.editable(key)):      # (nothing typed: what it takes stays as it is)
+                e = dict(before)
             else:
                 e = {**keep, **self._from_text(key, text)}
         if "note" in change:
@@ -1693,7 +1744,7 @@ class Workshop:
         game's notation."""
         p = self.project(game, language)
         try:
-            text = join_form(text) if isinstance(text, dict) else text
+            text = p.typed(key, join_form(text) if isinstance(text, dict) else text)
         except ValueError:                                                # (variants not closed yet)
             return {"text": None}
         m = p.measure(key, text)

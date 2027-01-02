@@ -35,7 +35,7 @@ MESSAGES = {
     "braces": "“{codes}”: the game fills no such name here, it would show as typed",
     "glued_break": "« ; » (line break of a label) right after a letter: the words will be glued",
     "typography": "curly apostrophe or ellipsis character: the mobile uses ' and ...",
-    "spaces": "double space, or a space at the end of a line",
+    "spaces": "double space, or a space at the start or the end of a line",
     "unknown_codes": "codes the game does not know, they will be dropped: {codes}",
     "unfilled": "codes the source does not have, the game may not fill them here: {codes}",
     "wider": "wider than the English texts beside it ({width} for {max}), its place in the game is not known: it may not fit",
@@ -48,6 +48,12 @@ MESSAGES = {
     "marks": "{codes} missing: the port writes a value there",
     "marks_extra": "{codes}: the port has no value to write there",
 }
+
+
+def extra_space(source, text):
+    """Whether a message shows a space too many: two together (a non-breaking one is a space too), one before its first word, where its source has none."""
+    said, of = (re.sub(r"^@a[^@]*@b", "", x) for x in (text, source))
+    return bool(re.search(r"(?<=\S)[ \u00a0]{2,}(?=\S)", said) or re.match(r" +[^\s%]", said) and not of.startswith(" "))      # (before a code: a narration, in the middle of its window)
 
 
 def _dq456(source, text, measure):
@@ -71,7 +77,7 @@ def _dq456(source, text, measure):
         out.append(("potential", "glued_break", {}))
     if "’" in text or "…" in text:
         out.append(("potential", "typography", {}))
-    if re.search(r"(?<=\S)  +(?=\S)| +\r?\n", text):
+    if extra_space(source, text) or re.search(r" +\r?\n", text):
         out.append(("potential", "spaces", {}))
     out += fit(measure)
     return out

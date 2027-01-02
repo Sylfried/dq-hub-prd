@@ -152,7 +152,15 @@ def split_msg(t):
     return m.group(1) or "", m.group(2), m.group(3) or ""
 
 def flatten_nl(t):
-    return re.sub(r"[ \t]*\r?\n(?!@c)[ \t]*", " ", t)
+    return re.sub(r"(?:[ \t]*\r?\n(?!@c)[ \t]*)+", " ", t)
+
+def lone_bubbles(t):
+    """A new bubble on a line of its own, as the games write it (their engine passes over the character that follows it, whatever it is)."""
+    return re.sub(r"\s*㈡\s*", "\n㈡\n", t)
+
+def label_breaks(t):
+    """The line break of a label after a space, as the games write it: where a label shows on one line its « ; » is left out, and its words would be one. Not after a hyphen."""
+    return re.sub(r"(?<=[^\s-])\r*;(?!\s)", " ;", t)
 
 def greedy_wrap(text, adv, cap):
     out, cur = [], ""
@@ -214,14 +222,15 @@ LABEL_RE = re.compile(r"^((?:@0[A-Z])?)@([14])(.*)@$", re.S)
 # ------------------------------------------------------------------ line breaks (no text change here: every text change is in the language pack)
 def wrap_like(fr, mob, adv, own=False, wide_cap=409):
     """Splits the French the way the mobile version does for the English.
-      - The English has no line break: the engine breaks it by itself, the French is flattened.
+      - The English has no line break: the engine breaks it by itself, the French is flattened (but the intended breaks: protect_breaks).
       - The English has line breaks: those of the original text (DS or text written for this patch) are KEPT, only a line
         that is really too wide is broken again. Lines with conditions (%X %Y %Z) are never broken again."""
     if not fr.startswith("@a") or not mob.startswith("@a"):
         return flatten_nl(fr).replace(BRK, "\n")
     _, mbody, _ = split_msg(mob)
     if len(re.split(r"\r?\n", mbody)) < 2:
-        return flatten_nl(fr).replace(BRK, "\n")
+        return lone_bubbles(flatten_nl(protect_breaks(fr))).replace(BRK, "\n")
+    fr = lone_bubbles(fr)
     nl = "\r\n" if "\r\n" in mbody else "\n"
     head, fbody, foot = split_msg(fr)
     if BRK in fbody:
@@ -760,7 +769,7 @@ class Texts:
             return "english", None
         # the "@" terminator must follow the text IMMEDIATELY (before any padding byte),
         # otherwise the engine shows the padding bytes as stray characters
-        own = self.wrap(own, mob, key, own=True) if own.startswith("@a") else own.replace(NB, " ")
+        own = self.wrap(own, mob, key, own=True) if own.startswith("@a") else label_breaks(own.replace(NB, " "))
         own = own.replace(BRK, "\n")
         return "patch", (russify(own) if self.russ else own)
 

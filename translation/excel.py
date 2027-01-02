@@ -196,16 +196,14 @@ def read(project, path):
             if like["kind"] == "dialog" and not current:
                 like = {**like, "body": ""}
             value = str(value).replace("\r\n", "\n")
-            if current and value == cell_text(form_of(project, current, key)).replace("\r\n", "\n"):      # (as it was exported)
+            if current and value == cell_text(form_of(project, current, key)):      # (as it was exported)
                 continue
-            if "\r\n" in cell_text(form_of(project, current or project.source[key], key)):    # the line ends of the game's text
-                value = value.replace("\n", "\r\n")
             try:
-                text = from_cell(value, like)
+                text = project.typed(key, from_cell(value, like))
             except ValueError as e:
                 errors.append({"key": key, "error": str(e)})
                 continue
-            if text != current:
+            if not current or text != project.again(key, current):
                 changes.append({"key": key, "file": project._file(key), "context": project.context(key),
                                 "current": cell_text(form_of(project, current, key)) if current else "", "excel": cell_text(form_of(project, text, key)), "text": text})
     wb.close()
