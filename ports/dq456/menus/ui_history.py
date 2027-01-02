@@ -307,7 +307,7 @@ class HistoryView:
         return on
 
     def delete(self, i=None):
-        """The trash of element i (the current element by default, Suppr key): it leaves the history at once (its replay too). A favorite's trash is grayed and does nothing. -> True if deleted."""
+        """The trash of element i (the current element by default, Suppr key): it leaves the history at once (its replay too). A favorite's trash is grayed and does nothing, a boss's battle has none. -> True if deleted."""
         h = getattr(self.J, 'history', None)
         e = self.current_item() if i is None else (self.elements[i] if 0 <= i < len(self.elements) else None)
         if h is None or e is None or h.is_favorite(e) or not h.remove(e): return False
@@ -726,7 +726,7 @@ class HistoryView:
         self._filter(bm, su, size_value, asc, k, tx + tabs_width + 14 * k, ty, th)                  # "Favorites only" checkbox (to the right of the tabs)
         self._clear(bm, su, size_value, asc, k, tx + tabs_width + 14 * k + fw + 14 * k, ty, th)
         # help (one or two lines, depending on the window width)
-        helptext = [tr('history.up_down_previous_next_message'), tr('history.mouse_wheel_scroll'), tr('history.camera_keys_tab'), tr('history.enter_favorite'), tr('history.delete_delete')] + ([tr('history.space_play_button_replay_battle')] if self.tab != O_DIALOGUES else []) + [tr('history.f_favorites_only')] + [tr('history.esc_close')]
+        helptext = [tr('history.up_down_previous_next_message'), tr('history.mouse_wheel_scroll'), tr('history.camera_keys_tab'), tr('history.enter_favorite')] + ([tr('history.delete_delete')] if self.tab != O_BOSSES else []) + ([tr('history.space_play_button_replay_battle')] if self.tab != O_DIALOGUES else []) + [tr('history.f_favorites_only')] + [tr('history.esc_close')]
         max_line_width = pw - 24 * k; measure_help = lambda t: self._text_width(bm, t, su * 0.72, size_value * 0.72)
         help_lines = []; cur = ''
         for a in helptext:
@@ -774,7 +774,7 @@ class HistoryView:
                     if p == 0:                                                           # star level with the 1st line, then play (a battle), then the trash
                         buttons = [('star', ey)]
                         if e.type == HI.BATTLE_TYPE and (e.replay or e.log): buttons.append(('play', ey - gap_b))
-                        buttons.append(('trash', ey - gap_b * len(buttons)))
+                        if not e.boss: buttons.append(('trash', ey - gap_b * len(buttons)))          # (a boss's battle is never deleted)
                         for kind, by in buttons:
                             z = (ex - rs * 1.3, max(by - rs * 1.3, ly0), ex + rs * 1.3, min(by + rs * 1.3, ly1))
                             if z[1] >= z[3]: continue

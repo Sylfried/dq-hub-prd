@@ -418,6 +418,9 @@ class History:
         self.path = os.path.join(self.folder, ident + '.favorites.json') if (self.folder and ident) else None
         self._take_legacy_favorites()
         self.load(); self._load_recent()                    # (favorites first: a star whose favorite is gone is dropped from the latest elements)
+        held = {e.fav for e in self.battles}                # a boss's battle that only its star still holds (forgotten before they were all kept): back in the list, so that unstarring does not lose it
+        back = [Element.from_dict(f.to_dict(), self._num(), recent=True) for f in sorted(self.favorites, key=lambda f: f.t) if f.boss and f.fav not in held]
+        if back: self.battles[:0] = back; self._dirty_recent = True
 
     def _take_legacy_favorites(self):
         """The common favorites become those of the first adventure that becomes current (in practice, the main game)."""
@@ -608,8 +611,8 @@ class History:
 
     def remove(self, e):
         """Deletes element `e` from the adventure's history (the window's trash): the latest element and, when it is a favorite, its copy among the favorites (or the reverse, from "Favorites only");
-        its replay file goes with it. -> True if something was deleted."""
-        if e is None: return False
+        its replay file goes with it. A boss's battle is never deleted. -> True if something was deleted."""
+        if e is None or e.boss: return False
         fav = e.fav
         same = lambda x: x is e or (fav is not None and x.fav == fav)
         gone = [x for x in self.dialogues + self.battles + self.favorites if same(x)]
