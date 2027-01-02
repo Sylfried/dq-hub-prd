@@ -152,8 +152,6 @@ class Api:
                 time.sleep(2)
         for key in gallery4.DQ456_GALLERY:                       # (what their battles play that the preparation has not recorded: a game added since, never beside one played)
             quietly(lambda: [None for _ in gallery.record(key, mine, 2, wait, True)])
-        for key in gallery4.DQ456_GALLERY:
-            quietly(prepare.rooms, key)
         with self.work:
             todo = [p["game"] for p in quietly(self.workshop.projects) or [] if p["ready"] and mine in [x["code"] for x in p["languages"] if not x.get("original")] and not self.workshop.checked(p["game"], mine)]
         for game in todo:

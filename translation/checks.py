@@ -41,6 +41,7 @@ MESSAGES = {
     "wider": "wider than the English texts beside it ({width} for {max}), its place in the game is not known: it may not fit",
     "room": "wider than its place in the game ({width} for {max}): it overflows",
     "room_lines": "more lines than its place in the game has ({lines} for {max_lines}): it overflows",
+    "who": "the name of who speaks is wider than its tab ({width} for {max}): it overflows",
     "same_as_source": "the same as the source text: not translated?",
     "official_empty": "the official text says nothing where the English does: nothing will show",
     "chars": "characters the game cannot show here: {chars}",
@@ -72,9 +73,7 @@ def _dq456(source, text, measure):
         out.append(("potential", "typography", {}))
     if re.search(r"(?<=\S)  +(?=\S)| +\r?\n", text):
         out.append(("potential", "spaces", {}))
-    if measure and measure.get("over"):
-        out.append(("potential", measure["over"], {"width": measure["width"], "max": measure["max"],
-                                                   "lines": measure.get("lines"), "max_lines": measure.get("max_lines")}))
+    out += fit(measure)
     return out
 
 
@@ -115,6 +114,13 @@ def _port(source, text):
     if re.search(r"(?<=\S)  +(?=\S)| +\r?\n", text) and not re.search(r"\S  +\S| +\r?\n", source):
         out.append(("potential", "spaces", {}))
     return out
+
+
+def fit(measure):
+    """Whether a text goes past its place (Project.measure)."""
+    if not measure or not measure.get("over"):
+        return []
+    return [("potential", measure["over"], {k: measure.get(k) for k in ("width", "max", "lines", "max_lines")})]
 
 
 def check(method, source, text, info=None, measure=None):

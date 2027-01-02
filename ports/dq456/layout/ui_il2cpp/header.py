@@ -4,7 +4,7 @@ import json, struct, sys
 import scene as S, runall2 as R, menusys as M, addresses as A
 T = S.T
 # Color.cyan / Color.green: native Unity properties (absent from the emulation) -> standard Unity values
-GENERATION = 4      # layout version number: 2 = language set (GetLangages) ; 3 = argument of the Make_* = rank in the type group (type 22: Mode button) ; 4 = the name entry keyboard (input_name) ; the launcher regenerates a file of an older generation
+GENERATION = 5      # layout version number: 2 = language set (GetLangages) ; 3 = argument of the Make_* = rank in the type group (type 22: Mode button) ; 4 = the name entry keyboard (input_name) ; 5 = DQ VI's texts of the vocations and of the smith, whose places are in structures of their own ; the launcher regenerates a file of an older generation
 UNITY_COLORS = {5: [0.0, 1.0, 1.0, 1.0], 6: [0.0, 1.0, 0.0, 1.0]}
 
 

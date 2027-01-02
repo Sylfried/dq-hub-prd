@@ -14,7 +14,7 @@ def norm(nm):
     return nm
 
 class Tr2(t.Tr):
-    REAL = re.compile(r'^(MenuMessage\.SetCanvasMesh|MenuPortItemTable\.Sub_|eIndent\.|NotchFix\.|DisplayFix\.|UIFix\.|MenuParts\.|MeshMaker\.|MenuPortItemTable\.(MonsterNamePlate|MonsterMarkList|BattleBar|ICityMap|IBetText)\.)')
+    REAL = re.compile(r'^(MenuMessage\.SetCanvasMesh|MenuPortItemTable\.Sub_|eIndent\.|NotchFix\.|DisplayFix\.|UIFix\.|MenuParts\.|MeshMaker\.|MenuPortItemTable\.(MonsterNamePlate|MonsterMarkList|BattleBar|ICityMap|IBetText|DamaTextHint|BlackSmith_TextHint)\.)')
     NOREAL = re.compile(r'^(MenuParts\.(<>c|FuncIsHit|IBase\.(IntChanger|StringChanger)|IButton\.<>c))')
     def __init__(self):
         super().__init__()
@@ -28,7 +28,7 @@ class Tr2(t.Tr):
 
     def is_real(self, nm):
         if not self.REAL.match(nm) or self.NOREAL.match(nm): return False
-        if 'ctor' in nm and not nm.startswith(('MenuParts.', 'MeshMaker.', 'MenuPortItemTable.Monster', 'MenuPortItemTable.BattleBar', 'MenuPortItemTable.IBetText')): return False
+        if 'ctor' in nm and not nm.startswith(('MenuParts.', 'MeshMaker.', 'MenuPortItemTable.Monster', 'MenuPortItemTable.BattleBar', 'MenuPortItemTable.IBetText', 'MenuPortItemTable.DamaTextHint', 'MenuPortItemTable.BlackSmith_TextHint')): return False
         return True
     def collect(self, fn, seen):
         if fn in seen: return

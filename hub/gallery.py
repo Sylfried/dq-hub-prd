@@ -1579,7 +1579,7 @@ def served(platform, game, name):
     """(bytes, type, whether they are gzipped) of what the page asks (picture()): what is made of DQ IV, V and VI's files each time (a map, a world: up to two seconds; a face, a plate, a title) kept on
     the disk as it is sent, until the games' files or the code that makes it change."""
     key = f"{platform}/{game}"
-    if key not in gallery4.DQ456_GALLERY or not name.startswith(("m4.", "face.", "plate.", "title.", "window.")):
+    if key not in gallery4.DQ456_GALLERY or not name.startswith(("m4.", "face.", "plate.", "title.", "window.", "who.")):
         return *picture(platform, game, name), False
     f, now = gallery4._kept_folder(key) / "served" / f"{name}.pickle", [_served_code(), sources.games_stamp()]
     value = sources.unpickled(f, now)
@@ -1608,6 +1608,9 @@ def picture(platform, game, name):
         if data is None:
             raise LookupError(name)
         return data, "image/png"
+    if name.startswith("who."):                               # (who says a text, in the translator: hub/medals.py)
+        from . import medals
+        return medals.standing(key, name[4:].removesuffix(".png")), "image/png"
     if name.startswith("plate."):
         from . import minigames
         data = minigames.plate(key, name[6:].removesuffix(".png"))

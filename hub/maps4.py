@@ -906,6 +906,28 @@ def listing(key, lang):
             "members": {n: {"h": h, "name": members.get(f"b1001000#{n - 1}")} for n, h in MEMBERS.items()}, "chapters": chapters(names)}
 
 
+def map_names(key, lang):
+    """{a map: its name as the Maps tab says it, in a language of the hub (hub/web/gallery.js gl4MapName); "of.<the letters of a place>": the place's alone}."""
+    from . import library
+    L, texts = listing(key, lang) or {"groups": []}, library.ui_texts(lang)
+    say = lambda k, **v: functools.reduce(lambda t, x: t.replace("{%s}" % x[0], str(x[1])), v.items(), texts.get(k, "")).strip()      # noqa: E731
+    place = lambda g: g["place"] or say("gl.map4." + g["kind"], x=g["x"])                          # noqa: E731
+
+    def name(m):
+        if "text" in m:                                      # (DQ V, VI: the game names each map)
+            at, part = m["place"], m["text"]
+        else:
+            at = (m.get("place") or say("gl.map4." + m["kind"], x=m["x"])) + (f" ({say('gl.map4.stage', n=m['stage'])})" if m.get("stage") is not None else "")
+            what = say("gl.map4.home", name=m["home"]) if m.get("home") else ", ".join(say("gl.svc." + k) for k in m["sold"]) if m.get("sold") else say("gl.map4." + m["part"], n=m.get("n") or "") if m.get("part") else ""
+            floor = m.get("level") == "floor"
+            level = m.get("level") and say("gl.map4." + ("ground" if floor and m["ln"] == 1 else m["level"]), n=m["ln"] - 1 + int(texts["gl.map4.first"]) if floor else m["ln"] or "")
+            part = ", ".join(filter(None, [m.get("castle") and say("gl.map4.palace"), what, level]))
+            part = part[:1].upper() + part[1:]
+        return (say("gl.map4.of", place=at, part=part) if part else at) + (f" ({m['var']})" if m.get("var") else "")
+    worlds = L.get("names") or [say("gl.map4.world"), say("gl.map4.world"), say("gl.map4.nadiria")]
+    return {**{m["id"]: name(m["label"]) for g in L["groups"] for m in g["maps"]}, **dict(zip(WORLDS[key], worlds)), **{"of." + place_code(key, g["maps"][0]["id"]): place(g) for g in L["groups"]}}
+
+
 def _story(key, groups, steps):
     """Each place's "story": {a chapter: the first of the story's steps there}; one it does not go to: just after the nearest place of its world."""
     of = {place_code(key, m["id"]): g for g in groups for m in g["maps"]}

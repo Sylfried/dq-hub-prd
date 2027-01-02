@@ -745,6 +745,13 @@ def lines(key):
     return out
 
 
+def standing(key, who):
+    """A character of a game as it stands, facing the player, as PNG bytes: the number of its sheet (DQ IV, V, VI), its name in the gallery (Dragon Warrior, Dragon Quest)."""
+    out = io.BytesIO()
+    (_Mobile(key).layer("c", who) if key in gallery4.DQ456_GALLERY else _Famicom(key).layer("n", who))[0].save(out, "PNG")
+    return out.getvalue()
+
+
 def ready(key):
     return bool(gallery4._dq456_ready(key) if key in gallery4.DQ456_GALLERY else sources.nes_rom() if key == "nes/dq1" else sources.famicom_rom())
 

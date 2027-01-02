@@ -30,6 +30,7 @@ KEEP_FE_PREFIX = True
 PATCH_MARKER = "assets/dq5_patch_fr-fr.txt"   # present in an asset pack that is already patched
 OLD_PATCH_MARKER = "assets/dq5_patch_fr.txt"   # same, patch built by the tool 1.29 and older
 FONT_PATH = "assets/font/English.font"
+MENU_FONT_PATH = "assets/font/FONTINFO1.dat"      # the widths of SE-GARRIR, the menus' font: a byte a character, up to 255
 NB = "\u00a0"
 CYR = str.maketrans({  # "stylised" text (Russian letters) of the DS -> Latin letters
     "Д": "A", "д": "a", "я": "r", "и": "n", "И": "N", "ф": "o", "Ф": "O", "ч": "y", "Ч": "Y",
@@ -128,6 +129,12 @@ def make_adv(font_bytes):
         return (v & 0x7F) - (2 if v & 0x80 else 0) if v else 12
     return adv
 
+MENU_MORE = {"œ": 16, "Œ": 20, "’": 5, "‘": 5, "…": 19, "–": 10}      # (past FONTINFO1.dat's 256)
+
+def make_menu_adv(widths):
+    """Width of each character in the menus' font (FONTINFO1.dat); a non-breaking space: the space that is written for it (wrap_cell)."""
+    return lambda ch: MENU_MORE.get(ch, 11) if ord(ch) > 255 else widths[0x20 if ch == NB else ord(ch)]
+
 _CODE = re.compile(r"%[A-Za-z]\d*|@[a-z0-9]@?|㈡|㈢")
 
 NUMERIC_VARS = {"0430", "0770", "0810", "0820", "0821", "0822", "0823", "0824", "0825", "0826", "0827", "0828", "0829",
@@ -207,56 +214,22 @@ def sync_header(fr, mob):
 
 LABEL_RE = re.compile(r"^((?:@0[A-Z])?)@([14])(.*)@$", re.S)
 
-NAME_CAP = 125      # max width (font units) of an item name in a list (the workshop's room when it lacks the menus' font)
-
-def fix_label(fr, mob, adv, name):
-    """labels @1...@ and the fields of a name: the text as it is (Sylfried, 2026-11-25: the patch respects his text).
-    A break « ; » or a line break only where the text has one: none is added after the English's, nor in a long item
-    name (the workshop shows the width of each against its room)."""
-    return fr
-
-
 # ------------------------------------------------------------------ line breaks (no text change here: every text change is in the language pack)
-def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
+def wrap_like(fr, mob, adv, own=False, wide_cap=409):
     """Splits the French the way the mobile version does for the English.
       - The English has no line break: the engine breaks it by itself, the French is flattened.
-      - The English has line breaks (the engine does not break this text itself):
-          * NARROW box (~210 units; an English line wider than 215 units cannot fit in it) or
-            DESCRIPTION text (flow=True, bottom bar ~385 units): flattened then broken again as close
-            as possible to the width (trying slightly larger widths if that avoids one more line
-            than the English);
-          * DIALOGUE box: the line breaks of the original text (DS or text written for this patch)
-            are KEPT, only a line that is really too wide is broken again. Lines with conditions (%X %Y %Z)
-            are never broken again."""
+      - The English has line breaks: those of the original text (DS or text written for this patch) are KEPT, only a line
+        that is really too wide is broken again. Lines with conditions (%X %Y %Z) are never broken again."""
     if not fr.startswith("@a") or not mob.startswith("@a"):
         return flatten_nl(fr).replace(BRK, "\n")
     _, mbody, _ = split_msg(mob)
-    lines = re.split(r"\r?\n", mbody)
-    if len(lines) < 2:
+    if len(re.split(r"\r?\n", mbody)) < 2:
         return flatten_nl(fr).replace(BRK, "\n")
     nl = "\r\n" if "\r\n" in mbody else "\n"
-    en_max = max(text_width(l, adv) for l in lines)
-    narrow = en_max <= 215
     head, fbody, foot = split_msg(fr)
-    if BRK in fbody and (flow or narrow):
-        fbody = fbody.replace(BRK, " ")          # descriptions / narrow boxes: no forced break (limited height)
-        fr = head + fbody + foot
-    elif BRK in fbody:
-        subs = [wrap_like(head + q.strip() + foot, mob, adv, own, wide_cap, flow) for q in fbody.split(BRK)]
+    if BRK in fbody:
+        subs = [wrap_like(head + q.strip() + foot, mob, adv, own, wide_cap) for q in fbody.split(BRK)]
         return head + nl.join(split_msg(x)[1] for x in subs) + foot
-    if narrow or flow:
-        cap = min(max(en_max * 1.12 + 6, 180), 210) if narrow else wide_cap
-        extra = [205, 290, 365, 378, 385] if flow else [210]      # (290: the item's description in battle)
-        para = re.sub(r"\s*\r?\n\s*", " ", fbody).strip()
-        best = None
-        for c in [cap] + [x for x in extra if x > cap]:
-            cand = greedy_wrap(para, adv, c)
-            if best is None or len(cand) < len(best):
-                best = cand
-            if len(cand) <= len(lines):
-                break
-        return head + nl.join(best) + foot
-    cap = wide_cap
     if own and "\n" in fbody:
         paras = [p.strip() for p in re.split(r"\r?\n", fbody) if p.strip()]
     elif "\n" in fbody:
@@ -265,10 +238,10 @@ def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
         paras = [fbody.strip()]
     out = []
     for i, para in enumerate(paras):
-        if text_width(para, adv) <= cap or re.search(r"%[XYZ]", para):
+        if text_width(para, adv) <= wide_cap or re.search(r"%[XYZ]", para):
             out.append(para)                       # line that fits (or conditional): left untouched
             continue
-        *whole, rest = greedy_wrap(para, adv, cap)
+        *whole, rest = greedy_wrap(para, adv, wide_cap)
         out.extend(whole)
         after = paras[i + 1] if i + 1 < len(paras) else ""
         if after and not re.search(r"[.!?:…»\"][\xa0 »\"]*$|㈡", rest) and not re.match(r"㈡", after) and not re.search(r"%[XYZ]", after):
@@ -277,8 +250,28 @@ def wrap_like(fr, mob, adv, own=False, wide_cap=409, flow=False):
             out.append(rest)
     return head + nl.join(out) + foot
 
-DESC_FILE_RE = re.compile(r"^b083[5-9]000\.mpt$|^b0840000\.mpt$")   # descriptions of items / spells: bottom bar (~385 units)
-DESC_CAP = 370
+# The texts of the messages' files (b0) that a menu shows in one of its cells (the descriptions), in the menus' font. The engine breaks no line there: only the text's own count.
+ROOMS = json.loads((Path(__file__).resolve().parents[2] / "ports" / "dq456" / "layout" / "text_places.json").read_text("utf-8"))["dq5"]
+
+def cell_of(key, mob):
+    """The cell a text (key bXXXXXXX#N, its English mob) shows in, the narrowest of them: (its width in pixels, its lines), as measured in the game (tools/dq456/text_rooms.py);
+    None: in a message window (the others; what someone says, among the descriptions)."""
+    if not key.startswith("b0") or re.match(r"@a(?:[^@]+@b|@b\s*\*:)", mob):
+        return None
+    rooms = [ROOMS["rooms"][i] for i in ROOMS["texts"].get(key) or ROOMS["lists"].get(key.split("#")[0], ())]
+    return min(((int(r[4]), r[5]) for r in rooms), default=None)
+
+def wrap_cell(fr, mob, adv, width, most):
+    """A text on the lines of its cell, each as full as it can be; one that takes more lines than the cell has: as narrow as these can be (it goes past it, and the workshop says so).
+    The non-breaking space of the menus' font is twice as wide as a space: a space is written, here as in the labels."""
+    head, body, foot = split_msg(fr)
+    para = re.sub(r"\s*(?:\r?\n|%s)\s*" % BRK, " ", body).strip()
+    lines = greedy_wrap(para, adv, width)
+    while len(lines) > most:
+        width += 1
+        lines = greedy_wrap(para, adv, width)
+    return head + ("\r\n" if "\r\n" in mob else "\n").join(lines).replace(NB, " ") + foot
+
 DIALOG_CAP = 409       # the message window: lines shorter than 410 units (libdqNcore.so, CTextAutoReturn)
 
 TOK = re.compile(r"%a(\d{2})(\d{4})")
@@ -712,7 +705,7 @@ def official_base(fr, mob):
     mobile's end code."""
     return sync_footer(fr_to_mobile(fr, keep_nl=True), mob).replace(BRK, "\n")
 
-def ref_label(f, mt, adv, name):
+def ref_label(f, mt):
     """label text taken from the ROM -> mobile form: @1name@ (the DS sometimes uses @4, and some mobile labels have a strange prefix)"""
     if mt.startswith("@a") or "@1" not in mt:
         return f
@@ -720,17 +713,15 @@ def ref_label(f, mt, adv, name):
     nm = d.get("1", d.get("4"))
     if nm is None:
         return f
-    nm = re.sub(r" (?=[?!:;»])", " ", nm.rstrip())       # thin space before the high punctuation, as in the other texts
-    nm = re.sub(r"(?<=«) ", " ", nm)
-    return fix_label("@1" + nm + "@", mt, adv, name).replace(BRK, "\n")
+    return "@1" + nm.rstrip().replace(NB, " ") + "@"
 
 
 class Texts:
     """What the texts of the patch are made from: the English and French texts of the ROM and the game's font.
     files: the files of the ROM (nds_files); font_bytes: assets/font/English.font of the game (None: absent);
     raw_text: bytes of the other texts (the pack, the game's messages), so that the letters added to the font take no
-    glyph in use."""
-    def __init__(self, files, font_bytes, raw_text):
+    glyph in use; menu_font: FONTINFO1.dat, beside it."""
+    def __init__(self, files, font_bytes, raw_text, menu_font=None):
         ds_en, ds_fr = rom_texts(files, "EN"), rom_texts(files, "FR")
         if not ds_fr:
             sys.exit("This ROM has no French texts (MESS5/FR folder). The European multilingual ROM is needed.")
@@ -750,6 +741,7 @@ class Texts:
             if RUSSIAN_LETTERS and len(self.added) < 6:
                 print("WARNING: Russian letters (Я я и И д Д) incomplete in the font, the others stay in Latin letters.")
         self.adv = make_adv(self.font) if self.font is not None else (lambda ch: 12)
+        self.menu_adv = make_menu_adv(menu_font) if menu_font else self.adv
         self.problems = []
 
     def official(self, ref):
@@ -758,15 +750,18 @@ class Texts:
         f, i = f + ".mpt", int(i)
         return (f, i) if i in self.fr.get(f, {}) and i in self.en.get(f, {}) else None
 
-    def reuse(self, src_name, src_id, mob, name):
+    def wrap(self, text, mob, key, own=False):
+        """The lines of a text where it shows: a cell of a menu, or a message window."""
+        cell = cell_of(key, mob)
+        return wrap_cell(text, mob, self.menu_adv, *cell) if cell else wrap_like(text, mob, self.adv, own=own, wide_cap=DIALOG_CAP)
+
+    def reuse(self, src_name, src_id, mob, name, mid):
         ftxt = fr_to_mobile(self.fr[src_name][src_id].decode("utf-8"), keep_nl=True)
         ftxt = sync_a_codes(ftxt, self.en[src_name][src_id].decode("utf-8", "replace"), mob)
         ftxt = sync_footer(ftxt, mob)
         ftxt = sync_header(ftxt, mob)
-        if not (LABEL_RE.match(ftxt) or name == "b1000000.mpt" and ftxt.startswith("@0")):   # (a label: as it is, its line breaks kept)
-            ftxt = wrap_like(ftxt, mob, self.adv, wide_cap=DESC_CAP if DESC_FILE_RE.match(name) else DIALOG_CAP,
-                             flow=bool(DESC_FILE_RE.match(name)))
-        return fix_label(ftxt, mob, self.adv, name).replace(BRK, "\n")
+        label = LABEL_RE.match(ftxt) or name == "b1000000.mpt" and ftxt.startswith("@0")           # (as it is, its line breaks kept)
+        return (ftxt.replace(NB, " ") if label else self.wrap(ftxt, mob, f"{name[:-4]}#{mid}")).replace(BRK, "\n")
 
     def text(self, name, mid, mob, entry):
         """(origin, text) of the message mid of name (bXXXXXXX.mpt), whose English is mob, by its entry in the pack:
@@ -787,16 +782,14 @@ class Texts:
                 if own is None:
                     self.problems.append(f"{key}: the corrections of the official text no longer apply, the official text is taken")
             if own is None:
-                t = self.reuse(src[0], src[1], mob, name)
-                return "rom", (t if ref == key else ref_label(t, mob, self.adv, name))      # same place: the DS form (@4 labels) is kept
+                t = self.reuse(src[0], src[1], mob, name, mid)
+                return "rom", (t if ref == key else ref_label(t, mob))      # same place: the DS form (@4 labels) is kept
         if own is None:
             return "english", None
         # the "@" terminator must follow the text IMMEDIATELY (before any padding byte),
         # otherwise the engine shows the padding bytes as stray characters
-        if own.startswith("@a"):
-            own = wrap_like(own, mob, self.adv, own=True, wide_cap=DESC_CAP if DESC_FILE_RE.match(name) else DIALOG_CAP,
-                            flow=bool(DESC_FILE_RE.match(name)))
-        return "patch", own.replace(BRK, "\n")      # label: text of the pack as it is (line breaks kept)
+        own = self.wrap(own, mob, key, own=True) if own.startswith("@a") else own.replace(NB, " ")
+        return "patch", own.replace(BRK, "\n")
 
 
 def main():
@@ -825,9 +818,10 @@ def main():
                  "or keep an original apks/ folder aside.")
     font_path = FONT_PATH
     font_bytes = zin.read(font_path) if font_path in zin.namelist() else None
+    menu_font = zin.read(MENU_FONT_PATH) if MENU_FONT_PATH in zin.namelist() else None
     raw_text = Path(a.pack).read_bytes() + b"".join(zin.read(n_) for n_ in zin.namelist() if n_.endswith(".mpt"))
     print("Reading the ROM ...")
-    T = Texts(nds_files(load_rom(a.rom)), font_bytes, raw_text)
+    T = Texts(nds_files(load_rom(a.rom)), font_bytes, raw_text, menu_font)
     print(f"  {T.counts[0]} FR files, {T.counts[1]} EN files in the ROM")
     new_files, report, origins = {}, [], {}
     total, made = sum(1 for n_ in zin.namelist() if n_.endswith(".mpt")) + sum(len(zipfile.ZipFile(p).namelist()) for p in apkdir.glob("*.apk")), [0]

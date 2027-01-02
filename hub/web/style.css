@@ -649,7 +649,7 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 @property --cu { syntax: "<length>"; inherits: true; initial-value: .65px; }      /* (DQ IV-VI's scale: it glides when the window's size changes it) */
 .strip .card { position: absolute; max-height: calc(100% - 30px - 18px); box-sizing: border-box; overflow: hidden; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
   user-select: text; border-radius: 16px; box-shadow: 0 10px 24px rgba(0, 0, 0, .28); opacity: .5; cursor: pointer; transition: opacity .25s, box-shadow .25s; }
-.strip .card .ctop { flex: none; display: flex; flex-direction: column; gap: 14px; }      /* (its top stays: ID, where it shows, the values of its keys) */
+.strip .card .ctop { flex: none; display: flex; flex-direction: column; gap: 10px; }      /* (its top stays: ID, where it shows, the values of its keys) */
 .strip .card .cbody { flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: 14px; margin: 0 -8px -2px 0; padding: 0 8px 2px 0;
   will-change: scroll-position; overscroll-behavior-y: contain; }      /* (its own layer: its scroll smooth) */      /* (the rest scrolls, upward only: the strip takes the sideways one) */
 .strip .card:not(.sel) .cbody { overflow: hidden; }      /* (only the card in the middle scrolls) */
@@ -692,9 +692,8 @@ mark.find { background: color-mix(in srgb, var(--accent) 45%, transparent); colo
 .deck-pos input { width: 7ch; margin: 0 4px; padding: 2px 6px; border-radius: 6px; border: var(--bw) solid var(--accent); background: var(--bg); color: var(--text); font: inherit; text-align: center;
   -moz-appearance: textfield; appearance: textfield; }      /* (a number to type: no arrows) */
 .deck-pos input::-webkit-inner-spin-button, .deck-pos input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.chead { display: flex; gap: 14px; align-items: flex-start; }
-.chead .cid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.chead .cid > .k { font-size: calc(14px * var(--k, 1)); color: var(--text); }
+.chead { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.chead > .k { font-size: calc(14px * var(--k, 1)); color: var(--text); }
 .chead .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag.todo { border-color: #F2B33D; color: var(--text); }
 /* the values a text's keys show in its windows */
@@ -1077,19 +1076,15 @@ del { color: var(--dim); }
   background: #000; border: 0 solid transparent; border-radius: inherit; border-image: inherit; font: var(--fs)/calc(31 * var(--u)) var(--gf-menu, "gf-menu"), var(--font); color: #D8D8D8; text-align: center; white-space: nowrap; }
 .win .plate::after { content: ""; position: absolute; inset: calc(31 * var(--u) + var(--fpx)) calc(10 * var(--u)) auto; height: var(--fpx); background: #FFF; }
 .pages { display: flex; flex-direction: column; gap: 4px; }
-.ctx { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 22px; font-size: calc(12.5px * var(--k, 1)); line-height: 1.4; }      /* (its places side by side) */
-.ctx .cg { display: flex; flex-direction: column; gap: 2px; }
-.ctx .ct { color: var(--text); font-weight: 600; display: flex; align-items: center; gap: 4px; }
-.ctx .cl { color: var(--muted); padding-left: 8px; border-left: 2px solid var(--line); }
-/* a place's details (its lines): behind an arrow */
-.ctx .cg:not(.open) .cl { display: none; }
-.ctx .ctog { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: -3px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
-.ctx .ctog svg { transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
-.ctx .cg.open .ctog svg { transform: rotate(90deg); }
+.ctx { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: calc(12.5px * var(--k, 1)); line-height: 1.45; }      /* (who or what, where, when, also: a row each, always there) */
+.ctx .cg { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; } .ctx .cg:first-child { align-items: center; }
+.ctx dt { color: var(--muted); } .ctx .none dt { color: var(--dim); }
+.ctx dd { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin: 0; min-height: 1.45em; color: var(--muted); }
+.ctx b { color: var(--text); font-weight: 600; } .ctx .dot { margin: 0 2px 1px 6px; }
+.ctx img { margin-right: 6px; vertical-align: middle; image-rendering: pixelated; zoom: calc(max(1, round(var(--dpr, 1), 1)) / var(--dpr, 1)); }
+.ctx .ctog { padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font: 600 calc(11px * var(--k, 1)) var(--font); line-height: 16px; cursor: pointer; }
 .ctx .ctog:hover { background: var(--surface2); color: var(--text); }
-.ctx .ctog.n { display: inline-block; width: auto; height: auto; margin: 0 0 0 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; font: 600 calc(11px * var(--k, 1)) var(--font); line-height: 16px; vertical-align: 1px; }
-.ctx .cg.open .ctog.n { display: none; }
-.lbl.yours { display: flex; justify-content: space-between; align-items: baseline; }
+.lbl.yours { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
 .count { font: 600 calc(12px * var(--k, 1)) 'IBM Plex Mono', monospace; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .count.over { color: var(--accent); }
 .menu.multi { display: block; columns: 2 250px; column-gap: 12px; max-height: calc(100vh - 150px); }      /* (the filters: all of them in sight) */

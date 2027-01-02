@@ -240,6 +240,7 @@ PICTURE_WINDOWS = {'Make_Sugoroku_Shop(': ('yado_pic', 'yorozu_pic'), 'Make_Shop
 UNDER_MESSAGE = ('Make_YesNo', 'Make_FightStadiumAbort')
 ON_MESSAGE = ('Make_Chapter2Status', 'Make_MessageStatus', 'Make_MonsG_MessageUpChar')
 # Codes that change nothing but the window's frame (the exporter records no mesh): {window: (code, value -> the frame, from the window's first one)}. The arena's monsters; DQ V's Slime race's odds.
+VOCATIONS_PAGE, OUT_OF_SIGHT = 10, 1e30       # DQ VI's list of the vocations, the code of its page (`<Make_DamaList>b__0`: its texts' places, its right frame, its button and the page's number); a text the game puts there is not shown
 FRAME_CODES = {'Make_Casino_FightStadiumSelect': (4, lambda c: 1 if c else 0), 'Make_SlimeRace_Bet': (20, lambda c: 0 if c else 3)}
 # MenuPortItemTable.<Sub_BattleTactics>b__0(code), the tactics rows: what the code does besides moving the name (the layout exporter records only that). By code, the icon
 # each IBase of the row shows (1 the portrait, 2 and 3 the two icons AddIcon puts in it); the row's button gets state 4 with code 4, 0 with the others; code 0 hides the row.
@@ -564,6 +565,8 @@ class Window:
         elif getattr(self, 'is_name_list', False) and i == 6: self._name_entries(c); return      # (getattr: the tests build fake Window objects without this attribute)
         elif getattr(self, 'pictures', None) and i in (0, 1): self._picture(i, c); return
         elif getattr(self, 'frame_code', None) and i == self.frame_code[0]: ib = self.parts[0]['ib'][0]; self._border(ib, ib['init'] + self.frame_code[1](c)); return
+        elif i == VOCATIONS_PAGE and self.t.get('name', '').startswith('Make_DamaList'):
+            ib = self.parts[1]['ib'][0]; self._border(ib, ib['init'] + c); self.code(9, int(c == 2)); self.code(21, int(c != 2))
         for e in self.codes.get(i, []):
             if e['kind'] == 'active':
                 pt = self.parts[e['parts']]
@@ -583,6 +586,11 @@ class Window:
                         node.setdefault('pos0', list(node['pos'])); node['pos'] = list(dd['pos'])
                         if getattr(self, 'is_name_list', False): node['pos'][2] += self.names_offset.get(i, 0.0)          # (row i's text: in its row, wherever the preset put it; DQ VI places it at each code)
                     if 'act' in dd: node['act'] = bool(dd['act'])
+                for nid in {int(n) for v in e['fx'].values() for n, dd in v['d'].items() if 'text' in dd or dd.get('pos', (0, 0))[1] > OUT_OF_SIGHT}:      # its letters' size, its side, its lines' step; taken out of sight
+                    node, dd = self.N.get(nid), fx['d'].get(str(nid), {})
+                    if node is None or node['text'] is None: continue
+                    of = node.setdefault('text0', {k: node['text'][k] for k in ('anchor', 'characterSize', 'lineSpacing')}); new = dict(dd.get('text', ()))
+                    node['text'].update({k: type(x)(new.get(k, x)) for k, x in of.items()}); node['act'] = dd.get('pos', (0, 0))[1] <= OUT_OF_SIGHT
                 cache = {int(n) for v in e['fx'].values() for n, dd in v['d'].items() if dd.get('act') is False}
                 for nid in cache:                   # an element that other codes hide is visible for this one if it does not hide it
                     if str(nid) not in fx['d'] and nid in self.N: self.N[nid]['act'] = True

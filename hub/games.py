@@ -119,7 +119,7 @@ def _stamp(game, code):
     """What the patched files are made from: the pack, the patch, the original files (size and date)."""
     n = _n(game)
     h = hashlib.sha256()
-    for f in (pack_path(game, code), PATCHES / f"dq{n}" / "build_patch.py"):
+    for f in (pack_path(game, code), PATCHES / f"dq{n}" / "build_patch.py", sources.PLACES):
         h.update(f.read_bytes())
     for f in APK_FILES:
         st = (sources.mobile_dir(n) / f).stat()

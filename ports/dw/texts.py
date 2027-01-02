@@ -51,6 +51,7 @@ WINDOW_WHERE = {
     "status": "STATUS command: the hero's full status",
     "command": "Command window (A button while walking)",
     "command_battle": "Command window in battle",
+    "talk": "TALK command: which way",
     "spell": "SPELL command: list of spells",
     "inventory": "ITEM command: the hero's items",
     "shop": "Shop: what is for sale and its price",

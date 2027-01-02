@@ -40,15 +40,6 @@ def menus(key, count=NONE):
     _tool(["ports.dq456", "--game", key[7:], "--prepare"], count)
 
 
-def rooms(key):
-    """The room of its menu texts in the windows of the game (the translator's sizes), read again when an older version of the hub read it: the game's own start does it too."""
-    from ports.dq456.layout import text_rooms
-    from . import games, library
-    cache = library.data() / "cache" / "ports" / key[7:]
-    if (cache / "ui_layout.json").is_file() and not text_rooms.current(cache) and games.status(key)["play"]:
-        menus(key)
-
-
 def maps(key, count=NONE):
     """The maps of DQ IV, V or VI, its characters' sheets and its monsters' pictures read into its cache, as its own first start does (ports/dq456/world/data.py): without them
     the hub has neither its maps, its services nor its groups of monsters. Nothing done once they are all there."""

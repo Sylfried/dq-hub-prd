@@ -20,6 +20,7 @@ CACHE = DATA / "cache" / "translation"
 CATALOG = ROOT / "games" / "catalog.json"
 PATCHES = ROOT / "patches"                              # the DQ IV-VI patch: dq4/, dq5/, dq6/ (build_patch.py, title_art/)
 PORTS = ROOT / "ports"                                  # dq456/ (DQ IV, V, VI), dw/ (Dragon Warrior, Dragon Quest)
+PLACES = PORTS / "dq456" / "layout" / "text_places.json"        # where DQ IV, V and VI show their menu texts, and the room they have there (tools/dq456/text_rooms.py)
 DS_CODES = {"YIVP": 4, "YV5P": 5, "YVIP": 6}               # game codes of the European DS ROMs (header, 0x0C)
 DS_FOLDERS = {"en-us": "EN", "fr-fr": "FR", "de-de": "DE", "es-es": "ES", "it-it": "IT"}
 
@@ -48,7 +49,7 @@ def code_mark(*patterns):
     return zlib.crc32(b"".join(p.read_bytes() for pattern in patterns for p in sorted(ROOT.glob(pattern))))
 
 
-JUDGES = "translation/*.py", "patches/dq*/build_patch.py"    # (the code that reads the texts and tells their state)
+JUDGES = "translation/*.py", "patches/dq*/build_patch.py", "ports/dq456/layout/text_places.json"    # (what reads the texts and tells their state)
 
 
 def texts_stamp(game):
@@ -349,12 +350,14 @@ def read_famicom_dq1(rom, english):
 
 def contexts(game):
     """{key: "place | place..."}: where each text of a game shows, when the project knows it (Dragon Warrior, Dragon Quest: the port's
-    text_contexts.json)."""
+    text_contexts.json; "<key>@famicom": Dragon Quest's own, where it is another text)."""
     if game not in ("nes/dq1", "famicom/dq1"):
         return {}
     try:
         with open(PORTS / "dw" / "text_contexts.json", encoding="utf-8") as f:
-            return json.load(f)
+            both = json.load(f)
+        own = {k.removesuffix("@famicom"): both.pop(k) for k in list(both) if k.endswith("@famicom")}
+        return {**both, **own} if game == "famicom/dq1" else both
     except (OSError, ValueError):
         return {}
 

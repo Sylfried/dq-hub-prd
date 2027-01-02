@@ -5,8 +5,8 @@ The pack is the only file the workshop writes (and, for Dragon Warrior, the port
 For DQ IV-VI in French, the texts shown as the game will show them come from the patch itself (build_patch.py, read
 with the player's ROM and APK): the same code builds the patch, so the screen and the game cannot disagree.
 """
-import json, re, struct, unicodedata, zipfile
-from collections import Counter
+import json, re, struct, textwrap, unicodedata, zipfile
+from collections import Counter, defaultdict
 
 from . import checks, legacy, sources
 from .analysis import ENGLISH, TRANSLATION, dq456_canon, dq456_english, pack_stats, translation
@@ -20,6 +20,12 @@ BANDS = (100, 90, 75, 50, 25, 0)     # how much alike two texts are, in percent:
 
 def _plain(text):
     return re.sub(r"^@a[^@]*@b|\n?@c\d+@$|@$", "", text or "").strip()
+
+
+def _plain_name(text):
+    """A name as it is read: that of a thing (@4), else a label (@1), without the marks of where it may be cut."""
+    m = re.search(r"@4([^@]*)", text or "") or re.search(r"@1([^@]*)", text or "")
+    return re.sub(r"\s+", " ", re.sub(r"[;$]", "", m.group(1))).strip() if m else ""
 
 
 def technical(text):
@@ -49,11 +55,14 @@ DS_SIGNS = {"ⓚⓛ": "—", "ⓗ": "‘", "ⓘ": "’", "ⓙ": "'", "ⓕ": "“
             "⑴": "G", "⑵": "PV", "⑶": "PM", "⑷": "NV.", "⑸": "Exp.", "⑹": "E", "⑺": "+", "⑻": "P"}
 _DS_SIGN = re.compile("|".join(DS_SIGNS))
 _BATTLE = {4: ("b0801000",), 5: ("b0801000",), 6: ("b0801000", "b0802000")}
+_ENCOUNTER = {4: {*range(46), 909, 911}, 5: set(range(38)), 6: set(range(38))}      # (who appears, who is asleep, who strikes first: BattleExecEncount, BattleExecStatus, BattleExecFirstAttack)
+_MESSAGES = {"message": (410, 3), "battle": (470, 2), "encounter": (418, 4), "narration": (430, 3)}      # (the message windows, their width and their lines: ui_MsgSetup; a narration's width: CTextAutoReturn::AutoReturn, %3)
+_WHO = 226                                                                            # (the tab over a message: the name of who speaks, in the menus' font)
 _MENU_FONT = {}
 FONTS = {"en-us": "English.font", "ja-jp": "Large.font", "ko-kr": "Korea.font", "zh-cn": "ChinaSL.font", "zh-tw": "ChinaTL.font"}      # (the font of the messages in each language of the mobile games)
 # The window a menu text shows in, in the hub's words: win.<its name>, but those the hub names already, or that go by one name.
 _WINDOWS = {"SlimeRace": "mg.race", "SlimeTouch": "mg.touch", "Sugoroku": "mg.tnt", "BattleSlime": "mg.slimopolis", "Contest": "mg.contest", "Curling": "mg.curling", "FightStadium": "mg.arena", "Dama": "tip.job",
-            "MonG": "gl.svc.keeper", "MonsG": "gl.svc.keeper", "Museum": "music.mobile.dq5.30", "BlackSmith": "sfx.mobile.dq6.111", "ChangeName": "win.ChangeName", "TargetCharaList": "win.TargetCharaList",
+            "MonG": "gl.svc.keeper", "MonsG": "gl.svc.keeper", "Museum": "win.Museum", "BlackSmith": "file.forge", "ChangeName": "win.ChangeName", "TargetCharaList": "win.TargetCharaList",
             "NENE": "win.TorunekoMiseban", "Network": None}
 
 
@@ -63,21 +72,14 @@ def window_word(name):
 
 
 def _text_places(n):
-    """{"texts": {key: [place]}, "lists": {file: [place]}}: where DQ n shows a menu text, and the room it has there ({"window", "type", "cell", "kind":
-    "button" or "cell", "align": 0 from the left, 1 in the middle, 2 up to the right, "width" and "height" in the menus' font pixels, "lines"}), as the port reads it from the game when it is prepared
-    (ports/dq456/layout/text_rooms.py, ui_text_rooms.json in its cache); {} before."""
-    path = _rooms_file(n)
-
+    """{"texts": {key: [place]}, "lists": {file: [place]}, "more": {key of a list: [its other places]}, "spoken": [a file whose other texts a message alone says], "never": [key]}: where DQ n shows its menu texts, its names and its descriptions, and the room they have there, as measured in the game by
+    tools/dq456/text_rooms.py. A place: {"window", "cell", "kind": "button" or "cell", "align": 0 from the left, 1 in the middle, 2 up to the right, "width" in pixels of the menus' font, "lines",
+    "whole": a name on one line there, whatever its line break}."""
     def read():
-        try:
-            return json.loads(path.read_text("utf-8"))
-        except (OSError, ValueError):
-            return {}
-    return sources.latest(("rooms", n), sources.stamp(path), read)
-
-
-def _rooms_file(n):
-    return sources.DATA / "cache" / "ports" / f"dq{n}" / "ui_text_rooms.json"
+        d = json.loads(sources.PLACES.read_text("utf-8"))[f"dq{n}"]
+        rooms = [{**dict(zip(("window", "cell", "kind", "align", "width", "lines", "whole"), r)), "kind": "button" if r[2] else "cell"} for r in d["rooms"]]
+        return {**{k: {x: [rooms[i] for i in at] for x, at in d[k].items()} for k in ("texts", "lists", "more")}, "spoken": d["spoken"], "never": set(d["never"])}
+    return sources.latest(("rooms", n), sources.stamp(sources.PLACES), read)
 
 
 _LABEL = re.compile(r"([^@]*)((?:@\d[^@]*)+)@", re.S)
@@ -449,7 +451,19 @@ def dw_word(text, **values):
 
 _DW_PLACES = {"Tantegel Castle": "gl.map.tantegel", "Tantegel throne room": "gl.map.tantegel_throne", "Tantegel cellar": "gl.map.tantegel_cellar", "Brecconary": "gl.map.brecconary",
               "Garinham": "gl.map.garinham", "Kol": "gl.map.kol", "Rimuldar": "gl.map.rimuldar", "Cantlin": "gl.map.cantlin", "Staff of Rain shrine": "gl.map.rain_shrine",
-              "Rainbow Drop shrine": "gl.map.rainbow_shrine"}
+              "Rainbow Drop shrine": "gl.map.rainbow_shrine", "Charlock lowest level": "gl.map.charlock_bottom", "Swamp Cave": "gl.map.swamp_cave", "Never shown": "ctx.never"}
+
+
+# who says it, as the gallery calls them (gl.char.…): those the contexts put at a place; those their titles tell
+_DW_WHO = {"wizard": "wizard", "guard": "guard", "merchant": "merchant", "woman": "villager_woman", "man": "villager", "fighter": "fighter"}
+_DW_LOOKS = (("King Lorik", "king"), ("Princess Gwaelin|Gwaelin's Love", "gwaelin"), ("The Dragonlord", "dragonlord"), ("Key shop", "wizard"), ("Tantegel Castle guard", "guard"),
+             ("Fairy Water shop", "villager_woman"), ("Inn|.*[Ss]hop\\b", "merchant"))
+# a name: what it is, what its halves are, where the game writes it
+_DW_NAMES = {"item": ("Item name", "line", "inventory, shops, equipment, messages"), "item_b": ("Item name", "line", "inventory, messages"), "spell": ("Spell name", "", "SPELL window, dialogs"),
+             "enemy": ("Enemy name", "part", "battle messages")}
+_DW_VALUES = {"hero": 6, "enemy": 11, "a_enemy": 13, "item": 12, "a_item": 14, "spell": 8, "amount": 3, "points": 6, "amount_points": 9, "s": 1, "blank": 1, "indent": 1}      # (how long what the game puts there is, mostly)
+_DW_GLUED = re.compile(r" (?=[!?:;»])|(?<=«) ")      # (the spaces that end no line: ports/dw/translation.py GLUED)
+_PORT_PAGES = {"game": "menu.difficulty", "language": "language.title"}      # (the texts of a page whose name is not menu.<its section>)
 
 
 class Project:
@@ -480,6 +494,7 @@ class Project:
             self.adv = self.P["make_adv"](self.font) if self.font else None
             if language == "fr-fr":
                 self.engine = self._engine()
+                self.adv = self.engine.adv if self.engine else self.adv      # (the letters the patch adds to the font, too)
         self.empty = sources.empty_keys(game)               # English that says nothing: nothing to do
         self.silent = sources.silent_official(game, language)   # official texts that say nothing: no translation
         self.english, others, self.alike_en = self._against_ds()
@@ -489,7 +504,7 @@ class Project:
         self.moved = {k: v for k, v in self.moved.items() if v}
         self._classify()
         self.contexts = sources.contexts(game)
-        self._final, self._rooms, self._fonts, self._levels, self._alike, self._was = {}, {}, None, {}, {}, None
+        self._final, self._rooms, self._fonts, self._used, self._twins, self._levels, self._alike, self._was = {}, None, None, None, None, {}, {}, None
         self.words = sources.words(language)                # what its codes are called in the language (hide_codes)
 
     def _texts(self):
@@ -500,38 +515,154 @@ class Project:
         """analysis.dq456_english; nothing for a game without an official version."""
         return dq456_english(self.game, self.cache) if self.method == "official-alignment" else ({}, {}, {})
 
+    def _kind(self, f):
+        """What a file of texts holds, by the first letters of its name (games/catalog.json "files", the longest), or None."""
+        return "port" if f == "port" else next((self.file_names[f[:n]] for n in range(len(f), 1, -1) if f[:n] in self.file_names), None)
+
     def file_label(self, f):
-        """What a file of texts holds: a text of the hub (hub_words), by the first letters of its name (games/catalog.json "files", the longest)."""
-        kind = "port" if f == "port" else next((self.file_names[f[:n]] for n in range(len(f), 1, -1) if f[:n] in self.file_names), None)
+        """The same, as a text of the hub (hub_words)."""
+        kind = self._kind(f)
         return "{@file.%s}" % kind if kind else ""
 
     def where(self, key):
-        """Where a text shows, to read at a glance: [{title, lines}], in texts of the hub (hub_words). DQ IV-VI: its file's kind, then who speaks
-        (who.npc: an anonymous character, who.narration: nobody; a name the game puts: its code) or the windows a menu text shows in (win.…). Dragon Warrior
-        (text_contexts.json of the port, "what: place, who at x,y; ..." | ...; the English of the dw.at.… texts): what, then one line per
-        character (place · who (x, y)); else its window."""
+        """What a text is and where, when it shows, to read at a glance: [{row, title, lines}], in texts of the hub (hub_words). Its rows: "who" says it ("pic": that one's picture, hub/medals.py
+        standing) or "what" it is; "where": a place (its chapters), a window (its room there; "over": the text goes past it); "when"; "also": where else it is. DQ IV-VI: _in_game. Dragon Warrior,
+        Dragon Quest: text_contexts.json of the port ("when: place, who at x,y; place; the question it answers; a detail..." | ..., read in the game's code; the English of the dw.at.… texts), else
+        its window; a name: where the game writes it."""
+        if key.startswith(sources.PORT):
+            return self._in_port(key)
         if self.method == "official-alignment":
-            m = re.match(r"@a([^@]*)@b(.*)", self.source[key] or self.official_en.get(key, ""), re.S)
-            who = (m.group(1) or ("{@who.npc}" if m.group(2).lstrip().startswith("*:") else "{@who.narration}")) if m else ""
-            rooms = self._menu_rooms() if self.adv and key.startswith("b1") else {}
-            shown = dict.fromkeys(window_word(p["window"]) for p in rooms.get(key) or rooms.get(key.split("#")[0]) or ())
-            return [{"title": self.file_label(self._file(key)), "lines": [who] if who else ["{@%s}" % w for w in shown if w]}]
-        out, at = [], dw_word
+            return self._in_game(key)
+        out, at, seen = [], dw_word, []
+        def add(row, title, *lines, **more):
+            g = {"row": row, "title": title, "lines": [x for x in lines if x], **more}
+            out.extend([g] if g not in out else [])
         for part in [x.strip() for x in self.contexts.get(key, "").split(" | ") if x.strip()]:
             title, sep, rest = part.partition(": ")
             entries = [x.strip() for x in (rest if sep else part).split("; ") if x.strip()]
             found = [re.fullmatch(r"(.+?), (.+?) at (\d+),(\d+)", e) for e in entries]
-            for e, m in zip(entries, found):                # (without a "what": the place, then who)
-                who = "%s (%s, %s)" % (at(m[2]), m[3], m[4]) if m else ""
-                head, line = (at(title), [f"{at(m[1])} · {who}" if m else at(e)]) if sep else (at(m[1]), [who]) if m else (at(e), [])
-                if out and out[-1]["title"] == head:
-                    out[-1]["lines"] += line
-                else:
-                    out.append({"title": head, "lines": line})
-        where = self.info.get(key, {}).get("where") or ""
-        n = re.fullmatch(r"(.+?)(?:, row (\d+), column (\d+)|, ((?:line|part) \d .+))?", where)     # (a window: which, then where in it)
-        line = at("row {row}, column {column}", row=n[2], column=n[3]) if n and n[2] else at(n[4]) if n and n[4] else ""
-        return out or ([{"title": at(n[1]), "lines": [line] if line else []}] if n else [])
+            for look in [_DW_WHO[m[2]] for m in found if m] or [x for start, x in _DW_LOOKS if re.match(start, title)][:1]:
+                if look not in seen:
+                    seen.append(look)
+                    add("who", "{@gl.char.%s}" % look, pic=look)
+            for e, m in zip(entries, found):
+                if m or e in _DW_PLACES:
+                    add("where", at(m[1] if m else e), f"({m[3]}, {m[4]})" if m else "")
+            said = [self._told(e) if e in self.source else at(e) for e, m in zip(entries, found) if not m and e not in _DW_PLACES]
+            if sep:
+                add("when", at(title), *said)
+            else:
+                for x in said:
+                    add("when", x)
+        file, name, part = (key.split(".") + ["", ""])[:3]
+        if file in _DW_NAMES:
+            what, line, place = _DW_NAMES[file]
+            add("what", at("Article of the enemy's name in {a_enemy}" if part == "article" else what), at(f"{line} {part}") if line and part.isdigit() and not self.kana else "")
+            add("where", at(place))
+        elif not out:
+            from ports.dw.texts import WINDOW_WHERE
+            where = re.fullmatch(r"(.+?)(?:, row (\d+), column (\d+))?", self.info.get(key, {}).get("where") or WINDOW_WHERE.get(name, ""))
+            if where:
+                add("where", at(where[1]), at("row {row}, column {column}", row=where[2], column=where[3]) if where[2] else "")
+        return out + self._same(key)
+
+    def _in_port(self, key):
+        """where() of a text a port adds to its game: the page of its Esc menu (the name it has there), or what it is for (ctx.port.…); what it explains."""
+        section, _, name = key[len(sources.PORT):].partition(".")
+        said = lambda k: re.sub(r"[{}|]", " ", self.result(k)[1] or self.source[k])                   # noqa: E731
+        page = next((k for k in (sources.PORT + x for x in (f"menu.{section}", _PORT_PAGES.get(section, ""))) if k in self.source), None)
+        of = re.fullmatch(r"(.+?)(?:[._](desc|hint|note))", name)
+        of = of if of and f"{sources.PORT}{section}.{of[1]}" in self.source else None
+        out = [{"row": "what", "title": "{@file.port}", "lines": []}, {"row": "where", "title": "{@ctx.port.page|page=%s}" % said(page) if page else "{@ctx.port.%s}" % section, "lines": []}]
+        if of:
+            out.append({"row": "when", "title": "{@ctx.port.%s|name=%s}" % ("goal" if section == "achievements" else "hint", said(f"{sources.PORT}{section}.{of[1]}")), "lines": []})
+        return out
+
+    def _in_game(self, key):
+        """where() of DQ IV-VI, as the game's own files say it (hub/text_contexts.py). A message: who says it; its places and their chapters; when: what was just read that the party answers to, the
+        action of a battle, what its file is for. A menu text, a name, a description: what it is, or what it is about; its windows, the least at ease first."""
+        from hub import library, text_contexts
+        out, file, kind = [], self._file(key), self._kind(self._file(key))
+        add = lambda row, title, *lines, **more: out.append({"row": row, "title": title, "lines": [x for x in lines if x], **more})      # noqa: E731
+        word = lambda k, **v: "{@%s}" % "|".join([k] + [f"{n}={x}" for n, x in v.items()])            # noqa: E731
+        if key not in self.state or not kind:
+            return [{"row": "what", "title": self.file_label(file), "lines": []}] if kind else []
+        if self._used is None:
+            self._used = text_contexts.used(self.game)
+        U, text, windows = self._used, self.result(key)[1], {}
+        name = lambda k: _plain_name(self.result(k)[1] or self.source[k]) if k in self.source else ""      # noqa: E731
+        some = lambda names, most: ", ".join(names[:most]) + (f" +{len(names) - most}" if len(names) > most else "")      # noqa: E731
+        for p in sorted((p for p in self.places(key) if window_word(p["window"])), key=lambda p: p["width"]):
+            g = windows.setdefault(window_word(p["window"]), {"lines": [], "over": False, "button": False})
+            line = word("ctx.px" if p["lines"] == 1 or p["lines"] > 5 else "ctx.px.lines", n=round(p["width"]), lines=p["lines"])
+            g["lines"] += [line] if line not in g["lines"] else []
+            g["over"] = g["over"] or bool(self._over(p, *self._said(self.given(key, text), p)))
+            g["button"] = g["button"] or p["kind"] == "button"
+        about, used = ([n for n in dict.fromkeys(map(name, U[x].get(key, ()))) if n] for x in ("about", "use"))
+        m = _DIALOG.fullmatch(text or "") or _DIALOG.fullmatch(self.source[key] or self.official_en.get(key, ""))
+        talk, npc, label = kind in ("map", "party", "pioneer"), bool(m) and m.group(2).lstrip().startswith("*:"), key.startswith("b1")
+        at = U["at"].get(key) or U["at"].get(U["near"].get(key), ())
+        if about or used:
+            add("what", word("ctx.opinion" if kind == "torneko" else "ctx.about" if about else "ctx.use", name=some(about or used, 3)))
+        elif label and not kind.startswith("menus"):
+            add("what", self.file_label(file))
+        elif label:
+            add("what", word("ctx.button" if any(g["button"] for g in windows.values()) else "ctx.label"))
+        elif m and not windows:
+            mine = re.match(r"@a([^@]*)@b", self.source[key] or "")
+            sheet = U["who"].get(mine.group(1).strip()) if mine and mine.group(1) else next((h for _, _, h in at if h is not None), None) if npc else None
+            add("who", m.group(1) or word("who.npc" if npc else "who.narration"), **({"pic": sheet} if sheet is not None else {}))
+        else:
+            add("what", self.file_label(file))
+        for w, g in windows.items():
+            add("where", word(w), *g["lines"], over=g["over"])
+        by = {}
+        rows = lambda k: [(w, c) for w, c, _ in U["at"].get(k, ())] or [(w, [c]) for w, c, _ in U["after"].get(k, ())]      # noqa: E731
+        near = not rows(key) and U["near"].get(key)
+        if rows(near or key):
+            places = text_contexts.names(self.game, library.settings().get("language") or "en-us")
+            for where, chapters in rows(near or key):
+                by.setdefault(places(where), set()).update(chapters)
+        for where, chapters in by.items():
+            when = text_contexts.chapters(self.game, sorted(chapters))
+            if where or when:
+                add("where", where or when, when if where else "", word("ctx.near") if near else "")
+        never, spoken = (label and not windows and x in _text_places(self.n)[of] for x, of in ((key, "never"), (file, "spoken")))
+        if label and not windows and not by:
+            add("where", word("ctx.never" if never else "ctx.message" if spoken else "ctx.guess"), *([word("ctx.never.why")] if never else [self._told(k) for k in U["place"]] if spoken else []))
+        elif not by and not windows:
+            add("where", self.file_label(file) if not talk else word("ctx.nowhere"))
+        answers = list(dict.fromkeys(b for _, _, b in U["after"].get(key, ()) if b))
+        acts = [n for n in dict.fromkeys(name(f"{self.NAMES[3]}#{a - 1}") for a in U["acts"].get(key, ())) if n]
+        for b in answers:
+            add("when", word("ctx.answer"), self._told(b))
+        if acts:
+            add("when", word("ctx.acts"), some(acts, 6))
+        if talk and not answers and (by or kind == "party"):
+            add("when", word("ctx.party" if kind == "party" else "ctx.talk" if any(h is not None for _, _, h in at) else "ctx.scene"))
+        elif not (talk or acts or never or spoken or label and kind.startswith("menus")):
+            add("when", word(f"file.{kind}.tip"))
+        if U["told"].get(key) in self.source:
+            add("also", word("ctx.told"), self._told(U["told"][key]))
+        return out + self._same(key)
+
+    def _same(self, key):
+        """The texts with the same English, for one someone would say twice the same way: a sentence."""
+        if self._twins is None:
+            self._twins = defaultdict(list)
+            for k, t in self.source.items():
+                if not k.startswith((sources.PORT, "b1")) and len(t) > 24:
+                    self._twins[re.sub(r"\s+", " ", t)].append(k)
+        same = [k for k in self._twins.get(re.sub(r"\s+", " ", self.source[key]), ()) if k != key] if not key.startswith("b1") else []
+        return [{"row": "also", "title": "{@ctx.same}", "lines": [", ".join(same[:6]) + (f" +{len(same) - 6}" if len(same) > 6 else "")]}] if same else []
+
+    def _told(self, key, most=140):
+        """What a message says, cut short, after who says it."""
+        src = self.source[key]
+        f = hide_codes(split_form(widest_sides(self.result(key)[1] or src, len), src), src, self.words) if not self.nes else {"text": re.sub(r"\{\w+\}", " ", self.result(key)[1] or src)}
+        said = re.sub(r"\s+", " ", re.sub(r"[㈡㈢^]", " ", f.get("body") or f.get("text") or "")).strip()
+        said = said if len(said) <= most else said[:said.rfind(" ", 0, most)] + "..."
+        return (f"{f['who']}{self.words['colon']}" if f.get("who") else "") + said
 
     def context(self, key):
         """Where a text shows, as a list of lines (where(), its titles and lines in order)."""
@@ -580,8 +711,7 @@ class Project:
             return (["newline"] if re.search(r"[\n;]", src) else []) + (["cut"] if file in self.NAMES else [])
         out = ["capital"] if self._described(key) else ["bubble", "pause", "capital"]
         m = _DIALOG.fullmatch(src)
-        lines = re.split(r"\r?\n", m.group(2)) if m else []
-        if len(lines) > 1 and not self._described(key) and (not self.adv or max(self.P["text_width"](x, self.adv) for x in lines) > 215):   # (not a narrow box)
+        if m and "\n" in m.group(2) and not self._described(key):
             out.insert(0, "newline")
         return out
 
@@ -618,33 +748,21 @@ class Project:
         layout = [{"put": self.MARKS[m], "mark": "chip." + ("break" if m == "newline" else m), "tip": "guide.dq456." + m, "on": m in marks} for m in self.MARKS]
         return ([["values", values]] if values else []) + [["layout", layout]]
 
-    def place(self, key):
-        """The narrowest place where the game shows this menu text (its own, or one of its list's its English fits in), or None when it is not known."""
-        if self.method != "official-alignment" or not self.adv:         # (without the game's files, no font to measure with)
-            return None
-        rooms = self._menu_rooms()
-        places = rooms.get(key) or [p for p in rooms.get(key.split("#")[0], ()) if p["width"] >= self._said(self.source.get(key, ""), p["width"])[0]]
-        return min(places, key=lambda p: p["width"]) if places else None
+    def places(self, key):
+        """Where the game shows a menu text, a name or a description, and the room it has there (_text_places); [] when it is not known. A name: of its list's places, those its English fits in (the
+        game shows it in no other), or the widest."""
+        file = key.split("#")[0]
+        if self.method != "official-alignment" or not self.adv or not file.startswith("b1") and not self._described(key):      # (without the game's files, no font to measure with)
+            return []
+        at = _text_places(self.n)
+        every = at["texts"].get(key) or at["lists"].get(file, []) + at["more"].get(key, [])
+        fits = [p for p in every if not self._over(p, *self._said(self.source[key], p))] if key not in at["texts"] else every
+        return fits or every and [max(every, key=lambda p: p["width"])]
 
-    def _menu_rooms(self):
-        """{key or file: [place]}: the places the port read from the game (_text_places). A cell is at least as wide and as high as the English texts the game puts in it by their
-        numbers take; a list leaves the cells where many of its names do not fit (the game shows only some of them there)."""
-        places = _text_places(self.n)
-        if self._rooms.get("of") is not places:
-            most = {}
-            cell = lambda p: (p["type"], *p["cell"])
-            for k, L in places.get("texts", {}).items():
-                w, n = self._said(self.source.get(k, ""))
-                for p in L:
-                    a = most.get(cell(p), (0, 0))
-                    most[cell(p)] = max(a[0], w), max(a[1], n)
-            wide = lambda p: {**p, "width": max(p["width"], most[cell(p)][0]), **({"lines": max(p["lines"], most[cell(p)][1])} if "lines" in p else {})}
-            rooms = {k: [wide(p) for p in L] for k, L in places.get("texts", {}).items()}
-            for file, L in places.get("lists", {}).items():
-                names = [self.source[k] for k in self.keys if k.startswith(file + "#")]
-                rooms[file] = [p for p in L if sum(self._said(x, p["width"])[0] > p["width"] for x in names) * 10 <= len(names)]
-            self._rooms = {"of": places, "rooms": rooms, "near": self._near()}
-        return self._rooms["rooms"]
+    @staticmethod
+    def _over(place, width, lines):
+        """Whether a text goes past its place: too wide ("room"), too many lines ("room_lines"), or not (None)."""
+        return "room" if width > round(place["width"]) else "room_lines" if lines > place["lines"] else None
 
     def _near(self):
         """{key: the width of the widest English of the texts numbered beside it}: what a text whose place is not known is measured against (the texts of a menu follow one another)."""
@@ -662,12 +780,13 @@ class Project:
                 run.append((k, self._said(self.source[k])[0]))
         return out
 
-    def zone(self, key):
+    def zone(self, key, measure=None):
         """Where a text shows, in the game's units, to draw it in a window of that size in the workshop's list:
         {"kind", "width", "lines", "exact"} (width None: unknown; lines None: the game turns the pages). DQ IV-VI: a
-        message (its window 410 wide, battle 470, narration 430), a description (the bar, 385 wide, 2 lines), a menu
-        text (a button: its room and its height, "height"; a cell of a window: its room; "label", not exact: a place not
-        known, the widest English beside it). Dragon Warrior: a dialog 22 letters a line, a window's text its letters."""
+        message (its window 410 wide; in battle 470, 418 as it begins; a narration 430: CTextAutoReturn), in the
+        menus' font a description, a button or a cell of a window ("align": where its text begins), the place measure()
+        told ("label", not exact: a place not known, the widest English beside it). Dragon Warrior: a dialog 22 letters a
+        line, a window's text its letters."""
         if key.startswith(sources.PORT):                    # (a port's own text: in its menus, as wide as they let it)
             return {"kind": "port", "width": 22 if self.method == "from-scratch" else 410, "lines": None, "exact": False}
         if self.method != "official-alignment":
@@ -677,18 +796,16 @@ class Project:
             per, limit = info.get("per_line"), info.get("limit")
             return {"kind": info.get("kind") or "window", "width": per or limit, "exact": bool(per or limit),
                     "lines": (limit + per - 1) // per if per and limit else (1 if limit else None)}
-        file, src = key.split("#")[0], self.source[key]
-        if file.startswith("b0"):
-            if self._described(key):
-                return {"kind": "desc", "width": 385, "lines": 2, "exact": True}
-            if file in _BATTLE.get(self.n, ()):
-                return {"kind": "battle", "width": 470, "lines": None, "exact": True}
-            return {"kind": "narration" if "%3" in src else "message", "width": 430 if "%3" in src else 410, "lines": None, "exact": True}
-        p = self.place(key)
+        desc = self._described(key)
+        if key.startswith("b0") and not desc:
+            file, _, n = key.partition("#")
+            kind = "narration" if "%3" in self.source[key] else "message" if file not in _BATTLE.get(self.n, ()) else "encounter" if file == "b0801000" and int(n) in _ENCOUNTER[self.n] else "battle"
+            return {"kind": kind, "width": _MESSAGES[kind][0], "lines": None, "exact": True}
+        m = measure or self.measure(key, self.source[key]) or {}
+        p = m.get("at")
         if p:
-            return {"kind": p["kind"], "width": p["width"], "lines": None, "exact": True, "align": p.get("align", 1),
-                    "height": p.get("height") if p["kind"] == "button" else None}
-        return {"kind": "label", "width": (self.measure(key, src) or {}).get("max"), "lines": None, "exact": False}
+            return {"kind": "desc" if desc else p["kind"], "width": round(p["width"]), "lines": p["lines"] if desc or p["kind"] == "button" else None, "exact": True, "align": p["align"]}
+        return {"kind": "label", "width": m.get("max"), "lines": None, "exact": False}
 
     def unshown(self, key, text):
         """The characters of a text the game cannot show where it shows (DQ IV-VI: not in the font of its place, a name
@@ -764,75 +881,110 @@ class Project:
         P = self.P
         with sources.Zip(apk) as z:
             raw = (self.path.read_bytes() if self.path.exists() else b"") + b"".join(z.read(x) for x in z.namelist() if x.endswith(".mpt"))
+            menu = z.read(P["MENU_FONT_PATH"]) if P["MENU_FONT_PATH"] in z.namelist() else None
 
         def messages():                                         # (the English and French ones alone, unpacked: long in Python)
             files = P["nds_files"](P["load_rom"](str(rom)))
             return {k: P["lz10"](v) if "lz10" in P else v for k, v in files.items() if re.match(r"data/(MESS|MENULIST)\d?/(EN|FR)/", k, re.I)}
-        return P["Texts"](sources.kept(f"translation/{self.game}/messages", [sources.texts_stamp(self.game)[0], sources.stamp(rom)], messages), self.font, raw)
+        return P["Texts"](sources.kept(f"translation/{self.game}/messages", [sources.texts_stamp(self.game)[0], sources.stamp(rom)], messages), self.font, raw, menu)
 
     NAMES = ("b1000000", "b1001000", "b1002000", "b1003000", "b1005000", "b1007000")     # items, characters, monsters, spells, tactics, places: a message can show them too
 
     def measure(self, key, text):
         """How wide what the text says is in the font of its place, as the game counts it, against the room of that
         place (never against the text it translates): {width, max, over, lines, max_lines, exact}; DQ IV-VI only. A message: the
-        game breaks its lines itself (CTextAutoReturn, whatever line breaks it has), as a port does its own texts ("auto": they
-        always fit; a description too when its English has no line break); a description: its lines of 385 units, as the patch breaks them, against the two of its bar. A label, in the menus' font: against the room of its
-        place in the game ("room") and its lines ("room_lines"); its place not known, against the widest English beside it
-        ("wider", not exact)."""
+        game breaks its lines itself and turns the pages (CTextAutoReturn), as a port does its own texts ("auto": they
+        always fit), but for the name of who speaks, in its tab ("who"). A menu text, a name, a description: in the
+        menus' font, in the place where it is the least at ease of all those where the game shows it ("at": places()); too
+        wide ("room"), too many lines ("room_lines"). A text the game shows nowhere: "never". Its place not known: against
+        the widest English beside it ("wider", not exact)."""
         if not self.adv or text is None:
             return None
-        P = self.P
-        f = self.fonts()
         m = _DIALOG.fullmatch(text)
-        src = _DIALOG.fullmatch(self.source[key])
-        file = key.split("#")[0]
-        if key.startswith(sources.PORT) or m and not (src and self._described(key) and re.search(r"\n.*\S", src.group(2))):
-            return {"auto": True, "over": None}
-        if m:
-            count = lambda t: P["text_width"](t, lambda c: f["message"].get(c, 0))
-            m = _DIALOG.fullmatch(self.given(key, text)) or m
-            lines = re.split(r"\r?\n", m.group(2))
-            most = max(2, len(re.split(r"\r?\n", src.group(2))))        # (a few of the English have three)
-            return {"width": max(count(widest_sides(x, count)) for x in lines), "max": 385, "over": "room_lines" if len(lines) > most else None, "exact": True, "lines": len(lines), "max_lines": most}
-        if not file.startswith("b1"):
+        places = self.places(key)
+        if key.startswith(sources.PORT) or m and not self._described(key) or not places and key.split("#")[0] in _text_places(self.n)["spoken"]:
+            who = m.group(1) if m else ""
+            w = self._width(who) if who and "%" not in who else 0
+            return {"auto": True, "over": "who" if w > _WHO else None, **({"width": w, "max": _WHO} if w > _WHO else {})}
+        if not m and not key.startswith("b1"):
             return None
-        place = self.place(key)
-        w, lines = self._said(text, place and place["width"])
-        if place:                                           # its button or cell in the game: its room (to the pixel), and the lines a button has
-            room = round(place["width"])
-            over = "room" if w > room else "room_lines" if lines > place.get("lines", lines) else None
-            return {"width": w, "max": room, "over": over, "lines": lines, "max_lines": place.get("lines"), "exact": True}
-        most = self._rooms["near"].get(key)
-        return most and {"width": w, "max": most, "over": "wider" if w > most else None, "exact": False}
+        said = [(p, *self._said(self.given(key, text), p)) for p in places]
+        if said:
+            p, w, lines = max(said, key=lambda x: (self._over(*x) is not None, x[1] / x[0]["width"]))
+            return {"width": w, "max": round(p["width"]), "over": self._over(p, w, lines), "lines": lines, "max_lines": p["lines"], "exact": True, "at": p}
+        w = self._said(text)[0]
+        if key in _text_places(self.n)["never"]:
+            return {"width": w, "over": None, "never": True, "exact": True}
+        if self._rooms is None:
+            self._rooms = self._near()
+        most = self._rooms.get(key)
+        return {"width": w, "max": most, "over": "wider" if w > most else None, "exact": False} if most else None
+
+    def turns(self, key, text):
+        """{"lines": how many its longest window takes, "max_lines": how many it has} for a message of DQ IV-VI: past them the game goes on in another one. Broken as its engine does
+        (CTextAutoReturn::AutoReturn): after the last space or hyphen before its width; the widest side of each variant, a name of an average width. Dragon Warrior: a dialog's, 22 letters each, no
+        word cut, between two ▼: past them the first ones scroll away before the player is waited for."""
+        if self.game == "nes/dq1" and self.info.get(key, {}).get("kind") == "dialog":
+            said = re.sub(r"\{(\w+)\}", lambda m: "x" * _DW_VALUES.get(m[1], 0), _DW_GLUED.sub("x", text or "").replace("{wait}", "\f"))
+            return {"auto": True, "lines": max(sum(len(textwrap.wrap(line, 22)) or 1 for line in turn.strip("\n").split("\n")) for turn in said.split("\f")), "max_lines": 8}
+        m = _DIALOG.fullmatch(self.given(key, text) or "") if self.adv and key.startswith("b0") and not self._described(key) else None
+        if not m or not m.group(2).strip():
+            return {}
+        wide, lines = lambda x: self.P["text_width"](x, self.adv), []
+        width, most = _MESSAGES[self.zone(key)["kind"]]
+        for window in widest_sides(m.group(2), wide).split("㈡"):
+            n, w, last, broken = 1, 0, None, False           # last: the width since the last place where the line can be broken
+            for c in re.findall(r"%a\d{6}|%[A-Za-z]?\d*|\n|[^\n]", window.strip()):
+                if c == "\n":
+                    n, w, last, broken = n + (not broken), 0, None, False          # (one that follows a line just broken counts for it)
+                    continue
+                w, last, broken = w + wide(c), None if last is None else last + wide(c), False
+                if c in " -":
+                    last = 0
+                if w >= width:
+                    n, w, last, broken = n + 1, last or 0, None, not last
+            lines.append(n)
+        return {"lines": max(lines), "max_lines": most}
 
     def given(self, key, text):
-        """A text as the patch gives it to the game (DQ IV-VI's messages: its own line breaks; the game then breaks what is too wide)."""
+        """A text as the patch gives it to the game (DQ IV-VI's messages and descriptions: their line breaks; the game then breaks the lines of a message that are too wide)."""
         if self.method != "official-alignment" or not self.adv or not text or not key.startswith("b0"):
             return text
-        desc = self._described(key)
-        return self.P["wrap_like"](text, self.source[key], self.adv, own=True, flow=desc, wide_cap=self.P["DESC_CAP" if desc else "DIALOG_CAP"])
+        cell = self._described(key)
+        return self.P["wrap_cell"](text, self.source[key], self.menu_adv, *cell) if cell else self.P["wrap_like"](text, self.source[key], self.adv, own=True, wide_cap=self.P["DIALOG_CAP"])
+
+    def menu_adv(self, c):
+        """The width of a character in the menus' font, as the patch counts it: its non-breaking space is written as a space."""
+        menu = self.fonts()["menu"]
+        return self.adv(c) if menu is None else menu.get(" " if c == "\u00a0" else c, 0)
+
+    def _width(self, text):
+        return self.P["text_width"](text.replace("$", ""), self.menu_adv)
 
     def _described(self, key):
-        """A description, in the two lines of its bar (its file's: DESC_FILE_RE; what someone says there is a message)."""
-        return bool(self.P["DESC_FILE_RE"].match(key.split("#")[0] + ".mpt")) and not re.match(r"@a(?:[^@]+@b|@b\s*\*:)", self.source[key])
+        """The cell of a menu a text of the messages' files shows in, (its width, its lines): a description; None for a message."""
+        return self.P["cell_of"](key, self.source[key]) if key.startswith("b0") else None
 
-    def _said(self, text, room=None):
-        """(the width of the widest line of what a menu shows of a text, in the menus' font; its lines). A "$" is never drawn: a line too long for its room is cut there, with a hyphen."""
-        menu, lines = self.fonts()["menu"], []
-        count = lambda t: self.P["text_width"](t.replace("$", ""), self.adv if menu is None else lambda c: menu.get(c, 0))
-        for x in self._shown(widest_sides(text or "", count)):
-            while room and "$" in x and count(x) > room:
+    def _said(self, text, place=None):
+        """(the width of the widest line of what a menu shows of a text, in the menus' font; its lines), in a place. A "$" is never drawn: a line too long for its room is cut there, with a hyphen."""
+        lines, room = [], place and place["width"]
+        for x in self._shown(widest_sides(text or "", self._width), place and place["whole"]):
+            while room and "$" in x and self._width(x) > room:
                 parts = x.split("$")
-                cut = max([i for i in range(1, len(parts)) if count("".join(parts[:i]) + "-") <= room], default=1)
+                cut = max([i for i in range(1, len(parts)) if self._width("".join(parts[:i]) + "-") <= room], default=1)
                 lines.append("".join(parts[:cut]) + "-")
                 x = "$".join(parts[cut:])
             lines.append(x)
-        return max(map(count, lines)), len(lines)
+        return max(map(self._width, lines)), len(lines)
 
-    def _shown(self, text):
-        """What a menu shows of a text, line by line: a label (@1), a name (@4), else what it says."""
+    def _shown(self, text, whole=False):
+        """What a menu shows of a text, line by line: a label (@1), a name (@4), else what it says; whole: on one line, its line breaks left out."""
         f = split_form(text or "")
+        if f["kind"] == "dialog":
+            return re.split(r"\r?\n", f["body"])
         shown = [v for n, v in f["fields"] if n in "14"] if f["kind"] == "fields" else [content(text)]
+        if whole:
+            return [re.sub(r"\s+", " ", re.sub(r";|\r?\n", "", v)).strip() for v in shown] or [""]
         return [x for v in (shown or [""]) for x in re.split(r";|\r?\n", v) if x.strip()] or [""]
 
     # --- what a text becomes ---
@@ -1024,8 +1176,10 @@ class Project:
         mine = text if origin == "own" else None
         method = "port" if key.startswith(sources.PORT) else "famicom" if self.kana else self.method
         found = checks.check(method, self.source[key], mine, self.info.get(key), measure if mine else None)
-        if key not in self.empty and origin == "official" and not content(text):   # the official says nothing, the English does
-            found.append(("potential", "official_empty", {}))
+        if origin == "official":
+            if key not in self.empty and not content(text):   # the official says nothing, the English does
+                found.append(("potential", "official_empty", {}))
+            found += checks.fit(measure)
         bad = self.unshown(key, text) if origin != "source" else []
         if bad:
             found.append(("problem", "chars", {"chars": " ".join(bad)}))
@@ -1036,6 +1190,7 @@ class Project:
         e = fields(self.pack.texts.get(key))
         ref = self._ref(key)
         measure = self.measure(key, text)
+        measure = {**(measure or {}), **self.turns(key, text)} or None
         found = self.found(key, text, origin, measure)
         who = re.match(r"@a([^@]*)@b", text) or re.match(r"@a([^@]*)@b", self.source[key])
         self._levels[key] = {lv for lv, _, _ in found} | ({"note"} if e.get("note") else set())     # (the checks filter)
@@ -1047,7 +1202,7 @@ class Project:
                 "plain_en": _plain(self.canon(self.official_en.get(ref, ""))) if ref else "", "plain_source": _plain(self.canon(self.source[key])),
                 "note": e.get("note", ""), "edits": e.get("edits", []),
                 "checks": found_json(found),
-                "measure": measure, "zone": self.zone(key), "length": len(text) if self.method == "from-scratch" else None, "info": self.info.get(key, {}),
+                "measure": measure, "zone": self.zone(key, measure), "length": len(text) if self.method == "from-scratch" else None, "info": self.info.get(key, {}),
                 "context": self.context(key), "where": self.where(key),
                 "names": {c: t for t, c in fills.tokens().items()} if fills else {},      # (in English: the page says each in the language of its text)
                 "goes_by": {p: "".join(dict.fromkeys(c[0] for c in fills.asks(p))) for p in fills.at} if fills else {}}      # (the letters of the variants that can go by each)
@@ -1365,7 +1520,7 @@ class Original(Project):
 
     def where(self, key):
         """(In the languages that do not show who speaks, the makers' note of it: "0160 name", without its number.)"""
-        return [{**g, "lines": [re.sub(r"^\d{4}\s*", "", x) for x in g["lines"]]} for g in super().where(key)]
+        return [{**g, "title": re.sub(r"^\d{4}\s*", "", g["title"])} for g in super().where(key)]
 
     def editable(self, key, prefill=False):
         own = own_text(self.pack.texts.get(key))
@@ -1406,9 +1561,9 @@ def _checks_file(game, language):
 
 
 def _checks_by(game):
-    """What the checks of a game's texts go by: its texts, the code that judges them, its fonts, the room of its texts."""
+    """What the checks of a game's texts go by: its texts, what judges them, its fonts."""
     n = int(game[-1]) if game.startswith("mobile/") else None
-    return [*sources.texts_stamp(game), *(sources.stamp(x) for x in ((*sources.mobile_files(n).values(), _rooms_file(n)) if n else ()) if x)]
+    return [*sources.texts_stamp(game), *(sources.stamp(x) for x in (sources.mobile_files(n).values() if n else ()) if x)]
 
 
 class Workshop:
@@ -1542,7 +1697,7 @@ class Workshop:
         except ValueError:                                                # (variants not closed yet)
             return {"text": None}
         m = p.measure(key, text)
-        return {**(m or {}), "text": text, "given": p.given(key, text), "alike": p.alike(key, text), "checks": found_json(p.found(key, text, measure=m))}            # (the text as the game takes it: the viewer's window shows it as typed)
+        return {**(m or {}), **p.turns(key, text), "text": text, "zone": p.zone(key, m), "given": p.given(key, text), "alike": p.alike(key, text), "checks": found_json(p.found(key, text, measure=m))}            # (the text as the game takes it: the viewer's window shows it as typed)
 
     def excel_export(self, game, language, path, labels, progress=None):
         from . import excel
